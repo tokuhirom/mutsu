@@ -247,12 +247,17 @@ impl Compiler {
         // does a `when` with no topicalizer at all reached through a nested
         // expression (`{ $a = do when .so { "x" } }`). Emitted after the
         // placeholder bail-out above so the barrier is never left unpatched.
-        let succeed_barrier_idx = plan.succeed_barrier.then(|| {
-            self.code.emit(OpCode::SucceedBarrier {
-                body_end: 0,
-                has_value: false,
+        let succeed_barrier_idx = if position.is_value() {
+            self.emit_succeed_taker(stmts)
+        } else {
+            plan.succeed_barrier.then(|| {
+                self.code.emit(OpCode::SucceedBarrier {
+                    body_end: 0,
+                    has_value: false,
+                    reach: Self::succeed_reach(stmts),
+                })
             })
-        });
+        };
         // A lexical scope frame is what `OUTER::` counts, so exactly one may be
         // pushed per block. The statement position pushes it here; the value
         // position's is pushed by the body emitter it delegates to
@@ -309,10 +314,17 @@ impl Compiler {
             &mut self.fatal_pragma_cancelled,
             own_fatal == Some(Some(false)),
         );
+        let takes_signal = plan.succeed_barrier || position.is_value();
+        let outer_when = if takes_signal {
+            self.enter_barrier_block(stmts)
+        } else {
+            self.enter_when_block(stmts, false)
+        };
         // `plan.import_scope` is the same `has_use_stmt` test the region makes.
         self.with_import_scope_region(stmts, |c| {
             c.emit_block_shape(stmts, label, position, &plan, is_bare)
         });
+        self.in_when_block = outer_when;
         if let Some(saved) = saved_fatal_pragma_active {
             self.fatal_pragma_active = saved;
         }

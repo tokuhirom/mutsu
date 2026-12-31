@@ -123,6 +123,7 @@ impl SharedPromise {
                     thread_id: 0,
                     scheduler: None,
                     dynamic_scope: None,
+                    bare_result: false,
                 }),
                 Condvar::new(),
             )),
@@ -153,6 +154,7 @@ impl SharedPromise {
                     thread_id: 0,
                     scheduler: None,
                     dynamic_scope: None,
+                    bare_result: false,
                 }),
                 Condvar::new(),
             )),
@@ -223,6 +225,26 @@ impl SharedPromise {
     pub fn set_scheduler(&self, scheduler: Option<Value>) {
         let (lock, _) = &*self.inner;
         lock.lock().unwrap().scheduler = scheduler;
+    }
+
+    /// An `await` that finds this promise kept hands its result out without a
+    /// container (`PromiseState::bare_result`).
+    // Cost: O(1).
+    pub fn await_without_container(&self) {
+        let (lock, _) = &*self.inner;
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .bare_result = true;
+    }
+
+    /// Whether an `await` starting now takes the result out of its container.
+    // Cost: O(1).
+    pub fn awaits_bare_result(&self) -> bool {
+        let (lock, _) = &*self.inner;
+        let state = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.bare_result && state.status == "Kept"
     }
 
     /// The user scheduler this promise is bound to, if any.

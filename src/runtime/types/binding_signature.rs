@@ -2643,8 +2643,9 @@ impl Interpreter {
                                 // A caller local the call-frame record names:
                                 // the element is the caller's own slot, promoted
                                 // in place, and nothing is written back by name
-                                // (ADR-19693 D1, stage 4).
-                                items.push(cell);
+                                // (ADR-19693 D1, stage 4). Of a variable that a
+                                // closure binds it is the container bound now.
+                                items.push(Self::bound_container(cell));
                             } else {
                                 // A scalar source (`incr($a, $b)`) or an indexed
                                 // element passed by reference (`incr(@a[0])`).
@@ -3732,11 +3733,35 @@ impl Interpreter {
                     // type-object selector (for example `my \\type = Person`
                     // passed through JSON::Unmarshal's `$obj is raw`). Nor
                     // through a read-only topic.
+                    // An argument that arrives as a container says itself
+                    // whether it is read-only: the mark under its name can be
+                    // that of a calling routine's variable (#25620).
+                    let arg_is_writable_cell = matches!(
+                        args[positional_idx].unwrap_varref().view(),
+                        ValueView::ContainerRef(cell) if !cell.is_readonly()
+                    );
+                    // A native variable has no Scalar: a raw parameter binds
+                    // the value it holds (#25797).
+                    let arg_is_native_variable = is_raw
+                        && arg_source_name
+                            .as_deref()
+                            .is_some_and(|name| !name.starts_with(['@', '%', '&']))
+                        && !matches!(
+                            indexed_varref_from_value(&args[positional_idx]),
+                            Some((_, _, Some(_)))
+                        )
+                        && args[positional_idx]
+                            .unwrap_varref()
+                            .deref_container()
+                            .is_scalar_leaf()
+                        && self.native_source_type(args, Some(positional_idx)).is_some();
                     let raw_readonly_source = is_raw
-                        && (arg_is_readonly_topic
-                            || arg_source_name
-                                .as_deref()
-                                .is_some_and(|name| self.name_is_readonly_binding(name)));
+                        && (arg_is_native_variable
+                            || arg_is_readonly_topic
+                            || !arg_is_writable_cell
+                                && arg_source_name
+                                    .as_deref()
+                                    .is_some_and(|name| self.name_is_readonly_binding(name)));
                     // A coercion-typed `is rw` / `is raw` parameter whose
                     // variable argument the coercion converts (`Int() $b is rw`
                     // given a Str variable) binds the coerced value, immutable,
@@ -4133,6 +4158,9 @@ impl Interpreter {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     }
                     let mut raw_arg = args[positional_idx].clone();
+                    if arg_is_native_variable {
+                        raw_arg = raw_arg.unwrap_varref().deref_container();
+                    }
                     // An element container that came with a slip whose other
                     // items an `is rw` parameter takes (`f(|@a)`): a parameter
                     // that binds values gets the value (#23190).

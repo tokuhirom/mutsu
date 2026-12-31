@@ -494,6 +494,10 @@ impl Interpreter {
             }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
+        if !has_override && self.core_moment_pair(&left, &right) {
+            self.stack.push(crate::builtins::arith_add(left, right)?);
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<+>", &l, &r)? {
                 return Ok(result);
@@ -658,6 +662,10 @@ impl Interpreter {
             }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
+        if !has_override && self.core_moment_pair(&left, &right) {
+            self.stack.push(crate::builtins::arith_sub(left, right));
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<->", &l, &r)? {
                 return Ok(result);
@@ -931,12 +939,9 @@ impl Interpreter {
             self.stack.push(crate::builtins::arith_negate(zero)?);
             return Ok(());
         }
+        self.refuse_prefix_outside_any("prefix:<->", &val)?;
         if let ValueView::Package(name) = val.view() {
-            let n = name.resolve();
-            if self.is_outside_any(&val) {
-                return Err(routine_no_match("prefix:<->", &[val]));
-            }
-            let cn = n;
+            let cn = name.resolve();
             if let Some(err) =
                 crate::vm::vm_type_object_concreteness::io_path_numeric_concreteness_error(&cn)
             {

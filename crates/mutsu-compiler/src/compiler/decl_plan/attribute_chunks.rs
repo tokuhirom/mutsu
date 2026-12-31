@@ -53,10 +53,12 @@ impl Compiler {
             unreachable!("compile_attr_decl_chunks called on a non-HasDecl statement");
         };
         AttrDeclChunks {
-            is_default: is_default.as_ref().map(|e| self.compile_decl_trait_arg(e)),
+            is_default: is_default
+                .as_ref()
+                .map(|e| self.compile_decl_trait_arg(&Self::positional_arm(e))),
             default: default.as_ref().map(|expr| {
                 let method = returning_default(expr);
-                let expr = method.as_ref().unwrap_or(expr);
+                let expr = &*Self::positional_arm(method.as_ref().unwrap_or(expr));
                 let mut arg = if *is_built == Some(crate::ast::BuiltTrait::Bind) {
                     self.compile_bound_attribute_default(expr)
                 } else {

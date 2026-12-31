@@ -39,30 +39,19 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("sink", Handler::Narrow(sink)),
 ];
 
-/// Asking a `Failure` for its truth handles it (Rakudo's `Failure.Bool` sets
-/// `handled`), so it no longer throws when it is sunk or destroyed.
-// Cost: O(1).
-fn handle_failure(target: &Value) {
-    if let ValueView::Instance { class_name, .. } = target.view()
-        && crate::value::failure_class::is_failure_class(class_name)
-    {
-        target.mark_failure_handled();
-    }
-}
-
 /// `Mu.so`: the receiver's truth, by the one truthiness rule
 /// (`Value::truthy`). A user `Bool` override is called before the native
 /// dispatch reaches the table.
 // Cost: O(1).
 pub(crate) fn so(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    handle_failure(target);
+    target.handle_if_failure();
     Ok(Value::truth(target.truthy()))
 }
 
 /// `Mu.not`: the negation of [`so`].
 // Cost: O(1).
 pub(crate) fn not(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    handle_failure(target);
+    target.handle_if_failure();
     Ok(Value::truth(!target.truthy()))
 }
 
@@ -145,8 +134,7 @@ pub(in crate::builtins::method_table) fn is_lazy(
             )))
         }
         ValueView::LazyList(list) => {
-            let is_gather = list.env.get("__mutsu_lazylist_from_gather").is_some();
-            if is_gather && crate::value::lazylist_is_consumed(&list) {
+            if list.iterator_is_taken() {
                 return Some(Err(crate::value::seq_consumed_error()));
             }
             Some(Ok(Value::truth(list.is_lazy_now())))

@@ -272,6 +272,14 @@ impl Compiler {
                     self.compile_expr_do_stmt(&answering);
                     return;
                 }
+                if !*is_statement_modifier
+                    && !self.rw_tail_branch
+                    && let Some(given) = super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
+                {
+                    self.with_element_tag_pending = false;
+                    self.compile_expr_do_stmt(&given);
+                    return;
+                }
                 let topic = Self::topic_variable(topic);
                 // The value form of `with %h<a> { ... }`: the condition tagged
                 // the element the topic writes back to.
@@ -288,9 +296,7 @@ impl Compiler {
                     .unwrap_or(topic);
                 let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
                 let topic = Self::with_temp_topic(topic, pointy_rw);
-                let element_ref_topic = pointy_rw && self.is_element_loop_source(topic);
                 let element_source = match topic {
-                    _ if element_ref_topic => None,
                     Expr::Index {
                         target,
                         index,
@@ -304,6 +310,13 @@ impl Compiler {
                         .map(|c| (c, index, *is_positional)),
                     _ => None,
                 };
+                // An element of anything but a variable (`@!l[0]`, `$o.l[0]`,
+                // `f()[0]`, `@a[0][1]`) is reached through its own container.
+                let element_ref_topic = self.is_element_loop_source(topic)
+                    && (pointy_rw
+                        || (element_source.is_none() || topic_container::is_nested_element(topic))
+                            && !topic_container::attribute_topic_unobservable(body));
+                let element_source = element_source.filter(|_| !element_ref_topic);
                 let has_element_source = element_source.is_some();
                 let mut tagged_source = false;
                 let mut choice_topic = false;
@@ -336,7 +349,19 @@ impl Compiler {
                     self.compile_block_topic(topic);
                 } else {
                     self.compile_expr(topic);
-                    if let Some(source_name) = topic.container_var_key() {
+                    if matches!(topic, Expr::MethodCall { args, .. }
+                        if args.is_empty() || Self::is_accessor_shaped_arg(topic))
+                    {
+                        // An `is rw` accessor answers the attribute's
+                        // container, as for the statement `given`.
+                        self.mark_trailing_method_call_as_accessor_ref();
+                    }
+                    if let Some(source_name) = topic
+                        .container_var_key()
+                        .or_else(|| self.sigilless_local_container_name(topic))
+                        // `do given my $x = 5 { $_++ }`: the variable declared.
+                        .or_else(|| topic_container::declared_scalar(topic).cloned())
+                    {
                         tagged_source = self.tag_topic_source(&source_name, body, pointy_rw);
                     }
                 }
@@ -382,8 +407,10 @@ impl Compiler {
                 } else {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
+                let takes_succeed = Self::takes_succeed_calls(body);
                 let inline_given = topic_slot.is_some()
-                    && !Self::branch_declares_block_local(body)
+                    && !takes_succeed
+                    && !self.branch_takes_names_back(body)
                     && !Self::has_let_deep(body)
                     && !Self::has_catch_or_control(body)
                     && !Self::given_body_needs_phaser_scope(body);
@@ -409,6 +436,8 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
+                let outer_when = self.enter_barrier_block(body);
+                let succeed_taker = self.emit_succeed_taker(body);
                 let is_statement_modifier = *is_statement_modifier;
                 // The `given` op itself is where a clause of the body ends.
                 self.with_value_let_frame(body, |c| {
@@ -421,6 +450,8 @@ impl Compiler {
                         c.compile_block_inline(body)
                     }
                 });
+                self.close_succeed_taker(succeed_taker);
+                self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
@@ -584,6 +615,26 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 self.compile_expr(&Expr::CodeVar(name[1..].to_string()));
             }
+            // `(constant $q = 5)`: the declaration, and then the constant. It
+            // gets a slot of its own, which hides an enclosing `$q` (#25706).
+            Stmt::VarDecl {
+                name,
+                constant: Some(_),
+                anonymous: false,
+                marks,
+                ..
+            } if marks.term == crate::ast::var_marks::TermMark::No
+                && !name.starts_with('&')
+                && !name.contains("__ANON")
+                && !self.promoted_expr_decl_names.contains(name) =>
+            {
+                self.compile_stmt(stmt);
+                self.compile_expr(&match name.strip_prefix(['@', '%']) {
+                    Some(bare) if name.starts_with('@') => Expr::ArrayVar(bare.to_string()),
+                    Some(bare) => Expr::HashVar(bare.to_string()),
+                    None => Expr::Var(name.clone()),
+                });
+            }
             Stmt::VarDecl {
                 name,
                 expr,
@@ -724,7 +775,10 @@ impl Compiler {
                     // itemized like a plain `my $x = EXPR` — see the
                     // `is_constant_decl` comment above.
                     self.keep_my_and_our_slots_apart(name, false);
-                    Some(self.declare_marked_local(name, marks))
+                    Some(match *is_state {
+                        true => self.declare_state_local(name, marks),
+                        false => self.declare_marked_local(name, marks),
+                    })
                 } else {
                     None
                 };
@@ -748,6 +802,11 @@ impl Compiler {
                         bind_declaration: false,
                         shadows_by_name: false,
                     });
+                    // As the statement form says: this slot has no constraint,
+                    // whatever an enclosing variable of the name has.
+                    if type_constraint.is_none() && !name.starts_with(['@', '%']) {
+                        self.note_untyped_local_declaration(name);
+                    }
                 }
                 // The pre-created default container makes the store see the
                 // default, so an explicit `Any` element stays `Any` while a
@@ -1733,9 +1792,14 @@ impl Compiler {
             // `(while COND -> $x { ... })`: the lowering declares the parameter
             // around the loop. A written list has a `SetLine` in between.
             Stmt::Block(inner)
-                if matches!(inner.as_slice(), [Stmt::VarDecl { .. }, Stmt::While { .. }]) =>
+                if let [
+                    decls @ ..,
+                    run @ (Stmt::While { .. } | Stmt::Loop { repeat: true, .. }),
+                ] = inner.as_slice()
+                    && !decls.is_empty()
+                    && decls.iter().all(|decl| matches!(decl, Stmt::VarDecl { .. })) =>
             {
-                self.compile_do_pointy_while_expr(&inner[0], &inner[1]);
+                self.compile_do_pointy_while_expr(decls, run);
             }
             Stmt::Block(inner) => {
                 // Not a `let`/`temp` save frame, measured against Rakudo. The
@@ -1833,6 +1897,19 @@ impl Compiler {
             // compile it inline rather than scope-isolated. Otherwise the targets
             // are confined to the synthetic block and read as undeclared in the
             // `if`/`while` body.
+            // As the first `BindGroup` arm: a name that hides an outer one gets
+            // its slot in the enclosing scope.
+            Stmt::DestructureGroup(inner)
+                if let Some((value, decls)) = inner.split_last()
+                    && decls.iter().any(|decl| {
+                        matches!(decl, Stmt::VarDecl { name, .. } if self.shadows_outer_local(name))
+                    }) =>
+            {
+                for decl in decls {
+                    self.compile_stmt(decl);
+                }
+                self.compile_tail_stmt_value(value);
+            }
             Stmt::DestructureGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }
@@ -1853,12 +1930,21 @@ impl Compiler {
                 // `(my $x = $_ for LIST)`: the declaration is the enclosing
                 // scope's, the value is the loop's
                 // (`ast::modifier_decl_hoist::around_loop`).
-                if let [
-                    declaration @ Stmt::VarDecl { .. },
-                    run @ (Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }),
-                ] = inner.as_slice()
+                // So with what the condition of a loop declares
+                // (`ast::loop_cond_decl`).
+                if let [declarations @ .., run] = inner.as_slice()
+                    && !declarations.is_empty()
+                    && declarations
+                        .iter()
+                        .all(|decl| matches!(decl, Stmt::VarDecl { .. }))
+                    && (matches!(
+                        run,
+                        Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }
+                    ) || matches!(stmt, Stmt::LoopCondDeclGroup(_)))
                 {
-                    self.compile_stmt(declaration);
+                    for declaration in declarations {
+                        self.compile_stmt(declaration);
+                    }
                     self.compile_expr_do_stmt(run);
                     return;
                 }
@@ -2030,6 +2116,14 @@ impl Compiler {
     }
 
     fn compile_expr_call_on_inner(&mut self, target: &Expr, args: &[Expr], by_name: bool) {
+        // `&In::f(1)` for an `In` of the class body around is `In::f(1)`.
+        if let Expr::CodeVar(name) = target
+            && let Some(member) =
+                self.class_body_symbol(name, super::class_body_types::Written::Code)
+        {
+            self.compile_expr_call_inner(&Symbol::intern(&member), args, false);
+            return;
+        }
         let own = match target {
             Expr::CodeVar(name) => self.my_code_var(name),
             _ => None,

@@ -57,6 +57,9 @@ impl Interpreter {
             decl_file,
         );
         let ok = self.check_attribute_where_constraint_in_scope(pred, value);
+        if matches!(ok, Ok(true)) {
+            self.note_clause_accepted(super::ctor_checks::clause_address(pred), value);
+        }
         self.pop_routine();
         self.types.pop_method_class();
         self.set_current_package_sym(saved_package_sym);
@@ -231,6 +234,8 @@ impl Interpreter {
                     && crate::runtime::types::is_failure_value(value)
                 {
                     // A conversion that answered a Failure stored it.
+                } else if self.clause_accepted(self.subset_clause(&constraint), storage_key, value) {
+                    // The store of the value checked it.
                 } else if !self.declared_type_accepts(
                     // The declaration stored a lexical type under its
                     // registered name: a plain one is the outermost type.
@@ -247,6 +252,8 @@ impl Interpreter {
                     let reported =
                         self.attribute_reported_constraint(class_name, attr_name, &constraint);
                     return Err(self.refused_attribute_value(class_name, attr, &reported, value));
+                } else {
+                    self.claim_last_check(self.subset_clause(&constraint), storage_key);
                 }
             }
             let Some(pred) = where_constraint else {
@@ -264,6 +271,9 @@ impl Interpreter {
             // fine with no value given (JSON::Marshal's type-constraint tests).
             // A typed attribute's synthesized default is that type object too.
             if matches!(value.view(), ValueView::Package(_)) {
+                continue;
+            }
+            if self.clause_accepted(super::ctor_checks::clause_address(pred), storage_key, value) {
                 continue;
             }
             let scope = self.module.attribute_decl_scope(attr, class_name);
@@ -293,6 +303,7 @@ impl Interpreter {
                 // anonymous `where` refinement as the expected type.
                 return Err(self.refused_attribute_value(class_name, attr, "<anon>", value));
             }
+            self.claim_last_check(super::ctor_checks::clause_address(pred), storage_key);
         }
         Ok(())
     }

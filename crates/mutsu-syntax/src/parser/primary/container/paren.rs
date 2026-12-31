@@ -425,8 +425,12 @@ fn paren_sections_tail(
         // The single-item spelling is handled before the loop; this is the
         // multi-item one, which used to die with "',' or ';' in parenthesized
         // list".
+        // An item without a comma (`(0; $_ for 1..3)`) is no list.
         if !items.is_empty()
-            && let Some(result) = try_inline_modifier(input, || finalize_paren_list(items.clone()))
+            && let Some(result) = try_inline_modifier(input, || match items.as_slice() {
+                [item] => item.clone(),
+                _ => finalize_paren_list(items.clone()),
+            })
         {
             let (rest, modified) = result?;
             return after_modified_statement(rest, sections, modified, saw_semicolon);

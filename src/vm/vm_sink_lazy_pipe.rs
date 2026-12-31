@@ -55,6 +55,7 @@ impl Interpreter {
             // A loop op's resume state is waiting for its own op.
             Some(_) => return Ok(false),
         }
+        let _producing = list.claim_producer().map_err(RuntimeError::new)?;
         loop {
             let pipe_done = |list: &LazyList| {
                 list.lazy_pipe

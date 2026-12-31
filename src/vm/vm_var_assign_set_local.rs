@@ -909,6 +909,10 @@ impl Interpreter {
         if self.exec_set_local_bind_decl_var_fast(code, idx) {
             return Ok(());
         }
+        // And `my @b := @a` (see `vm_bind_decl_aggregate_lane`).
+        if self.exec_set_local_bind_decl_aggregate_fast(code, idx) {
+            return Ok(());
+        }
         // And `my $x := @a[EXPR]` whose subscript ran on its own ops (see
         // `exec_set_local_bind_decl_elem_fast`).
         if self.exec_set_local_bind_decl_elem_fast(code, idx) {
@@ -1038,6 +1042,12 @@ impl Interpreter {
                 (sym, self.lexicals.readonly_kind_sym(sym))
             });
         let r = self.exec_set_local_op_inner(code, idx);
+        if r.is_ok()
+            && rebound_mark.is_some()
+            && let Some(&sym) = code.locals_sym.get(idx as usize)
+        {
+            crate::runtime::note_rebound_scalar(sym);
+        }
         if r.is_err() {
             if let Some(left) = left_cell {
                 self.return_to_bound_attr_cell(idx as usize, left);
@@ -1230,6 +1240,11 @@ impl Interpreter {
         bind_source_slot: Option<u32>,
         source: &str,
     ) -> Option<String> {
+        // The type of a term is checked when it is bound; its container has
+        // the type of the variable it belongs to.
+        if source.starts_with('\\') {
+            return None;
+        }
         match crate::vm::vm_local_cell_adoption::bind_source_local_slot(
             code,
             bind_source_slot,
@@ -1237,6 +1252,18 @@ impl Interpreter {
         ) {
             Some(slot) => self.held_slot_scalar_type(code, slot, source),
             None => self.var_type_constraint(source),
+        }
+    }
+
+    /// The by-name mirror of a `:=` to slot `idx`. The variable of a block that
+    /// hides one of an enclosing routine is bound for itself: its name reaches
+    /// the outer variable's cell where the running sub captured that one.
+    // Cost: as `set_env_with_main_alias`.
+    fn mirror_bound_slot(&mut self, code: &CompiledCode, idx: usize, name: &str, value: Value) {
+        if code.binds_slot_in_routine(idx) {
+            self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), value);
+        } else {
+            self.set_env_with_main_alias(name, value);
         }
     }
 
@@ -1321,7 +1348,7 @@ impl Interpreter {
             bind_source = None;
         }
         // `my $x := $_` in a `.map` block binds the element's container.
-        if marks.bind()
+        if (marks.bind() || marks.scalar_bind())
             && bind_source.as_deref() == Some("_")
             && let Some(cell) = self.capture_topic_element(code, &raw_popped)
         {
@@ -1345,6 +1372,11 @@ impl Interpreter {
                 None
             };
         let is_constant = marks.constant();
+        if is_constant {
+            // An enclosing variable of the name is another one, whose cell the
+            // stores of the constant must not go through (#25706).
+            self.drop_outlived_env_cell(code, idx);
+        }
         let has_explicit_initializer = marks.explicit_initializer();
         let is_vardecl = marks.vardecl();
         // The declaration's `TypeCheck` already matched this value.
@@ -1382,6 +1414,10 @@ impl Interpreter {
         if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind && !sigilless {
             // `my $v = $q.VAR` keeps the Proxy object as a value (#15893).
             raw_popped = self.fetch_proxy_for_scalar_store(raw_popped)?;
+            // Other threads may restructure the source (ADR-0068).
+            if local_name.starts_with('@') && !is_constant {
+                raw_popped = crate::value::container_read::assigned_list(raw_popped);
+            }
         }
         // A `Seq.new($iterator)` stores its iterator deferred (empty backing vec).
         // Assigning it to an `@`/`%` container reifies the Seq (raku list
@@ -1435,6 +1471,7 @@ impl Interpreter {
         // `.cache`'s `with_cached_no_sink`.
         if !is_bind
             && !is_rebind
+            && !scalar_bind
             && let ValueView::LazyList(list) = raw_popped.view()
             && !list.is_itemized()
         {
@@ -1478,7 +1515,11 @@ impl Interpreter {
                         && let Some(sym) = code.locals_sym.get(idx).copied()
                         && matches!(
                             self.env().get_sym(sym).map(Value::view),
-                            Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+                            Some(
+                                ValueView::ContainerRef(_)
+                                    | ValueView::Proxy { .. }
+                                    | ValueView::HashEntryRef { .. }
+                            )
                         )
                     {
                         if self
@@ -1497,7 +1538,10 @@ impl Interpreter {
                         .any(|&(source, _)| source == idx);
                     if !self_captured_decl
                         && !bound_by_sibling_lexical
-                        && matches!(self.locals[idx].view(), ValueView::ContainerRef(_))
+                        && matches!(
+                            self.locals[idx].view(),
+                            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+                        )
                     {
                         self.locals[idx] = Value::NIL;
                     }
@@ -1677,6 +1721,7 @@ impl Interpreter {
                 && let Some(sym) = code.readonly_sym(idx)
                 && self.env().contains_key_sym(sym)
             {
+                self.note_shadowed_term_mark(code, sym, idx as u32);
                 self.env_mut().remove_sym(sym);
             }
             // A fresh `my $x = ...` (or `my $x := ...`) declaration drops the
@@ -1850,6 +1895,13 @@ impl Interpreter {
             // A readonly Scalar holds the itemized aggregate: the name owns a
             // container (so `.VAR` is `Scalar`), but cannot be assigned through.
             Some(crate::ast::ReadonlyKind::Alias)
+        } else if (is_vardecl || is_rebind)
+            && scalar_bind
+            && let ValueView::ContainerRef(cell) = raw_popped.view()
+        {
+            // `my $q := f($r)` for a `sub f($x) { $x }`: the read-only container
+            // of the parameter, which no element store fills either.
+            cell.readonly_kind()
         } else {
             None
         };
@@ -2407,7 +2459,7 @@ impl Interpreter {
                         // instead of copying it element by element. A source
                         // another holder still has (`my @b = @a`) is copied
                         // there as before. Its Nil-ness was read above.
-                        let other = self.resolve_bound_array_elements(std::mem::replace(
+                        let other = self.resolve_assigned_elements(std::mem::replace(
                             &mut raw_popped,
                             Value::NIL,
                         ));
@@ -2652,6 +2704,16 @@ impl Interpreter {
             val = default;
         } else if !is_bind
             && !is_rebind
+            && !scalar_bind
+            && name_is_attr_twigil(name)
+            && let Some(reset) = {
+                let name = name.clone();
+                self.self_attr_container_reset(&name)
+            }
+        {
+            val = reset;
+        } else if !is_bind
+            && !is_rebind
             && !is_vardecl
             && !cell_answers_nil_reset(&self.locals[idx])
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
@@ -2677,11 +2739,9 @@ impl Interpreter {
             && !is_rebind
             && !is_vardecl
             && !name.starts_with(['@', '%', '&'])
-            && let Some(cell) = match self.locals[idx].view() {
-                ValueView::ContainerRef(cell) => Some(cell.clone()),
-                _ => None,
-            }
-            && crate::value::lookup_container_constraint(&cell).is_some()
+            && let Some(cell) = held_value_cell(&self.locals[idx])
+            && (cell.default_value().is_some()
+                || crate::value::lookup_container_constraint(&cell).is_some())
         {
             // Without an `is default`, the aliased container's `of` type
             // object is what the `Nil` resets to: `my $r := $obj.typed-attr;
@@ -2763,25 +2823,30 @@ impl Interpreter {
         // and one free on every typed store (`my int $i = nqp::add_i($i, 1)`
         // paid both per iteration). The attribute fallback still owns its
         // string — it is built, not stored.
-        let declared = self.slot_type_constraint_value(code, idx, name, name_sym);
+        let mut declared = self.slot_type_constraint_value(code, idx, name, name_sym);
+        if declared.is_none()
+            && (is_bind || is_rebind || scalar_bind)
+            && !is_vardecl
+            && code.declared_constraint(idx) != crate::binding_desc::DeclaredConstraint::Untyped
+        {
+            declared = self.rebound_declared_type(name).map(Value::str);
+        }
         let declared_view = declared.as_ref().map(Value::view);
         let attr_constraint = match declared_view {
             Some(_) => None,
-            None => self
-                .scalar_attr_type_constraint_sym(
-                    name,
-                    name_sym.unwrap_or_else(|| crate::symbol::Symbol::intern(name)),
-                )
-                .or_else(|| {
-                    // The container a bound attribute holds is the store's
-                    // target; a rebind replaces it and is not checked.
-                    (!is_bind && !is_rebind && !scalar_bind)
-                        .then(|| self.self_attr_bound_cell_constraint(name))
-                        .flatten()
-                })
-                .filter(|tc| {
-                    is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
-                }),
+            None => (if is_bind || is_rebind || scalar_bind {
+                self.scalar_attr_type_constraint(name)
+            } else {
+                self.scalar_attr_store_constraint(name, name_sym)
+            })
+            .or_else(|| {
+                // The container a bound attribute holds is the store's
+                // target; a rebind replaces it and is not checked.
+                (!is_bind && !is_rebind && !scalar_bind)
+                    .then(|| self.self_attr_bound_cell_constraint(name))
+                    .flatten()
+            })
+            .filter(|tc| is_bind || scalar_bind || !val.is_nil() || self.constraint_checks_nil(tc)),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),
@@ -2956,7 +3021,11 @@ impl Interpreter {
                     || val.is_nil()
                     || binding && val.is_proxy_value())
                 {
-                    val = loan_env!(self, try_coerce_value_for_constraint(constraint, val))?;
+                    val = if binding || name.starts_with(['@', '%']) {
+                        loan_env!(self, try_coerce_value_for_constraint(constraint, val))?
+                    } else {
+                        self.coerced_item(constraint, val)?
+                    };
                 }
                 // Wrap native integer values on assignment (overflow wrapping).
                 // A vouched-for declaration is never native: `TypeCheck`'s
@@ -3080,12 +3149,14 @@ impl Interpreter {
             let alias_key = runtime::sigilless_alias_key(name);
             let mut resolved_source = self.resolve_sigilless_alias_source_name(&source_name);
             if resolved_source != source_name
-                && self.alias_outlives_its_source(
-                    code,
-                    bind_source_slot,
-                    &source_name,
-                    &resolved_source,
-                )
+                && (bind_source_slot
+                    .is_some_and(|slot| self.bound_name_is_another_slot(code, slot))
+                    || self.alias_outlives_its_source(
+                        code,
+                        bind_source_slot,
+                        &source_name,
+                        &resolved_source,
+                    ))
             {
                 resolved_source.clone_from(&source_name);
             }
@@ -3105,6 +3176,7 @@ impl Interpreter {
             } else {
                 resolved_source.clone()
             };
+            self.note_alias_record_write(Symbol::intern(name), alias_key);
             self.env_mut()
                 .insert_sym_noting(alias_key, Value::str(alias_target));
             // Binding aliases the source, so the target inherits its readonly-ness:
@@ -3114,7 +3186,11 @@ impl Interpreter {
             // (The SetGlobal bind path already propagates this.)
             let source_kind = self.source_readonly_kind(&resolved_source);
             let readonly_key = runtime::sigilless_readonly_key(name);
-            if source_kind.is_some() {
+            // The marker is for a sigilless term only: a callee's assignment to
+            // a variable of its own that has this one's name would find it
+            // through the env (#25620). `$x` has its mark in the registry,
+            // which tells the variables apart.
+            if source_kind.is_some() && name.starts_with(crate::term_names::TERM_PREFIX) {
                 self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
             } else if crate::env::sigilless_readonly_keys_possible()
                 && self.env().contains_key_sym(readonly_key)
@@ -3179,7 +3255,12 @@ impl Interpreter {
             // chain env at all could hit it, which is why the same routine
             // behaved correctly with a signature of plain scalars (those take
             // the slot-only light call path).
-            let source_in_same_scope = code.locals.iter().any(|n| n == &resolved_source);
+            let source_in_same_scope = crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                code,
+                bind_source_slot,
+                &resolved_source,
+            )
+            .is_some();
             // A class/role body statement runs as its own chunk through
             // `run_nested`, which starts with an empty `call_frames`: the
             // enclosing scope's `my $z` is then visible only through `env`, so
@@ -3377,18 +3458,22 @@ impl Interpreter {
                     self.locals[source_idx] = source_container.clone();
                     self.flush_local_to_env(code, source_idx);
                 }
-                self.set_env_with_main_alias(&effective_source, source_container.clone());
-                // Propagate the shared cell into saved call frames so the
-                // binding survives method returns (env restore) without
-                // reverting to a stale value (same as the scalar path below).
-                // See `propagate_bind_to_ancestor_frames`'s doc comment for
-                // what actually carries the binding across the call chain.
-                self.propagate_bind_to_ancestor_frames(
-                    &effective_source,
-                    effective_source_is_own_lexical,
-                    &source_container,
-                );
-                self.set_env_with_main_alias(name, container.clone());
+                // A closure's captured variable holds the container already, and
+                // the names below are the caller's (#25620).
+                if !self.captures_container(code, &effective_source, &container) {
+                    self.set_env_with_main_alias(&effective_source, source_container.clone());
+                    // Propagate the shared cell into saved call frames so the
+                    // binding survives method returns (env restore) without
+                    // reverting to a stale value (same as the scalar path below).
+                    // See `propagate_bind_to_ancestor_frames`'s doc comment for
+                    // what actually carries the binding across the call chain.
+                    self.propagate_bind_to_ancestor_frames(
+                        &effective_source,
+                        effective_source_is_own_lexical,
+                        &source_container,
+                    );
+                }
+                self.mirror_bound_slot(code, idx, name, container.clone());
                 self.flush_local_to_env(code, idx);
                 return Ok(());
             }
@@ -3396,6 +3481,7 @@ impl Interpreter {
             // Only record if the source is also a local in the same code unit,
             // so cross-scope name collisions do not cause spurious propagation.
             if is_vardecl
+                && source_in_same_scope
                 && let Some(source_idx) = code.locals.iter().position(|n| n == &resolved_source)
                 && source_idx != idx
                 && !self.local_bind_pairs.contains(&(source_idx, idx))
@@ -3457,11 +3543,16 @@ impl Interpreter {
             // cell keeps `$w`, `$z` and the methods that capture `$w` on one
             // container (#10682, #11087); the by-name alias fallback only
             // forwarded writes and left reads stale.
+            //
+            // So does a later bind (`my $w; $w := $z`) of a variable that a
+            // closure captured from a routine that has returned (#25641).
             let env_source_cell = !source_in_same_scope
                 && val_is_simple_scalar
                 && !is_percall_pseudo_var
                 && !synthetic_index_source
-                && (is_vardecl || crate::qualified::is_qualified(Symbol::intern(&resolved_source)))
+                && (is_vardecl
+                    || is_rebind
+                    || crate::qualified::is_qualified(Symbol::intern(&resolved_source)))
                 && self
                     .env()
                     .get(&resolved_source)
@@ -3733,9 +3824,13 @@ impl Interpreter {
                 //   guard writes to say "this is a FRESH binding, do not
                 //   inherit the outer cell". That marker means the opposite of
                 //   what the splice reads it as.
+                // * a closure's captured variable: its cell is the container
+                //   already, and the names below are the caller's (#25620).
                 if !source_keeps_binding_cell
                     && !source_is_attr_home
                     && !hides_outer
+                    && !(source_local.is_none()
+                        && self.captures_container(code, &resolved_source, &container))
                     && !self.unit_scope_lexical_bind(&resolved_source, &container)
                 {
                     // Update source in env
@@ -3776,7 +3871,7 @@ impl Interpreter {
                     self.locals[alias_idx] = container.clone();
                     self.flush_local_to_env(code, alias_idx);
                 }
-                self.set_env_with_main_alias(name, container.clone());
+                self.mirror_bound_slot(code, idx, name, container.clone());
                 // For `our` variables, persist ContainerRef in our_vars so that
                 // subsequent method calls (e.g., get_x) see the binding.
                 for (slot, qualified_name) in &code.our_locals {
@@ -3961,8 +4056,11 @@ impl Interpreter {
         // First write through a missing-key `:=` bind: materialize the path into
         // a shared `ContainerRef` cell (phantom-entry; see
         // `materialize_bound_slot_to_cell`).
+        // A declaration is a variable of its own: its slot was seeded with the
+        // binding of a same-named parameter it shadows.
         if !is_bind
             && !is_rebind
+            && !is_vardecl
             && matches!(self.locals[idx].view(), ValueView::HashEntryRef { .. })
         {
             self.materialize_bound_slot_to_cell(code, idx, val)?;
@@ -4191,7 +4289,9 @@ impl Interpreter {
             let cell =
                 crate::gc::Gc::new(crate::value::ContainerCell::new(self.locals[idx].clone()));
             crate::value::register_container_constraint(&cell, &constraint);
-            self.locals[idx] = Value::container_ref(cell);
+            let cell = Value::container_ref(cell);
+            crate::value::name_container_cell(&cell, name);
+            self.locals[idx] = cell;
         }
         // A `$` variable bound straight to a value has no container, and its
         // readonly kind is a fact about this binding. Seat the value in a
@@ -4312,11 +4412,14 @@ impl Interpreter {
             // as a plain scalar (ADR-0039 §4.2's third bullet): its readers
             // reach it by slot or upvalue, so the env mirror is skipped.
         } else if !is_bind
-            && (code.is_routine || code.declared_in_routine)
+            && (code.is_routine
+                || code.declared_in_routine
+                || code.hiding_block_slots.contains(&(idx as u32)))
             && (is_vardecl || code.declares_slot(idx))
         {
             // A variable the running routine declares itself is its own
-            // binding: never the compunit's same-named variable (#19887).
+            // binding: never the compunit's same-named variable (#19887). Nor
+            // is one that hides it (`where { do { my @e = 3 }; ... }`).
             self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), val.clone());
         } else {
             self.set_env_with_main_alias_sym(name, code.locals_sym.get(idx).copied(), val.clone());
@@ -4491,23 +4594,35 @@ impl Interpreter {
     /// the bit answers without the chain walk.
     // Cost: O(1); O(d) for a name that was an env key, d = the chain's depth.
     pub(super) fn drop_outlived_env_cell(&mut self, code: &CompiledCode, slot: usize) {
-        if let Some(sym) = code.locals_sym.get(slot).copied()
-            && crate::symbol::maybe_env_key(sym)
-            && matches!(
-                self.env().get_sym(sym).map(Value::view),
-                Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
-            )
-        {
-            if self
-                .lexicals
-                .our_scalar_cell_names
-                .contains(&code.locals[slot])
-            {
+        if let Some(sym) = code.locals_sym.get(slot).copied() {
+            self.drop_env_cell_of(sym, &code.locals[slot]);
+        }
+    }
+
+    /// [`Self::drop_outlived_env_cell`] of the variable `name`.
+    // Cost: as `drop_outlived_env_cell`.
+    fn drop_env_cell_of(&mut self, sym: Symbol, name: &str) {
+        if self.env_holds_container(sym) {
+            if self.lexicals.our_scalar_cell_names.contains(name) {
                 self.env_mut().remove_sym(sym);
             } else {
                 self.env_mut().insert_sym(sym, Value::NIL);
             }
         }
+    }
+
+    /// Whether the env entry of `sym` is a container.
+    // Cost: as `drop_outlived_env_cell`.
+    fn env_holds_container(&self, sym: Symbol) -> bool {
+        crate::symbol::maybe_env_key(sym)
+            && matches!(
+                self.env().get_sym(sym).map(Value::view),
+                Some(
+                    ValueView::ContainerRef(_)
+                        | ValueView::Proxy { .. }
+                        | ValueView::HashEntryRef { .. }
+                )
+            )
     }
 
     // Cost: O(1) amortized: the slot lookups and the `state`-name test are hash probes
@@ -4591,9 +4706,15 @@ impl Interpreter {
         // A scalar declaration whose slot is its variable's only home keeps
         // nothing in env and no per-scope bookkeeping: see
         // `env_free_decl_slot`.
-        if let Some(slot) =
-            self.env_free_decl_slot(code, name, dynamic, bind_declaration, local_slot)
-        {
+        // One that hides a variable whose cell the env holds goes the long way,
+        // which notes the cell for the scope to put back.
+        let env_free_slot =
+            self.env_free_decl_slot(code, name, dynamic, bind_declaration, local_slot);
+        // So does one whose hidden variable a `:=` left there under the name.
+        let hides_cell = env_free_slot
+            .is_some_and(|slot| shadows_by_name || code.shadowed_slot(slot as u32).is_some())
+            && self.env_holds_container(name_sym);
+        if !hides_cell && let Some(slot) = env_free_slot {
             self.drop_outlived_env_cell(code, slot);
             // An untyped declaration still drops a stale same-named constraint.
             if !type_follows {
@@ -4635,6 +4756,9 @@ impl Interpreter {
                 let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym);
                 (key, self.env().get_sym(key).cloned())
             });
+        if reset != crate::opcode::DeclReset::Keep && !code.is_state_name(name) {
+            self.forget_alias_record_at_declaration(name_sym);
+        }
         if !type_follows {
             self.vm_set_var_type_constraint_for(name, Some(name_sym), None);
         }
@@ -4651,9 +4775,10 @@ impl Interpreter {
         }
         // Before this loop-body-local declaration overwrites the env entry for
         // `name`, record the outer value it shadows so the enclosing same-named
-        // binding can be restored when the loop exits. Conditions are excluded
-        // (`loop_cond_active`): a `my` in a `while`/`until`/`loop` condition is
-        // enclosing-scoped and often read after the loop. Only record names that
+        // binding can be restored when the loop exits. A `my` in a
+        // `while`/`until`/`loop` condition (`loop_cond_active`) is
+        // enclosing-scoped and often read after the loop: the scope around the
+        // loop records it, if there is one. Only record names that
         // already had a binding (a genuine shadow — there is nothing to clobber
         // otherwise), and only the first time in this loop scope so the saved
         // value is the pre-loop one. See Interpreter::loop_local_saved_env.
@@ -4671,12 +4796,14 @@ impl Interpreter {
         // second iteration on it is true for every body-local `my`, which makes
         // `has_coherent_slot` false regardless — so the env read and the O(locals)
         // coherence scan below are pure waste on all but the first iteration.
-        let already_loop_local = self
-            .topic_state
-            .loop_local_vars
-            .last()
-            .is_some_and(|s| s.contains(&name_sym));
-        let prev_env_value = if self.topic_state.loop_cond_active || already_loop_local {
+        let in_condition = self.topic_state.loop_cond_active;
+        let declared = &self.topic_state.loop_local_vars;
+        let already_loop_local = declared.last().is_some_and(|s| s.contains(&name_sym))
+            || in_condition
+                && declared
+                    .declaring(true)
+                    .is_some_and(|s| s.contains(&name_sym));
+        let prev_env_value = if already_loop_local {
             None
         } else {
             // A hoisted sub of this scope may have put this variable's own
@@ -4687,7 +4814,7 @@ impl Interpreter {
                 None => current.cloned(),
             }
         };
-        if !self.topic_state.loop_cond_active && !already_loop_local && prev_env_value.is_none() {
+        if !already_loop_local && prev_env_value.is_none() {
             // The name did not exist before this body-local declaration, so there
             // is nothing to *restore* — but the entry this `my` is about to create
             // must not outlive the block either. Record a removal marker.
@@ -4707,16 +4834,16 @@ impl Interpreter {
             let is_body_local =
                 !code.local_slots_of(name_sym).is_empty() && !code.is_state_name(name);
             if is_body_local
-                && let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
+                && let Some(saved) = self
+                    .topic_state
+                    .loop_local_saved_env
+                    .declaring_mut(in_condition)
                 && !saved.contains_key(&name_sym)
             {
                 saved.insert(name_sym, None);
             }
         }
-        if !self.topic_state.loop_cond_active
-            && !already_loop_local
-            && let Some(prev) = prev_env_value
-        {
+        if !already_loop_local && let Some(prev) = prev_env_value {
             // Only record a *genuine, live* enclosing binding for restoration.
             // The restore writes back both env and the local slot, so the value
             // being shadowed must be a real outer binding that is backed by a
@@ -4746,17 +4873,49 @@ impl Interpreter {
                     crate::vm::vm_method_dispatch::cheaply_unchanged(slot, &prev)
                 })
             });
-            if has_coherent_slot || shadows_by_name {
+            // A closure keeps an array in the cell of its slot, which env need
+            // not have. A declaration that stores by name (a constant) takes
+            // that cell back at its scope's end, not env's copy (#25706).
+            let hidden_cell =
+                if local_slot.is_none() && name.starts_with(['@', '%']) && !prev.is_container_ref()
+                {
+                    let slots = code.local_slots_of(name_sym).iter().rev();
+                    slots
+                        .filter_map(|&slot| Some((slot, self.locals.get(slot as usize)?)))
+                        .find(|(_, held)| held.is_container_ref())
+                        .map(|(slot, held)| (slot, held.clone()))
+                } else {
+                    None
+                };
+            // A variable that a `:=` rebinds puts its container in env under its
+            // name. In a closure the entry there may be of a variable of the
+            // enclosing routine, which has no slot in this chunk.
+            let hides_outer_routines = local_slot.is_some_and(|slot| {
+                code.shadowed_slot(slot).is_none() && code.rebound_slots.contains(&slot)
+            });
+            if has_coherent_slot || shadows_by_name || hidden_cell.is_some() || hides_outer_routines
+            {
                 // The shadowed variable's type record goes back with it: this
                 // declaration rewrites (`my Int $x`) or removes (an untyped
                 // `my $x`) `__mutsu_type::x` for the body only (#21717).
                 let record = shadowed_record;
-                if let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
+                if let Some(saved) = self
+                    .topic_state
+                    .loop_local_saved_env
+                    .declaring_mut(in_condition)
                     && !saved.contains_key(&name_sym)
                 {
+                    let (hidden_slot, prev) = match hidden_cell {
+                        Some((slot, cell)) => (Some(slot), cell),
+                        None if hides_outer_routines => {
+                            (Some(crate::runtime::topic_state::LoopLocals::NO_SLOT), prev)
+                        }
+                        None => (local_slot.and_then(|slot| code.shadowed_slot(slot)), prev),
+                    };
                     saved.insert(name_sym, Some(prev));
-                    if let Some(shadowed) = local_slot.and_then(|slot| code.shadowed_slot(slot))
-                        && let Some(declared) = self.topic_state.loop_local_vars.last_mut()
+                    if let Some(shadowed) = hidden_slot
+                        && let Some(declared) =
+                            self.topic_state.loop_local_vars.declaring_mut(in_condition)
                     {
                         declared.shadowed_slots.push((name_sym, shadowed));
                     }
@@ -4765,6 +4924,15 @@ impl Interpreter {
                     }
                 }
             }
+        }
+        // The declaration's own store must not reach the hidden variable.
+        if let Some(slot) = env_free_slot.or(local_slot.map(|slot| slot as usize))
+            && (hides_cell || shadows_by_name && !already_loop_local)
+        {
+            self.drop_outlived_env_cell(code, slot);
+        } else if local_slot.is_none() && shadows_by_name && !already_loop_local {
+            // A `constant` stores by name.
+            self.drop_env_cell_of(name_sym, name);
         }
         // Pre-initialize the variable in the env with a default value so that
         // closures created during the RHS expression can capture it.
@@ -4854,6 +5022,9 @@ impl Interpreter {
             set.insert(name_sym);
             // A trait of the declaration may still mark the name.
             set.note_prior_mark(name_sym, None);
+        }
+        if in_condition && let Some(set) = self.topic_state.loop_local_vars.declaring_mut(true) {
+            set.insert(name_sym);
         }
     }
 
@@ -5056,7 +5227,19 @@ fn sigilless_or_code_sym(sym: Symbol) -> Symbol {
 /// may mean something else in the frame the alias is written from.
 // Cost: O(1).
 fn cell_answers_nil_reset(slot: &Value) -> bool {
-    matches!(slot.view(), ValueView::ContainerRef(cell)
-        if cell.default_value().is_some()
-            || crate::value::lookup_container_constraint(&cell).is_some())
+    held_value_cell(slot).is_some_and(|cell| {
+        cell.default_value().is_some() || crate::value::lookup_container_constraint(&cell).is_some()
+    })
+}
+
+/// The container in `slot`, behind the binding cell a closure shares, if any.
+// Cost: O(c), c = binding cells chained in front of it.
+pub(super) fn held_value_cell(slot: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    match slot.view() {
+        ValueView::ContainerRef(cell) if Interpreter::binding_cell_of(slot).is_some() => {
+            Some(Interpreter::value_cell_of(&cell))
+        }
+        ValueView::ContainerRef(cell) => Some(cell.clone()),
+        _ => None,
+    }
 }

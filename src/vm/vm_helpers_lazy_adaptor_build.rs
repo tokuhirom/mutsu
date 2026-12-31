@@ -156,7 +156,7 @@ impl Interpreter {
         if is_real_array {
             Value::lazy_tailed_array(list)
         } else {
-            list
+            Self::lazy_list_context(list)
         }
     }
 
@@ -392,7 +392,9 @@ impl Interpreter {
         );
         // Not lazy, even over a list that is.
         stage.unmark_lazy();
-        Some(Value::lazy_list(crate::gc::Gc::new(stage)))
+        Some(Value::seq_deferred(crate::value::SeqSource::Gather(
+            Value::lazy_list(crate::gc::Gc::new(stage)),
+        )))
     }
 
     /// `.flatmap(&mapper)` streamed: Rakudo's own `.map(&mapper).flat`.

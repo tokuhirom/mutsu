@@ -439,6 +439,12 @@ pub(crate) struct LexicalState {
     /// closures that call routines their parent already declared.
     pub(crate) frame_lexical_routines:
         Arc<rustc_hash::FxHashMap<crate::opcode::FrameLexicalRef, crate::vm::FrameLexicalTarget>>,
+    /// The `my multi` families among them, derived whole
+    /// (`vm/vm_lexical_multi.rs`). Shared the same way.
+    pub(crate) lexical_families: Arc<crate::vm::LexicalFamilies>,
+    /// The family whose next call goes by name: its candidates are in the
+    /// registry for that call. Taken by the call it is set for.
+    pub(crate) lexical_family_by_name: Option<crate::opcode::FrameLexicalRef>,
     /// Closure bodies whose compiled chunk calls a frame-lexical routine
     /// (ADR-0113), keyed by the address of the body's shared statement
     /// buffer. A carrier path that compiles such a body again from its AST
@@ -537,12 +543,33 @@ impl LexicalState {
             pending_nested_state_scope: None,
             amp_param_shadowed_names: Default::default(),
             frame_lexical_routines: Default::default(),
+            lexical_families: Default::default(),
+            lexical_family_by_name: None,
             frame_lexical_closure_bodies: Default::default(),
             block_declared_vars: crate::runtime::ScopeStack::new(),
             constant_var_names_seen: rustc_hash::FxHashSet::default(),
             hoisted_unreached_decls: rustc_hash::FxHashMap::default(),
             unit_trait_handlers: false,
             eval_unit_holders: Vec::new(),
+        }
+    }
+
+    /// The body of `package` that declared `name` is left: its `our` subs mean
+    /// that variable. They were registered ahead of the declaration, when the
+    /// name showed `outer`, the variable of the code around the body.
+    // Cost: O(r), r = the recorded `our` subs.
+    pub(crate) fn drop_captures_of_outer_name(
+        &mut self,
+        package: &str,
+        name: &str,
+        outer: &Value,
+    ) {
+        for ((owner, _), cells) in &mut self.escaped_our_lexical_cells {
+            if owner.as_str() == package
+                && cells.get(name).is_some_and(|cell| cell.same_binding(outer))
+            {
+                cells.remove(name);
+            }
         }
     }
 
@@ -623,6 +650,8 @@ impl LexicalState {
             pending_nested_state_scope: None,
             amp_param_shadowed_names: Default::default(),
             frame_lexical_routines: Arc::clone(&self.frame_lexical_routines),
+            lexical_families: Arc::clone(&self.lexical_families),
+            lexical_family_by_name: None,
             frame_lexical_closure_bodies: Arc::clone(&self.frame_lexical_closure_bodies),
             block_declared_vars: crate::runtime::ScopeStack::new(),
             constant_var_names_seen: rustc_hash::FxHashSet::default(),

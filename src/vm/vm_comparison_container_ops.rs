@@ -117,6 +117,7 @@ impl Interpreter {
             }
             .filter(|v| matches!(v.view(), ValueView::ContainerRef(_)))
             .cloned()
+            .or_else(|| self.self_attr_cell_value(name))
         };
         let is_package = left_package.is_some() || right_package.is_some();
         // A scalar slot bound to the package's variable holds its cell, so a
@@ -128,6 +129,7 @@ impl Interpreter {
                     .locals
                     .get(slot as usize)
                     .is_some_and(|v| !v.is_container_ref())
+                && self.self_attr_cell_value(name).is_none()
         };
         if (left_package.is_some() && plain_slot(right_name, right_slot))
             || (right_package.is_some() && plain_slot(left_name, left_slot))

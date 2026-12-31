@@ -48,13 +48,41 @@ impl Interpreter {
                 !candidates.is_empty()
                     && candidates.iter().all(|candidate| {
                         candidate.type_param_defs.iter().any(|param| {
-                            !param.named
+                            (!param.named || param.required)
                                 && !param.is_variadic()
                                 && !param.optional_marker
                                 && param.default.is_none()
                         })
                     })
             })
+    }
+
+    /// The error of mixing the bare role `base` into `target` when every
+    /// candidate of the role needs an argument (`5 but R`).
+    // Cost: O(1) for a plain role; else O(c * p), c = candidates, p = their
+    // parameters.
+    pub(crate) fn check_role_mixed_in_bare(
+        &mut self,
+        target: &Value,
+        base: &str,
+    ) -> Result<(), RuntimeError> {
+        if !self.role_needs_arguments(base) {
+            return Ok(());
+        }
+        let mixed = format!(
+            "{}+{{{}}}",
+            crate::value::types::what_type_name(target),
+            crate::value::user_facing_type_name(base)
+        );
+        let error = self.no_role_candidate(base, &[]);
+        // As in `X::Multi::NoMatch`, a candidate with a `where` lists the
+        // values, and a type object among them is in parentheses.
+        let mixed = if error.message.contains(" where { ... }") {
+            format!("({mixed})")
+        } else {
+            format!("{mixed}:U")
+        };
+        Err(composed_into(error, &mixed))
     }
 
     /// The error of applying the role `base` to `args`, which no candidate

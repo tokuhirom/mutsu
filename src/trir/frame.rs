@@ -325,7 +325,13 @@ impl TrStacks {
             .rev()
             .find(|s| s.base as usize <= abs)
             .and_then(|s| s.bindings.get(abs - s.base as usize))
-            .map(super::entry::deref_cell);
+            .map(|binding| {
+                let mut v = super::entry::deref_cell(binding);
+                // A variable bound to an element that is not there reads as
+                // the default of its container.
+                v.read_missing_element();
+                v
+            });
         debug_assert!(v.is_some(), "an empty TRIR free-variable slot has a source");
         self.outers[abs] = Some(v.unwrap_or(Value::NIL));
     }
@@ -371,6 +377,7 @@ pub(crate) fn refresh_outer_slots(outers: &mut [Option<Value>], base: usize, bin
             Some(cell) => {
                 if !cell.holds_binding(slot) {
                     *slot = cell.load();
+                    slot.read_missing_element();
                 }
             }
             None => {

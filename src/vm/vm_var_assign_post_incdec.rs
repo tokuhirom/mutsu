@@ -1,5 +1,6 @@
 use super::*;
 use crate::opcode::compound_store_sites::CompoundStore;
+use crate::runtime::builtins_atomic::finish_update;
 use crate::value::ValueMap;
 use crate::vm::vm_arith_ops::seed_meta_assign_identity;
 
@@ -165,10 +166,6 @@ impl Interpreter {
                     kind, &held,
                 ));
             }
-            // Hold the cell lock across the whole read-modify-write so concurrent
-            // threads can't interleave and lose updates. `rhs` was already popped
-            // (a concrete value), and the base op operates only on `old`/`rhs`, so
-            // it never re-enters this cell — no deadlock.
             let mut guard = arc.lock().unwrap();
             // `$captured ~= "str"`: append in place. Cloning the old value out
             // of the cell (below) leaves the string held twice, so the
@@ -193,15 +190,29 @@ impl Interpreter {
                 self.stack.push(new_val);
                 return Ok(());
             }
-            let old = seed_meta_assign_identity(guard.clone(), identity)?;
-            let new_val = self.apply_compound_base_op(op, old, rhs)?;
-            // The compound result is still a write through the declared
-            // variable's cell.  User infix dispatch can take this fused path
-            // instead of the ordinary typed assignment path, so enforce the
-            // cell-carried constraint before publishing the new value.
-            let new_val = self.coerce_container_cell_store(&arc, new_val)?;
-            *guard = new_val.clone();
+            let mut current = guard.clone();
             drop(guard);
+            // The operator and the `where` of the declared type can be the
+            // program's own and read this variable, so both run outside the
+            // cell's lock. The store starts over when another thread changed
+            // the value in between, so that no update is lost.
+            let mut attempt = 0;
+            let new_val = loop {
+                let old = seed_meta_assign_identity(current.clone(), identity)?;
+                let new_val = self.apply_compound_base_op(op, old, rhs.clone())?;
+                // The compound result is still a write through the declared
+                // variable's cell.  User infix dispatch can take this fused path
+                // instead of the ordinary typed assignment path, so enforce the
+                // cell-carried constraint before publishing the new value.
+                let new_val = self.coerce_container_cell_store(&arc, new_val)?;
+                match finish_update(&self.threads, &arc, (&current, &new_val), attempt) {
+                    Ok(()) => break new_val,
+                    Err(seen) => {
+                        current = seen;
+                        attempt += 1;
+                    }
+                }
+            };
             if name == "_" {
                 self.note_rw_map_topic(&new_val);
                 self.write_topic_to_source_var(code, &new_val);
@@ -216,8 +227,15 @@ impl Interpreter {
         {
             let old = seed_meta_assign_identity(raw_val.hash_entry_read(), identity)?;
             let new_val = self.apply_compound_base_op(op, old, rhs)?;
-            let cell = self.materialize_entry_cell(&terminal, new_val.clone())?;
-            self.set_env_with_main_alias_sym(name, Some(name_sym), Value::container_ref(cell));
+            if !self.materialize_entry_in_captured_cell(
+                name,
+                name_sym,
+                &terminal,
+                new_val.clone(),
+            )? {
+                let cell = self.materialize_entry_cell(&terminal, new_val.clone())?;
+                self.set_env_with_main_alias_sym(name, Some(name_sym), Value::container_ref(cell));
+            }
             self.stack.push(new_val);
             return Ok(());
         }
@@ -268,7 +286,7 @@ impl Interpreter {
             } else {
                 self.decrement_value_smart(&val)?
             };
-            let new_val = self.wrap_native_int_arithmetic_result(name, new_val);
+            let mut new_val = self.wrap_native_int_arithmetic_result(name, new_val);
             self.check_incdec_type_constraint(name, &new_val)?;
             // `$.x++` is a read-modify-write through the PUBLIC accessor, and
             // `$.` is `self.x` itemized: for a non-`rw` scalar accessor the
@@ -278,6 +296,7 @@ impl Interpreter {
             // against raku v2026.07 (`$.x++; $.x++` leaves a `has $.x = 5` at 5).
             // The private `$!x++` form never reaches this branch with a `.` name.
             if !self.check_dot_twigil_accessor_writable(name, true, None)? {
+                new_val = self.checked_attr_step(name, None, new_val)?;
                 self.write_self_attr_cell(name, new_val.clone());
                 // Keep env coherent for a later same-frame read of the accessor name.
                 self.set_env_with_main_alias(name, new_val.clone());
@@ -514,7 +533,7 @@ impl Interpreter {
             if vivifies {
                 let held = base.clone().itemize_for_element_store();
                 self.set_env_with_main_alias(&name, held.clone());
-                self.update_local_if_exists(code, &name, &held);
+                self.update_resolved_local(code, slot, &name, &held);
             }
             let old = match base.view() {
                 ValueView::Hash(map) => map.get(&idx_val.to_string_value()).cloned(),
@@ -570,7 +589,7 @@ impl Interpreter {
             {
                 let fresh = Self::fresh_autoviv_container(is_positional);
                 self.set_env_with_main_alias(&name, fresh.clone());
-                self.update_local_if_exists(code, &name, &fresh);
+                self.update_resolved_local(code, slot, &name, &fresh);
                 Some(fresh)
             }
             other => other,
@@ -1630,7 +1649,7 @@ impl Interpreter {
             if gate_slot.is_none()
                 && let Some(val) = self.env().get_sym(name_sym).cloned()
             {
-                self.update_local_if_exists(code, &name, &val);
+                self.update_resolved_local(code, slot, &name, &val);
             }
             // Inside a critical section, propagate the whole mutated aggregate to
             // the shared store: the COW element write above landed only in this
@@ -1703,7 +1722,7 @@ impl Interpreter {
                 } else {
                     self.env_mut().insert(name.clone(), new_container);
                     if let Some(val) = self.env().get(&name).cloned() {
-                        self.update_local_if_exists(code, &name, &val);
+                        self.update_resolved_local(code, slot, &name, &val);
                     }
                 }
             }

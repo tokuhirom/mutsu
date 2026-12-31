@@ -335,9 +335,19 @@ pub(super) static ROWS: &[MethodRow] = &[
     twin!(
         "fmt",
         TWIN_DECLARED.or(RowFlags::MRO_EARLY),
-        |interp, target, args| interp
-            .dispatch_fmt_with_format(&target, &args)
-            .or_else(|| interp.dispatch_fmt_with_user_coercion(&target, &args))
+        |interp, target, args| {
+            // A list, a hash or a pair formats what it holds, whatever `Str` a
+            // role or a string mixed into it brings.
+            if let ValueView::Mixin(inner, _) = target.view()
+                && crate::builtins::formats_elements(inner)
+            {
+                let held = inner.as_ref().clone();
+                return Some(interp.call_method_with_values(held, "fmt", args.to_vec()));
+            }
+            interp
+                .dispatch_fmt_with_format(&target, &args)
+                .or_else(|| interp.dispatch_fmt_with_user_coercion(&target, &args))
+        }
     ),
     // `Mu.Capture` of a receiver whose pure answer is wrong: a user object (its
     // public attributes read through their accessor methods), a `Channel` or
@@ -455,7 +465,11 @@ fn preempt_flat(
             _,
             crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
         )
-    ) && Interpreter::flat_may_hold_iterable_instance(target);
+    ) && {
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+        Interpreter::flat_may_hold_iterable_instance(target)
+    };
     // A `Seq` just scanned goes to the flattener itself: the `flat` row would
     // scan it again.
     if holds_instance || matches!(target.view(), ValueView::Seq(_)) {
@@ -467,7 +481,8 @@ fn preempt_flat(
         if !holds_instance {
             return super::list_transform::flat_plain(target, &[]);
         }
-        return match interp.expand_iterable_instances(target) {
+        let read = crate::value::container_read::read_operand(target.clone());
+        return match interp.expand_iterable_instances(&read) {
             Ok(Some(expanded)) => super::list_transform::flat_plain(&expanded, &[]),
             Ok(None) => super::list_transform::flat_plain(target, &[]),
             Err(err) => Some(Err(err)),

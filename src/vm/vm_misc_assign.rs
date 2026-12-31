@@ -49,6 +49,24 @@ impl Interpreter {
         self.keep_attr_container_default(name, val, is_bind)
     }
 
+    /// The element type of the container the undeclared-type attribute `name`
+    /// of `self` was bound to (`@!l := my Int @i`), spelled as a declaration
+    /// spells it: an assignment stores into that container, so its type holds.
+    // Cost: as `read_self_attr_cell`.
+    fn bound_attr_element_type(&self, name: &str) -> Option<String> {
+        let held = self.read_self_attr_cell(name)?;
+        let info = self.types.container_type_metadata(&held)?;
+        let of = match info.value_type.as_str() {
+            "" => "Any",
+            of => of,
+        };
+        match info.key_type.as_deref() {
+            Some(key) if name.starts_with('%') => Some(format!("{of}{{{key}}}")),
+            _ if of == "Any" => None,
+            _ => Some(of.to_string()),
+        }
+    }
+
     /// Carry an `@`/`%` attribute's declared `is default(...)` element default
     /// onto the container an assignment just stored in it: the incoming value
     /// is a fresh container without it, so `%!h = %x` would otherwise forget
@@ -103,6 +121,10 @@ impl Interpreter {
         is_bind: bool,
         tc: Option<String>,
     ) -> Result<Value, RuntimeError> {
+        let tc = match tc {
+            None if !is_bind => self.bound_attr_element_type(name),
+            tc => tc,
+        };
         let Some(tc) = tc else {
             return Ok(if is_bind {
                 val
@@ -474,6 +496,12 @@ impl Interpreter {
             ValueView::VarRef { name, value, .. } => (value.clone(), Some(name.resolve())),
             _ => (raw_val, None),
         };
+        // Other threads may restructure the source (ADR-0068).
+        let raw_val = if name.starts_with('@') && bind_source.is_none() {
+            crate::value::container_read::assigned_list(raw_val)
+        } else {
+            raw_val
+        };
         // Capture old hash Arc pointer for circular reference fixup, and the
         // backing `Gc` for the in-place whole-container reassignment below. A
         // celled `@`/`%` aggregate (a `state @foo` / captured boxed container)
@@ -722,6 +750,11 @@ impl Interpreter {
         };
         val = self.apply_attr_container_element_type(&name, val, false)?;
         if val.is_nil()
+            && bind_source.is_none()
+            && let Some(reset) = self.self_attr_container_reset(&name)
+        {
+            val = reset;
+        } else if val.is_nil()
             && let Some(def) = self.var_default(&name)
         {
             val = def.clone();
@@ -759,27 +792,27 @@ impl Interpreter {
         // registry, not in the name-keyed constraint lane (see
         // `scalar_attr_type_constraint`). Nil keeps the untyped path below,
         // which resets the attribute to its own type object.
-        let attr_constraint = self
-            .scalar_attr_type_constraint(&name)
-            .or_else(|| {
-                bind_source
-                    .is_none()
-                    .then(|| self.self_attr_bound_cell_constraint(&name))
-                    .flatten()
-            })
-            .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
+        let attr_constraint = if bind_source.is_none() {
+            self.scalar_attr_store_constraint(&name, None)
+        } else {
+            self.scalar_attr_type_constraint(&name)
+        }
+        .or_else(|| {
+            bind_source
+                .is_none()
+                .then(|| self.self_attr_bound_cell_constraint(&name))
+                .flatten()
+        })
+        .filter(|tc| !val.is_nil() || self.constraint_checks_nil(tc));
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();
-        // A routine's store to its package block's own `my` is checked against
-        // that variable's cell: `env` may hold the type of a caller's same-named
-        // parameter (#23543).
+        // A routine's store to a variable around it, or to its package block's
+        // own `my`, is checked against that variable's cell (#25795): `env` may
+        // hold the type of a caller's same-named parameter (#23543).
         let declared_constraint = if name.starts_with(['@', '%']) {
             None
-        } else if bind_source.is_none()
-            && !self.vardecl_context().get()
-            && self.package_scope_lexical_in(code, &name).is_some()
-        {
+        } else if bind_source.is_none() && !self.vardecl_context().get() {
             self.by_name_store_scalar_constraint(&name, code.const_sym(name_idx), true)
                 .0
         } else {
@@ -798,6 +831,12 @@ impl Interpreter {
                 .types
                 .native_value_in_object(&constraint, &val)
                 .unwrap_or(val);
+            // A native slot holds no type object to reset to.
+            if !self.vardecl_context().get()
+                && let Some(refused) = self.types.native_store_unbox_refusal(&constraint, &val)
+            {
+                return Err(refused);
+            }
             let checked = if val.is_nil() {
                 if constraint == "Mu" {
                     val
@@ -811,7 +850,7 @@ impl Interpreter {
             } else if !self.declared_type_accepts(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(&name, &constraint, &val));
             } else if !matches!(val.view(), ValueView::Package(_)) {
-                loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?
+                self.coerced_item(&constraint, val)?
             } else {
                 val
             };
@@ -855,6 +894,7 @@ impl Interpreter {
         {
             return Err(RuntimeError::assignment_ro(None));
         }
+        let binds = bind_source.is_some();
         if let Some(source_name) = bind_source {
             let mut resolved_source = source_name;
             let mut seen = std::collections::HashSet::new();
@@ -874,6 +914,18 @@ impl Interpreter {
             self.env_mut()
                 .insert_sym_noting(MetaNs::SigillessReadonly.key(name_sym), Value::FALSE);
             self.lexicals.mark_sigilless_alias_seen();
+        }
+        // A package block's own `my`, as `SetGlobal` stores it: the env may show
+        // a caller's variable of the name.
+        if !binds
+            && !self.vardecl_context().get()
+            && let Some(cell) = self.package_lexical_store_cell(code, code.const_sym(name_idx))
+            && !cell.load().is_proxy_value()
+        {
+            let val = self.coerce_container_cell_store(&cell, val)?;
+            Value::store_through_cell(&cell, &val);
+            self.stack.push(val);
+            return Ok(());
         }
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {
@@ -964,6 +1016,17 @@ impl Interpreter {
                 && let Some(token) = current.as_ref()
                 && let Some(terminal) = self.entry_terminal(token)?
             {
+                let captured = !code.locals.iter().any(|n| n == &name)
+                    && self.materialize_entry_in_captured_cell(
+                        &name,
+                        Symbol::intern(&name),
+                        &terminal,
+                        val.clone(),
+                    )?;
+                if captured {
+                    self.stack.push(val);
+                    return Ok(());
+                }
                 let cell = self.materialize_entry_cell(&terminal, val.clone())?;
                 let cell_val = Value::container_ref(cell);
                 if let Some(idx) = code.locals.iter().position(|n| n == &name)
@@ -1219,6 +1282,25 @@ impl Interpreter {
         self.stack.push(held);
     }
 
+    /// The container of the file's or package's own scalar `sym`, which the
+    /// running code closes over, when the read-only mark the registry holds
+    /// under that name is that of a calling routine's variable.
+    // Cost: as `readonly_mark_is_a_callers`, plus `own_unit_variable`.
+    #[cold]
+    fn own_cell_under_callers_mark(&mut self, code: &CompiledCode, sym: Symbol) -> Option<Value> {
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\', '!', '.', '*', '?']) || name == "_" {
+            return None;
+        }
+        if !self.readonly_mark_is_a_callers(name, sym) {
+            return None;
+        }
+        self.outer_store_lexical_cell(code, sym)
+            .or_else(|| self.own_unit_variable(name, sym))
+            .filter(|bound| bound.is_container_ref())
+            .map(Self::bound_container)
+    }
+
     /// For `my $t := a` of a sigilless name `a` that stands for an Array or a
     /// Hash, or for a Scalar that holds one: leave on the stack what the name
     /// is bound to, and answer `true`. The bind would find the variable by
@@ -1302,7 +1384,7 @@ impl Interpreter {
                 .env()
                 .get_sym(sym)
                 .is_some_and(|named| named.same_binding(&bound));
-            if bound.is_container_ref() && !named_here {
+            if bound.is_container_ref() && (!named_here || scalar_bind_source) {
                 self.stack.pop();
                 let argument = if super::vm_check_read_only_binding::boxes_bare_object(&bound) {
                     bound.deref_container()
@@ -1346,6 +1428,16 @@ impl Interpreter {
         }
         // Nor has a `$` variable bound to a value or a readonly alias (#19694).
         if self.hand_on_readonly_binding_value(code, sym, slot) {
+            return;
+        }
+        // A binder that looks the name up would take a caller's mark on its own
+        // variable of this name for this one's (#25620).
+        if slot == u32::MAX
+            && self.lexicals.is_readonly_sym(sym)
+            && let Some(cell) = self.own_cell_under_callers_mark(code, sym)
+        {
+            self.stack.pop();
+            self.stack.push(cell);
             return;
         }
         let mut value = self.stack.pop().unwrap_or(Value::NIL);
@@ -1419,6 +1511,20 @@ impl Interpreter {
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = Self::bound_container(cell);
+            // A `:=` finds its source by name, which can be that of a calling
+            // routine's variable (#25620).
+            let named_here = self.env().get_sym(sym).is_some_and(|named| {
+                named.is_container_ref()
+                    && Self::bound_container(named.clone()).same_binding(&value)
+            });
+            if scalar_bind_source && !named_here {
+                if matches!(value.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none())
+                {
+                    crate::value::name_container_cell(&value, sym.as_str());
+                }
+                self.stack.push(value);
+                return;
+            }
         } else if slot == u32::MAX
             && code.writable_free_scalars.contains(&sym)
             // The variable the running code closes over, not a parameter of
@@ -1472,6 +1578,17 @@ impl Interpreter {
             // variable that holds one (`my $t := @a[3]; my $u := $t`), and
             // so does an `is rw` parameter that takes the variable (#24468).
             value = token.clone();
+        } else if !scalar_bind_source
+            && !sym.as_str().starts_with(['@', '%'])
+            && let Some(bound) = self
+                .locals
+                .get(slot as usize)
+                .filter(|raw| Self::binding_cell_of(raw).is_some())
+        {
+            // A variable that a closure binds (`{ $q := $x }`): what takes it
+            // takes the container it is bound to now. A `:=` finds that itself,
+            // and leaves the variable the cell its closures share.
+            value = Self::bound_container(bound.clone());
         }
         // Propagate the compile-time slot resolution verbatim, INCLUDING the
         // `u32::MAX` "known not a local of this frame" sentinel: the cell

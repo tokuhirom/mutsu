@@ -560,6 +560,13 @@ impl Value {
             }
             return self.deitemize_element().listify_repeat_operand();
         }
+        if let ValueView::LazyList(list) = self.view()
+            && !list.in_list_context()
+            && list.keep_elements().is_ok()
+            && let Some(kept) = list.cache_lazy_view()
+        {
+            return kept;
+        }
         self.deitemize_element()
     }
 
@@ -960,11 +967,28 @@ impl Value {
         self.0.as_match_node().is_some()
     }
 
+    /// Whether this is a lazy `Match` whose attribute map nothing has built
+    /// yet.
+    // Cost: O(1).
+    pub fn is_unbuilt_match_value(&self) -> bool {
+        self.0
+            .as_match_node()
+            .is_some_and(|node| node.forced().is_none())
+    }
+
     /// Whether this is a `Pair` or `ValuePair`. A pure tag probe (see
     /// [`Self::is_junction_value`]).
     #[inline]
     pub fn is_any_pair_value(&self) -> bool {
         self.0.is_any_pair()
+    }
+
+    /// Whether this is an enum member. A pure tag probe (see
+    /// [`Self::is_junction_value`]).
+    // Cost: O(1).
+    #[inline]
+    pub fn is_enum_value(&self) -> bool {
+        self.0.is_enum()
     }
 
     /// Whether this is a `HashEntryRef`. A pure tag probe (see
@@ -1399,6 +1423,25 @@ impl Value {
             }
             _ => None,
         }
+    }
+
+    /// Read the elements still to come of a lazy `Array`, with no other thread
+    /// replacing them meanwhile. `None` for any other value and once the tail
+    /// is exhausted. `f` must be a leaf: no user code.
+    // Cost: O(1) plus `f`.
+    #[inline]
+    pub fn read_lazy_tail<R>(
+        &self,
+        f: impl FnOnce(&ArrayData, &crate::value::LazyTail) -> R,
+    ) -> Option<R> {
+        let ValueView::Array(data, _) = self.view() else {
+            return None;
+        };
+        data.lazy_tail.as_ref()?;
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, self);
+        let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
+        Some(f(&data, tail))
     }
 
     /// The object identity of a Pair / ValuePair, for the `.WHICH` of a Pair

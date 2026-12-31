@@ -8,6 +8,10 @@ pub fn auto_invoke_bareword_method_target(expr: Expr) -> Expr {
     let Expr::BareWord(name) = expr else {
         return expr;
     };
+    // `self` is a term of the grammar, whatever routine has the name.
+    if name == "self" {
+        return Expr::BareWord(name);
+    }
     // When a name is declared as a type (class/role/grammar/enum) in scope, a
     // bareword-dot like `foo.new` is a method call on the type object, NOT a
     // call to a same-named sub. The type shadows the sub for this syntax — e.g.
@@ -255,7 +259,9 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
         if r2.starts_with(';') {
             has_semicolons = true;
             // Finish current dimension
-            let dim_expr = subscript_dimension(std::mem::take(&mut current_dim), false);
+            let dim_expr =
+                subscript_dimension(std::mem::take(&mut current_dim), has_trailing_comma);
+            has_trailing_comma = false;
             dimensions.push(dim_expr);
             current_dim = Vec::new();
             let (r3, _) = parse_char(r2, ';')?;
@@ -287,7 +293,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
         }
         if has_semicolons {
             // Finish last dimension
-            let dim_expr = subscript_dimension(current_dim, false);
+            let dim_expr = subscript_dimension(current_dim, has_trailing_comma);
             dimensions.push(dim_expr);
             return Ok((r2, ParsedBracketIndex::MultiDim(dimensions)));
         }

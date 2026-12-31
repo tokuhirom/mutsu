@@ -9,8 +9,9 @@
 
 use super::Compiler;
 use crate::ast::{Expr, LitView, Stmt};
-use crate::ast_visit::{Visit, walk_expr};
+use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut};
 use crate::opcode::{ListAssignStep, OpCode};
+use crate::rakuast::compound::expansion::subscript_runs_no_code;
 use crate::token_kind::TokenKind;
 use crate::value::Value;
 
@@ -75,14 +76,54 @@ impl SizedTargets {
     }
 }
 
-/// Whether `target` is an array or a hash variable, read or declared there.
+/// The object of `target` when that is a call of `.list` or `.hash`, and
+/// whether a contextualizer (`@$r`, `%$r`) stands for the call.
+// Cost: O(1).
+fn list_or_hash_call(target: &Expr) -> Option<(&Expr, bool)> {
+    match target {
+        Expr::MethodCall {
+            target: object,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            sugar,
+        } if args.is_empty() && (*name == crate::sym!("list") || *name == crate::sym!("hash")) => {
+            // `.list` on the topic is written as sugar too, but is a call.
+            let topic = matches!(object.as_ref(), Expr::Var(name) if name == "_");
+            Some((object, *sugar && !topic))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `target` is the array or the hash that a scalar holds (`@$r`,
+/// `%$r`), which takes a list as an array or hash variable does.
+// Cost: O(1).
+fn is_held_aggregate(target: &Expr) -> bool {
+    matches!(list_or_hash_call(target), Some((_, true)))
+}
+
+/// The object of `$r.list` or `$r.hash`, an array or a hash if that is what
+/// `$r` holds, and else an accessor of that name. Only for an object that can
+/// be read a second time.
+// Cost: O(n), n = nodes of the target.
+fn maybe_held_aggregate(target: &Expr) -> Option<&Expr> {
+    match list_or_hash_call(target) {
+        Some((object, false)) if reads_again(object) => Some(object),
+        _ => None,
+    }
+}
+
+/// Whether `target` is an array or a hash: a variable, read or declared there,
+/// or what a scalar holds ([`is_held_aggregate`]).
 // Cost: O(n), n = length of a declared name.
-fn is_aggregate(target: &Expr) -> bool {
+pub(super) fn is_aggregate(target: &Expr) -> bool {
     let declared = declared_variable(target);
     matches!(
         declared.as_ref().unwrap_or(target),
         Expr::ArrayVar(_) | Expr::HashVar(_)
-    )
+    ) || is_held_aggregate(target)
 }
 
 /// Whether the source of a target without a run-time width says that it is a
@@ -281,17 +322,208 @@ pub(super) fn split_saves(targets: &[Expr]) -> Option<(Vec<Stmt>, Vec<Expr>)> {
     let mut saves = Vec::new();
     let targets = targets
         .iter()
-        .map(|target| match saved_target(target) {
-            Some(saved) => {
-                if let Expr::DoStmt(stmt) = target.peel_parens() {
-                    saves.push(stmt.as_ref().clone());
+        .map(|target| {
+            let Some(saved) = saved_target(target) else {
+                return target.clone();
+            };
+            // What the target computes is held, since it is named twice.
+            let target = target.peel_parens().clone();
+            match crate::rakuast::assign_target::temporized_lvalue(target) {
+                Ok((body, lvalue)) => {
+                    saves.extend(body);
+                    lvalue
                 }
-                saved
+                Err(Expr::DoStmt(stmt)) => {
+                    saves.push(*stmt);
+                    saved
+                }
+                Err(_) => saved,
             }
-            None => target.clone(),
         })
         .collect();
     (!saves.is_empty()).then_some((saves, targets))
+}
+
+/// The innermost container of the target `target` that an earlier target of the
+/// same list assignment writes: `$r` in `($r, $r[0]) = LIST`.
+// Cost: O(d * n), d = subscripts of `target`, n = `earlier`.
+fn holder_written_before<'e>(target: &'e mut Expr, earlier: &[FlatTarget]) -> Option<&'e mut Expr> {
+    if earlier.is_empty() {
+        return None;
+    }
+    let mut holder = target;
+    loop {
+        holder = match holder {
+            Expr::Index { target, .. }
+            | Expr::MultiDimIndex { target, .. }
+            | Expr::MethodCall { target, .. } => target.as_mut(),
+            Expr::Grouped(inner) | Expr::Contextualizer { inner, .. } => inner.as_mut(),
+            _ => return None,
+        };
+        if earlier
+            .iter()
+            .any(|(written, _)| same_item(written, holder))
+        {
+            return Some(holder);
+        }
+    }
+}
+
+/// The scalars of `written` that `target`'s subscripts read, renamed there to
+/// a temporary each: the name and that of its temporary. A subscript that runs
+/// code is left alone, since it is evaluated before the first assignment.
+// Cost: O(n * w), n = nodes of `target`, w = `written`.
+fn rename_written_subscripts(target: &mut Expr, written: &[&str]) -> Vec<(String, String)> {
+    struct Rename<'a> {
+        written: &'a [&'a str],
+        renamed: Vec<(String, String)>,
+    }
+    impl VisitMut for Rename<'_> {
+        fn visit_expr_mut(&mut self, expr: &mut Expr) {
+            if let Expr::Var(name) = expr {
+                if !self.written.contains(&name.as_str()) {
+                    return;
+                }
+                let known = self.renamed.iter().find(|(from, _)| from == name);
+                let temp = match known {
+                    Some((_, temp)) => temp.clone(),
+                    None => {
+                        let temp = crate::rakuast::compound::expansion::subscript_temp_name();
+                        self.renamed.push((name.clone(), temp.clone()));
+                        temp
+                    }
+                };
+                *name = temp;
+                return;
+            }
+            walk_expr_mut(self, expr);
+        }
+    }
+    let mut rename = Rename {
+        written,
+        renamed: Vec::new(),
+    };
+    if written.is_empty() {
+        return rename.renamed;
+    }
+    // The subscripts run from the innermost on: one that follows a subscript
+    // that runs code (`@a[$i++][$i]`) reads what the code left.
+    let mut before_code = None;
+    let mut level = &*target;
+    let mut depth = 0;
+    while let Some((holder, subscripts)) = subscript_level(level) {
+        if subscripts
+            .iter()
+            .any(|index| !subscript_runs_no_code(index))
+        {
+            before_code = Some(depth);
+        }
+        depth += 1;
+        level = holder;
+    }
+    let mut level = target;
+    let mut depth = 0;
+    loop {
+        let subscripts = match level {
+            Expr::Index { index, .. } => std::slice::from_mut(&mut **index),
+            Expr::MultiDimIndex { dimensions, .. } => &mut dimensions[..],
+            _ => &mut [],
+        };
+        if before_code.is_none_or(|code| depth >= code) {
+            for index in subscripts
+                .iter_mut()
+                .take_while(|index| subscript_runs_no_code(index))
+            {
+                rename.visit_expr_mut(index);
+            }
+        }
+        level = match level {
+            Expr::Index { target, .. }
+            | Expr::MultiDimIndex { target, .. }
+            | Expr::MethodCall { target, .. } => target,
+            Expr::Grouped(inner) => inner,
+            _ => return rename.renamed,
+        };
+        depth += 1;
+    }
+}
+
+/// What the outermost node of the target `expr` applies to, and the subscripts
+/// it applies.
+// Cost: O(1).
+fn subscript_level(expr: &Expr) -> Option<(&Expr, &[Expr])> {
+    match expr {
+        Expr::Index { target, index, .. } => Some((target, std::slice::from_ref(&**index))),
+        Expr::MultiDimIndex {
+            target, dimensions, ..
+        } => Some((target, dimensions)),
+        Expr::MethodCall { target, .. } => Some((target, &[])),
+        Expr::Grouped(inner) => Some((inner, &[])),
+        _ => None,
+    }
+}
+
+/// Whether both are the same scalar variable, the same attribute read through
+/// an accessor, or the same element by a literal or a scalar.
+// Cost: O(d), d = subscripts and accessors.
+fn same_item(mut a: &Expr, mut b: &Expr) -> bool {
+    if let (Some((a_object, a_name)), Some((b_object, b_name))) =
+        (accessor_read(a), accessor_read(b))
+    {
+        return a_name == b_name
+            && matches!((a_object, b_object), (Expr::Var(a), Expr::Var(b)) if a == b);
+    }
+    let mut subscripted = false;
+    while let (
+        Expr::Index {
+            target: a_holder,
+            index: a_index,
+            ..
+        },
+        Expr::Index {
+            target: b_holder,
+            index: b_index,
+            ..
+        },
+    ) = (a, b)
+    {
+        let same = match (a_index.as_ref(), b_index.as_ref()) {
+            (Expr::Literal(a), Expr::Literal(b)) => match (a.view(), b.view()) {
+                (LitView::Int(a), LitView::Int(b)) => a == b,
+                (LitView::Str(a), LitView::Str(b)) => a == b,
+                _ => false,
+            },
+            (Expr::Var(a), Expr::Var(b)) => a == b,
+            _ => false,
+        };
+        if !same {
+            return false;
+        }
+        subscripted = true;
+        (a, b) = (a_holder, b_holder);
+    }
+    match (a, b) {
+        (Expr::Var(a), Expr::Var(b)) => a == b,
+        (Expr::ArrayVar(a), Expr::ArrayVar(b)) | (Expr::HashVar(a), Expr::HashVar(b)) => {
+            subscripted && a == b
+        }
+        _ => false,
+    }
+}
+
+/// The object and the name of a method call without arguments.
+// Cost: O(1).
+fn accessor_read(expr: &Expr) -> Option<(&Expr, crate::symbol::Symbol)> {
+    match expr {
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            ..
+        } if args.is_empty() && !is_held_aggregate(expr) => Some((target.peel_parens(), *name)),
+        _ => None,
+    }
 }
 
 /// Whether `dimensions` hold a `*`, a list or a Range, which select several
@@ -331,6 +563,20 @@ impl Compiler {
         for (at, (target, one_value)) in targets.iter().enumerate() {
             // `@a[f][g]`: the inner subscripts run here as well, once.
             let mut target = target.clone();
+            // `($r, $r[0]) = LIST` writes an element of what `$r` holds now.
+            if let Some(holder) = holder_written_before(&mut target, &targets[..at]) {
+                self.compile_expr(holder);
+                let (_, held) = self.store_list_assign_temp("", "holder");
+                *holder = Expr::Var(held);
+            }
+            // `($i, @a[$i][$i]) = LIST` names the element by what `$i` holds now.
+            for (name, temp) in
+                rename_written_subscripts(&mut target, &written_scalars(&targets[..at]))
+            {
+                self.compile_expr(&Expr::Var(name));
+                let idx = self.code.add_constant(Value::str(temp));
+                self.emit_store_by_name(idx);
+            }
             if let Expr::Index {
                 target: container,
                 index,
@@ -341,6 +587,24 @@ impl Compiler {
                     crate::rakuast::compound::expansion::hoist_inner_subscripts(container, index)
                 {
                     self.compile_stmt(&declaration);
+                }
+            }
+            // `@a[$i++; $i]`: the dimensions run here too, in order.
+            if let Expr::MultiDimIndex {
+                target: container,
+                dimensions,
+                ..
+            } = &mut target
+                && reads_again(container)
+                && !selects_along_a_dimension(dimensions)
+                && !dimensions.iter().all(subscript_runs_no_code)
+            {
+                for dimension in dimensions.iter_mut().filter(|dimension| {
+                    !names_one_element(dimension, &[]) || matches!(dimension, Expr::Var(_))
+                }) {
+                    self.compile_expr(dimension);
+                    let (_, held) = self.store_list_assign_temp("", "dimension");
+                    *dimension = Expr::Var(held);
                 }
             }
             let (target, width) = match &target {
@@ -397,7 +661,11 @@ impl Compiler {
                     scalar = width.map_or(Takes::Values, Takes::ValueIfAny);
                 }
                 Takes::Values
-            } else if is_aggregate(&target) {
+            } else if is_aggregate(&target)
+                || at + 1 == targets.len()
+                    && scalar == Takes::Values
+                    && maybe_held_aggregate(&target).is_some()
+            {
                 scalar = Takes::Nothing;
                 if sized.takes.contains(&Takes::Rest) {
                     Takes::Nothing
@@ -451,6 +719,47 @@ impl Compiler {
     /// past its first `offset` values, or nothing.
     // Cost: O(1).
     pub(super) fn assign_list_rest(&mut self, target: &Expr, source: Option<(&str, usize)>) {
+        let skipped = |list: &str, offset: usize| Expr::MethodCall {
+            target: Box::new(Expr::Var(list.to_string())),
+            name: crate::symbol::Symbol::intern("skip"),
+            args: vec![Expr::Literal(crate::ast::Literal::int(offset as i64))],
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        };
+        if is_held_aggregate(target) {
+            let rest = match source {
+                None => Expr::ArrayLiteral(Vec::new()),
+                Some((list, offset)) => skipped(list, offset),
+            };
+            self.compile_expr(&crate::parser::assign_to_target_expr(target.clone(), rest));
+            self.code.emit(OpCode::Pop);
+            return;
+        }
+        if let (Some(object), Some((list, offset))) = (maybe_held_aggregate(target), source) {
+            // `($a, $r.list) = LIST`: only the run time knows whether that is
+            // the array in `$r` or an accessor, which takes one value.
+            let first = Expr::Index {
+                target: Box::new(Expr::Var(list.to_string())),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(offset as i64))),
+                is_positional: true,
+                spelling: Default::default(),
+            };
+            let assign =
+                |value| Box::new(crate::parser::assign_to_target_expr(target.clone(), value));
+            self.compile_expr(&Expr::Ternary {
+                cond: Box::new(Expr::Binary {
+                    left: Box::new(object.clone()),
+                    op: TokenKind::SmartMatch,
+                    right: Box::new(Expr::BareWord("Iterable".to_string())),
+                    form: Default::default(),
+                }),
+                then_expr: assign(skipped(list, offset)),
+                else_expr: assign(first),
+            });
+            self.code.emit(OpCode::Pop);
+            return;
+        }
         let (name, empty) = match target {
             Expr::HashVar(name) => (
                 format!("%{name}"),
@@ -462,14 +771,7 @@ impl Compiler {
         let rest = match source {
             None => empty,
             Some((list, 0)) => Expr::Var(list.to_string()),
-            Some((list, offset)) => Expr::MethodCall {
-                target: Box::new(Expr::Var(list.to_string())),
-                name: crate::symbol::Symbol::intern("skip"),
-                args: vec![Expr::Literal(crate::ast::Literal::int(offset as i64))],
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            },
+            Some((list, offset)) => skipped(list, offset),
         };
         self.compile_expr(&rest);
         self.emit_assign_local_or_name(&name);

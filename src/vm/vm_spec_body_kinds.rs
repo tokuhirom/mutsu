@@ -56,6 +56,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Divide(_)
         | SOp::Negate
         | SOp::NumCmp(_)
+        | SOp::Order(_)
         | SOp::StrCmp(_)
         | SOp::StrCmpRead { .. }
         | SOp::Not
@@ -64,6 +65,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Pop
         | SOp::Nip
         | SOp::ReplaceBelow(_)
+        | SOp::DecontBelow(_)
         | SOp::JumpIfFalse(_)
         | SOp::JumpIfTrue(_)
         | SOp::JumpIfDefined(_)
@@ -74,6 +76,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::RealArray(_)
         | SOp::CommaList(_)
         | SOp::VarCell { .. }
+        | SOp::AttrCell(_)
         | SOp::Ret
         | SOp::PosArg
         | SOp::Sink
@@ -195,6 +198,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Divide(_)
             | SOp::Negate
             | SOp::NumCmp(_)
+            | SOp::Order(_)
             | SOp::StrCmp(_)
             | SOp::StrCmpRead { .. }
             | SOp::Not
@@ -208,6 +212,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::RealArray(_)
             | SOp::CommaList(_)
             | SOp::VarCell { .. }
+            | SOp::AttrCell(_)
             | SOp::FreePush(_)
             | SOp::FreeHashStore(_)
             | SOp::Call { .. }

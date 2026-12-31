@@ -44,8 +44,10 @@ impl Interpreter {
             return self.try_native_method(target, method_sym, &bound);
         }
         // A role mixed into a number may declare the `Str` that its text
-        // methods read (#24805).
-        if target.is_mixin_value()
+        // methods read (#24805), and an `is Hash` object is read as the text of
+        // its elements.
+        if (target.is_mixin_value()
+            || crate::runtime::cool_type_object_gate::holds_elements(target))
             && let Some(answer) = self.cool_instance_text_via_str(target, method_sym.as_str(), args)
         {
             return Some(answer);
@@ -568,6 +570,15 @@ impl Interpreter {
         {
             return Some(self.builtin_map_coerce(args));
         }
+        // `flat` reads an array with an unread tail as the lazy list of its
+        // elements.
+        let listed;
+        let args = if name_sym == crate::sym!("flat") && args.iter().any(has_lazy_tail) {
+            listed = vm_array_lazy_tail::lazy_arrays_as_lists("flat", args.to_vec());
+            listed.as_slice()
+        } else {
+            args
+        };
         // For functions that need to iterate their arguments (e.g. flat),
         // force any LazyList arguments first so the pure builtin can process them.
         if args
@@ -669,15 +680,20 @@ impl Interpreter {
                     // (`flat [2,3,4], 10, 11 ... *`), so wrap it in a lazy
                     // flattening pipe that pulls source elements on demand and
                     // spills each through `flat_val` — flattened AND still lazy.
-                    if ll.is_genuinely_lazy() {
-                        return Some(Ok(Value::lazy_list(crate::gc::Gc::new(
-                            crate::value::LazyList::new_index_pipe(
-                                args[0].clone(),
-                                crate::value::IndexTransform::Flat,
-                            ),
-                        ))));
-                    }
-                    return Some(Ok(args[0].clone()));
+                    let genuinely_lazy = ll.is_genuinely_lazy();
+                    let owned = crate::value::lazy_iterator_use::own_lazy_seq(args[0].clone());
+                    return Some(owned.map(|owned| {
+                        if genuinely_lazy {
+                            Value::lazy_list(crate::gc::Gc::new(
+                                crate::value::LazyList::new_index_pipe(
+                                    owned,
+                                    crate::value::IndexTransform::Flat,
+                                ),
+                            ))
+                        } else {
+                            owned
+                        }
+                    }));
                 }
                 // `flat 1, [\*] @infinite`: a genuinely-lazy list among several
                 // arguments stays lazy. The plain arguments around it are flattened
@@ -690,6 +706,13 @@ impl Interpreter {
                             if ll.is_genuinely_lazy() && !is_finite_gather(a))
                     })
                 {
+                    let mut owned = args.to_vec();
+                    if let Err(error) =
+                        crate::value::lazy_iterator_use::own_lazy_operands(&mut owned)
+                    {
+                        return Some(Err(error));
+                    }
+                    let args = &owned[..];
                     let mut parts: Vec<Value> = Vec::new();
                     let mut plain: Vec<Value> = Vec::new();
                     let flush = |plain: &mut Vec<Value>, parts: &mut Vec<Value>| {

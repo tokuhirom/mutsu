@@ -231,6 +231,12 @@ impl Interpreter {
         // statement-form `SetLocal` reads it: the coercions below read stored
         // elements only, so `(@a = gather { take 1 })` stored nothing (#21365).
         let raw_val = self.reify_seq_for_aggregate_assign(name, raw_val)?;
+        // Other threads may restructure the source (ADR-0068).
+        let raw_val = if name.starts_with('@') {
+            crate::value::container_read::assigned_list(raw_val)
+        } else {
+            raw_val
+        };
         let mut val = if name.starts_with('%') {
             let decl = self.local_store_decl(code, idx);
             self.coerce_hash_var_value(decl, name, raw_val, None)?
@@ -334,6 +340,13 @@ impl Interpreter {
             Self::itemize_scalar_store(name, raw_val)
         };
         if val.is_nil()
+            && let Some(reset) = {
+                let name = name.clone();
+                self.self_attr_container_reset(&name)
+            }
+        {
+            val = reset;
+        } else if val.is_nil()
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
         {
             // A sigilless alias of another variable: the Nil decays against
@@ -375,9 +388,9 @@ impl Interpreter {
         // scalar attribute's declared type comes from the class registry, not
         // from the name-keyed constraint map (see `scalar_attr_type_constraint`).
         let attr_constraint = self
-            .scalar_attr_type_constraint(name)
+            .scalar_attr_store_constraint(name, None)
             .or_else(|| self.self_attr_bound_cell_constraint(name))
-            .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
+            .filter(|tc| !val.is_nil() || self.constraint_checks_nil(tc));
         if let Some(constraint) = self
             .slot_type_constraint(code, idx, name, code.local_sym(idx))
             .or(attr_constraint)
@@ -394,6 +407,12 @@ impl Interpreter {
             // A native variable takes the native value an object boxes.
             if let Some(held) = self.types.native_value_in_object(&constraint, &val) {
                 val = held;
+            }
+            // A native slot holds no type object to reset to.
+            if !self.vardecl_context().get()
+                && let Some(refused) = self.types.native_store_unbox_refusal(&constraint, &val)
+            {
+                return Err(refused);
             }
             if val.is_nil() {
                 // Assigning Nil to a typed variable resets it to the type object
@@ -414,7 +433,7 @@ impl Interpreter {
                 return Err(self.type_check_assignment_failure(name, &constraint, &val));
             }
             if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {
-                val = loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?;
+                val = self.coerced_item(&constraint, val)?;
             }
             // Wrap native integer values / truncate native num32 values on
             // assignment, matching the statement-form `SetLocal` path

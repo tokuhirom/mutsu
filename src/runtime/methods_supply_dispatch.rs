@@ -197,24 +197,35 @@ impl Interpreter {
         // A list that nothing has read is read by the tap; what it dies of
         // is the supply's quit, which a `whenever`'s `QUIT` phaser sees
         // (#13024, #24307).
-        if let [source] = args
-            && let ValueView::Seq(body) = source.view()
-            && (body.is_gather_source()
-                || body.is_map_grep_source()
-                || body.unpulled_iterator().is_some())
-        {
-            return Ok(Self::make_elements_supply(source.clone()));
+        if let [source] = args {
+            let unread = match source.view() {
+                ValueView::Seq(body) => {
+                    body.is_gather_source()
+                        || body.is_map_grep_source()
+                        || body.unpulled_iterator().is_some()
+                }
+                ValueView::LazyList(_) => true,
+                _ => false,
+            };
+            if unread {
+                return Ok(Self::make_elements_supply(source.clone(), false));
+            }
         }
+        // `+@values` takes a `Seq` as it is; anything else becomes the
+        // elements of an array.
+        let from_seq = matches!(args, [seq] if matches!(seq.view(), ValueView::Seq(_)));
         // Implement +@ single-arg rule:
         // - Single array/list arg: iterate its elements
         // - Multiple args: each arg is one value
         let values = if args.len() == 1 {
             self.reify_hyper_stage(&args[0])?;
             match args[0].view() {
+                // `from-list($list)`: an item is one value.
+                ValueView::Array(_, kind) if kind.is_itemized() => vec![args[0].clone()],
                 ValueView::Array(items, ..) => items.to_vec(),
                 ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
- items.to_vec()
-}
+                    items.to_vec()
+                }
                 ValueView::Slip(items) => items.to_vec(),
                 ValueView::Range(..)
                 | ValueView::RangeExcl(..)
@@ -235,16 +246,11 @@ impl Interpreter {
             }
             values
         };
-        // The values are the elements of an array (`+@values`), emitted from it.
-        let values: Vec<Value> = values
-            .into_iter()
-            .map(|value| {
-                if value.is_nil() {
-                    return Value::package(crate::sym!("Any"));
-                }
-                value.itemize_for_element_store()
-            })
-            .collect();
+        let values = if from_seq {
+            values
+        } else {
+            values.into_iter().map(Self::as_supplied_item).collect()
+        };
         let mut attrs = HashMap::new();
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));

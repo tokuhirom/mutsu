@@ -3,7 +3,7 @@
 //! in source order. It also numbers anonymous callable declarations and
 //! marks initializers that see their own declaration.
 
-use super::rebind::{Rebind, param_rebinds};
+use super::rebind::{Rebind, param_rebinds, rw_param_rebinds};
 use super::redeclared::RoutineKind;
 use super::signature::undefined_param_keys;
 use super::{Ctx, Scope, ScopeKind, decl_key, dynamic_key, ref_key, walk_list, walk_var_decl};
@@ -164,7 +164,10 @@ impl VisitMut for Ctx {
                 // What a `BEGIN` that already ran left in a variable is bound
                 // to it by its replay, a parameter included.
                 let replayed = self.in_begin && matches!(expr, Expr::Literal(_) | Expr::Host(_));
-                if !replayed {
+                // `given 3 -> $_ { ... }` binds the block's own `$_`.
+                let own_topic = crate::ast::var_marks::is_pointy_topic_value(expr)
+                    || crate::ast::var_marks::is_hidden_topic_parameter(expr);
+                if !replayed && !own_topic {
                     self.check_rebind(&key, *target_is_sigilless);
                 }
                 self.reference_decl_name(&key);
@@ -629,9 +632,11 @@ impl VisitMut for Ctx {
                     if !topic {
                         c.mark_kind(ScopeKind::Pointy);
                     }
-                    if !*rw_block {
-                        c.note_params(param_rebinds(param_def.iter().chain(params_def.iter())));
-                    }
+                    let defs = param_def.iter().chain(params_def.iter());
+                    c.note_params(match *rw_block {
+                        true => rw_param_rebinds(defs),
+                        false => param_rebinds(defs),
+                    });
                     if let Some(p) = param_def.as_mut() {
                         c.visit_param_mut(p);
                     }

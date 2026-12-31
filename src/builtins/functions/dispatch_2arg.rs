@@ -123,9 +123,7 @@ pub(crate) fn native_function_2arg(
             {
                 return None;
             }
-            let y = runtime::to_float_value(arg1).unwrap_or(0.0);
-            let x = runtime::to_float_value(arg2).unwrap_or(0.0);
-            Some(Ok(Value::num(y.atan2(x))))
+            crate::builtins::method_table::scalars::math::atan2_1(arg1, std::slice::from_ref(arg2))
         }
         "roots" => {
             // roots($number, $n) — compute nth roots of $number
@@ -248,52 +246,16 @@ pub(crate) fn native_function_2arg(
             {
                 return None;
             }
-            if matches!(arg1.view(), ValueView::Complex(..))
-                || matches!(arg2.view(), ValueView::Complex(..))
-            {
-                return crate::builtins::method_table::scalars::math::log_1(
-                    arg1,
-                    std::slice::from_ref(arg2),
-                );
-            }
-            let x = runtime::to_float_value(arg1).unwrap_or(f64::NAN);
-            let base_val = runtime::to_float_value(arg2).unwrap_or(f64::NAN);
-            Some(Ok(crate::builtins::math_prim::log_base(x, base_val)))
+            crate::builtins::method_table::scalars::math::log_1(arg1, std::slice::from_ref(arg2))
         }
         "exp" => {
-            // exp($x, $base) = $base ** $x — delegate to the `**` operator so
-            // integer bases/exponents stay exact (raku: `exp(72, 10)` is the Int
-            // 10**72, not the Num 1e72), while non-integer args still yield a Num.
-            if !matches!(arg1.view(), ValueView::Complex(..))
-                && !matches!(arg2.view(), ValueView::Complex(..))
+            // `exp($x, $base)` is `$base ** $x`: exact for integers.
+            if matches!(arg1.view(), ValueView::Instance { .. })
+                || matches!(arg2.view(), ValueView::Instance { .. })
             {
-                return Some(Ok(crate::builtins::arith::arith_pow(
-                    arg2.clone(),
-                    arg1.clone(),
-                )));
+                return None;
             }
-            let (base_r, base_i) = match arg2.view() {
-                ValueView::Int(i) => (i as f64, 0.0),
-                ValueView::Num(f) => (f, 0.0),
-                ValueView::Rat(n, d) if d != 0 => (crate::value::rat_to_f64(n, d), 0.0),
-                ValueView::Complex(r, i) => (r, i),
-                _ => return None,
-            };
-            let (exp_r, exp_i) = match arg1.view() {
-                ValueView::Int(i) => (i as f64, 0.0),
-                ValueView::Num(f) => (f, 0.0),
-                ValueView::Rat(n, d) if d != 0 => (crate::value::rat_to_f64(n, d), 0.0),
-                ValueView::Complex(r, i) => (r, i),
-                _ => return None,
-            };
-            let ln_r = (base_r * base_r + base_i * base_i).sqrt().ln();
-            let ln_i = base_i.atan2(base_r);
-            let prod_r = exp_r * ln_r - exp_i * ln_i;
-            let prod_i = exp_r * ln_i + exp_i * ln_r;
-            let ea = prod_r.exp();
-            let result_r = ea * prod_i.cos();
-            let result_i = ea * prod_i.sin();
-            Some(Ok(Value::complex(result_r, result_i)))
+            crate::builtins::method_table::scalars::math::exp_1(arg1, std::slice::from_ref(arg2))
         }
         "round" => crate::builtins::method_table::scalars::cool_real::round_to(
             arg1,
@@ -302,6 +264,13 @@ pub(crate) fn native_function_2arg(
         "min" | "max" => {
             if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
                 return None;
+            }
+            // An element that is not there counts as what a read of it answers.
+            if arg1.names_missing_element() || arg2.is_missing_element() {
+                let (mut arg1, mut arg2) = (arg1.clone(), arg2.clone());
+                arg1.read_missing_element();
+                arg2.read_missing_element();
+                return native_function_2arg(name, &arg1, &arg2);
             }
             // Nothing but undefined values is an empty list to the fold.
             use crate::vm::vm_undefined_operands::is_undefined_operand;

@@ -118,7 +118,20 @@ impl Interpreter {
         if val.is_nil() {
             return Ok(());
         }
-        let Some((pred, scope)) = self.self_attr_where_constraint(name) else {
+        // The container the attribute holds has a clause of its own, or none.
+        let clause = match self.self_attr_container(name) {
+            Some(cell) => crate::value::lookup_cell_constraint_unless_trivial(&cell)
+                .and_then(|c| c.where_check.clone())
+                .map(|check| {
+                    let scope = crate::runtime::AttrWhereScope {
+                        unit: check.unit,
+                        package: check.package,
+                    };
+                    (check.pred.clone(), scope)
+                }),
+            None => self.self_attr_where_constraint(name),
+        };
+        let Some((pred, scope)) = clause else {
             return Ok(());
         };
         if self.check_attribute_where_constraint(&pred, val, scope)? {
@@ -1655,6 +1668,11 @@ impl Interpreter {
                 && !attr.is_empty()
                 && let Some(tc) = self.self_attr_type_constraint(name)
             {
+                // A coercion type (`has Str() $.x`) resets to its target.
+                let tc = match crate::runtime::types::parse_coercion_type(&tc) {
+                    Some((target, _)) => target.to_string(),
+                    None => tc,
+                };
                 let (base, _) = crate::runtime::types::strip_type_smiley(&tc);
                 return Value::package(crate::symbol::Symbol::intern(base));
             }

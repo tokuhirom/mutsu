@@ -1,5 +1,54 @@
 use super::*;
 
+/// Replace the elements of the Array node `dst` in place with those of `src`,
+/// and with `with_holes` the record of which slots `src` never stored to.
+///
+/// Each node is read or written under its own stripe, one after the other
+/// (ADR-0068). What the readers of the old contents need is handed to them, and
+/// the old elements are dropped, with nothing held.
+// Cost: O(e + n), e = old elements, n = new ones.
+fn refill_array_node(
+    dst: &crate::gc::Gc<ArrayData>,
+    src: &crate::gc::Gc<ArrayData>,
+    with_holes: bool,
+) {
+    use crate::value::container_lock::ContainerStructGuard;
+    let structure_lock = |node: &crate::gc::Gc<ArrayData>| {
+        ContainerStructGuard::acquire(crate::gc::Gc::as_ptr(node) as usize)
+    };
+    let (new_items, new_initialized, new_tail) = {
+        let _structure = structure_lock(src);
+        (
+            src.items().to_vec(),
+            with_holes.then(|| src.initialized.clone()),
+            src.lazy_tail.clone(),
+        )
+    };
+    let has_readers = crate::value::live_lists::has_readers(dst);
+    let _old_items;
+    let detached;
+    {
+        let _structure = structure_lock(dst);
+        detached = has_readers.then(|| ArrayData::clone(dst));
+        // SAFETY: aliased in-place mutation of a shared container; see
+        // `gc_contents_mut`. No borrow into the items is live across the
+        // replacement, and the stripe keeps the other threads out.
+        let data = unsafe { crate::value::gc_contents_mut(dst) };
+        // The old element vector is authoritative for the reconstruction; a
+        // stale native payload would decode back over the new elements.
+        data.clear_native_storage();
+        _old_items = std::mem::replace(data.items_mut(), new_items);
+        if let Some(initialized) = new_initialized {
+            data.initialized = initialized;
+        }
+        data.lazy_tail = data.tail_after_store(new_tail);
+    }
+    if let Some(old) = detached {
+        let old = Value::array_with_kind(crate::gc::Gc::new(old), crate::value::ArrayKind::Array);
+        crate::value::live_lists::hand_over(dst, &old);
+    }
+}
+
 impl Value {
     /// Write a value through a `HashEntryRef`, walk-creating the intermediate
     /// containers and inserting at the terminal slot (interior mutation).
@@ -172,29 +221,124 @@ impl Value {
     /// and none of its elements' containers. Any other value is itself.
     // Cost: O(e), e = elements.
     pub fn aggregate_value_copy(&self) -> Value {
+        use crate::value::container_lock::ContainerStructGuard;
+        // Another thread may restructure the node while it is copied
+        // (ADR-0068).
+        let structure = ContainerStructGuard::acquire_for(None, self);
         match self.view() {
             ValueView::Array(items, kind) => {
                 let mut data = items.as_ref().clone();
-                if items.items().iter().any(Value::is_container_ref) {
-                    *data.items_mut() = items
+                drop(structure);
+                if data.items().iter().any(Value::names_container) {
+                    let values = data
                         .items()
                         .iter()
-                        .map(|item| match item.is_container_ref() {
+                        .map(|item| match item.names_container() {
                             true => item.deref_container().itemize_for_element_store(),
                             false => item.clone(),
                         })
                         .collect();
+                    *data.items_mut() = values;
                 }
                 Value::array_with_kind(crate::gc::Gc::new(data), kind)
             }
             ValueView::Hash(entries) => {
                 let mut data = entries.as_ref().clone();
-                for value in data.map.values_mut().filter(|v| v.is_container_ref()) {
+                drop(structure);
+                for value in data.map.values_mut().filter(|v| v.names_container()) {
                     *value = value.deref_container().itemize_for_hash_element();
                 }
                 Value::hash_with_data(crate::gc::Gc::new(data))
             }
             _ => self.clone(),
+        }
+    }
+
+    /// Give an `Array` or a `Hash` the values of its elements in place of the
+    /// containers they are in, as an assignment to it does. What other threads
+    /// add or replace meanwhile stays.
+    // Cost: O(n), n = elements.
+    pub fn renew_element_containers(&self) {
+        use crate::value::container_lock::ContainerStructGuard;
+        let boxed = |v: &Value| v.is_container_ref() && !v.is_proxy_value();
+        // The values are read with no stripe held; the old containers are
+        // dropped with none held, too.
+        match self.view() {
+            ValueView::Array(node, kind) if kind.is_real_array() => {
+                let structure = ContainerStructGuard::acquire_for(None, self);
+                // A native element has no container: what is bound to it names
+                // the position, whose value an assignment replaces.
+                if node.native_storage_node().is_some()
+                    || node
+                        .value_type
+                        .as_deref()
+                        .is_some_and(crate::native_types::is_native_array_element_type)
+                {
+                    return;
+                }
+                let old: Vec<(usize, Value)> = node
+                    .items()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| boxed(v))
+                    .map(|(i, v)| (i, v.clone()))
+                    .collect();
+                drop(structure);
+                let new: Vec<Value> = old
+                    .iter()
+                    .map(|(_, cell)| cell.deref_container().itemize_for_element_store())
+                    .collect();
+                if old.is_empty() {
+                    return;
+                }
+                let _structure = ContainerStructGuard::acquire_for(None, self);
+                // SAFETY: aliased in-place mutation of a shared container; see
+                // `gc_contents_mut`. No borrow into the items is live across
+                // the writes, and the stripe keeps the other threads out.
+                let items = unsafe { crate::value::gc_contents_mut(&node) }.items_mut();
+                for ((i, cell), value) in old.iter().zip(new) {
+                    if let Some(slot) = items.get_mut(*i).filter(|slot| slot.same_cell(cell)) {
+                        *slot = value;
+                    }
+                }
+            }
+            ValueView::Hash(node) if !self.is_immutable_map() => {
+                let structure = ContainerStructGuard::acquire_for(None, self);
+                let old: Vec<(String, Value)> = node
+                    .map
+                    .iter()
+                    .filter(|(_, v)| boxed(v))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                drop(structure);
+                let new: Vec<Value> = old
+                    .iter()
+                    .map(|(_, cell)| cell.deref_container().itemize_for_hash_element())
+                    .collect();
+                if old.is_empty() {
+                    return;
+                }
+                let _structure = ContainerStructGuard::acquire_for(None, self);
+                // SAFETY: as above.
+                let map = &mut unsafe { crate::value::gc_contents_mut(&node) }.map;
+                for ((key, cell), value) in old.iter().zip(new) {
+                    if let Some(slot) = map.get_mut(key).filter(|slot| slot.same_cell(cell)) {
+                        *slot = value;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether both are the same element container.
+    // Cost: O(1).
+    fn same_cell(&self, other: &Value) -> bool {
+        match (self.view(), other.view()) {
+            (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => {
+                crate::gc::Gc::ptr_eq(&a, &b)
+            }
+            _ => false,
         }
     }
 
@@ -221,30 +365,23 @@ impl Value {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_items) {
                     return true;
                 }
-                let new_items = src_items.items().to_vec();
                 // The source's holes (slots an out-of-range store skipped) stay
                 // holes in the destination: `$obj.d[2] = 1` goes through a
                 // rebuilt array stored back here, and `$obj.d[1]:exists` must
                 // stay False, as for `@a[2] = 1` (#17778).
-                let new_initialized = src_items.initialized.clone();
-                crate::value::live_lists::hand_over_copy(&dst_arc);
-                // SAFETY: aliased in-place mutation of a shared container; see
-                // `gc_contents_mut`. No borrow into the items is live across
-                // the replacement.
-                let data = unsafe { crate::value::gc_contents_mut(&dst_arc) };
-                // The old element vector is authoritative for the reconstruction;
-                // a stale native payload would decode back over the new elements.
-                data.clear_native_storage();
-                *data.items_mut() = new_items;
-                data.initialized = new_initialized;
-                data.lazy_tail = data.tail_after_store(&src_items);
+                refill_array_node(&dst_arc, &src_items, true);
                 true
             }
             (ValueView::Hash(dst_arc), ValueView::Hash(src_map)) => {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_map) {
                     return true;
                 }
+                // Another thread may restructure the source, too.
+                let source_lock =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, src);
                 let mut new_map = src_map.map.clone();
+                let new_original_keys = src_map.original_keys.clone();
+                drop(source_lock);
                 // The elements are assigned, so the destination does not share
                 // the source's cells.
                 for value in new_map.values_mut() {
@@ -254,13 +391,19 @@ impl Value {
                             .itemize_for_hash_element();
                     }
                 }
-                let new_original_keys = src_map.original_keys.clone();
-                // SAFETY: aliased in-place mutation of a shared container; see
-                // `gc_contents_mut`. No borrow into the map is live across the
-                // replacement.
-                let data = unsafe { crate::value::gc_contents_mut(&dst_arc) };
-                data.map = new_map;
-                data.original_keys = new_original_keys;
+                // Dropped after the stripe is released.
+                let _old_map;
+                {
+                    let _structure =
+                        crate::value::container_lock::ContainerStructGuard::acquire_for(None, self);
+                    // SAFETY: aliased in-place mutation of a shared container;
+                    // see `gc_contents_mut`. No borrow into the map is live
+                    // across the replacement, and the stripe keeps the other
+                    // threads out.
+                    let data = unsafe { crate::value::gc_contents_mut(&dst_arc) };
+                    _old_map = std::mem::replace(&mut data.map, new_map);
+                    data.original_keys = new_original_keys;
+                }
                 true
             }
             // Public aggregate accessors receive list-shaped RHS values in
@@ -275,12 +418,7 @@ impl Value {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_items) {
                     return true;
                 }
-                let new_items = src_items.items().to_vec();
-                crate::value::live_lists::hand_over_copy(&dst_arc);
-                let data = unsafe { crate::gc::gc_contents_mut(&dst_arc) };
-                data.clear_native_storage();
-                *data.items_mut() = new_items;
-                data.lazy_tail = data.tail_after_store(&src_items);
+                refill_array_node(&dst_arc, &src_items, false);
                 true
             }
             _ => false,
@@ -471,8 +609,13 @@ impl Value {
                 .descriptor_name
                 .as_deref()
                 .filter(|n| n.starts_with('@'))
-                .unwrap_or("@")
-                .to_string();
+                .unwrap_or("@");
+            // The element's container is named after its owner (`my $y := @a[1];
+            // $y.VAR.name` is `@a`), before a bind names the cell after the
+            // alias; an anonymous owner leaves it to the bind (#19157).
+            let cell_name = (owner.len() > 1).then(|| crate::symbol::Symbol::intern(owner));
+            // Only a constraint spells it, so an untyped array copies nothing.
+            let owner = value_type.is_some().then(|| owner.to_string());
             // An Array's nqp null (a hole holding the `Mu` marker) is promoted
             // to a cell holding the array's default, which it reads as
             // (#20085); the cell stays a hole until something is written.
@@ -504,17 +647,18 @@ impl Value {
                     // rakudo's element of a shaped array names no array.
                     crate::value::register_container_constraint(&cell, tc);
                 } else {
-                    crate::value::register_element_constraint(&cell, tc, &owner);
+                    crate::value::register_element_constraint(
+                        &cell,
+                        tc,
+                        owner.as_deref().unwrap_or("@"),
+                    );
                 }
             }
             if let Some(def) = default {
                 cell.set_default(def);
             }
-            // The element's container is named after its owner (`my $y := @a[1];
-            // $y.VAR.name` is `@a`), before a bind names the cell after the
-            // alias; an anonymous owner leaves it to the bind (#19157).
-            if owner.len() > 1 {
-                cell.name_once(crate::symbol::Symbol::intern(&owner));
+            if let Some(name) = cell_name {
+                cell.name_once(name);
             }
             *elem = Value::ContainerRef(cell.clone());
             Some(Value::ContainerRef(cell))
@@ -710,11 +854,20 @@ impl Value {
         // promoted to a shared `ContainerRef` cell (`grep`'s `$_` alias, a `:=`
         // bind) must not leak in, or a method threaded over the junction sees
         // the cell instead of the object. A non-cell value moves through as is.
-        let values = if values
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::ContainerRef(_)))
-        {
-            values.into_iter().map(Value::into_deref).collect()
+        let values = if values.iter().any(|v| {
+            matches!(
+                v.view(),
+                ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+            )
+        }) {
+            let value_of = |v: Value| match v.into_deref() {
+                // The token of an element that does not exist yet (`%h<a b>`).
+                missing if matches!(missing.view(), ValueView::HashEntryRef { .. }) => {
+                    missing.hash_entry_read()
+                }
+                value => value,
+            };
+            values.into_iter().map(value_of).collect()
         } else {
             values
         };

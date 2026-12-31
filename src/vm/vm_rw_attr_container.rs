@@ -55,7 +55,7 @@ pub(crate) fn note_attr_bound_to_value() {
 /// Whether some object's `$` attribute was ever bound to a value.
 // Cost: O(1).
 #[inline]
-pub(super) fn attr_bound_to_value_possible() -> bool {
+pub(crate) fn attr_bound_to_value_possible() -> bool {
     ANY_ATTR_BOUND_TO_VALUE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -263,6 +263,27 @@ impl Interpreter {
             ValueView::Mixin(..) => return self.promote_mixin_attr_container(&base, attr),
             _ => return None,
         };
+        // A private attribute a parent and a child both declare is stored per
+        // declaring class (`Owner\0x`): the access's owner -- the method's, or
+        // for a closure the method it was made in -- names its copy (#17936).
+        let owner = self.attr_access_owner(Some((code, 0)));
+        self.promote_instance_attr(&base, (attributes, class_name), owner, attr)
+    }
+
+    /// The shared container of the attribute `attr` of the object `base`, of
+    /// class `class_name` with the storage `attributes`, reached from code of
+    /// `owner` (and whether that is a role).
+    // Cost: O(1) attribute map probes, plus an MRO walk for a typed attribute.
+    pub(super) fn promote_instance_attr(
+        &mut self,
+        base: &Value,
+        (attributes, class_name): (
+            crate::gc::Gc<crate::value::InstanceAttrs>,
+            crate::symbol::Symbol,
+        ),
+        (owner, owner_is_role): (Option<crate::symbol::Symbol>, bool),
+        attr: &str,
+    ) -> Option<Value> {
         // Public `has $.v` stores under `v`; private-only `has $!v` under `v!`.
         // A scalar whose name another sigil's attribute also carries is stored
         // under the sigil-qualified key (`attribute_storage_key`), and the bare
@@ -273,14 +294,10 @@ impl Interpreter {
         let mut key = String::with_capacity(attr.len() + 1);
         key.push('$');
         key.push_str(attr);
-        // A private attribute a parent and a child both declare is stored per
-        // declaring class (`Owner\0x`): the access's owner -- the method's, or
-        // for a closure the method it was made in -- names its copy (#17936).
-        let (owner, owner_is_role) = self.attr_access_owner(Some((code, 0)));
         let current = {
             let map = attributes.as_map();
             let bare = crate::symbol::Symbol::intern(attr);
-            let owner = self.private_attr_owner_in(&base, owner, owner_is_role, bare, '$', &map);
+            let owner = self.private_attr_owner_in(base, owner, owner_is_role, bare, '$', &map);
             let owner_key = owner.and_then(|_| {
                 Self::attr_key_in_map(owner, bare, true, '$', &map)
                     .filter(|k| k.as_str().contains('\0'))
@@ -369,7 +386,9 @@ impl Interpreter {
         attr: &str,
         type_constraint: Option<&str>,
     ) {
-        let ty = type_constraint.filter(|tc| !matches!(*tc, "Mu" | "Any"));
+        // The registry keeps the `:D` / `:U` of the declaration apart.
+        let ty = type_constraint.map(|tc| self.attribute_reported_constraint(class, attr, tc));
+        let ty = ty.as_deref().filter(|tc| !matches!(*tc, "Mu" | "Any"));
         let name = || format!("$!{attr}");
         if let Some((pred, scope)) = self.class_attr_where_constraint(class, attr, '$') {
             let check = crate::value::CellWhere {
@@ -401,9 +420,10 @@ impl Interpreter {
             .attr_access_owner(None)
             .0
             .map(|owner| owner.resolve().to_string());
-        let ty = owner
-            .as_deref()
-            .and_then(|owner| self.get_attr_type_constraint(owner, attr));
+        let ty = owner.as_deref().and_then(|owner| {
+            let ty = self.get_attr_type_constraint(owner, attr)?;
+            Some(self.types.with_role_attr_smiley(owner, attr, &ty))
+        });
         self.promote_role_attr_cell((attributes, key), current?, (owner, ty), attr)
     }
 
@@ -430,7 +450,8 @@ impl Interpreter {
         if self.types.role_or_parent_has_method(&role, method) {
             return None;
         }
-        let ty = crate::runtime::types::mixed_in_constraint(&attr, Some(mixins));
+        let ty = crate::runtime::types::mixed_in_constraint(&attr, Some(mixins))
+            .map(|ty| self.types.with_role_attr_smiley(&role, method, &ty));
         let bare = crate::symbol::Symbol::intern(method);
         let (attributes, key) = self.mixin_role_attr_by_name(target, bare)?;
         let current = attributes.as_map().get(key).cloned()?;
@@ -637,11 +658,14 @@ impl Interpreter {
             let sealed = Self::readonly_value_binding(value, kind);
             return sealed.is_container_ref().then_some(sealed);
         }
+        // A container that is there already has its rules: those given to it
+        // here when it was made, or its own when a `:=` bound it.
+        let already_cell = current.is_container_ref() && !current.container_ref_is_itemized();
         let cell_val = attributes.promote_attr_to_container(key.as_str());
         // A typed rw attribute's constraint travels with the cell, so a later
         // write through the container (`$ref = v`, `f() = v`) type-checks
         // exactly like `$obj.x = v` does.
-        if let ValueView::ContainerRef(cell) = cell_val.view() {
+        if !already_cell && let ValueView::ContainerRef(cell) = cell_val.view() {
             self.register_attr_cell_constraint(
                 &cell,
                 class_name,

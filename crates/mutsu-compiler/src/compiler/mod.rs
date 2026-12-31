@@ -1065,6 +1065,7 @@ mod declaration_plan_tests {
 mod adverb_interp;
 mod amp_scope;
 mod assign_operator_routine;
+mod assign_value_operand;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod class_body_order;
@@ -1106,6 +1107,7 @@ mod block_operator_sets;
 mod body_constants;
 pub mod body_scans;
 mod call_arg_index_assign;
+mod choice_root;
 pub mod compile_inputs;
 mod container_choice;
 mod nested_method_arg;
@@ -1162,6 +1164,7 @@ mod for_param_source;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
+mod frame_lexical_family;
 mod frame_lexical_hoist;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
@@ -1177,6 +1180,7 @@ mod helpers_do_expr;
 mod helpers_dynamic;
 mod helpers_method_body;
 mod inner_routine_escape;
+mod interp_block;
 mod junction_arg;
 mod list_assign_slices;
 mod list_assign_values;
@@ -1517,6 +1521,9 @@ pub struct Compiler {
     /// the name resolves by name again after the loop. Reused by
     /// [`Self::alloc_local`] for the next binding of the same name.
     retired_loop_param_slots: HashMap<String, u32>,
+    /// The slot a name had in an ended sibling block before a `state` variable
+    /// of the name took one of its own (`declare_state_local`).
+    slots_before_state: HashMap<String, u32>,
     /// The `&`-names whose declaration-only half the BEGIN prologue split off
     /// (`VarMarks::static_bind_half`) and whose binding declaration has not
     /// compiled yet. Once the prologue has ended (`prologue_ended`), a closure
@@ -1546,6 +1553,9 @@ pub struct Compiler {
     /// `ScopeFrame::type_body`: the run-time part of a body that was split
     /// ([`Stmt::PackageRuntimeBody`]) holds none of its declarations.
     declared_body_terms: HashMap<String, Vec<lex_scope::BodyTerm>>,
+    /// The types of the class bodies declared here, by the same key, for the
+    /// same part of them.
+    declared_body_types: HashMap<String, class_body_types::ClassBodyTypes>,
     /// Whether this chunk is a statement of a class body: what it declares
     /// belongs to the body's scope, the innermost of `enclosing_scopes`.
     runs_in_type_body: bool,
@@ -1927,6 +1937,10 @@ pub struct Compiler {
     /// of a routine's own body, which runs before the routine can take a
     /// `return`.
     pub(super) in_routine_entry_phaser: bool,
+    /// The code is inside a block with a `when` or `default` block of its own,
+    /// which an explicit `succeed` leaves from any statement
+    /// (`Self::enter_when_block`).
+    pub(super) in_when_block: bool,
     /// Whether the next phaser scope compiled is a routine's own body.
     pub(super) next_phaser_scope_is_routine: bool,
     /// Whether this routine has a definite return value other than `Nil`
@@ -2327,6 +2341,9 @@ pub struct Compiler {
     enclosing_decont_scalar_params: std::collections::HashSet<String>,
     /// The same for [`Self::nominal_scalar_params`].
     enclosing_nominal_scalar_params: std::collections::HashMap<String, String>,
+    /// The types in [`Self::rebindable_typed_params`] of the chunks around this
+    /// one: `my Int $x := 3; my &c = { $x := V }` checks `V`.
+    enclosing_rebindable_types: std::collections::HashMap<String, String>,
     /// READONLY `$` parameters of the routine being compiled (no `is rw` /
     /// `is raw` / `is copy`, not sigilless): a `return-rw`/`is rw` tail
     /// naming one hands back a value, not a container (#11108), and a call
@@ -2696,6 +2713,9 @@ pub struct Compiler {
     /// The start offset of the statement the last `SetLine` marked, which
     /// names a declaration for `outer_frame_vars` (ADR-19959 §7.2).
     last_stmt_from: Option<u32>,
+    /// The same of the member of a class body that is being compiled: the
+    /// chunks of its defaults and constraints hold no `SetLine` of their own.
+    member_stmt_from: std::cell::Cell<Option<u32>>,
     /// How many `BEGIN <expr>` sites with the same (package, line, body) identity
     /// this compilation has already emitted. Disambiguates two textually
     /// identical BEGINs on one line so they keep separate memo cells; see
@@ -2722,6 +2742,10 @@ pub struct Compiler {
     /// which for a non-`rw` scalar accessor is a throwaway -- see
     /// `OpCode::AssignExpr`'s flag, which this becomes.
     dot_twigil_rmw_assign: bool,
+    /// Set for the assignment a consumer of plain values is about to compile
+    /// (`assign_value_operand`), and consumed by the very next
+    /// `compile_expr_assign`: nobody asks which variable its value is of.
+    assign_value_only: bool,
     /// Set by the `Expr::CompoundAssign` arm for the `AssignExpr` its
     /// expansion emits: a read-modify-write, whose read-only refusal names
     /// an immutable binding's value (#18986).
@@ -2951,12 +2975,14 @@ impl Compiler {
             pending_wc_source: None,
             whatever_closure_sites: Default::default(),
             retired_loop_param_slots: HashMap::new(),
+            slots_before_state: HashMap::new(),
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
             declaring_scopes: Vec::new(),
             type_body_scope: None,
             declared_body_terms: HashMap::new(),
+            declared_body_types: HashMap::new(),
             runs_in_type_body: false,
             param_chunk_visible_amps: std::collections::HashSet::new(),
             eval_caller_vars: Default::default(),
@@ -3037,6 +3063,7 @@ impl Compiler {
             is_routine: false,
             routine_top_stmt: false,
             in_routine_entry_phaser: false,
+            in_when_block: false,
             next_phaser_scope_is_routine: false,
             definite_return_marks_nested: false,
             unit_tail_discards: false,
@@ -3112,6 +3139,7 @@ impl Compiler {
             nominal_scalar_params: std::collections::HashMap::new(),
             enclosing_decont_scalar_params: std::collections::HashSet::new(),
             enclosing_nominal_scalar_params: std::collections::HashMap::new(),
+            enclosing_rebindable_types: std::collections::HashMap::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,
@@ -3186,11 +3214,13 @@ impl Compiler {
             with_element_tag_pending: false,
             last_source_line: None,
             last_stmt_from: None,
+            member_stmt_from: std::cell::Cell::new(None),
             begin_site_seq: std::collections::HashMap::new(),
             augment_site_seq: std::collections::HashMap::new(),
             current_distribution: None,
             escaping_position: false,
             dot_twigil_rmw_assign: false,
+            assign_value_only: false,
             compound_assign_target: false,
             compound_element_read: false,
             compiling_our_sub: false,
@@ -3665,15 +3695,20 @@ impl Compiler {
         // variable the sub rebinds with `:=`: the frame gives that capture a
         // binding cell, as for a rebind in a sibling closure (#24390).
         for key in keys {
-            let rebound: Vec<u32> = self
+            let rebound: Vec<_> = self
                 .compiled_functions
                 .get(key)
                 .into_iter()
                 .flat_map(|cf| &cf.code.free_var_rebinds)
-                .filter_map(|sym| sym.with_str(|s| self.local_map.get(s).copied()))
+                .map(|&sym| (sym, sym.with_str(|s| self.local_map.get(s).copied())))
                 .collect();
-            for slot in rebound {
-                self.code.note_rebound_slot(Some(slot));
+            for (sym, slot) in rebound {
+                if slot.is_some() {
+                    self.code.note_rebound_slot(slot);
+                } else if !self.code.rebound_free_names.contains(&sym) {
+                    // A variable of a scope further out (#25692).
+                    self.code.rebound_free_names.push(sym);
+                }
             }
         }
         // A body that names lexicals by string (`EVAL`, `::('$x')`) may read any
@@ -4704,6 +4739,12 @@ impl Compiler {
                     .iter()
                     .any(|f| f.contains_key(name))
         };
+        if !is_ancestor_shadow
+            && self.local_map.contains_key(name)
+            && let Some(slot) = self.slots_before_state.remove(name)
+        {
+            self.local_map.insert(name.to_string(), slot);
+        }
         let prev = self.local_map.get(name).copied();
         let slot = if is_ancestor_shadow {
             self.alloc_fresh_local(name)
@@ -5070,6 +5111,15 @@ impl Compiler {
         self.local_scopes.push(std::rc::Rc::new(frame));
     }
 
+    /// A number that tells the lexical scopes of this code object apart: where
+    /// the innermost one starts and how deep it is.
+    // Cost: O(1).
+    fn lexical_scope_number(&self) -> u32 {
+        let start = self.local_scopes.last().and_then(|frame| frame.first_op);
+        let depth = self.local_scopes.len() as u32;
+        start.map_or(0, |start| start.wrapping_add(1)) ^ (depth << 24)
+    }
+
     /// Leave the innermost lexical scope. Behavior-preserving today: it only drops
     /// the scope frame. When the §1.4/§1.5/§1.3 campaign gives shadows distinct
     /// slots, this is where a `Some(prev)` entry will restore the outer binding in
@@ -5269,14 +5319,20 @@ impl Compiler {
         self.detached_from_scopes
             || self.body_statement_unit
             || self.enclosing_local_names.contains(name)
-            || self
-                .outside_eval_names
-                .binary_search_by(|outside| outside.as_str().cmp(name))
-                .is_ok()
+            || self.outside_eval_scope_declares(name)
+    }
+
+    /// Whether a scope around the `EVAL` of this unit declares the variable
+    /// `name`.
+    // Cost: O(log n), n = the names around it.
+    fn outside_eval_scope_declares(&self, name: &str) -> bool {
+        self.outside_eval_names
+            .binary_search_by(|outside| outside.as_str().cmp(name))
+            .is_ok()
     }
 
     /// `names`, sorted, are the variables of the scopes around the `EVAL` of
-    /// this unit.
+    /// this unit, or those that a block compiled apart from its scopes hides.
     // Cost: O(n), n = the names, which are copied.
     pub fn seed_outside_eval_names(&mut self, names: &[String]) {
         self.outside_eval_names = names.into();
@@ -5588,7 +5644,7 @@ impl Compiler {
             self.note_slip_argument(expr);
             self.compile_expr(expr);
             if rendering_runs_code {
-                self.keep_printed_cell(expr);
+                self.keep_operand_cell(expr);
             }
             rendering_runs_code |= Self::rendering_can_run_code(expr);
             if !Self::is_slip_interpolation_arg(expr) {
@@ -7487,8 +7543,10 @@ impl Compiler {
         }
         // A block body compiled as its own chunk (a `.map`/`.grep` callback)
         // runs its `FIRST` phasers at entry, as a closure body does.
+        let mut succeed_taker = None;
         if self.top_level_is_block_body {
             self.emit_first_phasers(stmts, true);
+            succeed_taker = self.emit_succeed_taker_of_body(stmts);
         }
         // If the top-level body contains a CATCH or CONTROL block, wrap in
         // an implicit try so the phaser can observe exceptions / control
@@ -7754,6 +7812,7 @@ impl Compiler {
                 self.compile_routine_stmt(stmt, is_last);
             }
         }
+        self.close_succeed_taker(succeed_taker);
         self.record_unit_hidden_lexicals();
         // A routine of this unit that names lexicals by string (`sub e($c) { EVAL $c }`)
         // reads this unit's lexicals by name.
@@ -7768,6 +7827,11 @@ impl Compiler {
         // variable from the env.
         if self.body_statement_unit {
             self.record_my_over_our();
+            for (slot, name) in self.code.locals.iter().enumerate() {
+                if name.starts_with(crate::term_names::TERM_PREFIX) {
+                    self.code.needs_env_sync[slot] = true;
+                }
+            }
         }
         for slot in body_slots {
             self.code.needs_env_sync[slot as usize] = true;
@@ -7872,10 +7936,15 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
-        // Nobody takes the value: it is sunk before the exit phasers run.
-        let sunk = matches!(mode, PhaserBlockResult::Discard)
-            .then(|| sunk_tail::sunk_body(stmts))
-            .flatten();
+        // Nobody takes the value: it is sunk before the exit phasers run. A
+        // `let` asks for it, and is undone after a loop.
+        let sunk = match mode {
+            PhaserBlockResult::Discard if Self::has_real_let_deep(stmts) => {
+                sunk_tail::body_after_loop(stmts)
+            }
+            PhaserBlockResult::Discard => sunk_tail::sunk_body(stmts),
+            _ => None,
+        };
         let stmts = sunk.as_deref().unwrap_or(stmts);
         // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
         // hands out its container, and no other statement sees the flag.

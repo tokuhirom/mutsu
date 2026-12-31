@@ -194,7 +194,12 @@ impl Interpreter {
                     buf.len += 1;
                 }
                 KOp::SelfValue => {
-                    stack[sp] = KV::of(receiver)?;
+                    // The object itself, also when a `$` holds it as one item.
+                    stack[sp] = if receiver.instance_is_itemized() {
+                        KV::of(&receiver.clone().with_instance_itemized(false))?
+                    } else {
+                        KV::of(receiver)?
+                    };
                     sp += 1;
                 }
                 KOp::ParamAccessor(i, name, memo) => {
@@ -385,7 +390,14 @@ impl Interpreter {
         {
             return None;
         }
-        self.run_method_kernel(kernel, body, receiver, &[], depth + 1, folded)
+        let answer = self.run_method_kernel(kernel, body, receiver, &[], depth + 1, folded);
+        // A callee whose own frame has not run on this layout has cold
+        // attribute sites. A kernel only reads, so it can start over.
+        if answer.is_none() && super::vm_attr_site::warm_kernel_sites(&plan, kernel, body, receiver)
+        {
+            return self.run_method_kernel(kernel, body, receiver, &[], depth + 1, folded);
+        }
+        answer
     }
 
     /// The receiver's scalar attribute behind local slot `idx` of `body`,

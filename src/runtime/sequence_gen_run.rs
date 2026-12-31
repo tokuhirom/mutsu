@@ -136,8 +136,9 @@ impl Interpreter {
                             else {
                                 break;
                             };
+                            let held = super::seq_helpers::allomorph_number(result.last().unwrap());
                             let (ValueView::Str(last), ValueView::Str(end)) =
-                                (result.last().unwrap().view(), ep.view())
+                                (held.view(), ep.view())
                             else {
                                 break;
                             };
@@ -150,7 +151,8 @@ impl Interpreter {
                             result.last().unwrap().clone()
                         } else if g.use_codepoint {
                             // Single-char: use codepoint increment/decrement
-                            let last = result.last().unwrap();
+                            // The first term may have a role mixed in.
+                            let last = super::seq_helpers::allomorph_number(result.last().unwrap());
                             if let ValueView::Str(s) = last.view() {
                                 let ch = s.chars().next().unwrap_or('\0');
                                 let delta = if *step > 0.0 { 1i32 } else { -1i32 };
@@ -166,7 +168,8 @@ impl Interpreter {
                             }
                         } else if *step < 0.0 {
                             // String predecessor sequence: use .pred
-                            let last = result.last().unwrap();
+                            // The first term may have a role mixed in.
+                            let last = super::seq_helpers::allomorph_number(result.last().unwrap());
                             if let ValueView::Str(s) = last.view() {
                                 if let Some(radix) = g.digit_string_radix {
                                     Value::str(Self::digit_string_pred_radix(&s, radix)?)
@@ -193,7 +196,8 @@ impl Interpreter {
                             }
                         } else {
                             // String succession sequence: use .succ
-                            let last = result.last().unwrap();
+                            // The first term may have a role mixed in.
+                            let last = super::seq_helpers::allomorph_number(result.last().unwrap());
                             if let ValueView::Str(s) = last.view() {
                                 if let Some(radix) = g.digit_string_radix {
                                     Value::str(Self::digit_string_succ_radix(&s, radix))
@@ -336,12 +340,14 @@ impl Interpreter {
                                 should_break = true;
                                 continue;
                             }
+                            // `.succ` of a `Rat+{R}` is one too.
+                            let number = crate::runtime::seq_helpers::allomorph_number(&item);
                             // The end test is `~~`, so an endpoint whose
                             // class overrides `WHICH` matches by value (#22966).
                             let reached = if matches!(ep.view(), ValueView::Instance { .. }) {
                                 self.object_endpoint_accepts(&item, ep)?
                             } else {
-                                Self::seq_values_equal(&item, ep)
+                                Self::seq_values_equal(&number, ep)
                             };
                             if reached {
                                 if !g.exclusive {
@@ -419,7 +425,7 @@ impl Interpreter {
                             }
                             // Check if we went past the endpoint (numeric)
                             if let (Some(nf), Some(ef)) =
-                                (Self::seq_value_to_f64(&item), Self::seq_value_to_f64(ep))
+                                (Self::seq_value_to_f64(&number), Self::seq_value_to_f64(ep))
                             {
                                 match &g.mode {
                                     SeqMode::Arithmetic(step) => {

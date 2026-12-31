@@ -3,6 +3,8 @@
 
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_native::{CTX, ST_EXIT, ST_OFF_END, spec_native_step};
+use super::vm_spec_native_callee::emit_inline_call;
+use super::vm_spec_native_inline::{InlineSite, accessor_name_ok};
 use super::vm_spec_native_ops::Emit;
 use super::vm_spec_native_reads::Reads;
 use super::vm_spec_native_str::{NativeStrCmp, native_str_cmps};
@@ -17,7 +19,7 @@ use cranelift_module::{Linkage, Module};
 /// Lower `spec` (compiled from `body`). `None`: it has an op shape this
 /// slice does not lower.
 // Cost: O(n) Cranelift work, n = ops.
-pub(super) fn lower(spec: &SpecBody, body: &CompiledCode) -> Option<usize> {
+pub(super) fn lower(spec: &SpecBody, body: &CompiledCode, sites: &[InlineSite]) -> Option<usize> {
     if spec.ops.is_empty() || spec.ops.len() > usize::from(u16::MAX) {
         return None;
     }
@@ -25,12 +27,39 @@ pub(super) fn lower(spec: &SpecBody, body: &CompiledCode) -> Option<usize> {
     // native control flow and pays a call per op: keep it on the executor.
     let strs = native_str_cmps(spec, body);
     let inline = (0..spec.ops.len())
-        .filter(|&i| covered(&strs, i) || emits_inline(&spec.ops[i], spec, body))
+        .filter(|&i| {
+            covered(&strs, i)
+                || site_at(sites, i).is_some()
+                || emits_inline(&spec.ops[i], spec, body)
+        })
         .count();
     if inline * 2 < spec.ops.len() {
         return None;
     }
-    super::vm_jit_compile::with_engine(|module, n| build(module, n, (spec, body), &strs))
+    let build_with = |sites: &[InlineSite]| {
+        super::vm_jit_compile::with_engine(|module, n| {
+            build(module, n, (spec, body), (&strs, sites))
+        })
+    };
+    // A callee of a shape the emitter does not take is left a call.
+    let built = build_with(sites);
+    if built.is_some() {
+        super::vm_spec_tier::record_inlined(sites.len());
+    }
+    if built.is_some() || sites.is_empty() {
+        return built;
+    }
+    if super::vm_spec_tier::spec_tier_why() {
+        let callees: Vec<_> = sites.iter().map(|site| &site.spec.ops).collect();
+        eprintln!("[mutsu spec-tier] could not inline one of {callees:?}");
+    }
+    build_with(&[])
+}
+
+/// The inlined call at op `i`.
+// Cost: O(s), s = inlined calls.
+fn site_at(sites: &[InlineSite], i: usize) -> Option<&InlineSite> {
+    sites.iter().find(|site| site.at == i)
 }
 
 /// Whether op `i` is part of a string comparison `strs` emits.
@@ -57,6 +86,7 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
                 .is_some_and(|c| c.as_int().is_some()),
         },
         SOp::LocalMeta(k, _) => usize::from(k) < MAX_SPEC_LOCALS,
+        SOp::Accessor(name, ..) => accessor_name_ok(name),
         SOp::Jump(_)
         | SOp::SelfValue
         | SOp::Attr(_)
@@ -71,6 +101,8 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
         | SOp::Not
         | SOp::NumCmp(_)
         | SOp::PosArg
+        | SOp::NoArrayShare
+        | SOp::ReplaceBelow(_)
         | SOp::NoSlip
         | SOp::Sink
         | SOp::Unscalar
@@ -85,7 +117,7 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
 
 /// The word of constant `idx` when it owns nothing.
 // Cost: O(1).
-fn free_const_word(body: &CompiledCode, idx: u32) -> Option<u64> {
+pub(super) fn free_const_word(body: &CompiledCode, idx: u32) -> Option<u64> {
     let word = body.constants.get(idx as usize)?.nanbox_bits();
     crate::value::jit_words::is_refcount_free(word).then_some(word)
 }
@@ -112,7 +144,12 @@ fn leaders(spec: &SpecBody, body: &CompiledCode, strs: &[Option<NativeStrCmp>]) 
             }
             // These go to the executor for an object, which is an ordinary
             // operand of theirs: the ops after it must be found again.
-            SOp::LocalSet(_) | SOp::Sink | SOp::TypeCheck { .. } | SOp::Unscalar => mark(i + 1),
+            // (An accessor op goes there for a value that is no such object.)
+            SOp::LocalSet(_)
+            | SOp::Sink
+            | SOp::TypeCheck { .. }
+            | SOp::Unscalar
+            | SOp::Accessor(..) => mark(i + 1),
             SOp::ForStart { end, .. } => {
                 mark(usize::from(end));
                 mark(i + 1);
@@ -141,7 +178,7 @@ fn operands(op: SOp) -> usize {
 }
 
 /// Where the code goes after an emitted op.
-enum Flow {
+pub(super) enum Flow {
     /// On to the op this many further.
     On(usize),
     /// Nowhere: it jumped.
@@ -152,7 +189,7 @@ enum Flow {
 /// a shape it handles. `None`, with nothing emitted that has an effect, when
 /// this op always goes there.
 // Cost: O(1) Cranelift instructions.
-fn emit_op(
+pub(super) fn emit_op(
     e: &Emit,
     b: &mut FunctionBuilder,
     (spec, body): (&SpecBody, &CompiledCode),
@@ -234,6 +271,13 @@ fn emit_op(
             e.drop_word(b, x);
         }
         SOp::PosArg => e.not_pair(b, *held.last()?, slow),
+        SOp::NoArrayShare => e.never_shared(b, *held.last()?, slow),
+        SOp::ReplaceBelow(n) => {
+            let at = held.len().checked_sub(usize::from(n) + 1)?;
+            let top = held.pop()?;
+            let below = *held.get(at)?;
+            held[at] = e.replace(b, below, top);
+        }
         // A value that owns nothing is its own value.
         SOp::Unscalar => {
             let x = Emit::free(b, held.pop()?, slow);
@@ -305,7 +349,7 @@ fn build(
     module: &mut cranelift_jit::JITModule,
     n: u64,
     (spec, body): (&SpecBody, &CompiledCode),
-    strs: &[Option<NativeStrCmp>],
+    (strs, sites): (&[Option<NativeStrCmp>], &[InlineSite]),
 ) -> Option<usize> {
     let config = module.target_config();
     let ptr = config.pointer_type();
@@ -405,7 +449,23 @@ fn build(
             i += op.width;
             continue;
         }
+        if let Some(site) = site_at(sites, i) {
+            e.need(&mut b, held, site.arity + 1);
+            let slow = b.create_block();
+            slows.push((slow, i, held.clone()));
+            emit_inline_call(&e, &mut b, site, held, slow)?;
+            i += 1;
+            continue;
+        }
         let op = spec.ops[i];
+        if matches!(op, SOp::Accessor(..)) && emits_inline(&op, spec, body) {
+            e.need(&mut b, held, 1);
+            let slow = b.create_block();
+            slows.push((slow, i, held.clone()));
+            e.accessor(&mut b, i, held, slow)?;
+            i += 1;
+            continue;
+        }
         if !emits_inline(&op, spec, body) {
             e.flush(&mut b, held);
             let pc = b.ins().iconst(types::I32, i as i64);

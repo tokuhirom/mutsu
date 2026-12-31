@@ -86,10 +86,7 @@ impl Interpreter {
             ValueView::ContainerRef(_) => target.deref_container(),
             _ => target.clone(),
         };
-        if !array
-            .with_array_inplace(|data, _| data.is_lazy())
-            .unwrap_or(false)
-        {
+        if array.read_lazy_tail(|_, _| ()).is_none() {
             return Ok(());
         }
         let index = &crate::vm::vm_positional_index_key::positional_index_as_int(index.clone());
@@ -112,6 +109,23 @@ impl Interpreter {
         from: usize,
         needed: usize,
     ) -> Result<Vec<Value>, RuntimeError> {
+        // The elements are all there (`lazy 1..9`): forcing would copy each.
+        if list.is_cache_only()
+            && let Some(all) = list
+                .cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_deref()
+        {
+            if needed >= all.len() {
+                list.mark_exhausted();
+            }
+            let end = needed.min(all.len());
+            return Ok(all
+                .get(from..end)
+                .map(<[Value]>::to_vec)
+                .unwrap_or_default());
+        }
         let prefix = if list.scan_spec.is_some() {
             self.force_scan_lazy_list(list, needed)?
         } else if list.coroutine.is_some()
@@ -141,6 +155,8 @@ impl Interpreter {
     /// out bare values: it is a `Seq`'s source too.
     // Cost: O(k), k = elements.
     fn array_store_elements(&mut self, fresh: Vec<Value>) -> Vec<Value> {
+        // (The source can hand out containers: `my @w = @lazy.values`.)
+        let fresh = fresh.into_iter().map(Value::into_deref).collect();
         crate::vm::vm_helpers_lazy::itemize_lazy_array_elements(self.decay_nil_vec_elements(fresh))
     }
 }
@@ -149,9 +165,10 @@ impl Interpreter {
 /// more elements reaching `n` takes; `None` when there is nothing to pull.
 // Cost: O(1).
 fn lazy_tail_request(array: &Value, n: Option<usize>) -> Option<(Value, usize, usize)> {
+    // Another thread may be appending to the array (`append_from_lazy_tail`).
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
     array
-        .with_array_inplace(|data, _| {
-            let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
+        .read_lazy_tail(|data, tail| {
             let missing = match n {
                 Some(n) => n.checked_sub(data.len()).filter(|m| *m > 0)?,
                 None => usize::MAX,
@@ -166,6 +183,7 @@ fn lazy_tail_request(array: &Value, n: Option<usize>) -> Option<(Value, usize, u
 /// advanced the tail. `exhausted` drops the tail.
 // Cost: O(k), k = fresh elements.
 fn append_from_lazy_tail(array: &Value, pulled: usize, fresh: Vec<Value>, exhausted: bool) {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
     array.with_array_inplace(|data, _| {
         let Some(tail) = data.lazy_tail.as_deref_mut() else {
             return;
@@ -226,12 +244,8 @@ impl Interpreter {
     /// own `reify_array_to` finds it again.
     // Cost: O(n) to copy the n reified elements, plus O(1).
     pub(crate) fn lazy_array_view(array: &Value) -> Option<Value> {
-        let (prefix, source, pulled) = array
-            .with_array_inplace(|data, _| {
-                let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
-                Some((data.to_vec(), tail.source.clone(), tail.pulled))
-            })
-            .flatten()?;
+        let (prefix, source, pulled) =
+            array.read_lazy_tail(|data, tail| (data.to_vec(), tail.source.clone(), tail.pulled))?;
         let lazy_marked = matches!(source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked());
         let rest = if pulled == 0 {
             source
@@ -287,10 +301,15 @@ pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<V
         "WHICH"
             // `List.sink` is a no-op: sinking a lazy array never forces it.
             | "sink"
+            // `.list` of an Array is that Array.
+            | "list"
             | "WHERE"
             | "VAR"
             | "WHAT"
             | "HOW"
+            // Renders as the array: `[...]`.
+            | "say"
+            | "note"
             | "isa"
             | "does"
             | "can"
@@ -311,7 +330,97 @@ pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<V
     ) {
         return None;
     }
+    if hands_out_elements(method) {
+        return lazy_array_cells(target);
+    }
     crate::runtime::Interpreter::lazy_array_view(target)
+}
+
+/// The arguments of the routine form `name` (`map(&f, @a)`, `flat(@a, 3)`)
+/// with each `Array` that has a lazy tail replaced by the lazy list of its
+/// elements. `flat` descends into every argument that is no item; the others
+/// (`&matcher, +values`) into their only list.
+// Cost: O(a), a = arguments; O(r) more for a list read by value, r = elements
+// the array already holds.
+pub(crate) fn lazy_arrays_as_lists(name: &str, mut args: Vec<Value>) -> Vec<Value> {
+    let is_flat = name == "flat";
+    let first = usize::from(matches!(name, "map" | "grep" | "first"));
+    let lists = args
+        .iter()
+        .skip(first)
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+        .count();
+    if !is_flat && lists != 1 {
+        return args;
+    }
+    let method_args = args.first().cloned().into_iter().collect::<Vec<_>>();
+    for arg in args.iter_mut().skip(first) {
+        let is_item = matches!(arg.view(), ValueView::Array(_, kind) if kind.is_itemized());
+        if has_lazy_tail(arg) && (!is_item || is_flat && lists == 1) {
+            let elements = lazy_receiver_elements(arg, name, &method_args);
+            if let Some(elements) = elements {
+                *arg = elements;
+            }
+        }
+    }
+    args
+}
+
+/// [`lazy_array_receiver_view`] for a call with `args`: a `.map` or `.flatmap` whose callback
+/// only reads the element gets the values, which costs no container for each.
+// Cost: as `lazy_array_receiver_view`, plus O(p + n) for a `.map`, p =
+// parameters and n = instructions of the callback.
+fn lazy_receiver_elements(target: &Value, method: &str, args: &[Value]) -> Option<Value> {
+    if matches!(method, "map" | "flatmap")
+        && let [callback] = args
+        && !crate::runtime::callback_containers::map_callback_takes_containers(callback)
+    {
+        return crate::runtime::Interpreter::lazy_array_view(target);
+    }
+    lazy_array_receiver_view(target, method)
+}
+
+/// Whether `method` answers elements of its receiver, or passes them to a
+/// callback, so that a write to one reaches the array.
+// Cost: O(1).
+fn hands_out_elements(method: &str) -> bool {
+    matches!(
+        method,
+        "values"
+            | "Seq"
+            | "kv"
+            | "pairs"
+            | "map"
+            | "flatmap"
+            | "grep"
+            | "first"
+            | "head"
+            | "skip"
+            | "lazy"
+            | "rotor"
+            | "batch"
+            | "flat"
+            | "iterator"
+    )
+}
+
+/// The elements of an `Array` with a lazy tail as their containers, read one
+/// at a time ([`crate::value::PipeAdaptor::ArrayCells`]). `None` for any value without a
+/// tail.
+// Cost: O(1).
+pub(crate) fn lazy_array_cells(array: &Value) -> Option<Value> {
+    let lazy_marked = array.read_lazy_tail(
+        |_, tail| matches!(tail.source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked()),
+    )?;
+    let mut cells = crate::value::LazyList::new_adaptor_pipe(
+        array.clone(),
+        Value::NIL,
+        crate::value::PipeAdaptor::ArrayCells,
+    );
+    if lazy_marked {
+        cells.mark_lazy();
+    }
+    Some(Value::lazy_list(crate::gc::Gc::new(cells)))
 }
 
 impl Interpreter {
@@ -330,9 +439,10 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (lazy, done) = target
-            .with_array_inplace(|data, _| (data.is_lazy(), data.lazy_tail_done()))
-            .unwrap_or((false, false));
+        let (lazy, done) = match target.view() {
+            ValueView::Array(data, _) => (data.is_lazy(), data.lazy_tail_done()),
+            _ => (false, false),
+        };
         if done {
             return Ok(settled_lazy_array(target));
         }
@@ -361,6 +471,14 @@ impl Interpreter {
                     _ => target,
                 })
             }
+            // These answer an Array of the same shape, so they read all of it.
+            "deepmap" | "duckmap" => {
+                self.reify_ending_lazy_array(&target)?;
+                if crate::vm::has_lazy_tail(&target) {
+                    return Ok(lazy_array_receiver_view(&target, method).unwrap_or(target));
+                }
+                Ok(settled_lazy_array(target))
+            }
             "shift" => {
                 self.reify_array_to(&target, 1)?;
                 Ok(target)
@@ -379,8 +497,28 @@ impl Interpreter {
                 self.reify_array_to(&target, bound)?;
                 Ok(target)
             }
-            _ => Ok(lazy_array_receiver_view(&target, method).unwrap_or(target)),
+            _ => Ok(lazy_receiver_elements(&target, method, args).unwrap_or(target)),
         }
+    }
+}
+
+impl Interpreter {
+    /// The container of element `index` of the lazy list `list`, when its
+    /// elements are containers (`@lazy.values[2]`). `None` for anything else.
+    // Cost: O(1) to decline; else as pulling the list up to that element.
+    pub(super) fn lazy_list_element_cell(
+        &mut self,
+        list: &Value,
+        index: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if !matches!(list.view(), ValueView::LazyList(_)) {
+            return Ok(None);
+        }
+        let Some(position) = index.as_int().and_then(|i| usize::try_from(i).ok()) else {
+            return Ok(None);
+        };
+        let element = self.pull_source_element(list, position)?;
+        Ok(element.filter(Value::is_container_ref))
     }
 }
 

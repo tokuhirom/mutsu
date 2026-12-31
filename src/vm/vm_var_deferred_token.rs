@@ -18,14 +18,7 @@ use super::*;
 /// the element existed. `None` for any other value and while there is none.
 // Cost: O(1) for any other value; else O(k), k = length of the token's path.
 fn made_element_container(held: &Value) -> Option<Value> {
-    let inner;
-    let token = match held.view() {
-        ValueView::ContainerRef(cell) => {
-            inner = cell.load();
-            &inner
-        }
-        _ => held,
-    };
+    let token = held.with_deref(Value::clone);
     if !matches!(token.view(), ValueView::HashEntryRef { eager: false, .. }) {
         return None;
     }
@@ -62,6 +55,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
+        target_slot: Option<u32>,
         positional_flags: &[bool],
     ) -> Option<Result<(), RuntimeError>> {
         let depth = positional_flags.len();
@@ -71,7 +65,21 @@ impl Interpreter {
         // By the constant pool's symbol, neither copied nor re-hashed: this
         // probe runs on EVERY element store and delete (#8069 measured the
         // owned copy it once made; the by-text slot probe re-hashed the name).
-        let slot = *code.local_slots_of(code.const_sym(name_idx)).first()? as usize;
+        // The slot the compiler resolved comes first: the name may be that of
+        // an outer variable too (`-> $e is rw { my $e; $e[0] = 7 }`).
+        let slot = match target_slot {
+            Some(slot) => slot as usize,
+            None => {
+                let sym = code.const_sym(name_idx);
+                match code.local_slots_of(sym).first() {
+                    Some(slot) => *slot as usize,
+                    None => {
+                        self.settle_captured_element(sym);
+                        return None;
+                    }
+                }
+            }
+        };
         let token = self.locals.get(slot)?.clone();
         // The element was made since, through another reference to it: the
         // variable takes the element's container, which the store then finds.
@@ -152,6 +160,39 @@ impl Interpreter {
         Some(Ok(()))
     }
 
+    /// The captured variable `sym` was bound to an element that did not exist
+    /// when this frame captured it. Once another closure has made the element,
+    /// the variable is its container here too. An element that a store into
+    /// the Hash or Array made (`%h<k> = 1`) is not the one it is bound to.
+    // Cost: O(d), d = env tiers walked, for any other value; plus O(k), k =
+    // length of the token's path.
+    pub(super) fn settle_captured_element(&mut self, sym: Symbol) {
+        if !self
+            .env()
+            .get_sym(sym)
+            .is_some_and(Value::names_missing_element)
+        {
+            return;
+        }
+        // The cell every block that captured the variable shares goes on as its
+        // binding cell; replacing it would cut this frame off from the others.
+        let shared = sym.with_str(|name| self.unit_lexical_slot(name, Some(sym)));
+        let Some(held) = shared.or_else(|| self.env().get_sym(sym).cloned()) else {
+            return;
+        };
+        let made = held
+            .with_deref(Value::clone)
+            .hash_entry_locate()
+            .filter(|terminal| terminal.peek().is_some_and(|made| made.is_container_ref()))
+            .and_then(|terminal| terminal.promote());
+        if let Some(container) = made {
+            if let ValueView::ContainerRef(cell) = held.view() {
+                Self::value_cell_of(&cell).store(container.clone());
+            }
+            self.env_mut().insert_sym(sym, container);
+        }
+    }
+
     /// What a `Nil` assigned through `bound` resets to when `bound` stands for
     /// an element that does not exist yet (`my $r := @a[5]; $r = Nil`): the
     /// default of the Array or Hash. `None` for anything else.
@@ -161,7 +202,11 @@ impl Interpreter {
         bound: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
         let token = match bound.view() {
-            ValueView::ContainerRef(cell) => cell.load(),
+            // `@a[5] andthen { $_ = Nil }` binds `$_` to a cell in a cell.
+            ValueView::ContainerRef(cell) => match cell.load() {
+                held if held.is_container_ref() => return self.missing_element_nil(&held),
+                held => held,
+            },
             ValueView::HashEntryRef { .. } => bound.clone(),
             _ => return Ok(None),
         };

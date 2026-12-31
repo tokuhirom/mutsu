@@ -2,6 +2,21 @@ use super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
+    /// Whether an instance of `class` may have attributes no declaration shows:
+    /// a built-in class, or one that inherits from such a class.
+    // Cost: O(d), d = MRO depth.
+    fn may_hide_attributes(&mut self, class: Symbol) -> bool {
+        let mro = self.types.class_mro(class.as_str());
+        mro.iter().any(|ancestor| {
+            !matches!(ancestor.as_str(), "Any" | "Mu")
+                && !self
+                    .types
+                    .user_declared_classes
+                    .contains(ancestor.as_str())
+                && !self.types.has_role(ancestor.as_str())
+        })
+    }
+
     /// The native attribute-copying clone of an `Instance` value, with `:attr(v)`
     /// twiddle args applied. Shared between the direct `.clone` dispatch arm and
     /// the `callsame` base candidate of a user `clone` override
@@ -36,6 +51,10 @@ impl Interpreter {
                 attrs.insert(key.resolve(), copy);
             }
         }
+        let mut bound = crate::vm::vm_attr_bound_cell::cloned_bound_cells(&attributes);
+        for (name, container) in &bound {
+            attrs.insert(name.as_str(), container.clone());
+        }
         if args.is_empty() {
             return Some(Ok(Value::make_instance(class_name, attrs)));
         }
@@ -47,7 +66,34 @@ impl Interpreter {
         // An attribute that several classes of the hierarchy declare is one of
         // each: a twiddle goes to every one that has an accessor.
         let redeclared = self.per_class_attrs_shared(class_name.as_str());
+        let ancestors = self.types.class_mro(class_name.as_str());
+        // What the program's own exception classes declare: that comes before
+        // the accessors of the core class above them.
+        let own_declared: Vec<(String, bool)> = if ancestors.iter().any(|class| class.as_str() == "Exception") {
+            let registry = self.types.registry();
+            ancestors
+                .iter()
+                .filter(|class| self.types.user_declared_classes.contains(class.as_str()))
+                .filter_map(|class| registry.classes.get(class.as_str()))
+                .flat_map(|class| &class.attributes)
+                .map(|attr| (attr.name.to_string(), attr.is_public))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let is_public = |name: &str| {
+            let mut own = own_declared.iter().filter(|(own, _)| own == name).peekable();
+            if own.peek().is_some() {
+                return own.any(|(_, public)| *public);
+            }
+            // The accessors of rakudo's exception classes are not all what the
+            // declarations here say: some are built-in rows (`X::AdHoc`'s
+            // `payload`), some stand for a method (`X::TypeCheck`'s `got`).
+            if let Some(accessor) = ancestors.iter().find_map(|class| {
+                crate::runtime::builtin_exception_attrs::has_accessor(class.as_str(), name)
+            }) {
+                return accessor;
+            }
             let mut declared = class_attrs_info
                 .iter()
                 .chain(redeclared.iter().map(|(_, attr)| attr));
@@ -86,9 +132,26 @@ impl Interpreter {
                 // A twiddle goes by the accessor: `has $!a is built` has none.
                 && (is_public(key)
                     || sigil_of(key).is_none()
-                        && self.types.is_attribute_buildable(&cn, key))
+                        && self.types.is_attribute_buildable(&cn, key)
+                        && (attrs.contains_key(key.as_str())
+                            || self.may_hide_attributes(class_name)))
             {
                 let sigil = sigil_of(key).unwrap_or('$');
+                // The clone's copy of a container that the attribute is bound
+                // to takes the twiddle by its own rules.
+                if let Some(at) = bound.iter().position(|(name, _)| name.with_str(|name| name == key.as_str())) {
+                    let (_, container) = bound.swap_remove(at);
+                    if matches!(container.view(), ValueView::ContainerRef(cell) if cell.is_readonly()) {
+                        return Some(Err(RuntimeError::assignment_ro_value(
+                            container.deref_container(),
+                        )));
+                    }
+                    let incoming = boxed.deref_container();
+                    match self.store_into_bound_attr_cell(Some(container), &cn, key, &incoming) {
+                        Ok(_) => continue,
+                        Err(err) => return Some(Err(err)),
+                    }
+                }
                 // A container the declaration names (`has @.b is buf8`) takes
                 // the twiddle as it takes an assignment.
                 if matches!(sigil, '@' | '%')
@@ -113,20 +176,24 @@ impl Interpreter {
                 // twiddle is not checked either.
                 let incoming = boxed.deref_container();
                 let untyped = sigil == '$' && !self.attr_store_has_constraint(&cn, key);
-                let slot_is_unchecked = sigil == '$'
-                    && !untyped
-                    && attrs.get(key.as_str()).is_some_and(|existing| {
-                        !existing.is_nil()
-                            && self
-                                .check_attr_store_type(&cn, key, sigil, existing.deref_container())
-                                .is_err()
-                    });
-                let checked = if untyped || slot_is_unchecked {
+                let checked = if untyped {
                     incoming
                 } else {
-                    match self.check_attr_store_type(&cn, key, sigil, incoming) {
+                    match self.check_attr_store_type(&cn, key, sigil, incoming.clone()) {
                         Ok(value) => value,
-                        Err(err) => return Some(Err(err)),
+                        Err(err) => {
+                            let slot_is_unchecked = sigil == '$'
+                                && attrs.get(key.as_str()).is_some_and(|existing| {
+                                    !existing.is_nil()
+                                        && self
+                                            .check_attr_store_type(&cn, key, sigil, existing.deref_container())
+                                            .is_err()
+                                });
+                            if !slot_is_unchecked {
+                                return Some(Err(err));
+                            }
+                            incoming
+                        }
                     }
                 };
                 // `clone` binds an `@` attribute to an itemized Array as it is

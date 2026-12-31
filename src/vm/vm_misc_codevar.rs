@@ -238,7 +238,7 @@ impl Interpreter {
         if !name_is_qualified
             && Symbol::lookup(name)
                 .is_some_and(|sym| code.sub_decl_plans_named(sym).next().is_some())
-            && let own = self.resolve_code_var_unshadowed(name)
+            && let own = self.own_routine_reference(code, name, code.const_sym(name_idx))
             && !own.is_nil()
         {
             // The code object closes over this activation (#12692).

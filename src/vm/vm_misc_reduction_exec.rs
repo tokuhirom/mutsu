@@ -50,7 +50,7 @@ impl Interpreter {
     /// What a scan with `min` or `max` starts with: `[\max] (1, 5), 3` hands
     /// out the 5 of its first list.
     // Cost: O(e), e = elements of `value`.
-    pub(super) fn extreme_of_one(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn extreme_of_one(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
         match value.view() {
             ValueView::Array(_, kind) if !kind.is_itemized() => self.reduce_operands(op, &[value]),
             _ if value.is_range() => self.reduce_operands(op, &[value]),
@@ -242,6 +242,9 @@ impl Interpreter {
                 *item = self.auto_fetch_proxy(item)?;
             }
         }
+        // Nor is an element that is not there (`[max] f()` of
+        // `sub f { %h<a c> }`) a value yet.
+        super::vm_hyper_source::read_missing_elements(&mut list);
         // ADR-0040 slices 1-2: a reduction's operands are the element VALUES of
         // the source list, so an element that is itemized *because it is an
         // element* is handed to the operator decontainerized. Measured on raku:
@@ -263,7 +266,14 @@ impl Interpreter {
             list_value.view(),
             ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
         );
-        if decomposed && list.len() > 1 {
+        // The prefixes of a scan hand the elements out as they are:
+        // `[\,] [1, [2, 3]]` is `((1,), (1, $[2, 3]))`.
+        let hands_out = scan
+            && matches!(
+                base_op,
+                "," | "~" | "+" | "x" | "=>" | "min" | "max" | "&&" | "||" | "//" | "^^"
+            );
+        if decomposed && list.len() > 1 && !hands_out {
             list = list.into_iter().map(Value::deitemize_element).collect();
         }
         // One element left is one value, a list included: the single-argument
@@ -540,6 +550,8 @@ impl Interpreter {
         let op_shape = crate::compiled_operator::InfixShape::lower(base_op);
         // The variable's array whose elements are folded: a warning about an
         // undefined one names it.
+        let structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, &list_value);
         let named_source = match list_value.view() {
             ValueView::Array(items, kind)
                 if kind.is_real_array()
@@ -550,6 +562,7 @@ impl Interpreter {
             }
             _ => None,
         };
+        drop(structure);
         let count = list.len();
         // Where the elements `idx - 1` and `idx` of the fold are in the array.
         let element_at = |idx: usize| match reverse {
@@ -625,8 +638,27 @@ impl Interpreter {
                 self.stack.push(Value::seq(vec![val]));
                 return Ok(());
             }
+            // Each prefix is one call of an operator declared `is assoc<list>`.
+            if matches!(assoc, ReductionAssoc::List)
+                && let Some(c) = &callable
+            {
+                let mut out = Vec::with_capacity(list.len());
+                for n in 1..=list.len() {
+                    let v = self.reduction_step_with_args(
+                        op_shape.as_ref(),
+                        Some(c),
+                        list[..n].to_vec(),
+                    )?;
+                    out.push(if negate { Value::truth(!v.truthy()) } else { v });
+                }
+                self.stack.push(Value::seq(out));
+                return Ok(());
+            }
             if matches!(base_op, "min" | "max") && callable.is_none() && !negate {
-                let out = self.extreme_prefixes(base_op == "min", &list)?;
+                let mut out = self.extreme_prefixes(base_op == "min", &list)?;
+                if let Some(first) = out.first_mut() {
+                    *first = self.extreme_of_one(base_op, first.clone())?;
+                }
                 self.stack.push(Value::seq(out));
                 return Ok(());
             }
@@ -953,6 +985,22 @@ impl Interpreter {
                     // `infix:<+>(\a)` is `a.Numeric`: an undefined one warns.
                     if is_undefined_operand(&list[0]) {
                         let v = self.numify_lone_operand(base_op, list[0].clone())?;
+                        let result = if negate { Value::truth(!v.truthy()) } else { v };
+                        self.stack.push(result);
+                        return Ok(());
+                    }
+                    // An object that does `Real` is its own `.Numeric`; `gcd`
+                    // and `lcm` take Ints.
+                    if self.is_real_role_object(&list[0]) {
+                        let coercion = match base_op {
+                            "gcd" | "lcm" => "Int",
+                            _ => "Numeric",
+                        };
+                        let v = self.try_compiled_method_or_interpret(
+                            list[0].clone(),
+                            coercion,
+                            Vec::new(),
+                        )?;
                         let result = if negate { Value::truth(!v.truthy()) } else { v };
                         self.stack.push(result);
                         return Ok(());

@@ -102,6 +102,13 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if args.is_empty()
+            && target.plain_instance_class().is_some()
+            && let Some(result) =
+                self.try_internal_conversion_call(Symbol::intern(method), &target)
+        {
+            return result;
+        }
         crate::vm::vm_stats_slow_path_sites::record(site, method);
         // A routine receiver answers with the roles composed into the routine
         // so far, whichever alias of it this is (ADR-11827).
@@ -373,8 +380,29 @@ impl Interpreter {
         };
         // #12456: a method that runs user code over the elements cannot hold the
         // stripe, so it runs on a snapshot taken under it (ADR-0068 §16).
-        let target =
-            crate::value::container_read::snapshot_read_receiver(method, &target).unwrap_or(target);
+        // A method that the program declares (`augment class Array`) has the
+        // receiver itself as its `self`.
+        let user_method = crate::value::container_lock::multi_mutator_threads_live()
+            && matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
+            && self.native_lever_a_user_override_sym(&target, Symbol::intern(method));
+        let snapshot = if user_method {
+            None
+        } else {
+            crate::value::container_read::snapshot_read_receiver(method, &target)
+        };
+        let target = match snapshot {
+            Some(copy) => {
+                // An augmented method's `callsame` runs the builtin of this
+                // very receiver: the copy stands for it.
+                if let Some((_, _, receiver)) = &mut self.dispatch.native_base_bypass
+                    && *receiver == target.nanbox_bits()
+                {
+                    *receiver = copy.nanbox_bits();
+                }
+                copy
+            }
+            None => target,
+        };
         if !args.iter().any(|a| a.is_string_pair_value()) {
             return self.call_method_with_values_inner(target, method, args, true);
         }
@@ -1573,8 +1601,8 @@ impl Interpreter {
                     class.as_str(),
                     "Code" | "Block" | "Routine" | "Sub" | "Method" | "Submethod" | "WhateverCode"
                 ),
-                ValueView::Routine { .. } => true,
-                ValueView::Instance { class_name, .. } => class_name == crate::sym!("Label"),
+                ValueView::Routine { .. } | ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) => true,
+                ValueView::Instance { class_name, .. } => crate::sym_in!(class_name, "Label" | "Method" | "Submethod"),
                 _ => target.as_sub().is_some(),
             }
         {
@@ -1990,6 +2018,9 @@ impl Interpreter {
                 self.force_lazy_list(&ll)
                     .and_then(|items| self.list_to_capture(&Value::array(items))),
             ),
+            _ if crate::builtins::method_table::code::is_code(target) => {
+                crate::builtins::method_table::code::refuse_code_capture(self, target)
+            }
             ValueView::Instance { class_name, .. }
                 if crate::runtime::builtins_dispatch_next::is_native_io_handle_class(class_name.as_str()) =>
             {

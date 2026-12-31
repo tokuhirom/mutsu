@@ -118,9 +118,13 @@ pub(crate) struct MethodCallPlan {
     /// Only parameters whose omitted value is computed, or a body that
     /// redispatches (`callsame`), keep the plan off the lean frame, which
     /// runs those defaults in its prologue (`LeanShapes::DefaultedMethod`).
+    /// Or the body names a role binding (`installs_role_bindings`).
     /// No kernel, slot frame or compiled body takes such a call: they have no
     /// prologue, and may run without the call's deferral frame.
     pub(crate) lean_but_defaults: bool,
+    /// The body names one of the method's role composition bindings (`T`), so
+    /// the lean frame installs them. Only a [`Self::lean_but_defaults`] plan.
+    pub(crate) installs_role_bindings: bool,
     /// Every user-typed positional parameter names the class it spells
     /// (`vm_method_user_named::spelled_user_type`).
     pub(crate) spelled_types: bool,
@@ -318,6 +322,26 @@ impl Interpreter {
         if arg_keys != key.2 {
             return;
         }
+        let plan =
+            self.method_call_plan_of_resolved((class_sym, method_sym), owner, def, target, args);
+        let Some(plan) = self.chain_guarded_plan(&key, plan) else {
+            return;
+        };
+        self.store_method_call_plan(key, plan);
+    }
+
+    /// The plan for a call of `class_sym.method_sym` the dispatch resolved to
+    /// `(owner, def)`, or `None` when its winner depends on more than a plan's
+    /// key holds or its shape is one a replay may not skip.
+    // Cost: as `method_call_plan_for`, plus O(c) for a multi, c = candidates.
+    pub(super) fn method_call_plan_of_resolved(
+        &mut self,
+        (class_sym, method_sym): (Symbol, Symbol),
+        owner: Symbol,
+        def: &std::sync::Arc<crate::runtime::MethodDef>,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<std::sync::Arc<MethodCallPlan>> {
         // A private method is not inherited: an unqualified `self!m` names
         // the calling class's own `!m` (#18831), so with two `!m`s in the
         // receiver's MRO the winner depends on the caller, which the lane key
@@ -339,15 +363,11 @@ impl Interpreter {
                 .method_candidate_shape_split(class_sym.as_str(), method_sym.as_str())
                 .multi_native
             && !self.one_candidate_admits(class_sym.as_str(), method_sym.as_str(), args);
-        let plan = if caller_dependent || source_dependent {
+        if caller_dependent || source_dependent {
             None
         } else {
             self.method_call_plan_for(method_sym, owner, def, target, args)
-        };
-        let Some(plan) = self.chain_guarded_plan(&key, plan) else {
-            return;
-        };
-        self.store_method_call_plan(key, plan);
+        }
     }
 
     /// Record `plan` (or that there is none) for `key` under the current
@@ -649,6 +669,11 @@ impl Interpreter {
             private,
             lean_but_slurpy,
             lean_but_defaults,
+            installs_role_bindings: lean_but_defaults
+                && self
+                    .types
+                    .method_has_role_bindings(def, owner.as_str(), receiver.as_str())
+                && !self.method_sees_no_role_binding(def, cc, owner.as_str(), receiver.as_str()),
             named_slurpy,
             array_slurpy: def.has_light_array_slurpy().then(|| {
                 def.param_defs
@@ -685,6 +710,16 @@ impl MethodCallPlan {
     ) -> Option<(&super::vm_method_kernel::MethodKernel, &CompiledCode)> {
         let (kernel, body) = (self.kernel.as_ref()?, self.kernel_body.as_deref()?);
         (!kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)).then_some((kernel, body))
+    }
+
+    /// The code a compiled body of the method is made from: the slot frame's
+    /// copy when the plan has one, else the method's own.
+    // Cost: O(1).
+    pub(super) fn spec_body_code(&self) -> Option<&CompiledCode> {
+        match self.slot_body.as_deref() {
+            Some(slot_body) if self.slot_replay.is_none() => Some(slot_body),
+            _ => self.def.compiled_code.as_deref(),
+        }
     }
 
     /// Whether a call replays on the lean frame when its arguments pass the

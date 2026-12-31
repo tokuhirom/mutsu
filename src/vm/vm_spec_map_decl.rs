@@ -17,7 +17,7 @@
 
 use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, SOp};
 use super::vm_spec_body_shape::local_index;
-use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
+use super::vm_spec_exec::{RunEnd, SpecRun};
 use super::vm_spec_loop_source::{array_item, loop_item, plain_array_source};
 use super::vm_spec_map_capture::{MapCapture, map_captures};
 use super::vm_spec_map_key::{MapVerb, by_key, plain_key};
@@ -259,7 +259,7 @@ impl Interpreter {
         index: &Value,
         positional: bool,
     ) -> Option<Value> {
-        let target = spec_upvalue(run, i)?;
+        let target = self.spec_upvalue(run, i)?;
         match self.spec_index(&target, index, positional) {
             None if !positional => self.spec_index_cell_key(&target, index, true),
             v => v,
@@ -391,6 +391,7 @@ impl Interpreter {
                 return None;
             }
             let element = SpecRun {
+                held_back: run.held_back || stores.len > 0,
                 spec: block,
                 target: entry.target(),
                 cc,

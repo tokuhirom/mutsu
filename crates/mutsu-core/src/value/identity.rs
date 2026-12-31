@@ -431,7 +431,8 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         // Capture identity is NOT structural: a Capture's `.WHICH` keeps the
         // *container* identity of each captured element, so `\($a) === \($b)`
         // is False even when `$a` and `$b` hold equal values, while
-        // `\(42) === \(42)` is True (both literal-value elements). This is
+        // `\(42) === \(42)` is True (both literal-value elements). A named
+        // argument goes by its value: `\(:n($a)) === \(:n($b))`. This is
         // unlike `eqv`, which deconts and compares structurally.
         (
             ValueView::Capture {
@@ -448,10 +449,11 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                 && ap
                     .iter()
                     .zip(bp.iter())
-                    .all(|(x, y)| container_identity_identical(x, y))
+                    .all(|(x, y)| capture_part_identical(x, y))
                 && an.iter().all(|(k, v)| {
-                    bn.get(k)
-                        .is_some_and(|bv| container_identity_identical(v, bv))
+                    bn.get(k).is_some_and(|bv| {
+                        capture_part_identical(&v.deref_container(), &bv.deref_container())
+                    })
                 })
         }
         // Two mutable QuantHashes are identical only when they are one object;
@@ -483,8 +485,40 @@ pub fn container_identity_identical(a: &Value, b: &Value) -> bool {
     match (a.view(), b.view()) {
         (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) => crate::gc::Gc::ptr_eq(&x, &y),
         (ValueView::ContainerRef(_), _) | (_, ValueView::ContainerRef(_)) => false,
+        // A Junction is an object of its own here: it does not thread over
+        // the value on the other side.
+        (ValueView::Junction { values: x, .. }, ValueView::Junction { values: y, .. }) => {
+            std::sync::Arc::ptr_eq(&x, &y)
+        }
+        (ValueView::Junction { .. }, _) | (_, ValueView::Junction { .. }) => false,
         _ => values_identical(a, b),
     }
+}
+
+/// Whether two parts of a Capture are identical: a container is only itself,
+/// and a Junction goes by its kind and the text of its eigenstates, as its
+/// `.WHICH` does. Any other part goes by its value.
+// Cost: that of `values_identical`; O(t) for two Junctions, t = their text.
+fn capture_part_identical(a: &Value, b: &Value) -> bool {
+    if let (
+        ValueView::Junction {
+            kind: a_kind,
+            values: x,
+        },
+        ValueView::Junction {
+            kind: b_kind,
+            values: y,
+        },
+    ) = (a.view(), b.view())
+    {
+        return std::sync::Arc::ptr_eq(&x, &y)
+            || a_kind == b_kind
+                && x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|(a, b)| a.to_string_value() == b.to_string_value());
+    }
+    container_identity_identical(a, b)
 }
 
 /// Whether `a` and `b` are the same `Array`/`Hash` node: a write through

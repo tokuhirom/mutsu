@@ -19,6 +19,7 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        self.settle_resumed_error();
         let keeps_failure = Self::try_keeps_failure(code, *ip);
         let region = self.open_try_region(traps && !keeps_failure, is_bare_block);
         let result = self.exec_try_catch_op_inner(
@@ -72,6 +73,7 @@ impl Interpreter {
                 // A parked `await` resuming here gets this body's operand
                 // stack back (ADR-19820 §2); a `gather` resume has none.
                 self.resume_body_stack();
+                self.resume_region_saves();
                 at
             }
             None => body_start,
@@ -189,10 +191,14 @@ impl Interpreter {
                 || (control_token.is_some() && e.raised_by_control() == control_token)
         };
         let stops_own_errors = traps && !explicit_catch;
-        if let Err(e) = &body_result
-            && catch_token.is_some()
-            && e.raised_by_catch() == catch_token
+        // A handler left by a control signal, or one that resumed, may have
+        // the exception of this scope's `$!`.
+        if catch_token.is_some()
             && let Some(caught) = self.control.take_caught_by(catch_token)
+            && match &body_result {
+                Ok(()) => true,
+                Err(e) => e.raised_by_catch() == catch_token,
+            }
         {
             self.env_mut().assign_error_var(caught);
         }
@@ -226,7 +232,7 @@ impl Interpreter {
                     || Self::is_await_park(&e) =>
             {
                 let body_stack = self.suspended_body_stack(&e, code, saved_depth);
-                Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e, body_stack))
+                Err(self.park_saving_region(code, try_ip..catch_begin, e, body_stack, let_mark))
             }
             // `fail` lexically inside a routine returns a Failure from that
             // routine: it is a return, not an exception, so a block's CATCH
@@ -606,8 +612,12 @@ impl Interpreter {
                                     compiled_fns,
                                 );
                             }
-                            let body_result =
-                                self.run_range(code, resume_point, catch_begin, compiled_fns);
+                            let body_result = self.run_resumed_range(
+                                code,
+                                resume_point,
+                                catch_begin,
+                                compiled_fns,
+                            );
                             if catch_token.is_some() {
                                 self.control.catch_handlers.pop();
                             }

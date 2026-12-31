@@ -18,11 +18,9 @@ fn read_whole(interp: &mut Interpreter, method: &str, target: &Value, args: &[Va
         return None;
     }
     Some(
-        crate::value::claim_lazy_seq_touch(&list)
-            .and_then(|()| interp.force_lazy_list_bridge(&list))
-            .and_then(|items| {
-                interp.call_method_with_values(Value::seq(items), method, args.to_vec())
-            }),
+        interp.force_lazy_list_bridge(&list).and_then(|items| {
+            interp.call_method_with_values(Value::seq(items), method, args.to_vec())
+        }),
     )
 }
 
@@ -34,6 +32,18 @@ pub(super) fn pairup(
     list: &LazyList,
     args: &[Value],
 ) -> Answer {
+    // The pairs of a lazy `Array` hold the containers of its elements.
+    if args.is_empty()
+        && let Some(cells) = crate::vm::vm_array_lazy_tail::lazy_array_cells(target)
+    {
+        return Some(match interp.reify_ending_lazy_array(target) {
+            Ok(()) if crate::vm::has_lazy_tail(target) => Ok(Interpreter::pairup_stage(&cells)),
+            Ok(()) => interp
+                .try_element_container_producer(target, "pairup", &[])
+                .map(|pairs| pairs.unwrap_or(Value::NIL)),
+            Err(error) => Err(error),
+        });
+    }
     if args.is_empty() && list.is_lazy_infinite() {
         return Some(Ok(Interpreter::pairup_stage(target)));
     }

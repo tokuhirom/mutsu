@@ -197,6 +197,8 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         idx: u32,
+        scope: u32,
+        package: u32,
     ) -> Result<(), RuntimeError> {
         let stmt = &code.stmt_pool[idx as usize];
         if let Stmt::EnumDecl {
@@ -218,13 +220,24 @@ impl Interpreter {
             }
             // A branch or loop body gives an outer same-named type its binding
             // back on exit; a bare block does so for the names recorded below.
-            if *is_my && !name.as_str().is_empty() {
-                self.save_lexical_type_binding_for_scope_exit(name.as_str());
+            if *is_my {
+                if !name.as_str().is_empty() {
+                    self.save_lexical_type_binding_for_scope_exit(name.as_str());
+                }
+                // Also the keys: a loop body has no other record of them.
+                for (variant, _) in variants {
+                    self.save_lexical_type_binding_for_scope_exit(
+                        &crate::runtime::enum_bare_names::enum_bare_key(variant),
+                    );
+                }
             }
-            let shell_package = (!*is_my)
-                .then(|| self.types.enum_shell_values.get(decl_id))
-                .flatten()
-                .map(|shell| shell.package.clone());
+            let shell_package = match code.constants.get(package as usize).map(Value::view) {
+                Some(ValueView::Str(package)) if *is_my => Some(package.to_string()),
+                _ => (!*is_my)
+                    .then(|| self.types.enum_shell_values.get(decl_id))
+                    .flatten()
+                    .map(|shell| shell.package.clone()),
+            };
             let saved_package = shell_package.map(|package| {
                 let saved = self.current_package();
                 self.set_current_package(package);
@@ -244,9 +257,9 @@ impl Interpreter {
                     {
                         EnumSite::Early(*decl_id)
                     } else if *is_my {
-                        EnumSite::My(*decl_id)
+                        EnumSite::My(*decl_id, scope)
                     } else {
-                        EnumSite::Package(*decl_id)
+                        EnumSite::Package(*decl_id, scope)
                     },
                 )
             );
@@ -1751,7 +1764,7 @@ impl Interpreter {
         // made `B.^name` answer `B` instead of falling through to the bareword
         // path after the failed declaration.
         if !snapshot.had_previous_class() {
-            crate::runtime::cow_table_mut(&mut self.types.user_declared_classes).remove(&name);
+            self.types.user_declared_classes.remove(&name);
             self.types
                 .registry_mut()
                 .compound_declared_types

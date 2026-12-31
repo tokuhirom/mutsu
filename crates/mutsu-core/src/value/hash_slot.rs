@@ -169,11 +169,35 @@ impl Value {
         )
     }
 
+    /// Give every element of this Array or Hash the container that a method
+    /// hands out for it. A List, a `Map`, a native array and the rows of a
+    /// shaped one have none.
+    // Cost: O(n), n = elements, at most one cell allocation each.
+    pub(super) fn promote_elements(&self) {
+        match self.view() {
+            ValueView::Array(data, kind)
+                if kind.is_real_array()
+                    && data.native_storage_node().is_none()
+                    && data.shape.as_ref().is_none_or(|shape| shape.len() < 2) =>
+            {
+                for index in 0..data.len() {
+                    self.array_slot_ref(index, true);
+                }
+            }
+            ValueView::Hash(data)
+                if data.declared_type.as_deref() != Some("Map") && !data.bare_values =>
+            {
+                self.hash_element_cells(|_, _| ());
+            }
+            _ => {}
+        }
+    }
+
     /// The Pairs of this hash as `Any`'s list methods (`.sort`, `.head`,
     /// `.min`, `my @p = %h`) hand them out: each holds the element's own
     /// container, so a later `%h<k> = v` shows in the Pair (#25471). An
-    /// immutable `Map` and a bare-valued hash have no containers to share, so
-    /// their Pairs hold the values. `None` on a non-hash.
+    /// immutable `Map` and a bare-valued hash make no containers: their Pairs
+    /// hold what the entries are, which is a container in `Map.new((a => $x))`. `None` on a non-hash.
     // Cost: O(e + k), e = entries (at most one cell allocation each), k =
     // total key bytes.
     pub fn hash_pairs(&self) -> Option<Vec<Value>> {
@@ -184,7 +208,7 @@ impl Value {
             let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, self);
             return Some(
                 data.iter()
-                    .map(|(k, v)| data.typed_pair(k, v.clone()))
+                    .map(|(k, v)| data.held_pair(k, v.clone()))
                     .collect(),
             );
         }
@@ -205,7 +229,7 @@ impl Value {
             return None;
         };
         if data.declared_type.as_deref() == Some("Map") || data.bare_values {
-            return Some(data.typed_pair(key, data.get(key)?.clone()));
+            return Some(data.held_pair(key, data.get(key)?.clone()));
         }
         let cell = self.hash_slot_ref(key, true)?;
         cell.is_container_ref()

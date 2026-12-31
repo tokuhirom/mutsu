@@ -562,6 +562,9 @@ pub(crate) struct ResolutionCaches {
     /// `nqp::create` / `CREATE` answers per type, valid for one registry
     /// write generation (see `nqp_create.rs`).
     pub(crate) create_memo: nqp_create::CreateMemo,
+    /// What `.^attributes` lists, valid for one registry write generation
+    /// (see `attribute_list_memo.rs`).
+    pub(crate) attribute_lists: attribute_list_memo::AttributeListMemo,
     /// A CStruct class's body layout, valid for one registry write generation
     /// (see `cstruct_body.rs`).
     pub(crate) cstruct_memo: cstruct_body::CstructMemo,
@@ -766,6 +769,10 @@ pub(crate) struct ResolutionCaches {
     >,
     /// The plans imported families' dispatcher calls settled on (ADR-18580
     /// Amendment 2).
+    /// The winner of a `my multi` family's call by the types of its arguments
+    /// (`vm/vm_lexical_multi.rs`).
+    pub(crate) lexical_family_winners:
+        FamilyGenCache<(crate::opcode::FrameLexicalRef, Vec<Symbol>), usize>,
     pub(crate) imported_multi: crate::runtime::imported_multi_cache::ImportedMultiCache,
     /// `(operator, candidate, argument type keys) -> does the core candidate
     /// set out-rank this user infix candidate` (#10111,
@@ -812,6 +819,13 @@ pub(crate) struct ResolutionCaches {
     pub(crate) mixin_method_winner: rustc_hash::FxHashMap<
         crate::runtime::MixinWinnerKey,
         Option<(Symbol, crate::runtime::MethodDef)>,
+    >,
+    /// What a method call answers on a value with one plain role mixed in, by
+    /// the composition's shape and the method, tagged with the registry write
+    /// generation it was decided under (`Interpreter::try_value_mixin_site`).
+    pub(crate) mixin_answers: rustc_hash::FxHashMap<
+        (Symbol, Symbol),
+        (u64, crate::vm::vm_method_site_ic_value_mixin::MixinAnswer),
     >,
     /// The straight-line role method a call on a mixin resolved to, by the
     /// composition node's identity, the method, the receiver's definedness

@@ -174,6 +174,36 @@ impl Interpreter {
         })
     }
 
+    /// Refuse the items `chunk` of one iteration when one is not of the type of
+    /// its parameter.
+    // Cost: O(p) type matches, p = parameters.
+    pub(super) fn check_loop_chunk_types(
+        &mut self,
+        spec: &ForLoopSpec,
+        chunk: &Value,
+    ) -> Result<(), RuntimeError> {
+        if spec.multi_param_type_constraints.is_empty() {
+            return Ok(());
+        }
+        let ValueView::Array(items, ..) = chunk.view() else {
+            return Ok(());
+        };
+        for (i, tc) in spec.multi_param_type_constraints.iter().enumerate() {
+            let (Some(tc), Some(item)) = (tc, items.items().get(i)) else {
+                continue;
+            };
+            if !self.type_matches_value(tc, item) {
+                let display = spec
+                    .multi_param_names
+                    .get(i)
+                    .map(|name| super::vm_for_loop_body::for_param_display_name(name))
+                    .unwrap_or_default();
+                return Err(self.typecheck_binding_parameter_failure(&display, tc, item));
+            }
+        }
+        Ok(())
+    }
+
     /// Bind one iteration's item where `sink` puts it: a slot-bound
     /// multi-parameter loop's batch (`LoopItemSink::ChunkSlots`) element by
     /// element into the parameters' slots, anything else through

@@ -77,8 +77,13 @@ impl Interpreter {
         // The lazy-tailed Arrays a `Z` reads through their views (#20152).
         let mut tailed: Vec<Value> = Vec::new();
         let (left, right) = if matches!(meta, MetaKind::Zip | MetaKind::Cross) {
-            let left = crate::value::container_read::read_operand(left);
-            let right = crate::value::container_read::read_operand(right);
+            // The rows of a plain `Z` or `X` hold the elements' containers.
+            let read = match op.as_str() {
+                "" | "," => crate::value::container_read::read_sharing_operand,
+                _ => crate::value::container_read::read_operand,
+            };
+            let left = read(left);
+            let right = read(right);
             // An `Array` with a lazy tail is zipped/crossed by its elements:
             // its lazy view, not its reified prefix alone (ADR-19760, #20142).
             let mut view_of = |operand: Value| match Self::lazy_array_view(&operand) {
@@ -167,7 +172,8 @@ impl Interpreter {
             // the product is a lazy `PipeAdaptor::Cross` stage: O(1) pulls per
             // pair produced, as in Rakudo (#9159).
             MetaKind::Cross => {
-                let columns = [left, right];
+                let mut columns = [left, right];
+                crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
                 let combine = self.captured_row_combine(meta_row_combine(op_sym, false));
                 match Self::lazy_cross_pipe(&columns, combine) {
                     Some(pipe) => pipe,
@@ -230,7 +236,8 @@ impl Interpreter {
             // the zip is a lazy `PipeAdaptor::Zip` stage: O(1) pulls per row
             // produced, as in Rakudo (#9159).
             MetaKind::Zip => {
-                let columns = [left, right];
+                let mut columns = [left, right];
+                crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
                 let combine = self.captured_row_combine(meta_row_combine(op_sym, true));
                 match Self::lazy_zip_pipe(&columns, combine) {
                     Some(pipe) => pipe,
@@ -359,19 +366,7 @@ impl Interpreter {
         } else {
             runtime::value_to_list(&left)
         };
-        // `Z` pulls no more of an endless right side than it pairs.
-        let right_list = match right.view() {
-            ValueView::LazyList(_) if meta == MetaKind::Zip => {
-                let mut pulled = Vec::with_capacity(left_cells.len());
-                while pulled.len() < left_cells.len()
-                    && let Some(item) = self.pull_source_element(&right, pulled.len())?
-                {
-                    pulled.push(item);
-                }
-                pulled
-            }
-            _ => runtime::value_to_list(&right),
-        };
+        let right_list = self.meta_assign_right_items(meta, &right, left_cells.len())?;
 
         // Per-op assignment results, in evaluation order.
         let mut results: Vec<Value> = Vec::new();
@@ -424,6 +419,117 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The items an `X`/`Z` assignment takes from its right side for `targets`
+    /// left ones: `Z` pulls no more of an endless one than it pairs.
+    // Cost: O(r), r = items taken.
+    fn meta_assign_right_items(
+        &mut self,
+        meta: MetaKind,
+        right: &Value,
+        targets: usize,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let wanted = match (right.view(), meta) {
+            (ValueView::LazyList(_) | ValueView::Seq(_), MetaKind::Zip) => targets,
+            // A `Seq` that nothing read yet (`X+= gather { ... }`).
+            (ValueView::Seq(_), _) => usize::MAX,
+            _ => return Ok(runtime::value_to_list(right)),
+        };
+        if super::vm_helpers_lazy_adaptor::is_item_seq(right) {
+            return Ok(vec![right.clone()]);
+        }
+        let mut pulled = Vec::new();
+        while pulled.len() < wanted
+            && let Some(item) = self.pull_source_element(right, pulled.len())?
+        {
+            pulled.push(item);
+        }
+        Ok(pulled)
+    }
+
+    /// [`Self::exec_meta_op_assign`] over the targets `OpCode::AssignTargets`
+    /// settled: each pair reads its operands after the pairs before it have
+    /// stored (`($a, $a) X+= 1` steps `$a` twice). Leaves the results.
+    // Cost: as `exec_meta_op_assign`, plus the stores.
+    pub(super) fn exec_meta_assign_through(
+        &mut self,
+        meta: MetaKind,
+        op: Symbol,
+        right_outer: bool,
+    ) -> Result<(), RuntimeError> {
+        let targets = self.stack[self.stack.len() - 2].clone();
+        // `@a X+= 1` hands over the array itself: elements in cells may be
+        // bound to each other (`@a[1] := @a[0]`).
+        let bound = match targets.view() {
+            ValueView::Array(items, kind)
+                if kind.is_real_array() && items.iter().any(Value::is_container_ref) =>
+            {
+                Self::array_element_cells(&targets)
+            }
+            _ => None,
+        };
+        let cells = match targets.view() {
+            _ if let Some(cells) = bound => cells,
+            ValueView::Array(items, kind) if !kind.is_real_array() => items.to_vec(),
+            // An array without element containers.
+            _ => {
+                self.exec_meta_op_assign(meta, op, right_outer)?;
+                let mutated = self.stack.pop().unwrap_or(Value::NIL);
+                // An empty right side pairs with nothing: no target is
+                // assigned, not even an immutable one.
+                if self
+                    .stack
+                    .last()
+                    .is_some_and(|results| !runtime::value_to_list(results).is_empty())
+                {
+                    self.store_meta_results(&targets, &mutated)?;
+                }
+                return Ok(());
+            }
+        };
+        self.settle_item_list_operands(1)?;
+        let right = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.pop();
+        let items = self.meta_assign_right_items(meta, &right, cells.len())?;
+        let op = op.as_str();
+        let base_op = &op[..op.len() - 1];
+        let shape = crate::compiled_operator::InfixShape::lower_assigning(base_op);
+        let pairs = match (meta, right_outer) {
+            (MetaKind::Cross, _) => cells.len() * items.len(),
+            _ => cells.len().min(items.len()),
+        };
+        // An element that is not there yet is a container of its own for each
+        // target that names it (`%h<a a> X+= 2` stores 2 twice).
+        let read_missing = |cell: &Value| {
+            cell.names_missing_element().then(|| {
+                let mut value = cell.clone();
+                value.read_missing_element();
+                value
+            })
+        };
+        let mut unmade: Vec<Option<Value>> = cells.iter().map(read_missing).collect();
+        let mut results = Vec::with_capacity(pairs);
+        for n in 0..pairs {
+            let (l, r) = match (meta, right_outer) {
+                (MetaKind::Cross, false) => (n / items.len(), n % items.len()),
+                (MetaKind::Cross, true) => (n % cells.len(), n / cells.len()),
+                _ => (n, n),
+            };
+            let value = if base_op.is_empty() {
+                items[r].deref_container()
+            } else {
+                // `||` answers one of its operands, a container.
+                let held = unmade[l].take().or_else(|| read_missing(&cells[l]));
+                let left = held.as_ref().unwrap_or(&cells[l]);
+                self.eval_infix_shape(shape.as_ref(), left, &items[r])?
+                    .deref_container()
+            };
+            self.store_meta_target(&cells[l], value.clone())?;
+            results.push(value);
+        }
+        self.stack.push(Value::seq(results));
+        Ok(())
+    }
+
     /// List-associative n-ary cross (`X`) / zip (`Z`). `a X b X c` combines all
     /// operands at once so each result is a flat n-tuple (or an n-way reduction
     /// when an operator is attached), matching Raku's list associativity.
@@ -468,6 +574,9 @@ impl Interpreter {
                 self.stack.push(rows);
                 return Ok(());
             }
+        }
+        if matches!(meta, MetaKind::Zip | MetaKind::Cross) {
+            crate::value::lazy_iterator_use::own_lazy_operands(&mut operands)?;
         }
         // A plain gather or a deferred `.map` / `.grep` operand is read whole,
         // as `exec_meta_op` reads its two.

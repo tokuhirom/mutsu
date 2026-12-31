@@ -133,6 +133,12 @@ impl Interpreter {
         {
             return None;
         }
+        // The body of a `proto method` runs around the method.
+        if self.proto_method_declared_for(invocant, method_sym.as_str())
+            && let Some(result) = self.try_proto_method_body(invocant, method_sym.as_str(), &[])
+        {
+            return Some(result);
+        }
         self.refresh_method_caches_for_generation();
         let key = (class_name, method_sym, Vec::new());
         let plan = match self.method_call_plan_lookup(&key) {
@@ -143,6 +149,28 @@ impl Interpreter {
             super::vm_method_call_plan_run::PlanReplay::Done(result) => Some(result),
             super::vm_method_call_plan_run::PlanReplay::Declined(..) => None,
         }
+    }
+
+    /// [`Self::try_internal_method_plan_call`] for the entries every internal
+    /// call goes through (`~$obj`, `$obj + 1`, a list joining its elements),
+    /// whatever the name and the receiver. `None` for a name no class of the
+    /// receiver declares, a rule of a grammar, and while a redispatch is
+    /// looking past the user's method.
+    // Cost: O(1) when the class declares no such method, else as
+    // `try_internal_method_plan_call`.
+    pub(crate) fn try_internal_conversion_call(
+        &mut self,
+        method_sym: Symbol,
+        invocant: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let class = invocant.plain_instance_class()?;
+        if self.dispatch.native_base_bypass.is_some()
+            || !self.class_may_declare_method(class, method_sym)
+            || self.rule_shadows_core_method(invocant, method_sym)
+        {
+            return None;
+        }
+        self.try_internal_method_plan_call(method_sym, invocant)
     }
 
     /// Decide and record the plan for `key` the way the plain lane's dispatch
@@ -168,6 +196,9 @@ impl Interpreter {
             .registry()
             .class_level_attr_names
             .contains(method_sym.as_str())
+            // A CStruct's fields are read out of native memory on every entry
+            // (`seed_cstruct_fields_for_method`), which a replay skips.
+            || self.cstruct_class_name(cn).is_some()
         {
             return None;
         }

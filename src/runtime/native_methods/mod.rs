@@ -15,6 +15,7 @@ mod native_shim;
 mod proc;
 mod scheduled_tap_pump;
 mod scheduler;
+pub(in crate::runtime) use scheduler::cue_nan_error;
 mod socket_async;
 pub(in crate::runtime) mod socket_async_args;
 mod socket_async_conn;
@@ -38,6 +39,7 @@ pub(crate) mod supply_channel;
 mod supply_collector;
 pub(in crate::runtime) mod supply_derive;
 mod supply_derive_dedup;
+pub(in crate::runtime) use supply_derive_dedup::make_per_tap_repeated_supply;
 mod supply_derive_eager;
 pub(crate) mod supply_derive_buffer;
 mod supply_derive_classify;
@@ -60,7 +62,7 @@ pub(crate) use state::{
     split_supply_chunks_into_lines, supply_channel_is_exclusive, take_supply_channel, whenever_closed_seq,
 };
 pub(crate) use state_lock::{acquire_lock, current_thread_id, lock_runtime_by_id, release_lock};
-pub(crate) use proc::{ProcStream, finalize_live_proc, proc_unsuccessful_sink_error, reap_live_proc};
+pub(crate) use proc::{PROC_OPTIONS, ProcStream, finalize_live_proc, proc_unsuccessful_sink_error, reap_live_proc};
 
 mod descriptor_forward;
 pub(in crate::runtime) use act_loop::{ActLoop, ActLoopCompletion};
@@ -101,7 +103,6 @@ pub(crate) use state::{
     supplier_last_emitted, supplier_snapshot, supplier_status, take_promise_combinator_sources,
 };
 pub(in crate::runtime) use state_lock::next_lock_id;
-pub(in crate::runtime) use state_lock::next_semaphore_id;
 pub(in crate::runtime) use state_lock::register_act_loop_close;
 pub(in crate::runtime) use state_scheduled_pump::register_scheduled_pump;
 pub(in crate::runtime) use state_scheduler::{fake_scheduler_init, next_fake_scheduler_id};

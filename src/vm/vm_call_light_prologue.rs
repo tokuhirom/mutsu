@@ -123,8 +123,9 @@ impl Interpreter {
             },
             Some(DefaultRun::Accessor) => match self.read_accessor_default(pd) {
                 Some(value) => Ok(value),
-                None => self.eval_param_default_scoped(pd, default_expr),
+                None => self.run_default_in_frame(pd, default_expr),
             },
+            Some(DefaultRun::AccessorRef) => self.run_default_in_frame(pd, default_expr),
             Some(DefaultRun::Scoped) | None => self.eval_param_default_scoped(pd, default_expr),
         }
     }
@@ -192,14 +193,51 @@ impl Interpreter {
     }
 
     /// The value of `pd`'s default when it only combines constants and
-    /// variables with operators ([`DefaultRun::Operator`]): its ops run
-    /// on this frame's stack. The nested run that any other default gets saves
-    /// and clears the state of a frame, none of which these ops reach.
-    // Cost: O(n), n = the default's ops, plus the user code an operator runs.
+    /// variables with operators ([`DefaultRun::Operator`]).
+    // Cost: as `run_default_ops`.
     fn eval_operator_default(&mut self, pd: &crate::ast::ParamDef) -> Result<Value, RuntimeError> {
         let Some(chunk) = pd.code.chunks().and_then(|c| c.default_chunk.as_ref()) else {
             return self.eval_param_simple_default(pd);
         };
+        let value = self.run_default_ops(chunk)?;
+        if value.is_proxy_value() {
+            return self.auto_fetch_proxy(&value);
+        }
+        Ok(value)
+    }
+
+    /// The value of `pd`'s default when it is one method call on the invocant
+    /// ([`DefaultRun::Accessor`] that no plain attribute read answers, or
+    /// [`DefaultRun::AccessorRef`]): the call is made as the body would make
+    /// it. A raw parameter keeps the container the method gives; any other
+    /// fetches a `Proxy`.
+    // Cost: as `run_default_ops`.
+    fn run_default_in_frame(
+        &mut self,
+        pd: &crate::ast::ParamDef,
+        default_expr: &crate::ast::Expr,
+    ) -> Result<Value, RuntimeError> {
+        let chunk = pd.code.chunks().and_then(|c| c.default_chunk.as_ref());
+        // The method may read a dynamic variable that the parameter is: its
+        // undefined self has to be in scope.
+        let Some(chunk) = chunk.filter(|_| !pd.name.contains('*')) else {
+            return self.eval_param_default_scoped(pd, default_expr);
+        };
+        let value = self.run_default_ops(chunk)?;
+        if value.is_proxy_value() && !pd.binds_caller_container() {
+            return self.auto_fetch_proxy(&value);
+        }
+        Ok(value)
+    }
+
+    /// Run the ops of default `chunk` on this frame's stack. The nested run
+    /// that any other default gets saves and clears the state of a frame, none
+    /// of which these ops reach.
+    // Cost: O(n), n = the default's ops, plus the user code one runs.
+    fn run_default_ops(
+        &mut self,
+        chunk: &crate::opcode::CompiledDeclExpr,
+    ) -> Result<Value, RuntimeError> {
         let code = &*chunk.code;
         let end = code.ops.len() - usize::from(matches!(code.ops.last(), Some(OpCode::SetTopic)));
         let depth = self.stack.len();
@@ -237,11 +275,7 @@ impl Interpreter {
         };
         self.stack.truncate(depth);
         ran?;
-        let value = value.unwrap_or(Value::NIL);
-        if value.is_proxy_value() {
-            return self.auto_fetch_proxy(&value);
-        }
-        Ok(value)
+        Ok(value.unwrap_or(Value::NIL))
     }
 
     /// The arguments of a call whose prologue failed, for its error: the first

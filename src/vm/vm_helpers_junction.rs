@@ -157,6 +157,15 @@ impl Interpreter {
         // What `f()` hands back for `$x` is the variable's container (#24116).
         let left = left.into_deref();
         let right = right.into_deref();
+        let (left, right) = match right.view() {
+            // Elements are compared, or searched for regexes: other threads
+            // may restructure the lists (ADR-0068).
+            ValueView::Array(..) | ValueView::Hash(..) => {
+                crate::value::container_read::read_operands(left, right)
+            }
+            // Any other matcher may be code that writes to the left side.
+            _ => (left, right),
+        };
         if regex_is_part_of_match(&left, &right) {
             return self.match_aside(|vm| vm.smartmatch_threaded(left, right, rhs_is_match_regex));
         }
@@ -337,7 +346,31 @@ impl Interpreter {
     // Cost: O(e), e = elements; plus the snapshot's copy once a second mutator
     // thread exists.
     pub(super) fn resolve_bound_array_elements(&self, val: Value) -> Value {
-        let val = crate::value::container_read::read_operand(val);
+        Self::with_element_values(crate::value::container_read::read_operand(val))
+    }
+
+    /// [`Self::resolve_bound_array_elements`] of the right side of a list
+    /// assignment, which `container_read::assigned_list` has read already. A
+    /// Hash stays itself: the assignment takes its Pairs, which share its
+    /// elements' containers. What an Array with elements still to come answers
+    /// is a new container, not a snapshot that keeps the identity.
+    // Cost: as `resolve_bound_array_elements`; O(1) for a Hash.
+    pub(super) fn resolve_assigned_elements(&self, val: Value) -> Value {
+        match val.view() {
+            ValueView::Hash(_) => val,
+            ValueView::Array(items, _) if items.lazy_tail.is_some() => {
+                match crate::value::container_lock::multi_mutator_threads_live() {
+                    true => val.aggregate_value_copy(),
+                    false => Self::with_element_values(val),
+                }
+            }
+            _ => self.resolve_bound_array_elements(val),
+        }
+    }
+
+    /// `val` with the values of its elements in place of their containers.
+    // Cost: O(e), e = elements.
+    fn with_element_values(val: Value) -> Value {
         if let ValueView::Array(items, kind) = val.view() {
             let needs_resolve = items
                 .iter()
@@ -467,6 +500,7 @@ impl Interpreter {
         );
         // The history runs ahead of the cache by what a front mutation removed.
         let target = needed + own_len.saturating_sub(cached_len);
+        let _producing = origin.claim_producer().map_err(RuntimeError::new)?;
         self.fill_closure_sequence(origin, target)?;
         let fresh: Vec<Value> = match origin
             .generation_state

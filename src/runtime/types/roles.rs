@@ -496,6 +496,7 @@ impl Interpreter {
         is_built: bool,
     ) -> Result<Value, RuntimeError> {
         if !is_parameterisation || role_args.is_empty() {
+            self.check_role_mixed_in_bare(&left, role_name)?;
             return self.compose_role_on_value_in_scope(left, role_name, role_args, false, is_built);
         }
         // The mixin, its pun class and the pun's parent composition each
@@ -697,7 +698,7 @@ impl Interpreter {
                                 .map(|role| role.arguments_of_ancestors(&names, &values))
                                 .unwrap_or_default();
                             self.run_composed_role_ancestor_bodies(
-                                role_name, role_name, &arguments,
+                                role_name, role_name, &Default::default(), &arguments,
                             )
                         });
                     self.end_scoped_fixtures(class_scope);

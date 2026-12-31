@@ -87,7 +87,8 @@ impl Interpreter {
     /// `OpCode::SigillessAggregateStore`: when the sigilless name (local
     /// `slot`, or `env` when `slot` is `u32::MAX`) is bound to a mutable
     /// Array/Hash, replace the right-hand side on the stack with that
-    /// aggregate after storing the right-hand side into it.
+    /// aggregate after storing the right-hand side into it. For a term of an
+    /// enclosing scope this is the read-only check too.
     // Cost: O(n), n = elements of the right-hand side when the name holds a
     // mutable aggregate (plus one type check each when it is typed);
     // otherwise O(1) (one slot read or env probe).
@@ -98,6 +99,9 @@ impl Interpreter {
         slot: u32,
     ) -> Result<(), RuntimeError> {
         let bound = if slot == u32::MAX {
+            if crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('\\') {
+                self.check_free_term_store(code, name_idx)?;
+            }
             self.free_scalar_binding(
                 crate::vm::vm_value_helpers::const_str(code, name_idx),
                 code.const_sym(name_idx),
@@ -137,7 +141,11 @@ impl Interpreter {
             self.stack.push(list);
             return Ok(());
         }
-        if self.stack.last().is_some_and(Value::is_nil)
+        let names_aggregate = bound
+            .as_ref()
+            .is_some_and(|held| Self::is_sigilless_assignable_aggregate(&held.deref_container()));
+        if !names_aggregate
+            && self.stack.last().is_some_and(Value::is_nil)
             && let Some(reset) =
                 self.sigilless_nil_reset_value(code.const_sym(name_idx), bound.as_ref())?
         {
@@ -211,14 +219,17 @@ impl Interpreter {
             .is_some_and(|info| {
                 !info.value_type.is_empty() && info.value_type != "Mu" && info.value_type != "Any"
             });
-        if !typed {
+        // The store resets a `Nil`, and checks what it resets to.
+        if !typed || rhs.is_nil() {
             return Ok(());
         }
         let values: Vec<Value> = match aggregate.view() {
             ValueView::Array(..) => {
                 let coerced = crate::runtime::utils::coerce_to_array(rhs.clone());
                 match coerced.view() {
-                    ValueView::Array(items, _) => items.to_vec(),
+                    ValueView::Array(items, _) => {
+                        items.iter().filter(|v| !v.is_nil()).cloned().collect()
+                    }
                     _ => return Ok(()),
                 }
             }

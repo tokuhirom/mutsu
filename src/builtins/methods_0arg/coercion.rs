@@ -475,7 +475,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         | ValueView::Whatever
         | ValueView::HyperWhatever => Err(cannot_capture_value(target)),
         // Sub → X::Cannot::Capture (Callable)
-        ValueView::Sub(..) => Err(cannot_capture(&crate::value::types::what_type_name(target))),
+        ValueView::Sub(..) => Err(cannot_capture_value(target)),
         // Regex → X::Cannot::Capture. RegexWithAdverbs is the metadata-carrying
         // representation used for source-preserving regex literals, but it has
         // the same nominal Capture behavior as a plain Regex.

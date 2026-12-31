@@ -5,7 +5,17 @@ impl Interpreter {
     // Cost: the body's run.
     fn run_gather_body(&mut self, list: &LazyList) -> Result<(), RuntimeError> {
         match (&list.compiled_code, &list.compiled_fns) {
-            (Some(code), Some(fns)) => self.run_compiled_block_raw(code, fns),
+            (Some(code), Some(fns)) => {
+                let let_mark = self.control.let_saves_len();
+                let run = self.run_compiled_block_raw(code, fns);
+                // A clause of the body's own ends it.
+                let run = match run {
+                    Err(e) if e.is_succeed() => Ok(()),
+                    run => run,
+                };
+                self.settle_gather_let_saves(code, let_mark, run.is_ok(), None);
+                run
+            }
             _ => Ok(()),
         }
     }
@@ -24,6 +34,7 @@ impl Interpreter {
 
     fn force_lazy_list_body(&mut self, list: &LazyList) -> Result<Vec<Value>, RuntimeError> {
         crate::runtime::utils::refuse_permutations(list)?;
+        let _producing = list.claim_producer().map_err(RuntimeError::new)?;
         // A lazy map/grep pipeline is rooted at an infinite source. It can still
         // terminate when the callback runs `last`; attempt a bounded force and
         // return the result if the pipe became `done`, otherwise throw

@@ -217,7 +217,8 @@ impl VisitMut for SupplyBody<'_> {
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         match stmt {
             // `.emit` (topic method call) inside a supply block is
-            // `$emitter.emit($_)` — emit the current topic value.
+            // `$emitter.emit($_<>)`: the invocant of a method is the topic's
+            // value, not its container.
             Stmt::Expr(Expr::MethodCall {
                 target, name, args, ..
             }) if matches!(target.as_ref(), Expr::Var(n) if n == "_")
@@ -225,7 +226,10 @@ impl VisitMut for SupplyBody<'_> {
                 && args.is_empty()
                 && !is_user_declared_sub("emit") =>
             {
-                *stmt = Stmt::Expr(self.emitter_call("emit", vec![Expr::Var("_".to_string())]));
+                *stmt = Stmt::Expr(self.emitter_call(
+                    "emit",
+                    vec![Expr::ZenSlice(Box::new(Expr::Var("_".to_string())))],
+                ));
             }
             // Statement-form `emit ARGS;` becomes `$emitter.emit(ARGS)`.
             Stmt::Call { name, args, .. } if is_builtin_emit(name) => {
@@ -233,6 +237,11 @@ impl VisitMut for SupplyBody<'_> {
                     .into_iter()
                     .filter_map(|arg| match arg {
                         crate::ast::CallArg::Positional(expr) => Some(expr),
+                        crate::ast::CallArg::Slip(expr) => Some(Expr::Unary {
+                            op: crate::token_kind::TokenKind::Pipe,
+                            expr: Box::new(expr),
+                            word: false,
+                        }),
                         _ => None,
                     })
                     .collect();

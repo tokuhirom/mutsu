@@ -70,6 +70,12 @@ impl Drop for SpecLocals {
     }
 }
 
+/// Whether `OpCode::ReplaceBelow` leaves `entry`, a container, where it is.
+// Cost: O(1).
+pub(super) fn keeps_its_place(entry: &Value) -> bool {
+    entry.is_container_ref() || entry.is_hash_entry_ref_value() || entry.is_proxy_value()
+}
+
 impl Drop for SpecStack {
     // Cost: O(len).
     fn drop(&mut self) {
@@ -127,6 +133,17 @@ impl SpecStack {
         Some(())
     }
 
+    /// Replace the entry `n` below the top by the value its container holds
+    /// (`OpCode::DecontBelow`).
+    // Cost: O(1).
+    pub(super) fn decont_below(&mut self, n: usize) -> Option<()> {
+        let entry = self.items.get_mut(self.len.checked_sub(n + 1)?)?;
+        if entry.is_container_ref() {
+            *entry = std::mem::replace(entry, Value::NIL).into_deref();
+        }
+        Some(())
+    }
+
     /// Pop the top value into the place of the `n`th entry from the top of
     /// what is left, unless a container is there (`OpCode::ReplaceBelow`).
     // Cost: O(1).
@@ -135,8 +152,7 @@ impl SpecStack {
         let value = self.pop()?;
         let at = self.len.checked_sub(n)?;
         let entry = self.items.get_mut(at)?;
-        if !entry.is_container_ref() && !entry.is_hash_entry_ref_value() && !entry.is_proxy_value()
-        {
+        if !keeps_its_place(entry) {
             *entry = value;
         }
         Some(())

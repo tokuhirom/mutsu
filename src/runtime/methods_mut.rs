@@ -635,6 +635,24 @@ impl crate::runtime::type_state::TypeState {
         }
     }
 
+    /// What the slot of the attribute `attr` that `qualifier` declares or
+    /// inherits holds (see [`Self::qualified_attr_key`]).
+    // Cost: O(m), m = MRO length of `qualifier`, plus a copy of the key.
+    pub(crate) fn qualified_attr_slot(
+        &mut self,
+        attrs: &AttrMap,
+        qualifier: &str,
+        attr: &str,
+    ) -> Option<Value> {
+        match self.qualified_attr_key(attrs, qualifier, attr) {
+            Some(key) => attrs.get(key.as_str()).cloned(),
+            None => attrs
+                .get(attr)
+                .or_else(|| attrs.get(format!("{attr}!").as_str()))
+                .cloned(),
+        }
+    }
+
     /// The per-class storage key of the attribute `attr` that `qualifier`
     /// declares or inherits, when the instance keeps one (a same-named
     /// attribute redeclared along the hierarchy).

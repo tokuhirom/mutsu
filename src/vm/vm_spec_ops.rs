@@ -92,6 +92,9 @@ pub(crate) struct SpecBody {
     pub(super) native_runs: AtomicU32,
     #[cfg(feature = "jit")]
     pub(super) native: std::sync::OnceLock<Option<usize>>,
+    /// The calls inlined into the native code, which holds their addresses.
+    #[cfg(feature = "jit")]
+    pub(super) inlined: std::sync::OnceLock<Box<[super::vm_spec_native_inline::InlineSite]>>,
     /// The routine-table and lexical-import generations, and the import
     /// chain, under which a `Make` op found `make` to be the built-in
     /// (`spec_make_is_builtin`).
@@ -126,6 +129,12 @@ pub(crate) struct SpecBody {
     pub(super) tries: Box<[super::vm_spec_try::SpecTry]>,
     /// The variables of the declaring routine the body reads (`SOp::Free`).
     pub(super) frees: Box<[super::vm_spec_free::SpecFree]>,
+    /// The upvalue indices a method's body reads from the method's capture
+    /// (`vm_spec_captures`).
+    pub(super) captured: Box<[u16]>,
+    /// The generation of the lexical stores those reads were last checked
+    /// against (`Interpreter::spec_captures_answer`).
+    pub(super) captures_checked: AtomicU64,
     /// The body's `with`/`without` regions (`vm_spec_body_nested`).
     pub(super) topics: Box<[super::vm_spec_body_nested::SpecTopic]>,
 }
@@ -314,6 +323,8 @@ pub(super) enum SOp {
     Negate,
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
+    /// `cmp`, `<=>` or `leg` of two plain values (`vm_spec_order`).
+    Order(super::vm_spec_order::OrderOp),
     /// `eq`, `ne`, `lt`, `gt`, `le` or `ge` of two plain strings.
     StrCmp(StrCmp),
     /// The same on operands read in place (`vm_spec_str_cmp`).
@@ -353,6 +364,9 @@ pub(super) enum SOp {
     /// (`u32::MAX`: untyped), in a container of its own
     /// (`vm_spec_body_nested::handed_out_variable`).
     VarCell { k: u8, tc: u32 },
+    /// The container of the `$` attribute at local slot `.0`, in place of its
+    /// value on top of the stack (`vm_spec_attr_cell`).
+    AttrCell(u32),
     /// `@out.push(v)` on the declaring routine's array, which is below the
     /// value and stays: body op `at` is the call.
     FreePush(u16),
@@ -559,6 +573,9 @@ pub(super) enum SOp {
     /// Pop the top value into the place of the `n`th below it, unless a
     /// container is there (`OpCode::ReplaceBelow`).
     ReplaceBelow(u8),
+    /// Replace the entry `n` below the top by the value its container holds
+    /// (`OpCode::DecontBelow`).
+    DecontBelow(u8),
     /// The `SmartMatchExpr` at body op `at` whose right side is numeric
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.

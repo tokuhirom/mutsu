@@ -33,17 +33,21 @@ pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
 }
 
 /// Whether `func`, the callback of a `.map` or `.grep` over the Array
-/// `source`, may write elements that have a declared type. It is handed their
+/// `source`, may write elements that have a declared type or default. It is handed their
 /// containers, which check and convert what is stored; the values an untyped
 /// array's callback leaves in `$_` are put back as they are.
 // Cost: O(p), p = parameters; O(n) more for a callback without compiled code,
 // n = AST nodes of the body.
 pub(crate) fn callback_writes_typed_elements(source: &Value, func: &Value) -> bool {
     let typed = match source.view() {
-        ValueView::Array(data, _) => data
-            .value_type
-            .as_deref()
-            .is_some_and(|ty| !matches!(ty, "" | "Any" | "Mu")),
+        ValueView::Array(data, _) => {
+            // A `Nil` stored into an element resets it to the default.
+            data.default.is_some()
+                || data
+                    .value_type
+                    .as_deref()
+                    .is_some_and(|ty| !matches!(ty, "" | "Any" | "Mu"))
+        }
         _ => false,
     };
     if !typed {
@@ -93,6 +97,37 @@ fn passes_topic(code: &crate::opcode::CompiledCode) -> bool {
         matches!(op, crate::opcode::OpCode::WrapVarRef { name_idx, .. }
             if code.const_sym(*name_idx) == topic)
     })
+}
+
+/// Whether `func`, the callback of a `.map`, may write the element it is called
+/// on or hand its container on, as [`hyper_callback_takes_containers`] and by
+/// answering it (`{ $_ }`) or closing over it. A callback without compiled code
+/// may.
+// Cost: O(p + n), p = parameters, n = instructions.
+pub(crate) fn map_callback_takes_containers(func: &Value) -> bool {
+    use crate::opcode::OpCode;
+    let ValueView::Sub(data) = func.view() else {
+        return true;
+    };
+    let Some(code) = &data.compiled_code else {
+        return true;
+    };
+    hyper_callback_takes_containers(func)
+        || data.param_defs.iter().any(|pd| {
+            pd.sigilless || pd.slurpy || pd.traits.iter().any(|t| t == "rw" || t == "raw")
+        })
+        || code.ops.iter().any(|op| {
+            matches!(
+                op,
+                OpCode::WrapVarRef { .. }
+                    | OpCode::CaptureVarCell
+                    | OpCode::MakeAnonSub(..)
+                    | OpCode::MakeAnonSubParams(..)
+                    | OpCode::MakeLambda(..)
+                    | OpCode::MakeBlockClosure(..)
+                    | OpCode::MakeGather(..)
+            )
+        })
 }
 
 /// Whether none of `args` is a container or `Iterable`: with either among

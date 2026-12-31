@@ -37,6 +37,20 @@ impl Interpreter {
         params.len().max(2)
     }
 
+    /// Whether `callable` is an operator of the program declared
+    /// `is assoc<list>`, whose one call takes every operand.
+    // Cost: O(1) while no operator is declared with a trait of its own; else one
+    // lookup by name.
+    fn is_declared_list_infix(&self, callable: &Value) -> bool {
+        let name = match callable.view() {
+            ValueView::Sub(data) => data.name,
+            ValueView::Routine { name, .. } => name,
+            _ => return false,
+        };
+        self.infix_associativity(name.as_str())
+            .is_some_and(|assoc| assoc == "list")
+    }
+
     pub(super) fn callable_produce_assoc(&self, callable: &Value) -> OpAssoc {
         let callable_name: Option<String> = match callable.view() {
             ValueView::Sub(data) => Some(data.name.resolve()),
@@ -73,13 +87,19 @@ impl Interpreter {
             return Ok(Vec::new());
         }
         // `&infix:<,>` takes the whole prefix at once, as `[\\,]` does.
-        if is_list_infix(&callable) {
+        if is_list_infix(&callable) || self.is_declared_list_infix(&callable) {
             return (1..=items.len())
                 .map(|n| self.call_sub_value(callable.clone(), items[..n].to_vec()))
                 .collect();
         }
         if let Some(is_min) = extreme_infix(&callable) {
-            return self.extreme_prefixes(is_min, &items);
+            let mut out = self.extreme_prefixes(is_min, &items)?;
+            // The operator of one list is that list's own extreme.
+            if let Some(first) = out.first_mut() {
+                let op = if is_min { "min" } else { "max" };
+                *first = self.extreme_of_one(op, first.clone())?;
+            }
+            return Ok(out);
         }
         if items.len() == 1 {
             return Ok(vec![items[0].clone()]);
@@ -203,7 +223,8 @@ impl Interpreter {
         {
             return cells;
         }
-        crate::runtime::value_to_list(list)
+        // Other threads may restructure the list meanwhile.
+        crate::runtime::value_to_list(&crate::value::container_read::read_operand(list.clone()))
     }
 
     /// The reduction of a list, as `.reduce` and `reduce` answer it: a routine
@@ -336,7 +357,10 @@ impl Interpreter {
             });
         }
         // Two operands are the binary `max`, which the fold below calls.
-        if is_list_infix(&callable) || (items.len() > 2 && extreme_infix(&callable).is_some()) {
+        if is_list_infix(&callable)
+            || (items.len() > 2 && extreme_infix(&callable).is_some())
+            || self.is_declared_list_infix(&callable)
+        {
             return self.call_sub_value(callable, items);
         }
         if items.len() == 1 {
@@ -362,6 +386,7 @@ impl Interpreter {
                     bare_op,
                     "+" | "-" | "*" | "/" | "%" | "**" | "+|" | "+&" | "+^"
                 ) {
+                    let elem = elem.deref_container();
                     // The one-argument candidate is `.Numeric`: a string that
                     // is no number is its Failure, which `+` throws.
                     if let ValueView::Str(s) = elem.view()
@@ -373,8 +398,13 @@ impl Interpreter {
                             Ok(crate::builtins::methods_0arg::str_numeric_failure(&s))
                         };
                     }
-                    crate::runtime::require_numeric_candidate(&elem)?;
-                    if crate::builtins::method_table::list_aggregate::is_dispatched_addend(&elem) {
+                    let is_real = self.is_real_role_object(&elem);
+                    if !is_real {
+                        crate::runtime::require_numeric_candidate(&elem)?;
+                    }
+                    if is_real
+                        || crate::builtins::method_table::list_aggregate::is_dispatched_addend(&elem)
+                    {
                         return self.call_method_with_values(elem, "Numeric", Vec::new());
                     }
                     return Ok(crate::runtime::utils::coerce_to_numeric(elem));
@@ -671,6 +701,7 @@ impl Interpreter {
         if let [only] = &columns[..] {
             columns = self.slurped_infix_operands(",", std::slice::from_ref(only))?;
         }
+        crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
         let combine = crate::value::RowCombine::With {
             func: combiner.clone(),
         };
@@ -734,7 +765,7 @@ impl Interpreter {
         // An `Array` with a lazy tail is a column of its elements: its lazy
         // view, not its reified prefix alone (ADR-19760, #20142).
         let mut tailed = Vec::new();
-        let columns: Vec<Value> = columns
+        let mut columns: Vec<Value> = columns
             .into_iter()
             .map(|c| {
                 let array = c.deref_container();
@@ -750,6 +781,7 @@ impl Interpreter {
         if !columns.iter().any(crate::vm::is_unbounded_operand) {
             return Ok(None);
         }
+        crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
         if let Some(pipe) = Self::lazy_zip_pipe(&columns, crate::value::RowCombine::List) {
             return Ok(Some(pipe));
         }
@@ -768,8 +800,12 @@ impl Interpreter {
     pub(crate) fn zip_with_combine_row(
         &mut self,
         combiner: &Value,
-        elements: Vec<Value>,
+        mut elements: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // An operator reads an element that is not there; a block may write it.
+        if !Self::combiner_needs_element_cells(combiner) {
+            elements.iter_mut().for_each(Value::read_missing_element);
+        }
         // Rakudo hands `infix:<...>` the row as its one argument, so that
         // `zip(1, 3, with => &infix:<...>)` is `(1 3)`.
         if infix_routine_name(combiner).is_some_and(|op| Interpreter::is_sequence_infix(&op)) {

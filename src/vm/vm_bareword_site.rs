@@ -60,6 +60,20 @@ pub(crate) fn is_call_chain_term(name: &str) -> bool {
 }
 
 impl Interpreter {
+    /// The invocant a `self` term names in a block or routine nested in a
+    /// method (the method body itself reads its `self` slot): the one the
+    /// nested code closed over, held under the env's `self` key. It is the
+    /// innermost lexical `self`, which in Raku outranks a file- or
+    /// package-scope `constant self` exactly as any inner lexical does.
+    /// `None` without an invocant in scope: the ordinary resolution answers (a
+    /// `constant self`, or the undeclared error).
+    // Cost: O(1) expected.
+    #[inline]
+    pub(super) fn closed_over_invocant(&self) -> Option<Value> {
+        self.exported_sub_latest_self()
+            .or_else(|| self.frame_invocant())
+    }
+
     // Cost: O(1) on a memo hit (one lock, two `env` probes, one provenance
     // probe; a module-published name adds the O(d) merge check, d = EVAL
     // parent-chain depth; a package-relative answer adds the O(f)
@@ -72,6 +86,14 @@ impl Interpreter {
         name_idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        // No declaration comes before the invocant a `self` term names, so it
+        // asks none of the probes below.
+        if code.const_sym(name_idx) == crate::symbol::wk::self_()
+            && let Some(invocant) = self.closed_over_invocant()
+        {
+            self.stack.push(invocant);
+            return Ok(());
+        }
         if self.push_bare_word_memo_hit(code, name_idx) {
             return Ok(());
         }
@@ -317,34 +339,72 @@ impl Interpreter {
     /// (`E::a`, or `E\0<id>::a` of a `my enum`, in
     /// `CompiledCode::written_type_words`), as [`Self::type_of_written_word`]
     /// for a type.
-    // Cost: O(w + v), w = such words of the chunk, v = the enum's keys, plus
-    // hashed probes.
+    // Cost: O(1) once the site remembers the key for this registry generation,
+    // plus the binding's probe; else O(w + v), w = such words of the chunk, v =
+    // the enum's keys, plus hashed probes.
     pub(super) fn enum_key_of_written_word(
         &self,
         code: &CompiledCode,
         name_idx: u32,
     ) -> Option<Value> {
+        let value = self.registered_key_of_written_word(code, name_idx)?;
+        Some(self.mixed_in_enum_key(&value).unwrap_or(value))
+    }
+
+    /// [`Self::enum_key_of_written_word`] as the enum's declaration made it.
+    // Cost: as `enum_key_of_written_word`, without the binding's probe.
+    fn registered_key_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+        let idx = name_idx as usize;
+        let sites = &code.bareword_sites;
+        let generation = self.types.registry_write_generation();
+        if let Some(value) = sites.enum_key(idx, generation) {
+            return Some(value);
+        }
         let own = code.written_type_word(name_idx)?;
-        if self.is_invocant_word(code.const_sym(name_idx)) {
+        let word = code.const_sym(name_idx);
+        if self.is_invocant_word(word) {
             return None;
         }
-        self.written_enum_key_value(own)
+        let value = self.registered_enum_key(own)?;
+        // Whether `self` is the invocant is the frame's to say.
+        if word != crate::symbol::wk::self_() {
+            sites.remember_enum_key(code.constants.len(), idx, generation, value.clone());
+        }
+        Some(value)
+    }
+
+    /// Whether the bare word of `name_idx` names an enum key where it is
+    /// written and reads the same on this env as on `closure_env`, for the
+    /// light closure call, which runs a body on its caller's env.
+    // Cost: as `enum_key_of_written_word`, plus one env probe.
+    pub(super) fn written_enum_key_env_free(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        closure_env: &Env,
+    ) -> bool {
+        self.registered_key_of_written_word(code, name_idx)
+            .is_some_and(|value| {
+                self.mixed_in_enum_key(&value).is_none()
+                    && !crate::runtime::enum_bare_names::binds_mixed_enum_key(closure_env, &value)
+            })
     }
 
     /// The enum key the full name `own` (`E::a`) is that of.
     // Cost: O(v), v = the enum's keys, plus hashed probes.
     pub(crate) fn written_enum_key_value(&self, own: &str) -> Option<Value> {
+        let value = self.registered_enum_key(own)?;
+        Some(self.mixed_in_enum_key(&value).unwrap_or(value))
+    }
+
+    /// The enum key of the full name `own` as its declaration made it.
+    // Cost: O(v), v = the enum's keys, plus hashed probes.
+    fn registered_enum_key(&self, own: &str) -> Option<Value> {
         let (ty, key) = crate::qualified::split_qualified(Symbol::intern(own))
             .map(|(ty, key)| (ty.as_str(), key.as_str()))?;
         // The compiler saw every nearer term of the spelling: one the env has
         // is of a scope further out, or of the caller.
-        let value = self.types.enum_variant_value(ty, key)?;
-        // The key's own binding holds what `key does R` made of it.
-        let bound = self.enum_bare_value(key).filter(|bound| {
-            matches!(bound.view(), ValueView::Mixin(..))
-                && *crate::value::peel_mixins(bound).0 == value
-        });
-        Some(bound.unwrap_or(value))
+        self.types.enum_variant_value(ty, key)
     }
 
     /// For a type-smiley spelling (`Str:D`), whether `env` leaves its base
@@ -705,7 +765,7 @@ pub(super) fn chunk_declares_no_types(code: &CompiledCode) -> bool {
             && !code.ops.iter().any(|op| {
                 matches!(
                     op,
-                    OpCode::RegisterEnum(..)
+                    OpCode::RegisterEnum { .. }
                         | OpCode::RegisterEnumShell { .. }
                         | OpCode::RegisterSubset { .. }
                         | OpCode::RegisterPackage { .. }

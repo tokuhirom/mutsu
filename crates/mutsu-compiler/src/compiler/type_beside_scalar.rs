@@ -10,7 +10,7 @@
 use super::Compiler;
 use crate::ast::Stmt;
 use crate::opcode::OpCode;
-use crate::value::Value;
+use crate::value::{Value, ValueView};
 use std::collections::HashSet;
 
 /// The short name of the type `stmt` declares.
@@ -65,9 +65,18 @@ impl Compiler {
     // Cost: O(1).
     pub(super) fn pop_scalar_beside_type(&mut self, kept: Option<u32>, under_value: bool) {
         if let Some(name_idx) = kept {
+            let outer = !self.body_statement_unit
+                && match self.code.constants[name_idx as usize].view() {
+                    ValueView::Str(name) => !self
+                        .local_scopes
+                        .last()
+                        .is_some_and(|scope| scope.declares(&name)),
+                    _ => false,
+                };
             self.code.emit(OpCode::PopScalarBesideType {
                 name_idx,
                 under_value,
+                outer,
             });
         }
     }
@@ -80,7 +89,7 @@ impl Compiler {
 
     /// Whether the package body whose own level this is declares a scalar
     /// `name`.
-    // Cost: O(1).
+    // Cost: O(s + log n), s = open scopes, n = names around an `EVAL`.
     fn scalar_beside_type(&self, name: &str) -> bool {
         if self.body_statement_unit {
             return self.types_beside_scalars.contains(name);
@@ -88,6 +97,7 @@ impl Compiler {
         // A name read at run time (`EVAL '$Dir'`, `::('$Dir')`) finds the
         // scalar of an outer block by the key, too (#25252).
         !self.names_sigilless_binding(name)
-            && self.local_scopes.iter().any(|scope| scope.declares(name))
+            && (self.local_scopes.iter().any(|scope| scope.declares(name))
+                || self.outside_eval_scope_declares(name))
     }
 }

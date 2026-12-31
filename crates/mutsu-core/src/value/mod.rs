@@ -11,68 +11,6 @@ use crate::opcode::{CompiledCode, CompiledFns};
 use crate::symbol::Symbol;
 use num_bigint::BigInt as NumBigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
-/// Global set tracking consumed LazyList instances (gather-based Seqs, and —
-/// via [`claim_lazy_seq_touch`] — a finite `.lazy`-tagged Seq).
-static CONSUMED_LAZYLISTS: OnceLock<Mutex<Vec<crate::gc::WeakGc<LazyList>>>> = OnceLock::new();
-
-fn consumed_lazylists() -> &'static Mutex<Vec<crate::gc::WeakGc<LazyList>>> {
-    CONSUMED_LAZYLISTS.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-/// Mark a LazyList (from gather, or a finite `.lazy` Seq) as consumed.
-pub fn lazylist_consume(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
-    let mut list = consumed_lazylists().lock().unwrap();
-    let target_ptr = crate::gc::Gc::as_ptr(gc_ptr);
-    list.retain(|w| w.strong_count() > 0);
-    for w in list.iter() {
-        if w.as_ptr() == target_ptr {
-            return false; // already consumed
-        }
-    }
-    list.push(crate::gc::Gc::downgrade(gc_ptr));
-    true
-}
-
-/// Check if a LazyList has been consumed.
-pub fn lazylist_is_consumed(gc_ptr: &crate::gc::Gc<LazyList>) -> bool {
-    let list = consumed_lazylists().lock().unwrap();
-    let target_ptr = crate::gc::Gc::as_ptr(gc_ptr);
-    list.iter().any(|w| w.as_ptr() == target_ptr)
-}
-
-/// Claim a single-pass `.lazy` Seq's one materializing touch.
-///
-/// `.lazy` on an already-finite source (`(1..5).lazy`, `(1,2,3).lazy`) is
-/// stored as a `LazyList` whose `cache` is pre-filled and which carries no
-/// generator at all (`is_cache_only`) plus the `lazy` prefix/method marker
-/// (`is_lazy_marked`) — the same shape `docs/seq-single-pass-consumption.md`
-/// describes for an uncached `Value::Seq`, just represented as a `LazyList`
-/// instead so the array-assign laziness-preserving machinery
-/// (`__mutsu_preserve_lazy_on_array_assign`) can see it. Left untracked, every
-/// forcing method read it as if `.cache` had been called, so `$s.eager`
-/// answered correctly-but-repeatably instead of throwing `X::Seq::Consumed`
-/// on a second read (#9789).
-///
-/// A LazyList in this exact shape is single-pass like any other Seq: the
-/// first `seq_consumes` touch claims it here, and a second throws.
-/// Two shapes are exempt: a genuinely infinite/lazy source (still pulling
-/// on demand, so not `is_cache_only`) is guarded by `X::Cannot::Lazy`
-/// instead; and an explicit `.cache` call already re-tagged the list
-/// `is_cached_no_sink` ([`LazyList::cache_lazy_view`], which a `.lazy`-marked
-/// list reaches too since `is_lazy_marked` alone makes `is_genuinely_lazy`
-/// true) — that IS the raku-visible "add `.cache`" fix a `X::Seq::Consumed`
-/// message suggests, so it must actually grant multi-pass reads.
-pub fn claim_lazy_seq_touch(list: &crate::gc::Gc<LazyList>) -> Result<(), RuntimeError> {
-    if list.is_cache_only()
-        && list.is_lazy_marked()
-        && !list.is_cached_no_sink()
-        && !lazylist_consume(list)
-    {
-        return Err(seq_consumed_error());
-    }
-    Ok(())
-}
-
 /// Build a structured X::Seq::Consumed error.
 pub fn seq_consumed_error() -> RuntimeError {
     seq_consumed_error_for("Seq")
@@ -623,6 +561,7 @@ pub mod compare;
 pub mod container_lane;
 pub mod container_lock;
 pub mod container_read;
+pub mod container_tree;
 mod dispatch_shape;
 mod hash_plain_read;
 pub mod mixin_identity;
@@ -692,6 +631,8 @@ mod identity_hash;
 pub mod identity_index;
 pub mod label;
 pub mod lazy_attrs;
+pub mod lazy_iterator_use;
+pub mod lazy_producer;
 mod lex_import_site;
 mod method_site;
 pub mod orphan_destroys;
@@ -713,6 +654,7 @@ pub use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
 mod mixin_added_methods;
 mod mixin_role_attr_key;
+mod mixin_role_shape;
 mod mixin_type_name;
 use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that
@@ -796,7 +738,8 @@ pub mod types_isa;
 pub mod types_truthy;
 pub use inline_given::{InlineGivenScope, TopicElement, TopicSource};
 pub use parked_frame::{
-    FrameKey, HiddenDynamic, ParkedFrame, SlotVerdicts, SuspendedLoopScope, SuspendedRegistry,
+    FrameKey, HiddenDynamic, LetSaveEntry, ParkedFrame, SlotVerdicts, SuspendedLoopScope,
+    SuspendedRegistry,
 };
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
@@ -4291,6 +4234,10 @@ pub enum PipeAdaptor {
         part: usize,
         base: usize,
     },
+    /// The element containers of the `Array` that is the source, whose lazy
+    /// tail is stored in the array as far as the elements are asked for: a
+    /// write to an element of `@lazy.values` reaches the array.
+    ArrayCells,
     /// Placeholder left in the spec while a step runs (the real state is
     /// moved out for the step), so a re-entrant pull is detected.
     Busy,
@@ -4442,6 +4389,8 @@ pub struct KeptBindings {
     pub slots: Vec<(usize, Value)>,
     /// Bindings by name, with the values they had inside the block.
     pub env: Vec<(Symbol, Value)>,
+    /// What the `temp` and `let` of a suspended block have saved.
+    pub let_saves: Vec<LetSaveEntry>,
 }
 
 impl KeptBindings {
@@ -4449,7 +4398,9 @@ impl KeptBindings {
     // Cost: O(1) to create, O(n) to run through, n = bindings.
     pub fn values(&self) -> impl Iterator<Item = &Value> {
         let slots = self.slots.iter().map(|(_, value)| value);
-        slots.chain(self.env.iter().map(|(_, value)| value))
+        slots
+            .chain(self.env.iter().map(|(_, value)| value))
+            .chain(self.let_saves.iter().flat_map(LetSaveEntry::values))
     }
 }
 
@@ -4767,9 +4718,15 @@ pub struct GatherCoroutineState {
     pub registries: Vec<SuspendedRegistry>,
     /// What the dynamic variables of the loop bodies it suspended in hide.
     pub loop_scopes: Vec<SuspendedLoopScope>,
+    /// What `temp` and `let` of the body have saved: its end restores it.
+    pub let_saves: Vec<LetSaveEntry>,
     /// The dynamic variables declared in the body itself, outside its blocks
     /// and loops: those of a later puller do not replace them.
     pub own_dynamics: Vec<Symbol>,
+    /// What the body died with after its last `take` had satisfied the pull
+    /// (`CATCH { default { take 7; .rethrow } }`): the next pull raises it.
+    /// Copies of the list share it, and the first pull that asks gets it.
+    pub dies_with: Option<Arc<Mutex<Option<RuntimeError>>>>,
 }
 
 /// Lazy `WALK(method)` invocation state. `$obj.WALK("foo")()` walks the MRO
@@ -4883,6 +4840,11 @@ pub struct LazyList {
     /// `lazy`-marked or pipe-backed list stops being lazy here. Never set for
     /// an infinite generator, which no pull exhausts.
     pub exhausted: std::sync::atomic::AtomicBool,
+    /// Who has the iterator of this `Seq`. The copies of one Seq (its item in
+    /// a `$`, the bare value again) share it.
+    pub iterator_use: lazy_iterator_use::IteratorUse,
+    /// Which thread is producing elements now.
+    pub producer: lazy_producer::ProducerClaim,
 }
 
 /// See [`LazyList::hyper_kind`].
@@ -5010,6 +4972,9 @@ struct PromiseState {
     /// nqp::ctx)` gave this promise: a Hash from name to container. Code whose
     /// `$*PROMISE` is this promise finds them behind its own.
     dynamic_scope: Option<Value>,
+    /// Whether an `await` that finds the promise kept already hands the result
+    /// out without the container it came in. `.result` keeps the container.
+    bare_result: bool,
 }
 
 #[derive(Debug, Clone)]

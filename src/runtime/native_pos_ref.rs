@@ -327,6 +327,40 @@ fn fetch(args: &[Value]) -> Result<Value, RuntimeError> {
         .map_or_else(|| kind.zero(), |v| kind.native(&v.into_deref())))
 }
 
+/// References to the elements a native array has now; `None` for any other value.
+// Cost: O(e), e = elements.
+pub(crate) fn element_refs(array: &Value) -> Option<Vec<Value>> {
+    let (data, _) = array.as_array()?;
+    let kind = NativeRefKind::of_element(data.value_type.as_deref()?)?;
+    let len = {
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+        data.len()
+    };
+    Some((0..len).map(|idx| native_pos_ref(array.clone(), idx as i64, kind)).collect())
+}
+
+/// Store `values` into the first elements of the native array `target`, one by
+/// one and as many as it has now, under one stripe: what other threads added
+/// stays. `None` for any other value.
+// Cost: O(v), v = values.
+pub(crate) fn store_elements(target: &Value, values: &[Value]) -> Option<Result<(), RuntimeError>> {
+    let (data, _) = target.as_array()?;
+    let ty = data.value_type.clone()?;
+    let kind = NativeRefKind::of_element(&ty)?;
+    let store_all = || {
+        let encoded = values
+            .iter()
+            .map(|value| super::native_elements::plain_native_element(&ty, value.deref_container()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+        for (idx, value) in (0..).zip(encoded).take(data.len()) {
+            crate::runtime::nqp_backing::bind_elem("bindpos", target, idx, value, kind.zero())?;
+        }
+        Ok(())
+    };
+    Some(store_all())
+}
+
 /// STORE: encode the value into the element (growing the storage when the
 /// index is past the end, as `nqp::bindpos_*` does). Answers the value stored.
 // Cost: O(1) amortized; O(i - e) when growing, i = index, e = elements.

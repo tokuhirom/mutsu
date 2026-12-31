@@ -12,6 +12,16 @@
 use super::*;
 
 impl Interpreter {
+    /// What `method` (`pop`, `shift`) answers when it `removed` that from the
+    /// array `name`: a Failure for an empty one.
+    // Cost: O(1).
+    fn popped_or_failure(&self, name: &str, method: &str, removed: Option<Value>) -> Value {
+        removed.unwrap_or_else(|| {
+            let what = crate::builtins::method_table::mutating::array::empty_what(self, Some(name));
+            crate::runtime::utils::make_empty_array_failure_what(method, &what)
+        })
+    }
+
     /// Whether a mutating call on the binding `name` holding `target` takes
     /// the thread-shared lane: the binding is held in a shared cell (`celled`),
     /// or threads share variables and the name is not one this lineage
@@ -29,13 +39,11 @@ impl Interpreter {
         matches!(target.view(), ValueView::Array(..)) && self.container_lane_applies(name)
     }
 
-    /// `method` (`push`, `unshift`, `append`, `prepend`, `pop`, `shift`,
-    /// `splice`) on the thread-shared binding `name`, or `None` when the call
+    /// `method` (`push`, `unshift`, `append`, `prepend`, `pop`, `shift`) on the thread-shared binding `name`, or `None` when the call
     /// takes the ordinary path (another method, no shared entry yet for a
     /// removal, a twigil'd name).
     // Cost: O(k) for k elements added (one type check each), O(1) for a pop or
-    // shift, O(n) for a splice of an n-element array, each under the store's
-    // or the cell's lock.
+    // shift, each under the store's or the cell's lock.
     pub(crate) fn shared_array_lane(
         &mut self,
         name: &str,
@@ -60,11 +68,11 @@ impl Interpreter {
         );
         let pop_or_shift = |data: &mut crate::value::ArrayData| {
             if data.items().is_empty() {
-                crate::runtime::utils::make_empty_array_failure_what(method, "Array")
+                None
             } else if method == "shift" {
-                data.remove(0)
+                Some(data.remove(0))
             } else {
-                data.pop().unwrap_or(Value::NIL)
+                data.pop()
             }
         };
         // A binding held in a shared `ContainerRef` cell: the cell already IS
@@ -93,22 +101,13 @@ impl Interpreter {
                     Some(refused.map_or(Ok(result), Err))
                 }
                 "pop" | "shift" if args.is_empty() && real_array => {
-                    let (result, _) = self.celled_array_mutate(name, pop_or_shift)?;
+                    let (removed, _) = self.celled_array_mutate(name, pop_or_shift)?;
+                    let result = self.popped_or_failure(name, method, removed);
                     crate::vm::vm_stats::record_dispatch_entry_intercept(
                         "callmethodmut",
                         "celled-array-pop-shift",
                     );
                     Some(Ok(result))
-                }
-                "splice" if real_array => {
-                    let (removed, _) = self.celled_array_mutate(name, |data| {
-                        crate::runtime::Interpreter::splice_array_data(data, args)
-                    })?;
-                    crate::vm::vm_stats::record_dispatch_entry_intercept(
-                        "callmethodmut",
-                        "celled-array-splice",
-                    );
-                    Some(Ok(Value::real_array(removed)))
                 }
                 _ => None,
             };
@@ -183,18 +182,9 @@ impl Interpreter {
                     "callmethodmut",
                     "shared-array-pop-shift",
                 );
-                let (result, _) = self.shared_array_mutate(name, |data, _| pop_or_shift(data));
+                let (removed, _) = self.shared_array_mutate(name, |data, _| pop_or_shift(data));
+                let result = self.popped_or_failure(name, method, removed);
                 Some(Ok(result))
-            }
-            "splice" if plain && real_array && self.threads.atomic_array_entry_exists(name) => {
-                crate::vm::vm_stats::record_dispatch_entry_intercept(
-                    "callmethodmut",
-                    "shared-array-splice",
-                );
-                let (removed, _) = self.shared_array_mutate(name, |data, _| {
-                    crate::runtime::Interpreter::splice_array_data(data, args)
-                });
-                Some(Ok(Value::real_array(removed)))
             }
             _ => None,
         }
@@ -202,6 +192,27 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// Run `f`, which splices, on the one shared home of the thread-shared
+    /// binding `name` holding `target`. `None`, with `f` not run, when the
+    /// binding has none ([`Self::shared_array_lane`]): the caller edits the
+    /// array the name holds.
+    // Cost: O(1) plus `f`, under the store's or the cell's lock.
+    pub(crate) fn shared_array_splice<R>(
+        &mut self,
+        name: &str,
+        target: &Value,
+        f: impl FnOnce(&mut crate::value::ArrayData) -> R,
+    ) -> Option<R> {
+        if !self.shared_array_lane_applies(name, target) {
+            return None;
+        }
+        if self.env().get(name).is_some_and(Value::is_container_ref) {
+            return self.celled_array_mutate(name, f).map(|(answer, _)| answer);
+        }
+        (Self::is_plain_lexical_array_name(name) && self.threads.atomic_array_entry_exists(name))
+            .then(|| self.shared_array_mutate(name, |data, _| f(data)).0)
+    }
+
     /// What the array `name` stores for the `items` that `method` adds, and the
     /// error to raise once it has: a native array keeps what came before a
     /// value it refuses.
@@ -219,7 +230,12 @@ impl Interpreter {
             let growth = self.native_growth(&native, method, items);
             return Ok((growth.values, growth.refused));
         }
-        self.check_container_element_types(name, target, &items)?;
+        let items = crate::builtins::method_table::mutating::array::checked_elements(
+            self,
+            Some(name),
+            target,
+            items,
+        )?;
         Ok((self.decay_grown_nils(name, target, items)?, None))
     }
 

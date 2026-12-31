@@ -8,7 +8,7 @@ use super::helpers::{
 use super::parse_statement_modifier;
 use crate::ast::{Expr, Stmt};
 use crate::parser::fat_arrow::FatArrow;
-use crate::parser::stmt::assign::parse_feed_operand;
+use crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical;
 use crate::symbol::Symbol;
 
 use super::super::sub::parse_type_constraint_expr;
@@ -223,7 +223,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         let (rest, _) = ws(rest)?;
         let expr_input = rest;
         let what = if bound { "binding" } else { "initializer" };
-        let (rest, expr) = parse_feed_operand(rest)
+        let (rest, expr) = parse_comma_or_expr_no_word_logical(rest)
             .map_err(|err| super::my_decl_assign::unreadable_value(what, err, expr_input))?;
         crate::parser::heredoc_timing::check_constant(expr_input, rest, &expr)?;
         // `constant TAGS = |(:a, :b)`: the tags an `is export(TAGS)` names,
@@ -354,6 +354,7 @@ fn holds_a_variable(initializer: &Expr) -> bool {
 /// condition for a `__constant`-tagged VarDecl.
 pub(in crate::parser::stmt) fn constant_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, stmt) = constant_decl(input)?;
+    let (rest, stmt) = crate::parser::stmt::word_logical_split::wrap_declaration_tail(rest, stmt)?;
     parse_statement_modifier(rest, stmt)
 }
 

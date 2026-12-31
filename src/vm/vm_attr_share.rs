@@ -123,7 +123,7 @@ impl Interpreter {
         };
         let declared = self.slot_type_constraint(code, idx, name, sym).or_else(|| {
             let sym = sym.unwrap_or_else(|| Symbol::intern(name));
-            self.scalar_attr_type_constraint_sym(name, sym)
+            self.scalar_attr_store_constraint(name, Some(sym))
                 .or_else(|| self.self_attr_bound_cell_constraint(name))
         });
         let value = val.deref_container();
@@ -141,6 +141,38 @@ impl Interpreter {
         Ok(true)
     }
 
+    /// The shared cell when the source is a scalar of the running routine's
+    /// module or package and its name shows another variable, a caller's: that
+    /// one must not become the source.
+    // Cost: as `outer_store_lexical_cell`, plus O(l), l = locals of this frame.
+    fn share_hidden_scalar_source(
+        &mut self,
+        code: &CompiledCode,
+        source: &str,
+        val: &Value,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        let sym = crate::qualified::known_symbol(source);
+        if !code.local_slots_of(sym).is_empty() {
+            return None;
+        }
+        let holder = self.hidden_store_cell_of(code, sym)?;
+        let ValueView::ContainerRef(holder) = holder.view() else {
+            return None;
+        };
+        let held = holder.load();
+        if held.container_ref_is_itemized()
+            && let ValueView::ContainerRef(shared) = held.view()
+        {
+            return Some(shared.clone());
+        }
+        let shared = crate::gc::Gc::new(crate::value::ContainerCell::new(val.deref_container()));
+        // A constant keeps its value, which is the same Array or Hash.
+        if holder.readonly_kind().is_none() {
+            Value::store_through_cell(&holder, &Value::container_ref_itemized(shared.clone()));
+        }
+        Some(shared)
+    }
+
     /// The source half of an array share (Slice 2a/2c): build (or reuse) the
     /// shared `ContainerRef` cell for `val` and promote the SOURCE container
     /// variable `resolved_source` to it — in this frame's slot, in `env`, and
@@ -154,6 +186,9 @@ impl Interpreter {
         resolved_source: &str,
         val: &Value,
     ) -> crate::gc::Gc<crate::value::ContainerCell> {
+        if let Some(shared) = self.share_hidden_scalar_source(code, resolved_source, val) {
+            return shared;
+        }
         // The source variable's binding as this frame sees it, before the
         // promotion below rebinds it: a saved call frame holds the SAME
         // variable only when its entry is this very binding (a closure's view

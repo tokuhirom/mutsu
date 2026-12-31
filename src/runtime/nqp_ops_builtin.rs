@@ -47,6 +47,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let _region = crate::profile::enter(crate::profile::Region::Nqp);
+        if let Some(refusal) = super::nqp_null_string::null_string_refusal(op, args) {
+            return Err(refusal);
+        }
         if let Some(result) = self.call_nqp_interpreter_op(op, args) {
             return result;
         }
@@ -81,6 +84,9 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let _region = crate::profile::enter(crate::profile::Region::Nqp);
         let op = crate::runtime::nqp_op_ids::nqp_op_name(id);
+        if let Some(refusal) = super::nqp_null_string::null_string_refusal(op, args) {
+            return Err(refusal);
+        }
         // A `ConcBlockingQueue` takes `push`/`shift`/`elems` (#11502), which
         // the REPR check would refuse for an object.
         if let Some(result) = self.nqp_queue_op(op, args) {
@@ -334,7 +340,7 @@ impl Interpreter {
             // `getattr_i` expects one.
             // Cost: O(1); O(e) for a '$!reified'/'$!storage' bind, e = elements copied from the storage;
             // O(f) on a RakuAST node, f = its fields.
-            // MoarVM: O(1) -- see #9134.
+            // MoarVM: O(1).
             "bindattr" | "bindattr_i" | "bindattr_n" | "bindattr_s" => {
                 let obj = args.first().cloned().unwrap_or(Value::NIL);
                 let attr = args

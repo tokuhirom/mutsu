@@ -323,6 +323,7 @@ impl Compiler {
             .and_then(|s| Self::is_definite_return_spec(s))
             .unwrap_or(false);
         let mut sub_compiler = Compiler::new();
+        sub_compiler.enter_when_block(body, true);
         self.nest_static_info(&mut sub_compiler, name);
         // A routine nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
@@ -464,6 +465,7 @@ impl Compiler {
         sub_compiler.note_decont_scalar_params(param_defs);
         sub_compiler.record_param_local_slots(params, param_defs);
         let import_scope_idx = sub_compiler.emit_import_scope_region(body);
+        let succeed_taker = sub_compiler.emit_succeed_taker_of_body(body);
         // The body's own `use`s bind lexically in it (ADR-8751).
         sub_compiler.enter_lexical_use_block(body);
         // Hoist sub declarations within the sub body
@@ -610,6 +612,7 @@ impl Compiler {
         } else {
             Self::compile_routine_body_stmts(&mut sub_compiler, body, false);
         }
+        sub_compiler.close_succeed_taker(succeed_taker);
         if let Some(idx) = import_scope_idx {
             sub_compiler.code.patch_import_scope_end(idx);
         }
@@ -852,6 +855,9 @@ impl Compiler {
             && cf.deprecated_info.is_none()
             && (!cf.has_inner_subs || crate::trir_compile::admits_inner_closures(&cf))
             && !cf.code.uses_capture
+            // A call of a `my multi` the body declares ranks its candidates,
+            // which no TRIR chunk does (`compiler/frame_lexical_family.rs`).
+            && !cf.code.sub_decl_plans.iter().any(|p| p.multi && p.frame_lexical.is_some())
             // A body that reads its caller's frame (`CALLER::`,
             // `nqp::getlexcaller`) needs the frame-pushing call path, which a
             // TRIR call skips (#16888).
@@ -882,7 +888,10 @@ impl Compiler {
                     .then(|| cf.package_sym()),
                     written_return_type: cf.code.return_written_type.as_deref(),
                 },
-            );
+            )
+            // A role body's variables are found in the composition's scope,
+            // which a TRIR call does not enter.
+            .filter(|chunk| !cf.code.declared_in_role || chunk.outers.is_empty());
             if cf.is_hidden_from_backtrace
                 && let Some(chunk) = &mut chunk
             {
@@ -1098,7 +1107,9 @@ impl Compiler {
             // What a non-rw routine hands back is decontainerized below.
             let decont = self.is_routine && !self.rw_tail;
             let value_only = self.note_value_only(decont.then_some(expr));
-            if !self.compile_assigned_slice(expr) {
+            if let Some(cells) = self.returned_slip_cells(expr) {
+                self.with_stmt_root(|c| c.compile_expr(&cells));
+            } else if !self.compile_assigned_slice(expr) {
                 self.with_stmt_root(|c| c.compile_expr(expr));
                 self.keep_returned_slice(expr);
             }
@@ -1634,6 +1645,7 @@ impl Compiler {
         } = kind;
         self.attach_param_chunks(param_defs, "<anon>");
         let mut sub_compiler = Compiler::new();
+        sub_compiler.enter_when_block(body, true);
         self.nest_closure_static_info(&mut sub_compiler);
         // A closure nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
@@ -1836,6 +1848,7 @@ impl Compiler {
         // enclosing lexical family only for this invocation and is restored on
         // return or exception.
         let import_scope_idx = sub_compiler.emit_import_scope_region(body);
+        let succeed_taker = sub_compiler.emit_succeed_taker_of_body(body);
         // The body's own `use`s bind lexically in it (ADR-8751).
         sub_compiler.enter_lexical_use_block(body);
         // Hoist sub declarations within the closure body
@@ -2199,6 +2212,7 @@ impl Compiler {
         if let Some(idx) = routine_scope_idx {
             sub_compiler.code.patch_routine_scope_end(idx);
         }
+        sub_compiler.close_succeed_taker(succeed_taker);
         if let Some(idx) = import_scope_idx {
             sub_compiler.code.patch_import_scope_end(idx);
         }

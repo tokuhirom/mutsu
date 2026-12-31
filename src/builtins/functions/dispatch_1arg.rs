@@ -43,7 +43,23 @@ fn is_cool_numeric_function(name: &str) -> bool {
             | "cosec"
             | "cotan"
             | "narrow"
+            | "acosh"
+            | "asinh"
+            | "atanh"
+            | "asec"
+            | "acosec"
+            | "acotan"
+            | "sech"
+            | "cosech"
+            | "cotanh"
+            | "atan2"
     )
+}
+
+/// The functions that ask an enum value for its number as the numeric ones do.
+// Cost: O(1).
+fn reads_enum_number(name: &str) -> bool {
+    is_cool_numeric_function(name) || matches!(name, "chr" | "lsb" | "msb" | "is-prime")
 }
 
 pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Value, RuntimeError>> {
@@ -89,6 +105,20 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             crate::builtins::methods_0arg::native_method_0arg(arg, Symbol::intern(name))
     {
         return Some(res);
+    }
+    // A value of an enum computes with its value, and is its own `floor`.
+    if let ValueView::Enum { value, .. } = arg.view()
+        && reads_enum_number(name)
+    {
+        let number = value.to_value();
+        if matches!(
+            name,
+            "floor" | "ceiling" | "round" | "truncate" | "narrow" | "conj"
+        ) && number.as_int().is_some()
+        {
+            return Some(Ok(arg.clone()));
+        }
+        return native_function_1arg(name, &number);
     }
     // A number with a role (`floor(1.5 but R)`) computes with the number.
     if let ValueView::Mixin(inner, mixins) = arg.view()
@@ -790,16 +820,17 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             if is_infinite_range(arg) {
                 return Some(Ok(arg.clone()));
             }
-            if crate::value::flat::has_deferred_seq(arg) {
+            // The top-level operand is de-itemized first so `$(1,2,3).flat`
+            // descends (Raku un-itemizes the receiver before flattening).
+            let operand = deitemize_flat_operand(arg);
+            if crate::value::flat::has_deferred_seq(&operand) {
                 return None;
             }
             let mut flat = Vec::new();
             // Flatten the argument with flatten_arrays=true so that
             // top-level arrays (including @a in `flat (6, @a)`) are
             // flattened, while nested arrays inside [...] are preserved.
-            // The top-level operand is de-itemized first so `$(1,2,3).flat`
-            // descends (Raku un-itemizes the receiver before flattening).
-            flat_val(&deitemize_flat_operand(arg), &mut flat, true);
+            flat_val(&operand, &mut flat, true);
             Some(Ok(Value::seq(flat)))
         }
         // `min`/`max` on a single argument are intentionally NOT handled here:

@@ -244,7 +244,13 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        self.check_named_incdec_readonly(code, name, name_sym, k.routine_name())?;
+        self.check_named_incdec_readonly(
+            code,
+            name,
+            name_sym,
+            Some(slot as u32),
+            k.routine_name(),
+        )?;
         let new_value = Value::int(new);
         self.locals[slot] = new_value.clone();
         if code.needs_env_sync.get(slot).copied().unwrap_or(true) || code.mirrors_all_params() {
@@ -288,7 +294,7 @@ impl Interpreter {
         }
         // `++$n` on a read-only parameter (non-`is rw`/`is copy`) is an
         // X::Multi::NoMatch in Raku: the operator requires a mutable argument.
-        self.check_named_incdec_readonly(code, name, name_sym, k.routine_name())?;
+        self.check_named_incdec_readonly(code, name, name_sym, slot, k.routine_name())?;
         if let Some(r) = self.try_slotless_attr_incdec(code, name, k.increment, k.prefix) {
             return r;
         }
@@ -305,6 +311,7 @@ impl Interpreter {
             let old = self.normalize_incdec_source_with_type_for(name, Some(name_sym), raw_val);
             let new = self.incdec_step(k, &old)?;
             let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);
+            let new = self.checked_attr_step(name, Some(name_sym), new)?;
             self.locals[slot] = new.clone();
             self.flush_local_to_env(code, slot);
             // Propagate the new value along the sigilless alias chain and into
@@ -325,16 +332,26 @@ impl Interpreter {
                 .get(s as usize)
                 .is_some_and(|local| local == name)
         });
+        let holds_cell = slot.is_some_and(|s| {
+            code.binds_slot_in_routine(s as usize)
+                && self
+                    .locals
+                    .get(s as usize)
+                    .is_some_and(Value::is_container_ref)
+        });
         let own_env_container = slot
+            .filter(|_| !holds_cell)
             .and_then(|s| self.own_env_container_for_store(code, s as usize, name, Some(name_sym)));
         let slot_val = slot
             .filter(|_| own_env_container.is_none())
             .and_then(|s| self.locals.get(s as usize).cloned());
         // With several variables of the name in this chunk the slot says which
         // is meant: a block of a package body has its own beside the body's,
-        // which the package store may hold while the block runs (#23667).
+        // which the package store may hold while the block runs (#23667). So
+        // does the slot of a block's variable that a `:=` bound in a sub which
+        // captured the outer one.
         let shadowing_val = slot
-            .filter(|_| code.local_slots_of(name_sym).len() > 1)
+            .filter(|_| holds_cell || code.local_slots_of(name_sym).len() > 1)
             .and_then(|_| own_env_container.or_else(|| slot_val.clone()))
             .filter(|v| !v.is_nil());
         let raw_val = self
@@ -376,6 +393,17 @@ impl Interpreter {
         {
             let old = Self::normalize_incdec_source(raw_val.hash_entry_read());
             let new = self.incdec_step(k, &old)?;
+            if slot.is_none()
+                && self.materialize_entry_in_captured_cell(
+                    name,
+                    name_sym,
+                    &terminal,
+                    new.clone(),
+                )?
+            {
+                self.stack.push(k.result(old, new));
+                return Ok(());
+            }
             let cell = Value::container_ref(self.materialize_entry_cell(&terminal, new.clone())?);
             if let Some(slot) = slot.map(|s| s as usize)
                 && code.locals.get(slot).is_some_and(|local| local == name)

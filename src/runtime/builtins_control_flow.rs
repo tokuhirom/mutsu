@@ -206,11 +206,26 @@ impl Interpreter {
     pub(super) fn builtin_succeed(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `succeed(5, 6)` leaves the whole argument List, as rakudo's
         // `succeed(| --> Nil)` candidate does; one argument is passed as is.
-        Err(self.succeed_error(match args {
+        Err(self.succeed_error(Self::succeed_value(args)))
+    }
+
+    // Cost: O(n), n = number of arguments.
+    fn succeed_value(args: &[Value]) -> Option<Value> {
+        match args {
             [] => None,
             [single] => Some(single.clone()),
             multiple => Some(Value::array(multiple.to_vec())),
-        }))
+        }
+    }
+
+    /// A `succeed` that the compiler found in a block with a `when` of its
+    /// own: that block, in the same frame, takes the signal.
+    // Cost: O(n), n = number of arguments.
+    pub(super) fn succeed_of_when_block(&mut self, args: &[Value]) -> RuntimeError {
+        self.note_control_raise();
+        let mut signal = RuntimeError::succeed_signal();
+        signal.return_value = Self::succeed_value(args);
+        signal
     }
 
     pub(super) fn builtin_return_rw(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -251,19 +266,37 @@ impl Interpreter {
     /// runs, and for a target that is no code value.
     // Cost: O(c), c = caller frames.
     fn refuse_leave_of_idle_code(&self, target: &Value) -> Option<RuntimeError> {
-        let data = target.as_sub()?;
-        let runs_in = |env: &crate::env::Env| {
-            env.callable_id().is_some_and(|id| id as u64 == data.id)
-                || env.get("&?BLOCK").is_some_and(|block| match block.view() {
-                    ValueView::WeakSub(weak) => weak.upgrade().is_some_and(|sub| sub.id == data.id),
-                    ValueView::Sub(sub) => sub.id == data.id,
-                    _ => false,
-                })
-        };
-        if runs_in(&self.env) || self.caller_envs().any(runs_in) {
-            return None;
+        match target.view() {
+            // A regex and a method object are never left.
+            ValueView::Regex(_)
+            | ValueView::RegexWithAdverbs(..)
+            | ValueView::Routine { is_regex: true, .. } => {}
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod") => {}
+            _ => {
+                let data = target.as_sub()?;
+                let runs_in = |env: &crate::env::Env| {
+                    env.callable_id().is_some_and(|id| id as u64 == data.id)
+                        || env.get("&?BLOCK").is_some_and(|block| match block.view() {
+                            ValueView::WeakSub(weak) => {
+                                weak.upgrade().is_some_and(|sub| sub.id == data.id)
+                            }
+                            ValueView::Sub(sub) => sub.id == data.id,
+                            _ => false,
+                        })
+                };
+                if runs_in(&self.env) || self.caller_envs().any(runs_in) {
+                    return None;
+                }
+            }
         }
-        let kind = crate::value::type_name::value_type_name(target);
+        let class = match target.view() {
+            ValueView::Instance { class_name, .. } => Some(class_name),
+            _ => None,
+        };
+        let kind = class
+            .as_ref()
+            .map_or_else(|| crate::value::type_name::value_type_name(target), |class| class.as_str());
         Some(if kind == "Block" || kind == "WhateverCode" {
             super::methods_signature_errors::make_method_not_found_error("leave", kind, false)
         } else {
@@ -678,6 +711,28 @@ impl Interpreter {
         ))
     }
 
+    /// The hash a prefix hyper over the hash `source` answers: one of its type,
+    /// whose elements that type accepts, without its default.
+    // Cost: O(n) type checks for a typed hash, n = entries.
+    fn hyper_hash_answer(
+        &mut self,
+        source: &crate::gc::Gc<crate::value::HashData>,
+        entries: ValueMap,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(of) = source.value_type.clone().filter(|of| !matches!(of.as_str(), "Any" | "Mu")) {
+            for value in entries.values() {
+                if !self.declared_type_accepts(&of, value)? {
+                    return Err(self.typecheck_assignment_failure(&of, value, None));
+                }
+            }
+        }
+        let mut answer = hash_of_same_type(source, entries);
+        if source.default.is_some() {
+            answer.with_hash_mut(|hash| crate::gc::Gc::make_mut(hash).default = None);
+        }
+        Ok(answer)
+    }
+
     pub(super) fn builtin_hyper_prefix(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // A junction threads the operator over its eigenstates.
         if let [op, operand] = args
@@ -692,6 +747,18 @@ impl Interpreter {
         if args.len() < 2 {
             return Ok(Value::array(vec![]));
         }
+        let own_operand;
+        let args = if matches!(args[0].as_str(), Some("++" | "--")) {
+            args
+        } else {
+            // Other threads may restructure the list (ADR-0068). The steps
+            // write to its elements.
+            own_operand = [
+                args[0].clone(),
+                crate::value::container_read::read_operand(args[1].clone()),
+            ];
+            &own_operand[..]
+        };
         if args[0].as_str() == Some("|") {
             return Ok(hyper_slip(&args[1]));
         }
@@ -752,9 +819,17 @@ impl Interpreter {
         ) -> Result<Value, RuntimeError> {
             // An element in a container of its own (`$n»++` leaves such) is the
             // list it holds.
-            if value.with_deref(|inner| matches!(inner.view(), ValueView::Array(..)))
-                && !matches!(value.view(), ValueView::Array(..))
+            let holds_list = |inner: &Value| {
+                matches!(inner.view(), ValueView::Array(..) | ValueView::Hash(_))
+            };
+            // An element that is not there is read, unless it is stepped.
+            if value.names_missing_element()
+                && !matches!(routine, "prefix:<++>" | "prefix:<-->")
             {
+                let read = value.deref_container().hash_entry_read();
+                return apply_hyper_prefix(interp, routine, read);
+            }
+            if value.with_deref(holds_list) && !holds_list(&value) {
                 return apply_hyper_prefix(interp, routine, value.deref_container());
             }
             if let Some(object) = Interpreter::hyper_container_object(&value)
@@ -762,6 +837,11 @@ impl Interpreter {
             {
                 let answer = apply_hyper_prefix(interp, routine, elements)?;
                 return Ok(interp.hyper_answer_of_class(&object, answer, false));
+            }
+            if let Some(list) =
+                value.with_deref(crate::vm::vm_hyper_modified_call::nested_range_list)
+            {
+                return apply_hyper_prefix(interp, routine, list);
             }
             match value.view() {
                 ValueView::Array(items, kind) => {
@@ -775,8 +855,28 @@ impl Interpreter {
                         let stored = stepped_elements(&items, &mapped);
                         Interpreter::array_inplace_reassign_inheriting_meta(&items, &stored, kind);
                     }
-                    let mapped = crate::gc::Gc::new(crate::value::ArrayData::new(mapped));
-                    Ok(Value::array_with_kind(mapped, kind))
+                    let answer = interp.hyper_nested_answer(&value, mapped)?;
+                    Ok(if kind.is_itemized() { answer.item() } else { answer })
+                }
+                ValueView::Hash(map) => {
+                    let mut mapped = ValueMap::default();
+                    let mut stored = ValueMap::default();
+                    // As for an array: `++«@a` steps the hash itself.
+                    let steps = matches!(routine, "prefix:<++>" | "prefix:<-->");
+                    for (key, item) in map.iter() {
+                        let answer = apply_to_element(interp, routine, &value, item, 0)?;
+                        if steps {
+                            let kept = if item.is_container_ref() { item } else { &answer };
+                            stored.insert(key.clone(), kept.clone());
+                        }
+                        mapped.insert(key.clone(), answer);
+                    }
+                    let answer = interp.hyper_hash_answer(&map, mapped)?;
+                    if steps {
+                        let stored = hash_of_same_type(&map, stored);
+                        Interpreter::container_rebuild_in_place(&value, &stored);
+                    }
+                    Ok(answer.item())
                 }
                 ValueView::Seq(items) => {
                     let mut mapped = Vec::with_capacity(items.len());
@@ -837,27 +937,10 @@ impl Interpreter {
                 }
                 result_map.insert(k.clone(), new_val);
             }
-            // The answer is a hash of the operand's own type, whose elements
-            // it accepts.
-            if let Some(of) = map.value_type.clone().filter(|of| !matches!(of.as_str(), "Any" | "Mu")) {
-                for value in result_map.values() {
-                    if !self.declared_type_accepts(&of, value)? {
-                        return Err(self.typecheck_assignment_failure(&of, value, None));
-                    }
-                }
-            }
-            let same_type = |entries: ValueMap| {
-                let mut data = (**map).clone();
-                data.map = entries;
-                Value::hash_with_data(crate::gc::Gc::new(data))
-            };
-            // It answers no default for a key it does not have.
-            let mut result = same_type(result_map);
-            if map.default.is_some() {
-                result.with_hash_mut(|hash| crate::gc::Gc::make_mut(hash).default = None);
-            }
+            let result = self.hyper_hash_answer(&map, result_map)?;
             if mutating {
-                self.overwrite_hash_bindings_by_identity(&map, same_type(stored));
+                let stored = hash_of_same_type(&map, stored);
+                self.overwrite_hash_bindings_by_identity(&map, stored);
             }
             return Ok(result);
         }
@@ -903,8 +986,21 @@ impl Interpreter {
     }
 }
 
-/// Refuse `++«` and `--«` on an element of the `List` `source` that has no
-/// container of its own, as `++1` is refused.
+/// A hash with the type, the default and the traits of `source` that holds
+/// `entries`.
+// Cost: O(n), n = entries, besides the copy of `source`'s header.
+fn hash_of_same_type(
+    source: &crate::gc::Gc<crate::value::HashData>,
+    entries: ValueMap,
+) -> Value {
+    let mut data = (**source).clone();
+    data.map = entries;
+    crate::vm::settle_answered_entries(&mut data);
+    Value::hash_with_data(crate::gc::Gc::new(data))
+}
+
+/// Refuse `++«` and `--«` on an element of the `List` or `Map` `source` that has
+/// no container of its own, as `++1` is refused.
 // Cost: O(1).
 fn refuse_step_of_list_item(
     routine: &str,
@@ -912,7 +1008,8 @@ fn refuse_step_of_list_item(
     item: &Value,
 ) -> Result<(), RuntimeError> {
     let is_list = matches!(source.view(), ValueView::Array(_, kind)
-        if !kind.is_real_array() && !kind.is_shaped());
+        if !kind.is_real_array() && !kind.is_shaped())
+        || source.is_immutable_map();
     // An object may have a candidate of its own, and a list is descended into.
     let is_plain = !matches!(
         item.view(),

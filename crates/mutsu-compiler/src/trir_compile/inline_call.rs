@@ -264,6 +264,7 @@ impl TrirCompiler<'_> {
                 },
                 name: c.name,
                 args,
+                arg_names: c.arg_names.clone(),
                 native_args: c.native_args,
                 result: c.result,
                 line: c.line,

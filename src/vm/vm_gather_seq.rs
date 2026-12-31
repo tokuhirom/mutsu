@@ -197,7 +197,15 @@ impl Interpreter {
     /// also around a `.map` / `.grep` among the elements that nothing has read
     /// (#24307).
     // Cost: O(n + b), n = elements, b = bytecode of the callbacks among them.
-    fn flat_of_list(&mut self, items: &[Value]) -> Result<Option<Value>, RuntimeError> {
+    pub(crate) fn flat_of_list(&mut self, items: &[Value]) -> Result<Option<Value>, RuntimeError> {
+        // An array with an unread tail (`flat(@lazy, 1)`) is a lazy list among
+        // the others.
+        if items.iter().any(has_lazy_tail) {
+            let lists = vm_array_lazy_tail::lazy_arrays_as_lists("flat", items.to_vec());
+            return self
+                .try_native_function(crate::sym!("flat"), &mut { lists }, 0)
+                .transpose();
+        }
         if !items.iter().any(|item| self.is_read_late(item)) {
             return self.flat_around_streams(items);
         }
@@ -227,7 +235,11 @@ impl Interpreter {
             return None;
         }
         if !Self::is_gather_seq(target) {
-            if let ValueView::Array(items, crate::value::ArrayKind::List) = target.view()
+            // An itemized receiver (`$list.flat`) is the list all the same.
+            if let ValueView::Array(
+                items,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+            ) = target.view()
                 && !crate::builtins::method_table::flat_defers_long_list(target)
             {
                 return self.flat_of_list(&items).transpose();

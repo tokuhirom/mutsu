@@ -36,7 +36,7 @@ pub(super) fn attribute_topic_unobservable(body: &[Stmt]) -> bool {
 // wrappers around the topic.
 pub(super) fn writes_given_topic(topic: &Expr, body: &[Stmt]) -> bool {
     (is_block_topic(topic) || Compiler::container_behind_item(topic).is_some())
-        && (writable_scalar_param(body).is_some() || body_scans::writes_topic(body))
+        && (writable_scalar_param(body).is_some() || body_scans::may_write_topic(body))
 }
 
 /// Whether `topic` is a `do` or `try` block, or a statement in parentheses
@@ -49,23 +49,44 @@ pub(super) fn is_block_topic(topic: &Expr) -> bool {
     }
 }
 
+/// The scalar that `topic` declares (`given my $x = 5`), whose container the
+/// topic is.
+// Cost: O(d), d = the parentheses around `topic`.
+pub(super) fn declared_scalar(topic: &Expr) -> Option<&String> {
+    let Expr::DoStmt(stmt) = topic.peel_parens() else {
+        return None;
+    };
+    match stmt.as_ref() {
+        Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']) => Some(name),
+        _ => None,
+    }
+}
+
+/// Whether `topic` is an element of an element (`@a[0][1]`).
+// Cost: O(1).
+pub(super) fn is_nested_element(topic: &Expr) -> bool {
+    matches!(topic, Expr::Index { target, .. } if matches!(target.peel_parens(), Expr::Index { .. }))
+}
+
 /// The scalar pointy parameter declared writable at the head of `body`. `is
 /// copy`, a native type and a destructuring parameter hold no container of the
-/// topic. Second, whether it needs a container: `-> \x` takes a bare value too.
+/// topic. Second, whether it needs a container: `-> \x` and `-> $x is raw`
+/// take a bare value too.
 // Cost: O(1).
 fn writable_scalar_param(body: &[Stmt]) -> Option<(&str, bool)> {
-    let Some(Stmt::BindGroup(group)) = body.first() else {
+    let parameter = body.first().map(crate::ast::var_marks::pointy_parameter);
+    let Some(Stmt::BindGroup(group)) = parameter else {
         return None;
     };
     match group.first() {
         Some(Stmt::VarDecl { name, marks, .. })
             if marks.bound
-                && !marks.pointy_readonly
+                && (!marks.pointy_readonly || marks.pointy_raw)
                 && !marks.pointy_native_param
                 && !name.starts_with(['@', '%', '&', '!', '.'])
                 && name != crate::ast::PARENS_PARAM =>
         {
-            Some((name, marks.term == TermMark::No))
+            Some((name, marks.term == TermMark::No && !marks.pointy_raw))
         }
         _ => None,
     }
@@ -87,7 +108,10 @@ impl Compiler {
     pub(super) fn compile_block_topic(&mut self, topic: &Expr) {
         let vivify = std::mem::replace(&mut self.scalar_bind_autovivify, true);
         let terminal = std::mem::replace(&mut self.bind_terminal, true);
+        // The topic is not the value a `.map` block around it answers.
+        let elems_only = std::mem::replace(&mut self.rw_tail_elems_only, false);
         self.compile_return_rw_arg(topic.peel_parens());
+        self.rw_tail_elems_only = elems_only;
         self.scalar_bind_autovivify = vivify;
         self.bind_terminal = terminal;
     }
@@ -150,9 +174,13 @@ impl Compiler {
                     !matches!(name.as_str(), "item" | "AT-POS" | "AT-KEY")
                         && !matches!(&**target, Expr::BareWord(name) if name == "self")
                 }
-                other => Self::is_choice_topic(other),
+                other => Self::is_choice_topic(other) || is_block_topic(other),
             };
-        let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));
+        let written = match param {
+            crate::rakuast::pointy_bind::GIVEN_POINTY_TOPIC => "_",
+            param => param,
+        };
+        let name = must_hold.then(|| self.code.add_constant(Value::str(written.to_string())));
         (true, name)
     }
 

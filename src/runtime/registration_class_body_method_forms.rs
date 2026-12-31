@@ -167,7 +167,6 @@ impl Interpreter {
             body,
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
             is_rw: false,
             is_raw: false,
             // The importable function form still reports as a Method in Raku
@@ -186,6 +185,7 @@ impl Interpreter {
             source_line: None,
             decl_order: crate::runtime::resolution::next_decl_order(),
             scope_depth: 0,
+            is_multi_rule: false,
             parse_order: None,
             compiled: Default::default(),
             dispatchee_host: Default::default(),

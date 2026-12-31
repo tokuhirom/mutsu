@@ -174,6 +174,20 @@ impl Interpreter {
                 }
                 _ => item,
             };
+            // (A Junction threads over a typed parameter.)
+            let (item, type_error) = match (param_name, spec.param_type_constraint.as_deref()) {
+                (Some(name), Some(of)) if !item.deref_container().is_junction_value() => {
+                    match self.bind_typed_loop_item(name, of, item.clone()) {
+                        Ok(bound) => (bound, None),
+                        Err(refused) => (item, Some(refused)),
+                    }
+                }
+                (None, _) => {
+                    let refused = self.check_loop_chunk_types(spec, &item).err();
+                    (item, refused)
+                }
+                _ => (item, None),
+            };
             self.topic_state.topic_source_var = None;
             let fatal_error = spec
                 .fatal_items
@@ -181,6 +195,8 @@ impl Interpreter {
                 .flatten();
             let mut bind_error = if fatal_error.is_some() {
                 fatal_error
+            } else if type_error.is_some() {
+                type_error
             } else if param_name.is_none() {
                 self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
                     .err()
@@ -206,11 +222,7 @@ impl Interpreter {
             }
             // The body of a multi-param loop starts with bind statements that assign
             // into the params, so they must not stay read-only from an outer scope.
-            for mp_name in &spec.multi_param_names {
-                self.lexicals.unmark_readonly(mp_name);
-                let key = crate::runtime::sigilless_readonly_key(mp_name);
-                self.env_mut().insert_sym_noting(key, Value::FALSE);
-            }
+            self.open_multi_params(spec);
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 let mut body_res = match bind_error.take() {
@@ -599,6 +611,7 @@ impl Interpreter {
                             && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
                     {
                         self.stack.truncate(stack_base);
+                        self.open_multi_params(spec);
                         if param_name.is_none() {
                             self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())?;
                         }

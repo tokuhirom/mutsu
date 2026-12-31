@@ -46,6 +46,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
+        upvalue: u32,
     ) -> bool {
         let sym = code.const_sym(name_idx);
         let Some(Some(shape)) = code.light_closure_shape.get() else {
@@ -64,6 +65,14 @@ impl Interpreter {
         let Some(held) = self.env().overlay_get_sym(sym) else {
             return false;
         };
+        // The name shows another variable than the one the read answered: a
+        // module's `my $z` beside the main file's.
+        if let Some(Some(captured)) = self.upvalues.get(upvalue as usize)
+            && !Self::bound_container(captured.clone())
+                .same_binding(&Self::bound_container(held.clone()))
+        {
+            return false;
+        }
         let readonly = self.lexicals.readonly_kind_sym(sym).is_some();
         if let ValueView::ContainerRef(cell) = held.view() {
             if readonly
@@ -78,8 +87,14 @@ impl Interpreter {
             if let ValueView::ContainerRef(arc) = cell.view() {
                 self.debug_assert_upvalue_cell_is_binding(&sym.resolve(), sym, &arc);
             }
+            // `$q := @a[0]`: the element's container, not the binding cell the
+            // closure shares with the frame that declares `$q`.
+            let bound = Self::bound_container(cell);
+            if matches!(bound.view(), ValueView::ContainerRef(c) if c.readonly_kind().is_some()) {
+                return false;
+            }
             if let Some(top) = self.stack.last_mut() {
-                *top = cell;
+                *top = bound;
             }
             return true;
         }

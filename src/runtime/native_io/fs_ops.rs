@@ -128,12 +128,9 @@ impl Interpreter {
 
     /// `rename` / `move` and their `IO::Path` methods: move the file at `from`
     /// to `to` (both already resolved against the cwd). `rename` is one
-    /// `rename(2)`; `move` falls back to copy-then-unlink when that fails
-    /// (another file system), so its failure reports the copy's reason, and it
-    /// refuses a move onto the source itself, as Rakudo does. Returns `True`,
-    /// or a `Failure` carrying `X::IO::Rename` / `X::IO::Move`.
-    // Cost: O(1) for a same-filesystem rename; O(b) for `move`'s copy
-    // fallback, b = the source file's size in bytes.
+    /// `rename(2)`; `move` is `move_file`. Returns `True`, or a `Failure`
+    /// carrying `X::IO::Rename` / `X::IO::Move`.
+    // Cost: O(1) for `rename`; as `move_file` for `move`.
     pub(crate) fn rename_file_op(
         &self,
         verb: &str,
@@ -154,16 +151,14 @@ impl Interpreter {
         if verb == "move" && from == to {
             return fail("source and target are the same");
         }
-        match fs_syscalls::rename_path(from, to) {
+        let moved = if verb == "move" {
+            move_file(from, to, createonly)
+        } else {
+            fs_syscalls::rename_path(from, to)
+        };
+        match moved {
             Ok(()) => Value::TRUE,
-            Err(reason) if verb != "move" => fail(&reason),
-            Err(_) => match copy_file_reason(from, to, createonly) {
-                Ok(()) => match fs::remove_file(from) {
-                    Ok(()) => Value::TRUE,
-                    Err(err) => fail(&format!("Failed to delete file: {}", libuv_text(&err))),
-                },
-                Err(reason) => fail(&reason),
-            },
+            Err(reason) => fail(&reason),
         }
     }
 
@@ -241,27 +236,100 @@ impl Interpreter {
     }
 }
 
-/// The copy itself, answering the `os-error` text on failure (also the
-/// fallback step of `move`). Rakudo refuses a copy onto the source itself
-/// by comparing the absolute paths; this also compares the canonical
-/// paths, since copying a file onto itself through another spelling would
-/// truncate it.
+/// Rakudo's `move`: copy, then delete the source. So a link at `to` is written
+/// through, and a directory on either side, also behind a link, is refused. A
+/// plain file with nothing at `to` is renamed, which comes to the same.
+// Cost: O(1) for that rename; O(b) for a copy, b = the source's size in bytes.
+fn move_file(from: &Path, to: &Path, createonly: bool) -> Result<(), String> {
+    let is_link = |path: &Path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink());
+    let to_is_free = fs::symlink_metadata(to).is_err();
+    // `to` is a link to the source, or the source by another path: rakudo
+    // deletes the source, and with it the contents. Here the file takes the
+    // place of the link, and a rename to itself changes nothing (but the case
+    // of the name, where the file system ignores that).
+    let links_back = is_link(to) && !is_link(from) && !from.is_dir() && is_same_file(from, to);
+    let is_kept = links_back || from != to && !from.is_dir() && is_same_entry(from, to);
+    if is_kept && createonly {
+        return copy_file_reason(from, to, createonly);
+    }
+    let renames = is_kept || to_is_free && from.is_file() && !is_link(from);
+    if renames && fs_syscalls::rename_path(from, to).is_ok() {
+        return Ok(());
+    }
+    copy_file_reason(from, to, createonly)?;
+    fs::remove_file(from).map_err(|err| format!("Failed to delete file: {}", libuv_text(&err)))
+}
+
+/// Whether two paths name one directory entry (`f` and `d/../f`), so that
+/// deleting the one deletes the other. A hard link is another entry.
+// Cost: O(p), p = the parts of the paths, one lookup each.
+fn is_same_entry(a: &Path, b: &Path) -> bool {
+    let entry = |path: &Path| {
+        let directory = match path.parent() {
+            Some(parent) if parent.as_os_str().is_empty() => Path::new("."),
+            Some(parent) => parent,
+            None => return None,
+        };
+        Some((fs::canonicalize(directory).ok()?, path.file_name()?.to_owned()))
+    };
+    let (Some((dir_a, name_a)), Some((dir_b, name_b))) = (entry(a), entry(b)) else {
+        return false;
+    };
+    // Names that differ in case only are one entry on some file systems.
+    dir_a == dir_b
+        && fs::symlink_metadata(b).is_ok()
+        && (name_a == name_b
+            || name_a.to_string_lossy().to_lowercase() == name_b.to_string_lossy().to_lowercase()
+                && is_same_file(a, b)
+                && !lists_both(&dir_a, &name_b, &name_a))
+}
+
+/// Whether `directory` lists both names as entries of their own.
+// Cost: O(e), e = entries of the directory.
+fn lists_both(directory: &Path, first: &std::ffi::OsStr, second: &std::ffi::OsStr) -> bool {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name() == first || entry.file_name() == second)
+        .count()
+        == 2
+}
+
+/// Whether two paths reach one file, through links of either kind.
+// Cost: O(1), two `stat(2)`.
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |path: &Path| fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()));
+        id(a).is_some_and(|a| id(b) == Some(a))
+    }
+    #[cfg(not(unix))]
+    {
+        fs::canonicalize(a).is_ok_and(|a| fs::canonicalize(b).is_ok_and(|b| a == b))
+    }
+}
+
+/// The copy itself, answering the `os-error` text on failure (also a step of
+/// `move`). A copy onto the source itself is refused; onto a link to the
+/// source it changes nothing, as writing would truncate the file first.
 // Cost: O(b), b = the source file's size in bytes.
 pub(crate) fn copy_file_reason(from: &Path, to: &Path, createonly: bool) -> Result<(), String> {
     if createonly && to.exists() {
         return Err(":createonly specified and destination exists".to_string());
     }
-    if from == to
-        || (from.exists()
-            && to.exists()
-            && fs::canonicalize(from).ok() == fs::canonicalize(to).ok())
-    {
+    if from == to {
         return Err("source and target are the same".to_string());
     }
     // libuv refuses a directory on either side with EISDIR; `fs::copy`
     // reports a directory source as a generic "not a regular file".
     if from.is_dir() || to.is_dir() {
         return Err("Failed to copy file: illegal operation on a directory".to_string());
+    }
+    if is_same_file(from, to) {
+        return Ok(());
     }
     fs::copy(from, to)
         .map(|_| ())

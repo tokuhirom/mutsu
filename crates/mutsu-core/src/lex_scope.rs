@@ -66,6 +66,9 @@ pub struct ScopeFrame {
     /// its full spelling (`a` of `enum E <a b>` is `E::a`). Compile-time only,
     /// like `scalar_types`.
     enum_keys: HashMap<String, String>,
+    /// Those of `enum_keys` whose declaration is compiled: a word written
+    /// before it means what the scopes around this one declare.
+    enum_keys_reached: std::collections::HashSet<String>,
     /// The `my package`s (`my module`s) this scope's statement list declares,
     /// by spelling, with the names they are stored under. Compile-time only,
     /// like `scalar_types`.
@@ -155,6 +158,18 @@ impl ScopeFrame {
     // Cost: O(|key|).
     pub fn enum_key(&self, key: &str) -> Option<&str> {
         self.enum_keys.get(key).map(String::as_str)
+    }
+
+    /// Note that the declaration of the enum key `key` is compiled.
+    // Cost: O(|key|).
+    pub fn reach_enum_key(&mut self, key: &str) {
+        self.enum_keys_reached.insert(key.to_string());
+    }
+
+    /// Whether this scope declares the enum key `key` further on.
+    // Cost: O(|key|).
+    pub fn enum_key_ahead(&self, key: &str) -> bool {
+        self.enum_keys.contains_key(key) && !self.enum_keys_reached.contains(key)
     }
 
     /// The enum keys this scope declares.
@@ -388,6 +403,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             future_sigilless: std::collections::HashSet::new(),
             types_ahead: HashMap::new(),
             enum_keys: HashMap::new(),
+            enum_keys_reached: Default::default(),
             lexical_packages: HashMap::new(),
             open_packages: HashMap::new(),
             package_constants: Default::default(),

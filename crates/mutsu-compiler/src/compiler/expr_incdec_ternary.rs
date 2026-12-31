@@ -52,6 +52,20 @@ impl Compiler {
             self.compile_expr(&Self::incdec_of(var, &op, postfix));
             return true;
         }
+        if let Expr::DoStmt(stmt) = expr.peel_parens()
+            && (matches!(
+                stmt.as_ref(),
+                Stmt::TempMethodAssign { .. } | Stmt::SyntheticBlock(_)
+            ) || matches!(stmt.as_ref(), Stmt::Let { index, nested_lvalue, .. }
+                    if index.is_some() || *nested_lvalue))
+            && let Ok((mut body, lvalue)) =
+                crate::rakuast::assign_target::temporized_lvalue(expr.peel_parens().clone())
+        {
+            // `(temp $o.x)++`: save the attribute or the element, then step it.
+            body.push(Stmt::Expr(Self::incdec_of(Box::new(lvalue), &op, postfix)));
+            self.compile_expr(&Expr::desugar_block(body));
+            return true;
+        }
         if let Some(var) = Self::bound_scalar(expr) {
             // `(my $c := $b)++`, `($c := $b)++`: a bind yields the container
             // it bound (#23261).
@@ -102,51 +116,8 @@ impl Compiler {
     /// conditional `choice` chooses.
     // Cost: O(n), n = nodes of the conditional and of what `used` makes.
     pub(super) fn compile_with_chosen(&mut self, choice: &Expr, used: impl FnOnce(Expr) -> Expr) {
-        let name = Self::next_incdec_temp("chosen");
-        let mut decl = Self::incdec_temp_decl(&name, choice.clone());
-        if let Stmt::VarDecl {
-            bind,
-            has_initializer,
-            ..
-        } = &mut decl
-        {
-            *bind = Some(crate::ast::bind_decl::BindKind::Scalar);
-            *has_initializer = false;
-        }
-        self.compile_expr(&Expr::desugar_block(vec![
-            crate::ast::var_marks::with_bound_mark(decl),
-            Stmt::Expr(used(Expr::Var(name))),
-        ]));
-    }
-
-    /// A temporary's name, unique per compile so a nested form cannot capture
-    /// an outer one's.
-    // Cost: O(1).
-    fn next_incdec_temp(what: &str) -> String {
-        let id = super::compile_session::mint();
-        format!("__mutsu_incdec_{what}_{id}")
-    }
-
-    /// `my $name = expr`.
-    // Cost: O(1).
-    fn incdec_temp_decl(name: &str, expr: Expr) -> Stmt {
-        Stmt::VarDecl {
-            marks: Default::default(),
-            anonymous: true,
-            name: name.to_string(),
-            expr,
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: true,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-        }
+        let (decl, held) = crate::ast::call_result::bind_chosen_root(choice.clone());
+        self.compile_expr(&Expr::desugar_block(vec![decl, Stmt::Expr(used(held))]));
     }
 
     /// The scalar a bind expression names: `($x := EXPR)`, `(my $x := EXPR)`

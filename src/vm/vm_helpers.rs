@@ -64,6 +64,10 @@ impl Interpreter {
         value: &Value,
         name: &str,
     ) {
+        // Bound to another variable's container, which has its own type.
+        if self.scalar_is_rebound(name) {
+            return;
+        }
         self.register_container_cell_constraint_with(value, name, |this| {
             this.declared_scalar_type(name)
         });
@@ -106,6 +110,20 @@ impl Interpreter {
         // sigiled name; a cell holding the whole aggregate must not check
         // `@a = ()` against it (the typed container checks its elements).
         let constraint = declared(self).filter(|_| !name.starts_with(['@', '%']));
+        // A binding cell only leads to the variable's container: what the
+        // declaration says about that one must not outlive a rebind (#25692).
+        let cell = if name.starts_with(['@', '%', '&']) {
+            cell.clone()
+        } else {
+            let held = Self::value_cell_of(&cell);
+            // Another variable's container keeps its own type and default.
+            if held.descriptor_name().is_some_and(|own| {
+                own.as_str().trim_start_matches('$') != name.trim_start_matches('$')
+            }) {
+                return;
+            }
+            held
+        };
         self.seed_container_cell_constraint(&cell, name, constraint);
     }
 
@@ -373,6 +391,61 @@ impl Interpreter {
         val: Value,
     ) -> Result<crate::gc::Gc<crate::value::ContainerCell>, RuntimeError> {
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
+        self.store_first_element_value(&cell, terminal, val)?;
+        terminal.insert(Value::container_ref(cell.clone()));
+        Ok(cell)
+    }
+
+    /// [`Self::materialize_entry_cell`] for the captured variable `name`, whose
+    /// cell the declaring frame shares: that cell holds the token, and becomes
+    /// the container of the element itself. `false`, with nothing done, when
+    /// the variable has no such cell or the element exists by now.
+    // Cost: O(d) lookups, d = env tiers walked, plus the type check of `val`.
+    pub(super) fn materialize_entry_in_captured_cell(
+        &mut self,
+        name: &str,
+        name_sym: Symbol,
+        terminal: &crate::value::EntryTerminal,
+        val: Value,
+    ) -> Result<bool, RuntimeError> {
+        let Some(held) = self.unit_lexical_slot(name, Some(name_sym)) else {
+            return Ok(false);
+        };
+        let ValueView::ContainerRef(cell) = held.view() else {
+            return Ok(false);
+        };
+        self.materialize_entry_in_cell(&cell, terminal, val)
+    }
+
+    /// Makes `cell` (the one at the end of the chain, when it is a binding
+    /// cell), which holds the token of the element `terminal` stands for, the
+    /// container of that element. `false`, with nothing done, when it holds
+    /// something else or the element exists by now.
+    // Cost: O(c) plus the type check of `val`, c = cells on the chain.
+    pub(crate) fn materialize_entry_in_cell(
+        &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        terminal: &crate::value::EntryTerminal,
+        val: Value,
+    ) -> Result<bool, RuntimeError> {
+        let cell = Self::value_cell_of(cell);
+        if !cell.load().is_hash_entry_ref_value() || terminal.peek().is_some() {
+            return Ok(false);
+        }
+        // The store through the cell puts it at the element's place.
+        self.store_first_element_value(&cell, terminal, val)?;
+        Ok(true)
+    }
+
+    /// The first store into `cell`, the container of the element `terminal`
+    /// stands for, with the element's default and type.
+    // Cost: O(1) plus the type check of `val`.
+    fn store_first_element_value(
+        &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        terminal: &crate::value::EntryTerminal,
+        val: Value,
+    ) -> Result<(), RuntimeError> {
         if let Some(default) = terminal.declared_default() {
             cell.set_default(default);
         }
@@ -384,14 +457,13 @@ impl Interpreter {
         };
         let val = match terminal.element_constraint() {
             Some((ty, owner)) => {
-                crate::value::register_element_constraint(&cell, &ty, &owner);
-                self.coerce_container_cell_store(&cell, val)?
+                crate::value::register_element_constraint(cell, &ty, &owner);
+                self.coerce_container_cell_store(cell, val)?
             }
             None => val,
         };
-        Value::store_through_cell(&cell, &val);
-        terminal.insert(Value::container_ref(cell.clone()));
-        Ok(cell)
+        Value::store_through_cell(cell, &val);
+        Ok(())
     }
 
     /// Enforce a NAME-keyed scalar's registered `var_type_constraint` before a
@@ -565,12 +637,35 @@ fn alias_target_name(v: &Value) -> Option<String> {
     }
 }
 
+/// Empty a shared array in place, with no other thread reading it meanwhile.
+// Cost: O(n), n = elements, plus `hand_over_before_clear`'s.
+pub(super) fn clear_array_node(node: &crate::gc::Gc<crate::value::ArrayData>) {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire(
+        crate::gc::Gc::as_ptr(node) as usize,
+    );
+    super::vm_for_source_detach::hand_over_before_clear(node);
+    // SAFETY: aliased in-place clear of a shared container under its stripe;
+    // see `gc_contents_mut`.
+    unsafe { crate::value::gc_contents_mut(node).clear_items() };
+}
+
+/// [`clear_array_node`] of a hash.
+// Cost: O(n), n = entries.
+pub(super) fn clear_hash_node(node: &crate::gc::Gc<crate::value::HashData>) {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire(
+        crate::gc::Gc::as_ptr(node) as usize,
+    );
+    // SAFETY: as in `clear_array_node`.
+    unsafe { crate::value::gc_contents_mut(node).map.clear() };
+}
+
 /// Slice 2a: clear the aggregate held inside a shared `ContainerRef` cell
 /// (`undefine @ary` where `my $r = @ary` promoted `@ary` to a cell). The
 /// aggregate itself is emptied, so every holder of it observes the clear; a
 /// copy (`my @copy = @ary`) has a node of its own.
 // Cost: O(e), e = elements dropped.
 pub(super) fn clear_aggregate_cell(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for_celled(cell);
     let mut guard = cell.lock().unwrap();
     if (*guard)
         .with_array_mut(|arc, _| {

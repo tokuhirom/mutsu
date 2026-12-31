@@ -52,9 +52,36 @@ pub fn step_operator(name: &str) -> Option<&str> {
     Some(operator)
 }
 
+/// Whether `expr` binds an element (`@a[0] := $x`): its value is the container
+/// that was bound.
+// Cost: O(1).
+pub fn binds_element(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::IndexAssign { value, .. } | Expr::MultiDimIndexAssign { value, .. }
+            if matches!(value.as_ref(), Expr::IndexBindValue(_))
+    )
+}
+
+/// Whether `stmt` declares a name without a sigil (`my \y = $x`). The name is
+/// no assignment target, so `(my \y = $x) += 4` stores through the container
+/// that the declaration answers.
+// Cost: O(1).
+// ast-walkers: allow -- it looks at the one declaration a group starts with
+fn declares_term(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::VarDecl { marks, .. } => marks.term != super::var_marks::TermMark::No,
+        crate::ast::sequence!(parts) => {
+            matches!(parts.first(), Some(decl @ Stmt::VarDecl { .. }) if declares_term(decl))
+        }
+        _ => false,
+    }
+}
+
 /// Whether `expr` is a call that may return a container: a routine, a callable
 /// or a method, or a block run in place (`do { $x }`, `try { $x }`), whose last
-/// statement answers one, as a statement in parentheses does (`($x if $c)`). A `__mutsu_*` call is a lowering and an `nqp::` op is no
+/// statement answers one, as a statement in parentheses does (`($x if $c)`), or
+/// the bind of an element. A `__mutsu_*` call is a lowering and an `nqp::` op is no
 /// routine; each has its own rule.
 // Cost: O(1).
 pub fn is_container_call(expr: &Expr) -> bool {
@@ -74,11 +101,13 @@ pub fn is_container_call(expr: &Expr) -> bool {
             origin: DoBlockOrigin::SourceBlock,
             ..
         } => true,
-        Expr::DoStmt(stmt) => matches!(
-            stmt.as_ref(),
-            Stmt::Expr(_) | Stmt::If { .. } | Stmt::Given { .. }
-        ),
-        _ => false,
+        Expr::DoStmt(stmt) => {
+            matches!(
+                stmt.as_ref(),
+                Stmt::Expr(_) | Stmt::If { .. } | Stmt::Given { .. }
+            ) || declares_term(stmt)
+        }
+        expr => binds_element(expr),
     }
 }
 
@@ -88,7 +117,24 @@ pub fn is_container_call(expr: &Expr) -> bool {
 /// compile of one module.
 // Cost: O(1) (`call` is moved).
 pub fn bind_call_result(call: Expr) -> (Stmt, Expr) {
-    let name = format!("{PREFIX}{}", crate::compile_session::mint());
+    bind_to_name(format!("{PREFIX}{}", crate::compile_session::mint()), call)
+}
+
+/// `my $tmp := choice`, and the variable that names the temporary, for the
+/// root of a subscript chain that is a conditional, a block or a statement.
+/// The name is one that is read only through its own slot, which keeps the
+/// token of an element that does not exist yet.
+// Cost: O(1) (`choice` is moved).
+pub fn bind_chosen_root(choice: Expr) -> (Stmt, Expr) {
+    bind_to_name(
+        format!("__mutsu_idx_chosen_{}", crate::compile_session::mint()),
+        choice,
+    )
+}
+
+/// `my $name := call`, and the variable.
+// Cost: O(1) (`call` is moved).
+fn bind_to_name(name: String, call: Expr) -> (Stmt, Expr) {
     let decl = Stmt::VarDecl {
         marks: Default::default(),
         anonymous: false,

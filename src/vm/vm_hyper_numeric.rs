@@ -11,6 +11,26 @@ use crate::builtins::arith::{arith_add, arith_div, arith_mul, arith_sub};
 use crate::compiled_operator::InfixRef;
 use crate::value::ArrayKind;
 
+/// Pair count for two ordinary operands without a trailing Whatever.
+/// Leave empty sides and length errors to the general hyper walker.
+// Cost: O(1).
+pub(super) fn hyper_pair_count(
+    (l, l_listy): (usize, bool),
+    (r, r_listy): (usize, bool),
+    dwim: (bool, bool),
+) -> Option<usize> {
+    if !(l_listy || r_listy) || l == 0 || r == 0 {
+        return None;
+    }
+    match dwim {
+        (false, false) if l == r => Some(l),
+        (false, true) if l_listy || r == 1 => Some(l),
+        (true, false) if r_listy || l == 1 => Some(r),
+        (true, true) => Some(l.max(r)),
+        _ => None,
+    }
+}
+
 /// The operators the loop applies itself.
 #[derive(Clone, Copy)]
 enum NumericOp {
@@ -162,18 +182,7 @@ impl Interpreter {
         dwim: (bool, bool),
     ) -> Option<Vec<Value>> {
         let numeric = NumericOp::of(op.as_plain()?)?;
-        if !(l_listy || r_listy) || ls.is_empty() || rs.is_empty() {
-            return None;
-        }
-        // The fixed side gives the length; a single number that is fixed
-        // cannot meet a longer list, and a dwimmy side cycles.
-        let len = match dwim {
-            (false, false) if ls.len() == rs.len() => ls.len(),
-            (false, true) if l_listy || rs.len() == 1 => ls.len(),
-            (true, false) if r_listy || ls.len() == 1 => rs.len(),
-            (true, true) => ls.len().max(rs.len()),
-            _ => return None,
-        };
+        let len = hyper_pair_count((ls.len(), l_listy), (rs.len(), r_listy), dwim)?;
         let infix = crate::compiled_operator::infix_names(op.canonical()).infix;
         if self.plain_infix_override(infix.as_str())
             || crate::value::container_lock::multi_mutator_threads_live()

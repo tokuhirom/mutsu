@@ -27,6 +27,11 @@ impl Interpreter {
         ) {
             return Some(result);
         }
+        // `Hash.new`, `$v.WHAT.new` of a core collection (`vm_empty_collection_lane`).
+        if let Some(result) = self.try_empty_collection_lane(name.sym, arity, modifier_idx, quoted)
+        {
+            return Some(result);
+        }
         // `Mu.clone` on a user-class instance (`vm_clone_lane`).
         if let Some(result) = self.try_clone_call_lane(name.sym, arity, modifier_idx, quoted) {
             return Some(result);
@@ -48,8 +53,10 @@ impl Interpreter {
         if let Some(result) = self.try_can_lane(code, name.raw, arity, modifier_idx, quoted) {
             return Some(result);
         }
-        // `.isa(T)` / `.does(T)` (`vm_type_question_lane`).
-        if let Some(result) = self.try_type_question_lane(name.sym, arity, modifier_idx, quoted) {
+        // `.isa(T)` / `.does(T)`, with or without `^` (`vm_type_question_lane`).
+        if let Some(result) =
+            self.try_type_question_lane(code, name.sym, arity, modifier_idx, quoted)
+        {
             return Some(result);
         }
         // `.^m` on a class with a user metaclass that declares `m`.

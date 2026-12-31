@@ -35,4 +35,12 @@ impl<'a> SpecTarget<'a> {
             closure: false,
         }
     }
+
+    /// Whether the routine is a method, whose captured variables are read
+    /// from its definition (`vm_spec_captures`).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn is_method(&self) -> bool {
+        self.receiver && !self.closure
+    }
 }

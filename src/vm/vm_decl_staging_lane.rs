@@ -23,6 +23,9 @@ const MAX_COPIED: usize = 16;
 /// elements of an Array are copied, so that nothing else holds the Array.
 // Cost: O(e), e = the elements of a list of at most `MAX_COPIED`, else O(1).
 fn staged(list: &Value) -> Option<Value> {
+    // Another thread may restructure the Array meanwhile; nothing below runs
+    // user code (ADR-0068 §16).
+    let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
     let ValueView::Array(items, kind) = list.view() else {
         return None;
     };

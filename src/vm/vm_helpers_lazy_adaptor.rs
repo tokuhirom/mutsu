@@ -199,8 +199,19 @@ impl Interpreter {
     pub(super) fn combine_row(
         &mut self,
         combine: &RowCombine,
-        row: Vec<Value>,
+        mut row: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // An operator reads an element that is not there (`sub f { %h<a c> };
+        // f() Z// 1, 2`); the value of a Pair and the rows of a plain `Z` keep
+        // its container.
+        let operands = match combine {
+            RowCombine::Pair => 1,
+            RowCombine::Infix(_) | RowCombine::SmartMatch => row.len(),
+            RowCombine::List | RowCombine::With { .. } => 0,
+        };
+        row.iter_mut()
+            .take(operands)
+            .for_each(Value::read_missing_element);
         match combine {
             RowCombine::List => Ok(Value::array(row)),
             // ADR-0021 I2: data-minted pairs default positional, and the key
@@ -571,13 +582,17 @@ impl Interpreter {
                 let Some(key) = self.pull_source_element(source, idx)? else {
                     return Ok(AdaptorStep::finished(idx));
                 };
+                let key = key.into_deref();
                 if matches!(key.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
                     return Ok(one(vec![key], idx + 1));
                 }
                 let Some(value) = self.pull_source_element(source, idx + 1)? else {
                     return Err(crate::builtins::method_table::odd_pairup_error());
                 };
-                Ok(one(vec![Value::value_pair(key, value)], idx + 2))
+                Ok(one(
+                    vec![Value::value_pair(key.deitemize_element(), value)],
+                    idx + 2,
+                ))
             }
             PipeAdaptor::Produce { op, acc } => {
                 // Rakudo's one-behind emit order (see `eval_produce_over_items`):
@@ -727,6 +742,16 @@ impl Interpreter {
                     *base = idx;
                 }
                 Ok(AdaptorStep::finished(idx))
+            }
+            PipeAdaptor::ArrayCells => {
+                self.reify_array_to(source, idx + 1)?;
+                let there = source
+                    .with_array_inplace(|data, _| idx < data.len())
+                    .unwrap_or(false);
+                match there.then(|| source.array_slot_ref(idx, true)).flatten() {
+                    Some(cell) => Ok(one(vec![cell], idx + 1)),
+                    None => Ok(AdaptorStep::finished(idx)),
+                }
             }
             // `step_lazy_adaptor` refuses a Busy adaptor before getting here.
             PipeAdaptor::Busy => Ok(AdaptorStep::finished(idx)),

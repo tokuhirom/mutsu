@@ -373,6 +373,8 @@ fn keyword_declaration(
             *our_flag = is_our;
         }
         if apply_modifier {
+            let (r, stmt) =
+                crate::parser::stmt::word_logical_split::wrap_declaration_tail(r, stmt)?;
             return parse_statement_modifier(r, stmt).map(Some);
         }
         return Ok(Some((r, stmt)));

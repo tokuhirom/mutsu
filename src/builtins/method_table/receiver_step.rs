@@ -713,7 +713,14 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     {
         let allomorph = crate::value::types::allomorph_type_name(inner, mixins).is_some();
         if method == "gist" && (allomorph || super::gist_str::gist_is_its_str(inner)) {
-            return Some(MixinStep::Answer(Ok(str_val.clone())));
+            // `Allomorph.gist` is the text it was written with, also
+            // under a string mixed into it.
+            let text = if allomorph {
+                crate::value::types::allomorph_text(mixins).unwrap_or(str_val)
+            } else {
+                str_val
+            };
+            return Some(MixinStep::Answer(Ok(text.clone())));
         }
         if method == "raku"
             && !allomorph
@@ -924,6 +931,15 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     // stringifies as `five`.
     if crate::value::mixin_identity::keeps_mixin_through(inner, mixins, method) {
         return Some(MixinStep::Answer(Ok(target.clone())));
+    }
+    if crate::value::mixin_identity::makes_mixin_like(inner, mixins, method)
+        && let Some(Ok(number)) = native_method_0arg(inner, method_sym)
+        && matches!(number.view(), ValueView::Rat(..) | ValueView::BigRat(..))
+    {
+        return Some(MixinStep::Answer(Ok(Value::mixin_with_state(
+            number,
+            mixins.as_ref().clone(),
+        ))));
     }
     // `.flat` runs on the whole mixin: `flat_val` flattens through a container
     // inner while preserving a non-container inner's composition.

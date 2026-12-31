@@ -428,6 +428,7 @@ impl Interpreter {
             if !original_keys.is_empty() {
                 data.original_keys = Some(original_keys.clone());
             }
+            crate::vm::settle_answered_entries(&mut data);
             Value::hash_with_data(Value::hash_arc(data))
         };
         let result_hash = tagged_hash(result);

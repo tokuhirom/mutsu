@@ -1581,9 +1581,6 @@ impl Interpreter {
             body: body.to_vec(),
             is_test_assertion,
             is_hidden_from_backtrace,
-            is_implementation_detail: custom_traits
-                .iter()
-                .any(|(t, _)| t == "implementation-detail"),
             is_cached: custom_traits.iter().any(|(t, _)| t == "cached"),
             is_rw,
             is_raw,
@@ -1612,6 +1609,7 @@ impl Interpreter {
             decl_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
                 .unwrap_or_else(crate::runtime::resolution::next_decl_order),
             scope_depth: crate::runtime::compile_time_use::parse_scope_depth(custom_traits),
+            is_multi_rule: false,
             parse_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
                 .or_else(|| crate::runtime::compile_time_use::parse_scope_order(custom_traits)),
             compiled: Default::default(),
@@ -2422,8 +2420,8 @@ impl Interpreter {
                     // when the declaration is loaded from EVAL).
                     && *t != "cached"
                     // `is implementation-detail` is likewise a built-in
-                    // routine trait now recorded on the def via
-                    // `is_implementation_detail` (`Code.is-implementation-detail`).
+                    // routine trait, kept on the routine's cell
+                    // (`DeclaredTraits::implementation_detail`).
                     && *t != "implementation-detail"
             }) {
                 if trait_name == crate::ast::routine_trait::BEGIN_EFFECT {
@@ -2979,7 +2977,6 @@ impl Interpreter {
                 body: body.to_vec(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: false,
-                is_implementation_detail: false,
                 is_rw: false,
                 is_raw: false,
                 declarator: crate::ast::RoutineDeclarator::Sub,
@@ -2997,6 +2994,7 @@ impl Interpreter {
                 // the entry's clone (`adopt_scope_proto_cell`, #20889). The
                 // parse stamps a depth on candidates only, so 1 marks it.
                 scope_depth: u32::from(self.enclosing_routine_exists()),
+                is_multi_rule: false,
                 parse_order: None,
                 compiled: compiled.map_or_else(Default::default, |lazy| {
                     crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
@@ -3080,7 +3078,6 @@ impl Interpreter {
                 body: body.to_vec(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: false,
-                is_implementation_detail: false,
                 is_rw: false,
                 is_raw: false,
                 declarator: crate::ast::RoutineDeclarator::Sub,
@@ -3094,6 +3091,7 @@ impl Interpreter {
                 source_line: None,
                 decl_order: crate::runtime::resolution::next_decl_order(),
                 scope_depth: 0,
+                is_multi_rule: false,
                 parse_order: None,
                 compiled: compiled.map_or_else(Default::default, |lazy| {
                     crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
@@ -3161,12 +3159,12 @@ impl Interpreter {
         site: EnumSite,
     ) -> Result<Value, RuntimeError> {
         let (is_my, is_shell) = (
-            matches!(site, EnumSite::My(_) | EnumSite::Early(_)),
+            matches!(site, EnumSite::My(..) | EnumSite::Early(_)),
             matches!(site, EnumSite::Shell(_)),
         );
         let my_site = match site {
-            EnumSite::My(id) | EnumSite::Early(id) => Some(id),
-            EnumSite::Package(_) | EnumSite::Shell(_) => None,
+            EnumSite::My(id, _) | EnumSite::Early(id) => Some(id),
+            EnumSite::Package(..) | EnumSite::Shell(_) => None,
         };
         // An earlier same-named `package`/`module` (a sibling block's `my
         // module Foo`) is no longer what the name means: the enum's own
@@ -3177,8 +3175,8 @@ impl Interpreter {
             self.types.registry_mut().package_kinds.remove(name);
         }
         // What the enum's own traits mixed into it stays: they ran once.
-        let (EnumSite::My(id)
-        | EnumSite::Package(id)
+        let (EnumSite::My(id, _)
+        | EnumSite::Package(id, _)
         | EnumSite::Shell(id)
         | EnumSite::Early(id)) = site;
         let traits_ran = {
@@ -3192,7 +3190,7 @@ impl Interpreter {
         let expanded;
         let computed;
         let known = match site {
-            EnumSite::Package(id) | EnumSite::My(id) if id != 0 => {
+            EnumSite::Package(id, _) | EnumSite::My(id, _) if id != 0 => {
                 self.types.enum_shell_values.get(&id)
             }
             _ => None,
@@ -3463,7 +3461,11 @@ impl Interpreter {
             }
             // Track for poisoned alias detection before inserting
             if !is_anonymous {
-                self.register_enum_bare_name(key, enum_type_name);
+                let scope = match site {
+                    EnumSite::My(_, scope) | EnumSite::Package(_, scope) => scope,
+                    EnumSite::Early(_) | EnumSite::Shell(_) => 0,
+                };
+                self.register_enum_bare_name(key, enum_type_name, scope);
                 if enum_variants[..index].iter().any(|(earlier, _)| earlier == key) {
                     crate::runtime::cow_table_mut(&mut self.types.poisoned_enum_aliases)
                         .insert(key.clone(), name.to_string());
@@ -3473,7 +3475,7 @@ impl Interpreter {
             // plain env key: `$s` is stored sigil-stripped as `"s"`, so a plain
             // insert here would make an enum key and a same-named scalar one
             // symbol (#7914). See `runtime::enum_bare_names`.
-            if !is_my && !is_anonymous && !self.at_module_toplevel() && !self.has_type(key) {
+            if !is_my && !self.at_module_toplevel() && !self.has_type(key) {
                 self.record_package_enum_key(key, enum_val.clone());
             }
             // The compiler knows the written keys of a class body's `my enum`
@@ -3540,10 +3542,11 @@ pub(crate) struct EnumShell {
 /// `decl_id` (0 for a declaration nobody wrote).
 #[derive(Clone, Copy)]
 pub(crate) enum EnumSite {
-    /// A `my enum`, where the program declares it.
-    My(u64),
+    /// A `my enum`, where the program declares it, with the number of its
+    /// scope (`OpCode::RegisterEnum`).
+    My(u64, u32),
     /// A package's enum, or a nameless one, where the program declares it.
-    Package(u64),
+    Package(u64, u32),
     /// An enum declared inside code whose values the unit's prologue computes,
     /// ahead of the program. The declaration in place takes them over.
     Early(u64),

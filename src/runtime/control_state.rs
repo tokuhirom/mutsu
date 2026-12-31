@@ -136,10 +136,11 @@ pub(crate) struct ControlState {
     /// installed at level `k` and reached from a deeper throw runs with them
     /// swapped back in (`try_catch_inline`).
     pub(crate) nested_run_frames: Vec<Vec<crate::vm::VmCallFrame>>,
-    /// The region whose inline `CATCH` handler was left by a control signal
-    /// last, and the exception it had: its scope's `$!` once the signal gets
-    /// there.
-    pub(crate) left_catch: Option<(u64, Value)>,
+    /// The regions whose inline `CATCH` handler was left by a control signal,
+    /// or took an exception thrown in another routine, and the exception each
+    /// had last: its scope's `$!` once the signal or the resumed body gets
+    /// there. At most one entry per open region.
+    pub(crate) left_catches: Vec<(u64, Value)>,
     /// Monotonic id source for `CatchHandlerEntry::token`.
     pub(crate) catch_handler_seq: u64,
     /// `:catch` callables of the `$*SCHEDULER.cue` tasks running on this thread,
@@ -232,14 +233,25 @@ impl ControlState {
         token
     }
 
-    /// The exception the inline `CATCH` handler of region `token` had when a
-    /// control signal left it.
-    // Cost: O(1).
+    /// The exception that waits for the scope of region `token`
+    /// ([`Self::left_catches`]).
+    // Cost: O(w), w = exceptions waiting, at most one per open region.
     pub(crate) fn take_caught_by(&mut self, token: Option<u64>) -> Option<Value> {
-        let (_, caught) = self
-            .left_catch
-            .take_if(|(left, _)| Some(*left) == token)?;
-        Some(caught)
+        let at = self
+            .left_catches
+            .iter()
+            .position(|(left, _)| Some(*left) == token)?;
+        Some(self.left_catches.swap_remove(at).1)
+    }
+
+    /// Keep `caught` for the scope of region `token`, and forget what waited
+    /// for regions that are closed.
+    // Cost: O(w * r), w = exceptions waiting, r = open regions.
+    pub(crate) fn leave_caught(&mut self, token: u64, caught: Value) {
+        let open = &self.catch_handlers;
+        self.left_catches
+            .retain(|(left, _)| *left != token && open.iter().any(|entry| entry.token == *left));
+        self.left_catches.push((token, caught));
     }
 
     /// Whether `token` is a handler of the innermost region that has one: its

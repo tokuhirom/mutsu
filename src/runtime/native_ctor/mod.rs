@@ -19,7 +19,7 @@ pub(super) mod arguments;
 mod basic;
 mod collections;
 mod concurrency;
-pub(crate) use concurrency::TAP_ON_CLOSE;
+pub(crate) use concurrency::{MAX_THREADS, TAP_ON_CLOSE};
 mod distribution;
 mod io_temporal;
 mod meta;
@@ -114,6 +114,7 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("Pair", Interpreter::ctor_pair, false, true),
     ("Parameter", Interpreter::ctor_parameter, false, false),
     ("Positional", Interpreter::ctor_array, false, false),
+    ("Proc", Interpreter::ctor_proc, false, false),
     ("Proc::Async", Interpreter::ctor_proc_async, false, true),
     ("Promise", Interpreter::ctor_promise, false, true),
     ("Proxy", Interpreter::ctor_proxy, false, true),

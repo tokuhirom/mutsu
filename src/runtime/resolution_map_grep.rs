@@ -69,9 +69,17 @@ pub(crate) fn block_keeps_outer_topic(data: &SubData) -> bool {
 /// must keep calling the routine of ITS call. The batched inline loops run
 /// every element in one scope, where the name resolves to the last element's
 /// routine, so such a block takes the full per-element call path (#22081).
-// Cost: O(n), n = top-level statements of the body.
+/// So does one that declares an enum, in a nested block too: its keys mean
+/// that enum only after the declaration, on every call.
+// Cost: O(n + d), n = top-level statements of the body, d = declarations in its
+// code.
 pub(crate) fn sub_declares_named_routines(data: &SubData) -> bool {
     crate::compiler::Compiler::stmts_declare_named_routines(&data.body)
+        || data.compiled_code.as_ref().is_some_and(|code| {
+            code.stmt_pool
+                .iter()
+                .any(|s| matches!(s, crate::ast::Stmt::EnumDecl { .. }))
+        })
 }
 
 /// Whether the block declares what it returns (`-> $x --> Str { ... }`). The
@@ -595,6 +603,21 @@ impl Interpreter {
                 .or_else(crate::unit_source_file::current),
         );
         let mut compiler = crate::compiler::Compiler::new();
+        // The block's own chunk was compiled among its scopes, so it knows
+        // which of its variables hide one of theirs.
+        match data.compiled_code.as_deref() {
+            Some(origin) => {
+                let mut hidden: Vec<String> = origin
+                    .hiding_block_slots
+                    .iter()
+                    .filter_map(|&slot| origin.locals.get(slot as usize).cloned())
+                    .collect();
+                hidden.sort_unstable();
+                hidden.dedup();
+                compiler.seed_outside_eval_names(&hidden);
+            }
+            None => compiler.set_detached_from_scopes(),
+        }
         compiler.lexically_in_routine = lexically_in_routine;
         compiler.seed_prebound_placeholders(&data.params);
         compiler.seed_inline_callback_params(
@@ -669,10 +692,12 @@ impl Interpreter {
         // A body that declares a lexical type (`my class Inner`) is compiled
         // as that block too: its scope exit takes the type's name out of
         // scope after each call, where the top-level chunk left it bound
-        // in the enclosing scope (#18178). So is one with a `$/` of its own.
+        // in the enclosing scope (#18178). So is one with a `$/` of its own,
+        // and one whose `temp` or `let` each call takes back.
         let normalized_body =
             if crate::compiler::Compiler::has_block_leave_worthy_phasers(&normalized_body)
                 || crate::compiler::Compiler::stmts_declare_lexical_types(&normalized_body)
+                || crate::compiler::Compiler::saves_variables(&normalized_body)
                 || compiler.needs_own_match_var(&normalized_body)
             {
                 let (mut stmts, body): (Vec<_>, Vec<_>) =
@@ -1390,7 +1415,15 @@ impl Interpreter {
                     }
                     drop(_readonly_guard);
                     if has_next_phaser {
-                        vm.run_block_loop_phasers(&data, crate::ast::PhaserKind::Next)?;
+                        match vm.run_block_loop_phasers(&data, crate::ast::PhaserKind::Next) {
+                            Err(e) if e.is_own_last() => {
+                                vm.async_state.map_grep_last_depth =
+                                    Some(crate::runtime::loop_handler_depth::loop_handler_depth());
+                                by_last = true;
+                                break;
+                            }
+                            run => run?,
+                        }
                     }
                     i += arity;
                 }
@@ -1521,15 +1554,35 @@ impl Interpreter {
     ) -> Result<(Value, Option<Vec<usize>>), RuntimeError> {
         let callback = match &func {
             Some(callback) if self.callback_group(func.as_ref(), true) > 1 => callback.clone(),
+            // `.grep(/x/, :k)` asks `ACCEPTS`, which searches the elements of a
+            // list; a plain `.grep(/x/)` searches its text.
+            Some(regex) if Self::is_regex_like_value(regex) => {
+                let regex = regex.clone();
+                return self.grep_one_by_one(list_items, |vm, item| {
+                    vm.try_match_element(item, &regex)
+                });
+            }
             _ => return self.eval_grep_over_items_indexed(func, list_items),
         };
+        self.grep_one_by_one(list_items, |vm, item| {
+            let verdict = vm.call_until_no_redo(|vm| {
+                vm.vm_call_on_value(callback.clone(), vec![item.clone()], None)
+            })?;
+            vm.eval_predicate_truthy(&verdict)
+        })
+    }
+
+    /// The elements `test` accepts, with their indices.
+    // Cost: one `test` per element.
+    fn grep_one_by_one(
+        &mut self,
+        list_items: Vec<Value>,
+        mut test: impl FnMut(&mut Self, &Value) -> Result<bool, RuntimeError>,
+    ) -> Result<(Value, Option<Vec<usize>>), RuntimeError> {
         let mut found = Vec::new();
         let mut indices = Vec::new();
         for (i, item) in list_items.into_iter().enumerate() {
-            let verdict = self.call_until_no_redo(|vm| {
-                vm.vm_call_on_value(callback.clone(), vec![item.clone()], None)
-            })?;
-            if self.eval_predicate_truthy(&verdict)? {
+            if test(self, &item)? {
                 found.push(item);
                 indices.push(i);
             }
@@ -1880,7 +1933,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
             }
             self.0.first_predicate_verdict(&pred, item)
         } else {
-            self.0.try_match_element(item, pattern)
+            self.0.match_element_text(item, pattern)
         }
     }
 }

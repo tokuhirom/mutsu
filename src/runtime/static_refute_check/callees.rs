@@ -124,11 +124,30 @@ impl Interpreter {
             && self.names_core_routine(survey, site)
     }
 
+    /// Whether `site` calls a core routine that has no `proto` with a number of
+    /// positionals its one signature refuses.
+    // Cost: as `core_routine_refused`.
+    pub(super) fn core_only_refused(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        use crate::builtins::rakudo_protos::{only_signature, routine_arity};
+        only_signature(site.name).is_some()
+            && routine_arity(site.name).is_some_and(|arity| !arity.takes(site.args.len()))
+            && self.names_core_routine(survey, site)
+    }
+
     /// Whether `site` calls `pop`, `shift` or `splice` of the core: their one
     /// candidate binds its first argument to an `@` parameter.
     // Cost: O(1) for another name, else the lookups of the name.
     pub(super) fn core_array_routine(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
         crate::runtime::listop_functions::array_parameter_signature(site.name).is_some()
+            && self.names_core_routine(survey, site)
+    }
+
+    /// Whether `site` calls the core's `last`, `next` or `redo` with one
+    /// argument.
+    // Cost: O(1) for another name, else the lookups of the name.
+    pub(super) fn core_loop_control(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        matches!(site.name, "last" | "next" | "redo")
+            && site.args.len() == 1
             && self.names_core_routine(survey, site)
     }
 
@@ -161,6 +180,18 @@ pub(super) fn never_binds_array(arg: &Value) -> bool {
         | ValueView::Nil => true,
         ValueView::Package(name) if matches!(name.as_str(), "Int" | "Num" | "Rat" | "Str") => true,
         _ => super::containers::sigil_argument(arg).is_some_and(|(role, _)| role != "Positional"),
+    }
+}
+
+/// Whether a static argument can never be a `Label`: it is neither one nor of a
+/// type that a `Label` is too.
+// Cost: O(1).
+pub(super) fn never_a_label(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Package(name) => {
+            !matches!(name.as_str(), "Mu" | "Any" | "Label" | "Junction")
+        }
+        _ => true,
     }
 }
 
@@ -252,7 +283,11 @@ pub(super) fn callees<'ast>(
                     && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)
             }
-            Rules::Proto | Rules::Core | Rules::CoreArray => false,
+            Rules::Proto
+            | Rules::Core
+            | Rules::CoreOnly
+            | Rules::CoreArray
+            | Rules::LoopControl => false,
         };
         // The unit's own declarations: every declaration of the name, less
         // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)

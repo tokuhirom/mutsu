@@ -39,6 +39,7 @@ impl Interpreter {
         } else {
             local_idx
                 .and_then(|idx| self.locals.get(idx as usize).cloned())
+                .or_else(|| self.captured_scalar_container(name))
                 .or_else(|| self.get_env_with_main_alias(name))
         }
         .unwrap_or(Value::NIL);
@@ -293,6 +294,12 @@ impl Interpreter {
         if held.is_missing_element() {
             let at = self.stack.len() - 1;
             self.stack[at] = held.into_container_ref();
+            return;
+        }
+        // One that was made since: the subscript goes on from what it holds.
+        if held.is_hash_entry_ref_value() {
+            let at = self.stack.len() - 1;
+            self.stack[at] = held.hash_entry_read();
             return;
         }
         let undefined = self.roots_deferred_element(&held);

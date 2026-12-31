@@ -152,6 +152,7 @@ impl Interpreter {
         let source_readonly = source_readonly_kind.is_some();
         let topic_readonly =
             source_readonly || (topic_readonly && !(sigilless_source && alias_cell.is_some()));
+        let entry_topic_kind = self.lexicals.readonly_kind_sym(crate::symbol::wk::topic());
         let clears_inherited_topic_readonly =
             !topic_readonly && pointy_param.is_none() && !restore_outer_topic;
         let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
@@ -231,7 +232,10 @@ impl Interpreter {
         let mut bound_through_failover = false;
         // `given $x -> $v is rw`: the parameter is the topic's container, so a
         // write through either name is seen through the other at once.
-        let pointy_container = Self::pointy_topic_container(pointy_rw, &body_topic);
+        // A variable bound to a value (`my $r := 1..3`) has none, whatever cell
+        // it is kept in.
+        let holds_value = source_readonly_kind == Some(crate::ast::ReadonlyKind::Immutable);
+        let pointy_container = Self::pointy_topic_container(pointy_rw && !holds_value, &body_topic);
         let bound_to_container = pointy_container.is_some();
         if has_pointy_topic_binding {
             let mut pointy_value =
@@ -305,11 +309,17 @@ impl Interpreter {
             && element_source.is_none()
             && container_binding.as_deref() == Some("_");
         let restore = move |this: &mut Self, write_back: bool| {
-            let write_back =
-                write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
+            // The value of a parameter is written back, whatever `$_` names now.
+            let write_back = write_back
+                && !detached_pointy_copy
+                && (pointy_param.is_some() || !this.topic_state.given_topic_rebound);
             let keeps_topic =
                 restore_outer_topic || topic_is_outer && !this.topic_state.given_topic_rebound;
-            this.topic_state.given_topic_rebound = saved_topic_rebound;
+            // `$_ := v` in the body decided the mark anew.
+            let rebound = std::mem::replace(
+                &mut this.topic_state.given_topic_rebound,
+                saved_topic_rebound,
+            );
             this.topic_state.given_topic_depth -= 1;
             // Body execution (including any nested `BlockLocalScope`) has
             // finished, so both stacks are safe to pop — pushed above in
@@ -333,6 +343,8 @@ impl Interpreter {
             }
             if let Some(saved) = saved_topic_readonly {
                 this.lexicals.restore_topic_readonly(saved);
+            } else if rebound && !keeps_topic {
+                this.lexicals.restore_topic_readonly(entry_topic_kind);
             }
             let mut written = Ok(());
             if write_back {
@@ -514,6 +526,16 @@ impl Interpreter {
         }
     }
 
+    /// `$_ := value` in a `given` body, for the `$_` slot that another block of
+    /// the frame has (`-> $_ is rw`): a store by name looks there first, and
+    /// would find the topic's former container.
+    // Cost: O(1).
+    pub(super) fn show_rebound_topic_in_slot(&mut self, code: &CompiledCode, value: &Value) {
+        if let Some(slot) = self.find_topic_local_slot(code) {
+            self.locals[slot] = value.clone();
+        }
+    }
+
     /// Put the `$_` around a topicalizing block back, by name and in its slot.
     // Cost: O(1).
     fn restore_outer_topic_value(&mut self, topic: Option<Value>, slot: Option<(usize, Value)>) {
@@ -608,6 +630,41 @@ impl Interpreter {
             topic
         };
         let topic = element_cell.unwrap_or(topic);
+        // The read-only mark of an outer topic (`for ^2 { ... }`) says nothing
+        // about a topic that is a container, as in `exec_given_op`; one that
+        // is a bare value gets a mark of its own. An aggregate or a scalar
+        // that could not be captured is judged by its name.
+        let source = saved_container_ref.as_ref().map(|(name, _)| name.as_str());
+        // A sigilless name is writable when it is bound to a container.
+        let sigilless =
+            source.is_some_and(|name| crate::runtime::term_names::term_spelling(name).is_some());
+        let topic_kind = if restore_outer_topic {
+            None
+        } else if let ValueView::ContainerRef(cell) = topic.view() {
+            let writable = cell.readonly_kind().is_none()
+                && (sigilless
+                    || !source.is_some_and(|name| {
+                        self.name_is_readonly_binding_for(name, Symbol::lookup(name))
+                    }));
+            writable.then_some(None)
+        } else {
+            (element_source.is_none()
+                && (source.is_none() || sigilless)
+                && !matches!(topic.view(), ValueView::HashEntryRef { .. })
+                && !topic.is_proxy_value())
+            .then_some(Some(crate::ast::ReadonlyKind::Immutable))
+        };
+        let saved_topic_readonly = topic_kind.map(|kind| {
+            let topic = crate::symbol::wk::topic();
+            let saved = self.lexicals.readonly_kind_sym(topic);
+            match kind {
+                Some(kind) => self.lexicals.mark_readonly_sym_with(topic, kind),
+                None => {
+                    self.lexicals.unmark_readonly_sym(topic);
+                }
+            }
+            saved
+        });
         // A pointy block (`do given X -> $p { ... }`) reads the topic once for
         // its synthetic parameter declaration via `GetGivenPointyTopic`, same
         // as the statement-position `Given` (which pushes it when the body
@@ -637,6 +694,9 @@ impl Interpreter {
             .given_pointy_topic_values
             .truncate(given_pointy_topic_value_depth);
         self.leave_open_pointy_topics(saved_pointy_depth, topic_local_slot);
+        if let Some(saved) = saved_topic_readonly {
+            self.lexicals.restore_topic_readonly(saved);
+        }
         match body_result {
             Ok(()) => {
                 if self.stack.len() > stack_base {

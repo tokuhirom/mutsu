@@ -48,6 +48,23 @@ pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
     Some(sunk)
 }
 
+/// `body` with a loop it ends in answering `Nil`, as it does for the `let` of a
+/// `gather`'s body, whose value nobody else takes; `None` when it ends in
+/// something else.
+// Cost: O(n) when it changes, n = size of `body`, else O(s), s = its statements.
+pub fn body_after_loop(body: &[Stmt]) -> Option<Vec<Stmt>> {
+    let last = last_value_stmt(body, TailSkip::Markers)?;
+    if !matches!(
+        last,
+        Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. }
+    ) {
+        return None;
+    }
+    let mut body = body.to_vec();
+    body.push(Stmt::Expr(Expr::Literal(Literal::NIL)));
+    Some(body)
+}
+
 /// Whether a `KEEP`, `UNDO` or `POST` of `body` asks for its value: the block
 /// keeps it, and rakudo then drops it unsunk.
 // Cost: O(n), n = top-level statements of `body`.
@@ -172,6 +189,16 @@ pub(super) fn ends_in_phaser(body: &[Stmt]) -> bool {
 /// keep it. `None` when the block needs no change and for any other expression.
 // Cost: as `sunk_body`.
 pub(super) fn sunk_block_term(expr: &Expr) -> Option<Expr> {
+    // `try say $_ for @a;`: a `SyntheticBlock` opens no scope, and keeps the
+    // loop from being read as the value (`modified_loop`).
+    if let Expr::Try { body, catch } = expr
+        && let Some(stmt) = modified_loop(body)
+    {
+        return Some(Expr::Try {
+            body: vec![Stmt::SyntheticBlock(vec![stmt.clone()])],
+            catch: catch.clone(),
+        });
+    }
     if let Expr::DoBlock {
         body,
         label,
@@ -203,6 +230,33 @@ pub(super) fn sunk_block_term(expr: &Expr) -> Option<Expr> {
         *body = sunk;
     }
     Some(start)
+}
+
+/// The loop that is the whole operand of a blockless statement prefix
+/// (`try 5 for 1..3`, `once 5 while $c`). Its value is the list of what the
+/// passes gave, as that of `do 5 for 1..3`.
+// Cost: O(1).
+pub(super) fn modified_loop(body: &[Stmt]) -> Option<&Stmt> {
+    match body {
+        [
+            stmt @ (Stmt::For {
+                is_statement_modifier: true,
+                ..
+            }
+            | Stmt::While {
+                is_statement_modifier: true,
+                ..
+            }),
+        ] => Some(stmt),
+        _ => None,
+    }
+}
+
+/// [`modified_loop`] as the body of the prefix, with its value.
+// Cost: O(1), O(n) for such a loop, n = its size.
+pub(super) fn valued_loop(body: &[Stmt]) -> Option<Vec<Stmt>> {
+    let stmt = modified_loop(body)?.clone();
+    Some(vec![Stmt::Expr(Expr::DoStmt(Box::new(stmt)))])
 }
 
 /// Whether `left OP right` hands on a fresh value of an operand, whose user

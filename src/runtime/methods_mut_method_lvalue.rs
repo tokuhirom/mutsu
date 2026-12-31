@@ -476,6 +476,17 @@ impl Interpreter {
                 if let Some((attr_name, attr_sigil)) =
                     crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body)
                 {
+                    if attr_sigil == '$' && method_args.is_empty() {
+                        let slot = self.types.qualified_attr_slot(&attributes.as_map(), qualifier, &attr_name);
+                        if let Some(held) = slot.as_ref().and_then(value_bound_in) {
+                            return self.assign_to_accessor_value(held, value);
+                        }
+                        if let Some(stored) =
+                            self.store_into_bound_attr_cell(slot, qualifier, &attr_name, &value)?
+                        {
+                            return Ok(stored);
+                        }
+                    }
                     let mut updated = attributes.to_map();
                     let current = if method_args.is_empty() {
                         self.call_method_with_values(target.clone(), method, Vec::new())
@@ -546,6 +557,17 @@ impl Interpreter {
                     }
                 }
                 if found_rw {
+                    if found_sigil == '$' && method_args.is_empty() {
+                        let slot = self.types.qualified_attr_slot(&attributes.as_map(), qualifier, actual_method);
+                        if let Some(held) = slot.as_ref().and_then(value_bound_in) {
+                            return self.assign_to_accessor_value(held, value);
+                        }
+                        if let Some(stored) =
+                            self.store_into_bound_attr_cell(slot, qualifier, actual_method, &value)?
+                        {
+                            return Ok(stored);
+                        }
+                    }
                     let mut updated = attributes.to_map();
                     let current = if method_args.is_empty() {
                         self.call_method_with_values(target.clone(), method, Vec::new())
@@ -1139,7 +1161,23 @@ impl Interpreter {
                 }
                 if attr_sigil == '$' {
                     let slot = attributes.as_map().get(method).cloned();
-                    if let Some(stored) = self.store_into_bound_attr_cell(slot, method, &value)? {
+                    if let Some(stored) = self.store_into_bound_attr_cell(slot, class_name.as_str(), method, &value)? {
+                        return Ok(stored);
+                    }
+                }
+                // An attribute of no declared type that is bound to a typed
+                // Array or Hash (`@!l := my Int @i`): that container takes the
+                // store and checks it.
+                if matches!(attr_sigil, '@' | '%') && !preserve_hash_entries {
+                    let held = attributes.as_map().get(method).cloned();
+                    if let Some(held) = held.map(|held| held.deref_container())
+                        && self.types.has_container_type_metadata(&held)
+                        && self
+                            .get_attr_type_constraint(class_name.as_str(), method)
+                            .is_none()
+                        && let Some(stored) =
+                            self.store_into_aggregate_lvalue(&held, value.clone())?
+                    {
                         return Ok(stored);
                     }
                 }
@@ -1535,14 +1573,22 @@ impl Interpreter {
         let rw_attr_target = rw_attr_target.filter(|_| !matches!(owner_key, Some(None)));
         let (owner_key, owner_class) = owner_key.flatten().unzip();
         if let Some((attr_name, attr_sigil)) = rw_attr_target {
-            // An attribute bound to a value is no container to hand back.
-            if attr_sigil == '$'
-                && method_args.is_empty()
-                && let Some(held) = {
-                    let map = attributes.as_map();
-                    crate::vm::vm_rw_attr_container::attr_bound_value(&map, &attr_name)
+            // An attribute bound to a value is no container to hand back. The
+            // method runs all the same; `+=` has already run it for the value
+            // it read.
+            let bound_value = |attributes: &crate::value::InstanceAttrs| {
+                let map = attributes.as_map();
+                crate::vm::vm_rw_attr_container::attr_bound_value(&map, &attr_name)
+            };
+            if attr_sigil == '$' && bound_value(&attributes).is_some() {
+                if !preserve_hash_entries {
+                    self.call_method_with_values(
+                        Value::instance_parts(class_name, attributes.clone(), target_id),
+                        method,
+                        method_args,
+                    )?;
                 }
-            {
+                let held = bound_value(&attributes).unwrap_or(Value::NIL);
                 return self.assign_to_accessor_value(held, value);
             }
             // An attribute bound to a `Proxy` (`$!a := Proxy.new(...)`) is the
@@ -1577,14 +1623,43 @@ impl Interpreter {
             let decl_class = owner_class
                 .clone()
                 .unwrap_or_else(|| class_name.resolve());
-            if attr_sigil == '$' && method_args.is_empty() {
+            let in_container = attr_sigil == '$'
+                && method_args.is_empty()
+                && attributes
+                    .as_map()
+                    .get(owner_key.as_deref().unwrap_or(attr_name.as_str()))
+                    .is_some_and(|held| held.is_container_ref() && !held.container_ref_is_itemized());
+            // The method runs once, before its attribute is stored: what it
+            // does to other attributes stays, and an exception ends the
+            // assignment.
+            let takes_no_arguments = method_args.is_empty();
+            let current = self.call_method_with_values(
+                Value::instance_parts(class_name, attributes.clone(), target_id),
+                method,
+                method_args,
+            )?;
+            if in_container {
                 let slot = {
                     let map = attributes.as_map();
                     map.get(owner_key.as_deref().unwrap_or(attr_name.as_str())).cloned()
                 };
-                if let Some(stored) = self.store_into_bound_attr_cell(slot, &attr_name, &value)? {
+                if let Some(stored) = self.store_into_bound_attr_cell(slot, &decl_class, &attr_name, &value)? {
                     return Ok(stored);
                 }
+            }
+            let store_key = owner_key.as_deref().unwrap_or(attr_name.as_str());
+            let detaches = matches!(attr_sigil, '@' | '%')
+                && attributes.peek(|map| map.take_detach_on_store(store_key));
+            // `method m is rw { %!m }` answers the container: assigning to it
+            // is the list assignment of any other `%h = ...`.
+            if matches!(attr_sigil, '@' | '%')
+                && takes_no_arguments
+                && !preserve_hash_entries
+                && !detaches
+                && let Some(stored) =
+                    self.store_into_aggregate_lvalue(&current.deref_container(), value.clone())?
+            {
+                return Ok(stored);
             }
             let value = self.check_attr_store_type(&decl_class, &attr_name, attr_sigil, value)?;
             let mut updated = attributes.to_map();
@@ -1603,19 +1678,9 @@ impl Interpreter {
             } else {
                 attr_sigil
             };
-            let current = if method_args.is_empty() {
-                self.call_method_with_values(
-                    Value::instance_parts(class_name, attributes.clone(), target_id),
-                    method,
-                    Vec::new(),
-                )
-                .ok()
-            } else {
-                None
-            };
-            let mut assigned_value = if method_args.is_empty() {
+            let mut assigned_value = if takes_no_arguments {
                 crate::runtime::methods_mut::normalize_rw_accessor_assignment(
-                    current,
+                    Some(current),
                     value,
                     preserve_hash_entries,
                     resolved_sigil,
@@ -1654,9 +1719,6 @@ impl Interpreter {
             // rebinding"). Adopting in place also silently dropped the
             // itemization the store had just applied, because the destination
             // container kept its own older tag (#9023).
-            let store_key = owner_key.as_deref().unwrap_or(attr_name.as_str());
-            let detaches = matches!(attr_sigil, '@' | '%')
-                && attributes.peek(|map| map.take_detach_on_store(store_key));
             if matches!(attr_sigil, '@' | '%')
                 && !detaches
                 && let Some(existing) = updated.get(&attr_name).cloned()
@@ -2123,5 +2185,15 @@ impl crate::runtime::type_state::TypeState {
                         .map(|attr| (candidate.to_string(), attr))
                 })
             })
+    }
+}
+
+/// The value that an attribute's slot was bound to (`$!x := 5`), which has no
+/// container to assign to.
+// Cost: O(1).
+fn value_bound_in(slot: &Value) -> Option<Value> {
+    match slot.view() {
+        ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
+        _ => None,
     }
 }

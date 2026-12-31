@@ -58,6 +58,18 @@ impl Interpreter {
             self.dispatch.writes_element_container = true;
         }
         let r = match &code.ops[ip] {
+            // An atomic helper the compiler emitted: nothing the program
+            // declares can take its name.
+            OpCode::CallFunc {
+                name_idx,
+                arity,
+                arg_sources_idx: None,
+                ..
+            } if code.const_sym(*name_idx).flags() & crate::symbol::flags::NATIVE_ATOMIC_HELPER
+                != 0 =>
+            {
+                self.exec_atomic_helper_call_op(code, *name_idx, *arity)
+            }
             OpCode::CallFunc {
                 name_idx,
                 arity,
@@ -110,7 +122,7 @@ impl Interpreter {
         }
         let r = match r {
             Err(_) => self.worded_store_result(code, ip, r),
-            done => done,
+            Ok(()) => self.suspend_after_resumed_call(code, ip),
         };
         r.map_err(|mut e| {
             if Self::is_await_park(&e) {
@@ -288,6 +300,7 @@ impl Interpreter {
                 Ok(v) => {
                     self.stack.truncate(throw_base.unwrap_or(0));
                     self.stack.push(v);
+                    self.suspend_after_resumed_call(code, ip)?;
                 }
                 Err(e) => {
                     if self.resume_ip.is_none() {
@@ -445,6 +458,10 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // `$x.VAR` on a plain scalar (`vm_var_reflection_lane`).
+        if let Some(result) = self.try_var_reflection_lane(code, ip) {
+            return result;
+        }
         // A built-in method with a row in the method table, on a plain
         // receiver: answered by the row, past the full path's probes
         // (`vm_method_site_lane`).
@@ -531,7 +548,7 @@ impl Interpreter {
                             Ok(v) => {
                                 self.stack.truncate(throw_base.unwrap_or(0));
                                 self.stack.push(v);
-                                Ok(())
+                                self.suspend_after_resumed_call(code, ip)
                             }
                             Err(e) => {
                                 if self.resume_ip.is_none() {
@@ -691,19 +708,15 @@ impl Interpreter {
 
     /// `OpCode::JumpIfFalse` condition: pops the tested value and reports
     /// whether the jump is taken (falsy). Failures tested for truthiness (the
-    /// `&&` operator) are marked handled -- the original below the dup too,
-    /// on the taken path. An error the tested value's own `Bool` raised unwinds
-    /// the statement.
+    /// `&&` operator) are marked handled, and with them the original below a
+    /// dup, which is the same object. Any other Failure below is an operand of
+    /// a surrounding operator (`$failure + ($x ?? 1 !! 2)`). An error the
+    /// tested value's own `Bool` raised unwinds the statement.
     #[inline]
     pub(super) fn try_jump_if_false_taken(&mut self) -> Result<bool, RuntimeError> {
         Self::mark_failure_handled_on_stack(&mut self.stack);
         let val = self.stack.pop().unwrap();
-        if !self.eval_truthy_result(&val)? {
-            Self::mark_failure_handled_on_stack(&mut self.stack);
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        Ok(!self.eval_truthy_result(&val)?)
     }
 
     /// `OpCode::JumpIfTrue` condition: PEEKS the tested value (it stays on the

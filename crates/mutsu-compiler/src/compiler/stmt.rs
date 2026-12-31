@@ -663,7 +663,12 @@ impl Compiler {
         let value_only = self.note_value_only(Self::value_only_operand(stmt));
         let unsunk = std::mem::take(&mut self.unsunk_tail);
         let outer_unsunk = std::mem::replace(&mut self.stmt_unsunk, unsunk);
+        let in_when_block = self.in_when_block;
+        self.in_when_block &= !Self::catches_succeed(stmt);
+        let first_own_slot = self.code.locals.len();
         self.compile_stmt_body(stmt);
+        self.forget_rebound_slots(first_own_slot);
+        self.in_when_block = in_when_block;
         self.stmt_unsunk = outer_unsunk;
         self.value_only_expr = value_only;
         if let Some(slots_idx) = shadowed {
@@ -694,6 +699,9 @@ impl Compiler {
         }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
+            return;
+        }
+        if self.compile_declaration_bound_to_bind(stmt) {
             return;
         }
         if Self::is_feed_modifier(stmt)
@@ -997,11 +1005,13 @@ impl Compiler {
             Stmt::Block(stmts) => {
                 // One lowering, shared with the value position -- see
                 // `control_block.rs`.
-                self.compile_block_construct(
-                    stmts,
-                    &None,
-                    crate::compiler::control_block::BlockPosition::Statement,
-                );
+                self.in_constant_scope(stmts, |c| {
+                    c.compile_block_construct(
+                        stmts,
+                        &None,
+                        crate::compiler::control_block::BlockPosition::Statement,
+                    );
+                });
             }
             Stmt::LoopExitGuard {
                 label,
@@ -1508,7 +1518,7 @@ impl Compiler {
                 let defer_type_constraint = has_default_trait || marks.begin_static_definite;
                 let shadows_by_name = !self.local_map.contains_key(name.as_str())
                     && (self.by_name_for_params.iter().any(|p| p == name)
-                        || !*is_state && !*is_our && self.enclosing_scope_may_declare(name));
+                        || self.enclosing_scope_may_declare(name));
                 // `my Str $x := @a[0]`: the declared type checks the bound
                 // value only. The name then holds the bound container, whose
                 // own constraint governs a later store (rakudo stores `5`
@@ -1764,7 +1774,10 @@ impl Compiler {
                 let early_slot = (init_sees_self
                     || (marks.init_sees_self && name.starts_with('&'))
                     || preapply_container_default)
-                    .then(|| self.declare_marked_local(name, marks));
+                    .then(|| match *is_state {
+                        true => self.declare_state_local(name, marks),
+                        false => self.declare_marked_local(name, marks),
+                    });
                 let declaring_scope =
                     (self.enclosing_scopes.len() + self.local_scopes.len()).saturating_sub(1);
                 self.decl_in_flight = (early_slot.is_none() && !*is_our && !*is_state)
@@ -1888,6 +1901,9 @@ impl Compiler {
                         || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
                         // `my $k := $x = 4` binds `$x`'s container.
                         || crate::ast::bind_decl::assigns_a_container(expr)
+                        // `my $x := 0 ^^ $y`
+                        || super::container_choice::xor_as_conditional(expr)
+                            .is_some_and(|choice| self.is_container_choice(&choice))
                         || matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
                         // A parenthesized or block-valued source (`(%h<k>)`,
                         // `do { ...; %h<k> }`) denotes the container of its
@@ -2156,6 +2172,7 @@ impl Compiler {
                 self.decl_in_flight = None;
                 let slot = match early_slot {
                     Some(slot) => slot,
+                    None if *is_state => self.declare_state_local(name, marks),
                     None => self.declare_marked_local(name, marks),
                 };
                 self.record_scalar_decl_readonly(name, readonly_scalar_bind);
@@ -2203,6 +2220,13 @@ impl Compiler {
                     }
                 }
                 if *is_state {
+                    if scalar_bind_decont
+                        && marks.term == TermMark::No
+                        && let Some(tc) = type_constraint
+                    {
+                        self.rebindable_typed_params
+                            .insert(name.clone(), (tc.clone(), Some(slot)));
+                    }
                     if let Some((guard_idx, key_sym)) = state_guard_idx {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
@@ -2367,7 +2391,9 @@ impl Compiler {
                         // Scalar constants and sigilless declarations (`my \x = ...`)
                         // also carry the mark: both bind the value itself (no Scalar
                         // container), so SetLocal must not itemize it.
-                        if is_constant || binds_term {
+                        // (Not the term of a pattern's `:my \x = ...`, declared
+                        // ahead of the match without a value.)
+                        if is_constant || binds_term && *has_initializer {
                             self.code.emit(OpCode::MarkConstantContext);
                         }
                         // A default-trait decl suppresses the explicit-initializer
@@ -2796,9 +2822,13 @@ impl Compiler {
                     }
                     // Signal rebind context for cleanup of old bind pairs.
                     if defer_bind_marks {
-                        deferred_bind_marks.push(OpCode::MarkRebindContext);
+                        deferred_bind_marks.push(OpCode::MarkRebindContext {
+                            topic: effective_name == "_",
+                        });
                     } else {
-                        self.code.emit(OpCode::MarkRebindContext);
+                        self.code.emit(OpCode::MarkRebindContext {
+                            topic: effective_name == "_",
+                        });
                     }
                     if scalar_elem_bind {
                         self.scalar_bind_autovivify = true;
@@ -2883,7 +2913,7 @@ impl Compiler {
                                 expr,
                                 Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                             );
-                        self.compile_call_arg(expr);
+                        self.compile_bind_source(expr);
                     }
                     // The markers are consumed by the store below, so they are
                     // emitted AFTER the source: a declaration inside it
@@ -2927,7 +2957,10 @@ impl Compiler {
                     // After the RHS, as rakudo assigns: `$ro = f()` runs `f`
                     // before the assignment dies. Right before the store, so the
                     // `SIGILLESS_STORE` mark it may set is that store's.
-                    if check_read_only {
+                    let store_checks = matches!(op, AssignOp::Assign)
+                        && *target_is_sigilless
+                        && self.names_free_term(effective_name);
+                    if check_read_only && !store_checks {
                         self.code.emit(Self::read_only_check_op(name_idx, modifies));
                     }
                 }
@@ -3116,7 +3149,7 @@ impl Compiler {
                         self.code.emit(OpCode::Not);
                     }
                 } else {
-                    self.compile_condition_expr(cond);
+                    self.compile_tested_condition(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
                 let body_start = self.code.ops.len();
@@ -3290,7 +3323,7 @@ impl Compiler {
                 // Compile condition (or push True if none)
                 if let Some(cond_expr) = cond {
                     self.exempt_condition(cond_expr);
-                    self.compile_condition_expr(cond_expr);
+                    self.compile_tested_condition(cond_expr);
                 } else {
                     self.code.emit(OpCode::LoadTrue);
                 }
@@ -3478,7 +3511,9 @@ impl Compiler {
                 let copied = self.return_is_routine().then_some(expr);
                 let value_only = self.note_value_only(copied);
                 // A returned closure escapes the routine frame (escape analysis).
-                self.with_escape(true, |c| c.compile_expr(expr));
+                let cells = self.returned_slip_cells(expr);
+                let returned = cells.as_ref().unwrap_or(expr);
+                self.with_escape(true, |c| c.compile_expr(returned));
                 self.value_only_expr = value_only;
                 self.keep_returned_slice(expr);
                 // `return |EXPR` flattens the return value before it reaches
@@ -3572,7 +3607,12 @@ impl Compiler {
                 self.code.emit(OpCode::Proceed);
             }
             Stmt::Succeed => {
-                self.code.emit(OpCode::Succeed);
+                if self.in_when_block {
+                    self.compile_expr(&Self::succeed_of_when_block(Vec::new()));
+                    self.code.emit(OpCode::Pop);
+                } else {
+                    self.code.emit(OpCode::Succeed);
+                }
             }
             Stmt::ReactDone => {
                 self.code.emit(OpCode::ReactDone);
@@ -3603,9 +3643,33 @@ impl Compiler {
                 // `Given`; it changes nothing about how one executes.
                 with_kind,
             } => {
+                // `succeed when Int` in a block with a `when`: the signal is
+                // for that block, not for the `$_` the modifier brings along.
+                if self.in_when_block
+                    && *is_statement_modifier
+                    && matches!(topic, Expr::Var(name) if name == "_")
+                    && let [
+                        when @ Stmt::When {
+                            is_statement_modifier: true,
+                            ..
+                        },
+                    ] = &body[..]
+                {
+                    self.compile_stmt(when);
+                    return;
+                }
                 if self.given_with_own_args(topic, body, *is_statement_modifier, |c, given| {
                     c.compile_stmt(given)
                 }) {
+                    return;
+                }
+                if !*is_statement_modifier
+                    && !self.rw_tail_branch
+                    && let Some(given) =
+                        super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
+                {
+                    self.with_element_tag_pending = false;
+                    self.compile_stmt(&given);
                     return;
                 }
                 let topic = Self::topic_variable(topic);
@@ -3637,6 +3701,7 @@ impl Compiler {
                 // so a bare-variable topic is not tagged for writeback
                 // (`given $x -> $_ is copy { $_ = ... }` leaves `$x` untouched).
                 let is_copy_topic = body.first().is_some_and(|stmt| {
+                    let stmt = crate::ast::var_marks::pointy_parameter(stmt);
                     matches!(
                         stmt,
                         Stmt::VarDecl { marks, .. } if marks.pointy_copy
@@ -3861,21 +3926,22 @@ impl Compiler {
                         _ => None,
                     })
                 };
-                let pointy_param_name = match body.first() {
-                    // `my $x := $_ given 5` declares a variable of the scope
-                    // around it; a modifier has no parameter.
-                    Some(group @ crate::ast::sequence!(inner))
-                        if !*is_statement_modifier
-                            && (matches!(group, Stmt::BindGroup(_))
-                                || inner.iter().any(is_pointy_native_decl)) =>
-                    {
-                        param_name_of(inner)
-                    }
-                    Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {
-                        Some(name.clone())
-                    }
-                    _ => None,
-                };
+                let pointy_param_name =
+                    match body.first().map(crate::ast::var_marks::pointy_parameter) {
+                        // `my $x := $_ given 5` declares a variable of the scope
+                        // around it; a modifier has no parameter.
+                        Some(group @ crate::ast::sequence!(inner))
+                            if !*is_statement_modifier
+                                && (matches!(group, Stmt::BindGroup(_))
+                                    || inner.iter().any(is_pointy_native_decl)) =>
+                        {
+                            param_name_of(inner)
+                        }
+                        Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {
+                            Some(name.clone())
+                        }
+                        _ => None,
+                    };
                 // A scalar placeholder in the body is the given/with BLOCK's
                 // parameter, bound to the topic (`with 2 { $^a == 3 ?? … }`
                 // sees 2). The topic value is on the stack here; keep a copy
@@ -3902,8 +3968,12 @@ impl Compiler {
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
-                let has_pointy_topic_binding =
-                    pointy_param_name.is_some() || is_copy_topic || restore_outer_topic;
+                let has_pointy_topic_binding = pointy_param_name.is_some()
+                    || is_copy_topic
+                    || restore_outer_topic
+                    || body
+                        .first()
+                        .is_some_and(crate::ast::var_marks::binds_plain_pointy_topic);
                 let pointy_param_idx =
                     pointy_param_name.map(|name| self.code.add_constant(Value::str(name)));
                 // ADR-19613: a body that reads `$_` only through the compiler
@@ -3934,8 +4004,10 @@ impl Compiler {
                     // `$_` argument in a slot of its own would miss.
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
+                let takes_succeed = !ladder && Self::takes_succeed_calls(body);
                 let inline_given = topic_slot.is_some()
-                    && (*is_statement_modifier || !Self::branch_declares_block_local(body))
+                    && !takes_succeed
+                    && (*is_statement_modifier || !self.branch_takes_names_back(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
                     && !Self::given_body_needs_phaser_scope(body)
                     && !Self::has_catch_or_control(body)
@@ -3967,14 +4039,21 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
-                let block_local_idx = (!*is_statement_modifier
-                    && Self::branch_declares_block_local(body))
-                .then(|| {
-                    self.code.emit(OpCode::BlockLocalScope {
-                        body_end: 0,
-                        succeed_boundary: false,
-                    })
-                });
+                let (outer_when, succeed_taker) = if takes_succeed {
+                    (
+                        self.enter_barrier_block(body),
+                        self.emit_succeed_taker(body),
+                    )
+                } else {
+                    (self.enter_when_block(body, true), None)
+                };
+                let block_local_idx =
+                    (!*is_statement_modifier && self.branch_takes_names_back(body)).then(|| {
+                        self.code.emit(OpCode::BlockLocalScope {
+                            body_end: 0,
+                            succeed_boundary: false,
+                        })
+                    });
                 // `given`/`with` bodies are blocks too. Keep their own
                 // `let`/`temp` saves inside the topicalizer, so a `with`
                 // branch resolves a save before execution continues after the
@@ -4083,6 +4162,8 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.close_succeed_taker(succeed_taker);
+                self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
@@ -4107,7 +4188,7 @@ impl Compiler {
                     statement_modifier: *is_statement_modifier,
                     matcher_kind: Self::when_matcher_kind(cond),
                 });
-                let block_local_idx = Self::branch_declares_block_local(body).then(|| {
+                let block_local_idx = self.branch_takes_names_back(body).then(|| {
                     self.code.emit(OpCode::BlockLocalScope {
                         body_end: 0,
                         succeed_boundary: false,
@@ -4164,7 +4245,7 @@ impl Compiler {
             Stmt::Default(body) => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
                 let default_idx = self.code.emit(OpCode::Default { body_end: 0 });
-                let block_local_idx = Self::branch_declares_block_local(body).then(|| {
+                let block_local_idx = self.branch_takes_names_back(body).then(|| {
                     self.code.emit(OpCode::BlockLocalScope {
                         body_end: 0,
                         succeed_boundary: false,
@@ -4309,15 +4390,15 @@ impl Compiler {
                 if Self::has_phasers(body) || Self::has_catch_or_control(body) {
                     self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                } else if Self::branch_declares_block_local(body)
+                } else if self.branch_takes_names_back(body)
                     || super::body_scans::declares_dynamic_local(body)
                 {
-                    self.compile_block_local_branch(body);
+                    self.with_succeed_barrier(body, false, |c| c.compile_block_local_branch(body));
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();
-                    for s in body {
-                        self.compile_stmt_of_sunk_block(s);
-                    }
+                    self.with_succeed_barrier(body, false, |c| {
+                        body.iter().for_each(|s| c.compile_stmt_of_sunk_block(s));
+                    });
                     self.pop_dynamic_scope_lexical(saved_scope);
                 }
                 self.code.patch_body_end(idx);
@@ -5523,9 +5604,24 @@ impl Compiler {
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
                     self.record_block_enum_key_decl(variant);
+                    if let Some(frame) = self.local_scopes.last_mut() {
+                        std::rc::Rc::make_mut(frame).reach_enum_key(variant);
+                    }
                 }
                 let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
-                self.code.emit(OpCode::RegisterEnum(idx));
+                let scope = self.lexical_scope_number();
+                // The body of a type or a package runs in its own package, a
+                // role's in that of the type that composes it.
+                let in_routine = self.lexically_in_method || self.current_package.contains("::&");
+                let package = (*is_my && in_routine && !self.in_role_body).then(|| {
+                    let package = self.runtime_current_package().to_string();
+                    self.code.add_constant(Value::str(package))
+                });
+                self.code.emit(OpCode::RegisterEnum {
+                    idx,
+                    scope,
+                    package: package.unwrap_or(u32::MAX),
+                });
                 self.emit_enum_traits(stmt, None);
             }
             Stmt::ClassDecl { body, .. } if self.emit_block_placeholder_die(body) => {}
@@ -5739,7 +5835,7 @@ impl Compiler {
                     self.emit_set_named_var(name);
                 }
                 // Emit LetSave: saves current value of the variable
-                let name_idx = self.code.add_constant(Value::str(name.clone()));
+                let name_idx = self.variable_name_constant(name);
                 // Bake the scalar's slot for the scope-exit restore (§1.4/§1.5).
                 let slot = self.local_map.get(name).copied().or_else(|| {
                     // An ATTRIBUTE read or written in a method body lives in a

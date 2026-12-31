@@ -394,6 +394,9 @@ impl Interpreter {
             return Ok(next);
         }
         if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
+            if cell.load().is_proxy_value() {
+                return Err(super::builtins_atomic_cas::proxy_load_refusal());
+            }
             let (_, next) = atomic_cell_update(&cell, |cur| {
                 crate::builtins::arith_add(cur, delta.clone())
             })?;
@@ -404,6 +407,9 @@ impl Interpreter {
         let atomic_root = self.threads.shared_vars.root_store();
         let mut shared = atomic_root.own_map().write().unwrap();
         let current = self.atomic_current_value(&shared, &name, &value_key);
+        if current.is_proxy_value() {
+            return Err(super::builtins_atomic_cas::proxy_load_refusal());
+        }
         let next = crate::builtins::arith_add(current, delta)?;
         self.env.insert(name.clone(), next.clone());
         shared.insert(value_key.clone(), next.clone());
@@ -577,6 +583,36 @@ fn atomic_cell_update(
     let next = f(current.clone())?;
     *guard = next.clone();
     Ok((current, next))
+}
+
+/// How often an update starts over because the variable changed meanwhile.
+const UPDATE_ATTEMPTS: u32 = 1000;
+
+/// The end of attempt `attempt` (from 0) at an update of `cell` that ran the
+/// program's code outside the lock: store `new`, or answer what the cell holds
+/// now when another thread changed it since `current` was read.
+///
+/// That code can also write the variable itself. Rakudo stores the result over
+/// such a write, so a program without threads never starts over, and one with
+/// threads, where the writer is not known, does so a limited number of times.
+// Cost: O(1), plus the comparison of two strings or big numbers.
+pub(crate) fn finish_update(
+    sharing: &crate::runtime::thread_sharing::ThreadSharing,
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+    (current, new): (&Value, &Value),
+    attempt: u32,
+) -> Result<(), Value> {
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    // `current` is alive, so equal words are the same value.
+    if !sharing.shared_vars_active
+        || attempt >= UPDATE_ATTEMPTS
+        || guard.nanbox_bits() == current.nanbox_bits()
+        || cas_retry_matches(current, &guard)
+    {
+        *guard = new.clone();
+        return Ok(());
+    }
+    Err(guard.clone())
 }
 
 pub(super) fn cas_retry_matches(expected_seen: &Value, latest_seen: &Value) -> bool {

@@ -752,6 +752,9 @@ impl Interpreter {
             if !argument && i as usize >= len {
                 return None;
             }
+            if crate::value::shaped_array::shaped_array_row(target, i as usize).is_some() {
+                return None;
+            }
             // `terminal: true`: past the end this is the deferred token, never
             // an eager growth (see the doc comment).
             target.array_slot_ref(i as usize, true)?
@@ -762,7 +765,10 @@ impl Interpreter {
                 // An immutable `Map`'s element is a value, not a location:
                 // an `is rw` parameter must refuse it (#17954), and promoting
                 // its leaf would rewrite the published, shared node (#17149).
-                ValueView::Hash(_) if target.is_immutable_map() => return None,
+                // One that is a container already is handed out.
+                ValueView::Hash(_) if target.is_immutable_map() => {
+                    return super::vm_map_entry_store::map_entry_container(target, index);
+                }
                 // One key of a hash with several dimensions names no element.
                 ValueView::Hash(_)
                     if crate::value::shaped_hash::shaped_hash_dims(target).is_some() =>
@@ -983,7 +989,14 @@ impl Interpreter {
                 // A `Whatever` element is a selection this producer does not
                 // make.
                 ValueView::Array(..) | ValueView::Whatever => return None,
-                _ => self.subscript_element_cell(target, &key, is_positional, true)?,
+                _ => match self.subscript_element_cell(target, &key, is_positional, true)? {
+                    // The container of a missing element, which the first store
+                    // through it creates.
+                    slot if matches!(slot.view(), ValueView::HashEntryRef { .. }) => {
+                        slot.into_container_ref()
+                    }
+                    cell => cell,
+                },
             });
         }
         Some(cells)
@@ -1000,7 +1013,14 @@ impl Interpreter {
             return None;
         };
         if hash.is_immutable_map() {
-            return None;
+            // Only the entries that are containers already have one.
+            let ValueView::Array(keys, _) = index.view() else {
+                return None;
+            };
+            return keys
+                .iter()
+                .map(|key| super::vm_map_entry_store::map_entry_container(hash, key))
+                .collect();
         }
         if matches!(index.view(), ValueView::Whatever) {
             return hash.hash_element_cells(|_, cell| cell);
@@ -1081,6 +1101,10 @@ impl Interpreter {
         // literal range (Algorithm::GooglePolylineEncoding's
         // `@chunks[0..*-2].map({ $_ = $_ +| 0x20 })`).
         let index = if is_positional && matches!(index.view(), ValueView::Sub(_)) {
+            // Only an array has cells; the ordinary read counts a `Seq`.
+            if !matches!(target.view(), ValueView::Array(..)) {
+                return None;
+            }
             self.resolve_whatever_index_for_target(index, Some(&target))
         } else {
             index

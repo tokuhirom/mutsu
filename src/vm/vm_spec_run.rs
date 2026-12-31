@@ -142,10 +142,7 @@ impl Interpreter {
         let cc = def.compiled_code.as_deref()?;
         // The slot frame's copy when the plan has one (its attribute sites
         // are the ones the slot frame warms), else the method's own code.
-        let body_code = match plan.slot_body.as_deref() {
-            Some(slot_body) if plan.slot_replay.is_none() => slot_body,
-            _ => cc,
-        };
+        let body_code = plan.spec_body_code()?;
         // A method the slot frame runs is entered (and counted) as its slot
         // body, a copy with its own feedback state.
         #[cfg(feature = "jit")]
@@ -184,6 +181,9 @@ impl Interpreter {
         {
             return None;
         }
+        if !self.spec_captures_answer(spec, &SpecTarget::method(plan), body_code) {
+            return None;
+        }
         if !spec.args_proved.load(Relaxed) {
             if !*lean_args.get_or_insert_with(|| self.lean_args_ok(def, plan.arg_types(), args)) {
                 return None;
@@ -197,11 +197,17 @@ impl Interpreter {
             return None;
         }
         let mut stores = SpecStores::new();
+        // `self` is the object itself, also when a `$` holds it as one item.
+        let bare = target
+            .instance_is_itemized()
+            .then(|| target.clone().with_instance_itemized(false));
+        let target = bare.as_ref().unwrap_or(target);
         // A body that calls is a frame its callees' backtraces and
         // `callframe` see, as the slot frame pushes one: at its first call
         // that is really made when nothing else in it looks at the frame.
         let frame = LazyFrame::new(plan, method_sym);
         let run = SpecRun {
+            held_back: false,
             upvalues: &[],
             frame: spec.calls().then_some(&frame),
             light,
@@ -499,15 +505,32 @@ impl Interpreter {
         let Some(layout_id) = layout else {
             return false;
         };
-        match attributes.store_slots_checked(layout_id, items, allow_typed) {
-            Ok(keys) => {
-                for key in keys {
-                    self.types.record_build_attr_write(&attributes, key);
+        // Attributes that any scalar or a core type goes into, the common ones,
+        // need no more than the slot's own check.
+        let stored = match attributes.store_slots_checked(layout_id, items, allow_typed, 0) {
+            Ok(keys) => Ok(keys),
+            Err(items) => {
+                let mut admitted = 0u64;
+                for (i, (slot, value)) in items.iter().enumerate() {
+                    // (`take` left the local slot in place.)
+                    let idx = stores.items[i].0;
+                    if self.attr_store_admits(body, receiver, idx, (layout_id, *slot), value) {
+                        admitted |= 1 << i;
+                    }
                 }
-                true
+                if admitted == 0 {
+                    return false;
+                }
+                attributes.store_slots_checked(layout_id, items, allow_typed, admitted)
             }
-            Err(_) => false,
+        };
+        let Ok(keys) = stored else {
+            return false;
+        };
+        for key in keys {
+            self.types.record_build_attr_write(&attributes, key);
         }
+        true
     }
 }
 

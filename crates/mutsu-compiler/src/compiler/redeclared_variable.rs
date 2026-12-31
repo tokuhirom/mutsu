@@ -45,6 +45,100 @@ impl Compiler {
         })
     }
 
+    /// `try my $e = INIT` as the declaration of `$e` and the assignment, which
+    /// the `try` guards: `$e` is there, without a value, when INIT dies.
+    /// Compiles the declaration here and answers the body that is left.
+    /// `None` for any other `try` body.
+    // Cost: O(n), n = AST nodes of the declaration (it is cloned).
+    pub(super) fn declare_ahead_of_try(&mut self, body: &[Stmt]) -> Option<Vec<Stmt>> {
+        let [Stmt::Expr(prefixed)] = body else {
+            return None;
+        };
+        let Expr::DoStmt(decl) = prefixed.peel_parens() else {
+            return None;
+        };
+        let Stmt::VarDecl {
+            name,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            has_initializer: true,
+            type_constraint,
+            custom_traits,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+            marks,
+            ..
+        } = &**decl
+        else {
+            return None;
+        };
+        if marks.redeclares != Redeclares::No
+            || !makes_no_container(marks)
+            || !custom_traits.is_empty()
+            || is_native(type_constraint.as_deref())
+            // The value of a coercion type is made by the initializer.
+            || type_constraint.as_deref().is_some_and(|ty| ty.contains('('))
+            || !name.starts_with(char::is_alphabetic)
+        {
+            return None;
+        }
+        let mut ahead = (**decl).clone();
+        if let Stmt::VarDecl {
+            expr,
+            has_initializer,
+            ..
+        } = &mut ahead
+        {
+            *expr = Expr::Literal(crate::ast::Literal::NIL);
+            *has_initializer = false;
+        }
+        self.compile_stmt(&ahead);
+        let mut assigned = (**decl).clone();
+        if let Stmt::VarDecl { marks, .. } = &mut assigned {
+            marks.redeclares = Redeclares::Variable;
+        }
+        Some(vec![Stmt::Expr(Expr::DoStmt(Box::new(assigned)))])
+    }
+
+    /// `my \b = ($v := $y)` binds the container `$v` is bound to: the inner
+    /// bind runs first, and its variable is what the declaration binds.
+    /// Answers whether `stmt` was such a declaration.
+    // Cost: O(n), n = AST nodes of the declaration (it is cloned).
+    pub(super) fn compile_declaration_bound_to_bind(&mut self, stmt: &Stmt) -> bool {
+        let Stmt::VarDecl {
+            name,
+            expr,
+            marks,
+            bind,
+            ..
+        } = stmt
+        else {
+            return false;
+        };
+        if !(marks.sigilless_decl || bind.is_some()) || name.starts_with(['@', '%', '&']) {
+            return false;
+        }
+        let Some(bound) = super::container_identity::bound_scalar(expr) else {
+            return false;
+        };
+        // Not as a statement: sinking the value would run a Proxy's FETCH.
+        self.compile_expr(expr);
+        self.code.emit(OpCode::Pop);
+        let mut decl = stmt.clone();
+        if let Stmt::VarDecl { expr, marks, .. } = &mut decl {
+            *expr = bound;
+            // As the lowering marks a declaration bound to a variable.
+            marks.bound = true;
+            if marks.sigilless_decl {
+                marks.term = TermMark::Bound;
+            }
+        }
+        self.compile_stmt(&Stmt::BindGroup(vec![decl]));
+        true
+    }
+
     /// `my int $x` beside a parameter `$x`: a native variable that starts with
     /// the parameter's value and, unlike the parameter, is writable. The value
     /// is kept (compiled here) before the declaration, which the answer is,

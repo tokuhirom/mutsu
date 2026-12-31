@@ -153,8 +153,12 @@ fn is_the_method(
     let is_other = match name {
         "defined" | "item" | "elems" | "end" | "sum" => args.len() == 1,
         "split" => true,
-        // `reverse(@a)` and `sort(@a)` list anything that is no list.
-        "reverse" | "sort" => args.len() == 1 && invocant.is_iterable_instance(),
+        // `reverse(@a)` and `sort(@a)` list anything that is no `Positional`.
+        "reverse" | "sort" => {
+            args.len() == 1
+                && invocant.is_iterable_instance()
+                && interp.type_matches_value("Positional", invocant)
+        }
         _ => false,
     };
     if !reads_text && !is_other {
@@ -221,9 +225,29 @@ impl Interpreter {
     }
 
     /// A numeric routine works on values: what `abs(f())` gets for the `$x`
-    /// that `f` answers is the variable's container (#24116).
-    // Cost: O(a), a = arguments.
+    /// that `f` answers is the variable's container (#24116). A routine that
+    /// folds the elements of its lists reads copies of them while other
+    /// threads, which may restructure the lists, run (ADR-0068).
+    // Cost: O(a), a = arguments; with other threads O(e), e = elements of the
+    // lists, which such a routine walks anyway.
     pub(crate) fn read_cool_routine_args(name: &str, args: &mut [Value]) {
+        if crate::value::container_lock::multi_mutator_threads_live()
+            && matches!(
+                name,
+                "any" | "all" | "one" | "none" | "sum" | "min" | "max" | "minmax" | "join"
+            )
+        {
+            for arg in args.iter_mut() {
+                let list = std::mem::replace(arg, Value::NIL);
+                *arg = match name {
+                    // Reads the nested lists too.
+                    "join" => {
+                        crate::value::container_tree::rendered_copy(&list, false).unwrap_or(list)
+                    }
+                    _ => crate::value::container_read::read_operand(list),
+                };
+            }
+        }
         if args.iter().any(Value::is_container_ref) && FAILURE_THROWING_ROUTINES.contains(&name) {
             for arg in args {
                 *arg = std::mem::replace(arg, Value::NIL).into_deref();

@@ -52,6 +52,14 @@ pub(crate) fn native_unbox_target(constraint: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether `val` is `nqp::null_s`, which a native slot of the kind `what` (as
+/// [`native_unbox_target`] names it) holds as it is.
+// Cost: O(1).
+pub(crate) fn is_null_string(what: &str, val: &Value) -> bool {
+    what == "a str"
+        && matches!(val.view(), ValueView::Package(name) if name == crate::sym!("VMNullStr"))
+}
+
 /// The refusal of `val` by a parameter of the native type `constraint`, which
 /// unboxes what it is given: a type object has nothing in it, and a value of
 /// another kind does not unbox. `None` for no native type, and for a number or
@@ -60,6 +68,9 @@ pub(crate) fn native_unbox_target(constraint: &str) -> Option<&'static str> {
 pub(crate) fn native_param_refusal(constraint: &str, val: &Value) -> Option<RuntimeError> {
     let target = native_unbox_target(constraint)?;
     let val = val.deref_container();
+    if is_null_string(target, &val) {
+        return None;
+    }
     if let Some(error) = unbox_type_object_error(&val, target) {
         return Some(error);
     }
@@ -343,6 +354,7 @@ fn unboxed_return_value(what: &str, val: &Value) -> Option<Result<Value, Runtime
         {
             None
         }
+        _ if is_null_string(what, val) => None,
         _ => Some(match what {
             "a num" => super::nqp_native_operand::nqp_native_num_operand(val),
             "a str" => native_str_operand(val),
@@ -423,8 +435,30 @@ impl crate::runtime::type_state::TypeState {
     ) -> Option<Value> {
         match val.view() {
             ValueView::Instance { .. } => self.native_value_in_instance(constraint, val),
+            ValueView::Mixin(..) => self.native_value_in_mixin(constraint, val),
             _ => None,
         }
+    }
+
+    /// The number or string of `<3>` or `3 but Role`, for a slot of the native
+    /// type `constraint`.
+    // Cost: O(1), plus one subset probe for a native constraint.
+    #[inline(never)]
+    fn native_value_in_mixin(&mut self, constraint: &str, val: &Value) -> Option<Value> {
+        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+        let what = native_unbox_target(base)?;
+        if self.constraint_is_user_subset(base) {
+            return None;
+        }
+        if what == "a str" {
+            return native_str_operand(val)
+                .ok()
+                .filter(|held| matches!(held.view(), ValueView::Str(_)));
+        }
+        let ValueView::Mixin(inner, _) = val.view() else {
+            return None;
+        };
+        boxes_kind(inner, what).then(|| Value::clone(inner))
     }
 
     /// The out-of-line rest of [`Self::native_value_in_object`].
@@ -475,7 +509,7 @@ impl crate::runtime::type_state::TypeState {
             return None;
         }
         let what = native_unbox_target(constraint)?;
-        if self.constraint_is_user_subset(constraint) {
+        if is_null_string(what, val) || self.constraint_is_user_subset(constraint) {
             return None;
         }
         unbox_type_object_error(val, what)
@@ -505,6 +539,9 @@ impl crate::runtime::type_state::TypeState {
             }
             _ => val,
         };
+        if is_null_string(what, val) {
+            return Some(Ok(val.clone()));
+        }
         if let Some(refused) = unbox_type_object_error(val, what) {
             return Some(Err(refused));
         }

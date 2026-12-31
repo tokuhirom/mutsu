@@ -525,7 +525,9 @@ impl Interpreter {
                 parked_calls: Vec::new(),
                 registries: Vec::new(),
                 loop_scopes: Vec::new(),
+                let_saves: Vec::new(),
                 own_dynamics: Vec::new(),
+                dies_with: None,
             })),
             lazy_pipe: None,
             closure_seq: None,
@@ -537,6 +539,8 @@ impl Interpreter {
             cached_no_sink: false,
             generator_origin: None,
             exhausted: Default::default(),
+            producer: Default::default(),
+            iterator_use: Default::default(),
             itemized: false,
         };
         if mode == crate::opcode::GatherMode::EndlessLoop {
@@ -1154,7 +1158,8 @@ impl Interpreter {
                     || captured_lexical_types.iter().any(|(ty, _)| ty == sym)
                     || (capture_syms.contains(sym)
                         && sym.with_str(|name| {
-                            crate::env::is_declaring_scope_lexical(name)
+                            name == "@_"
+                                || crate::env::is_plain_user_lexical(name)
                                 // A sigilless binding or constant of the
                                 // declaring scope (`my \T`, a block's
                                 // imported type) lives under its term key.
@@ -1820,7 +1825,12 @@ impl Interpreter {
         let Some(mainline) = table.get(bucket) else {
             return;
         };
-        for sym in &cc.free_var_syms {
+        for (i, sym) in cc.free_var_syms.iter().enumerate() {
+            // The running sub declares the variable itself: that one is in
+            // scope where the closure stands, not the mainline's (#25706).
+            if matches!(cc.free_var_parent_slots.get(i), Some(Some(_))) {
+                continue;
+            }
             // A routine has a `$_` of its own, which a `given` in it rebinds:
             // the closure's topic is the running frame's, never the mainline's.
             if *sym == crate::symbol::wk::topic() {
@@ -1958,7 +1968,23 @@ impl Interpreter {
                 // captured cell, then own local slot, then the enclosing env.
                 // Whether `resolved` is this frame's own slot of `sym`.
                 let mut from_own_slot = false;
-                let resolved = if let Some(val) = inherited_cell {
+                // The variable of the package body that the creating routine is
+                // declared in, as the routine itself reads it: the env may show
+                // the caller's of the name.
+                let package_body = || {
+                    code.local_slots_of(*sym)
+                        .is_empty()
+                        .then(|| {
+                            // Declared in an inner block of the body, it is
+                            // nearer than the body's.
+                            self.escaping_our_write_cell(code, sym.as_str())
+                                .or_else(|| self.package_body_routine_read(code, sym.as_str()))
+                        })
+                        .flatten()
+                };
+                let resolved = if let Some(val) = package_body() {
+                    val
+                } else if let Some(val) = inherited_cell {
                     val.clone()
                 } else if let Some(slot) = self.resolve_capture_slot(
                     code,
@@ -2450,6 +2476,15 @@ impl Interpreter {
                     let binding = wrap_in_binding_cell(self.locals[idx].clone());
                     self.locals[idx] = binding.clone();
                     self.env_mut().insert(s.clone(), binding);
+                } else if !rebound
+                    && Self::binding_chain_readonly_kind(&self.locals[idx]).is_none()
+                    && let Some(kind) = self.source_readonly_kind(&s)
+                {
+                    // `my $z := $parameter`: the cell can be the container of
+                    // another, writable variable, so the binding says it.
+                    let binding = readonly_binding_of(self.locals[idx].clone(), kind);
+                    self.locals[idx] = binding.clone();
+                    self.env_mut().insert(s.clone(), binding);
                 }
                 continue;
             }
@@ -2499,6 +2534,14 @@ impl Interpreter {
             let container = self.cell_of_captured_local(Some(code), idx, &s, container);
             self.register_held_slot_cell_constraint(code, idx, &container, &s);
             self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, &s);
+            // The closure can hand a read-only variable (a parameter, `my $z :=
+            // $parameter`) to a `:=`: what is bound to it asks the cell
+            // (#25641).
+            if let Some(kind) = self.source_readonly_kind(&s)
+                && let ValueView::ContainerRef(cell) = container.view()
+            {
+                cell.set_binding_decision(Some(kind));
+            }
             let container = if rebound {
                 wrap_in_binding_cell(container)
             } else {
@@ -2598,6 +2641,16 @@ pub(crate) fn wrap_in_binding_cell(container: Value) -> Value {
     Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
         container,
     )))
+}
+
+/// A binding cell around `container` that refuses assignment for `kind`.
+// Cost: O(1).
+pub(super) fn readonly_binding_of(container: Value, kind: crate::ast::ReadonlyKind) -> Value {
+    let binding = wrap_in_binding_cell(container);
+    if let ValueView::ContainerRef(cell) = binding.view() {
+        cell.set_binding_decision(Some(kind));
+    }
+    binding
 }
 
 /// The key filter of a filtered (non-reflective) capture: whether the entry

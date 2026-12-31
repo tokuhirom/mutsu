@@ -622,6 +622,13 @@ impl super::Compiler {
                 .then(|| pairs_source(value, "Array"))
                 .flatten()
             })
+            // `my @b := (@a[0, 1])`, `my @b := $c ?? @a[0, 1] !! 3`: a slice
+            // that is the source itself is bound with its containers.
+            .or_else(|| {
+                (bind && name.starts_with('@'))
+                    .then(|| answering_kept_slices(value))
+                    .flatten()
+            })
     }
 }
 
@@ -766,6 +773,10 @@ pub(super) fn answering_kept_slices(expr: &Expr) -> Option<Expr> {
             label: label.clone(),
             origin: *origin,
         }),
+        Expr::Try { body, catch } => Some(Expr::Try {
+            body: body_answering_kept_slices(body)?,
+            catch: catch.clone(),
+        }),
         Expr::DoStmt(stmt) => {
             let mut stmt = stmt.clone();
             match stmt.as_mut() {
@@ -787,6 +798,7 @@ pub(super) fn answering_kept_slices(expr: &Expr) -> Option<Expr> {
                     }
                 }
                 Stmt::Given { body, .. } => *body = body_answering_kept_slices(body)?,
+                Stmt::Expr(value) => *value = answer(value)?,
                 _ => return None,
             }
             Some(Expr::DoStmt(stmt))
@@ -818,10 +830,13 @@ fn body_answering_kept_slices(body: &[Stmt]) -> Option<Vec<Stmt>> {
 // Cost: O(n), n = AST nodes of the places `expr` answers.
 pub(super) fn stored_item(expr: &Expr) -> Option<Expr> {
     if is_slice(expr) {
-        Some(call_helper(KEPT_SLICE, expr.clone()))
-    } else {
-        answering_kept_slices(expr)
+        return Some(call_helper(KEPT_SLICE, expr.clone()));
     }
+    let slip = matches!(expr.peel_parens(), Expr::MethodCall { name, args, .. }
+        if args.is_empty() && name.as_str() == "Slip");
+    slip.then(|| kept_source(expr))
+        .flatten()
+        .or_else(|| answering_kept_slices(expr))
 }
 
 /// `items` with [`stored_item`] applied to each. `None` when it changes none.
@@ -1057,7 +1072,9 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
             break;
         }
         if let Some(held) = held_list(target) {
-            if !(matches!(held, Expr::Var(_)) || chooses(held)) || !lists(name.as_str()) {
+            // `$s = $o.items.Slip` is written for the elements themselves.
+            let known = matches!(held, Expr::Var(_)) || chooses(held);
+            if !(known && lists(method) || method == "Slip") {
                 return None;
             }
             break;
@@ -1403,7 +1420,7 @@ fn is_array_itself(expr: &Expr) -> bool {
 
 /// `expr` without the methods that answer an Array itself: `@a` of `@a.list`.
 // Cost: O(n), n = methods of the chain.
-fn array_behind(expr: &Expr) -> &Expr {
+pub(super) fn array_behind(expr: &Expr) -> &Expr {
     let mut expr = expr.peel_parens();
     while let Expr::MethodCall { target, name, .. } = expr
         && matches!(name.as_str(), "list" | "eager" | "cache")

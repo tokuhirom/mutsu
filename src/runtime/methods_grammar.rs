@@ -201,7 +201,7 @@ impl Interpreter {
             if let Some((stmts, id)) =
                 self.parse_regex_code_cached_with_id(&format!("{eval_decl};"))
             {
-                let _ = self.eval_block_value_cached(&stmts, id);
+                let _ = self.eval_pattern_declarations(&stmts, Some(id));
             }
         }
         if let Some(mark) = self_mark {
@@ -468,6 +468,7 @@ impl Interpreter {
         let _ = crate::runtime::runtime_init::take_pending_regex_error();
         crate::runtime::regex_parse::PENDING_ACTION_ERROR.with(|slot| *slot.borrow_mut() = None);
         let mut source_arg: Option<Value> = None;
+        let mut positionals = 0usize;
         let mut start_rule = "TOP".to_string();
         let mut rule_args: Vec<Value> = Vec::new();
         let mut actions_obj: Option<Value> = None;
@@ -538,9 +539,15 @@ impl Interpreter {
                 }
                 continue;
             }
+            positionals += 1;
             if source_arg.is_none() {
                 source_arg = Some(arg.clone());
             }
+        }
+        if positionals > 1 {
+            return Err(RuntimeError::new(
+                super::types::arity_message::too_many_positionals(2, 2, positionals + 1),
+            ));
         }
         let Some(source_text) = source_arg else {
             return Err(RuntimeError::new(
@@ -583,6 +590,8 @@ impl Interpreter {
         let _cursor_class_scope = crate::value::regex_caps::CursorClassScope::enter(
             text,
             Symbol::intern(package_name),
+            (!method.reads_file() && !source_text.is_str_value())
+                .then(|| source_text.deref_container().descalarize().clone()),
         );
         let saved_package = self.current_package();
         let saved_topic = self.env.get("_").cloned();
@@ -715,6 +724,7 @@ impl Interpreter {
         // in. They must be in the dynamic scope before the rule's own pattern is
         // built, because that pattern may interpolate them — and they stay there
         // for the whole parse, so every subrule sees them.
+        let given_args = rule_args.clone();
         if !is_method_start_rule
             && let Some(completed) = self.named_rule_args_with_defaults(
                 &start_rule,
@@ -766,6 +776,7 @@ impl Interpreter {
                     invocant: invocant.clone(),
                     name: Symbol::intern(&start_rule),
                     code_package: Symbol::intern(package_name),
+                    args: given_args,
                 }));
             }
             if is_method_start_rule {
@@ -1460,7 +1471,7 @@ pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
             continue;
         };
         // Only dynamic (`*`-twigil) declarations concern us.
-        let trimmed = after.trim_start();
+        let trimmed = behind_declared_type(after.trim_start());
         let mut sigil_and_twigil = trimmed.chars();
         if matches!(sigil_and_twigil.next(), Some('$' | '@' | '%'))
             && sigil_and_twigil.next() == Some('*')
@@ -1484,6 +1495,25 @@ pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
     }
 }
 
+/// The text of a declaration behind the type it starts with
+/// (`Array[Int]:D $*x = 1` is `$*x = 1`), or all of it when it starts with none.
+// Cost: O(n), n = length of the type.
+fn behind_declared_type(rest: &str) -> &str {
+    if !rest.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == ':') {
+        return rest;
+    }
+    let mut depth = 0usize;
+    let end = rest.char_indices().find(|&(_, c)| {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' => depth = depth.saturating_sub(1),
+            _ => return depth == 0 && (c.is_whitespace() || matches!(c, '$' | '@' | '%')),
+        }
+        false
+    });
+    end.map_or(rest, |(at, _)| rest[at..].trim_start())
+}
+
 /// The env key (`%*PLAYED` → `%*PLAYED`) declared by a `my`/`temp`
 /// `$*/%*/@*NAME …`
 /// declaration string, or `None` if it is not a simple dynamic declaration.
@@ -1491,7 +1521,7 @@ pub(crate) fn dynamic_decl_var_key(decl: &str) -> Option<String> {
     let decl = decl.strip_prefix(DEFERRED_DYNVAR_INIT).unwrap_or(decl);
     let declarator = mutsu_syntax::regex_source_scan::regex_declarator(decl)
         .filter(|declarator| matches!(*declarator, "my" | "our" | "temp"))?;
-    let rest = decl[declarator.len()..].trim_start();
+    let rest = behind_declared_type(decl[declarator.len()..].trim_start());
     let mut chars = rest.chars();
     let sigil = chars.next()?;
     if !matches!(sigil, '$' | '@' | '%') || chars.next()? != '*' {

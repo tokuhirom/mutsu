@@ -143,13 +143,17 @@ impl Interpreter {
     /// readonly as it was before the scope declared it, and a slot of the scope
     /// that still holds a readonly binding (`my $x := 3`) is emptied, so a
     /// later write of an enclosing frame's `$x` is not checked against it.
+    /// A slot that `is_enclosing` is of a variable the scope hid, which keeps
+    /// its binding (`my \e = Any; { my \e = $x }; e<a> = 9`).
     /// A scope that only suspends (`leaves` false) goes on with its slots.
-    // Cost: O(m), m = the names (each has one slot, almost always).
+    // Cost: O(m) calls of `is_enclosing`, m = the names (each has one slot,
+    // almost always).
     pub(super) fn restore_prior_marks(
         &mut self,
         code: &CompiledCode,
         prior_marks: &[(Symbol, Option<crate::ast::ReadonlyKind>)],
         leaves: bool,
+        is_enclosing: impl Fn(Symbol, u32) -> bool,
     ) {
         for &(sym, kind) in prior_marks {
             match kind {
@@ -162,7 +166,8 @@ impl Interpreter {
                         &[]
                     };
                     for &slot in slots {
-                        if let Some(binding) = self.locals.get_mut(slot as usize)
+                        if !is_enclosing(sym, slot)
+                            && let Some(binding) = self.locals.get_mut(slot as usize)
                             && matches!(
                                 binding.view(),
                                 ValueView::ContainerRef(cell)
@@ -188,9 +193,19 @@ impl Interpreter {
         if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {
             let prior_marks = std::mem::take(&mut declared.prior_marks);
             shadowed_slots = std::mem::take(&mut declared.shadowed_slots);
-            self.restore_prior_marks(code, &prior_marks, restore);
+            // The hidden variable's slot and those of variables further out
+            // come before the scope's own.
+            self.restore_prior_marks(code, &prior_marks, restore, |sym, slot| {
+                shadowed_slots.iter().any(|&(name, hidden)| {
+                    name == sym
+                        && hidden != crate::runtime::topic_state::LoopLocals::NO_SLOT
+                        && slot <= hidden
+                })
+            });
         }
-        self.topic_state.loop_local_vars.pop();
+        if let Some(scope) = self.topic_state.loop_local_vars.pop() {
+            self.topic_state.loop_cond_active = scope.opened_in_condition;
+        }
         self.topic_state.active_loop_param_names.pop();
         self.topic_state.active_loop_rw_param_names.pop();
         if let Some(saved) = self.topic_state.loop_local_saved_env.pop() {
@@ -226,6 +241,11 @@ impl Interpreter {
                 // The key existed when it was saved, so `note_env_key` has
                 // already latched it.
                 self.env_mut().insert_sym(name_sym, val.clone());
+                // An env entry without a value: the variable has its value in
+                // its slot only, which the scope did not touch (#25706).
+                if val.is_nil() {
+                    continue;
+                }
                 // Restore the local slot too: loop bodies mark every local
                 // `needs_env_sync`, so the shadowing `my` wrote the outer var's
                 // shared slot. `GetLocal`'s fast path returns a non-Nil slot value
@@ -245,6 +265,14 @@ impl Interpreter {
                     None => code.local_slots_of(name_sym),
                 };
                 for &slot in slots {
+                    // A `state` variable's slot is no other variable's.
+                    if code
+                        .state_locals
+                        .iter()
+                        .any(|(state, _)| *state == slot as usize)
+                    {
+                        continue;
+                    }
                     if let Some(local) = self.locals.get_mut(slot as usize) {
                         *local = val.clone();
                     }
@@ -398,12 +426,19 @@ impl Interpreter {
                 // branch only: the declaration's write (`my Int $x`) or
                 // removal (an untyped `my $x`) of `__mutsu_type::x` must not
                 // reach an enclosing same-named variable (#21717).
+                // The readonly marker of a term the branch declared goes with
+                // it in the same way (#25627).
+                let marks_terms = crate::env::sigilless_readonly_keys_possible();
                 let declared_record = |k: &Symbol| {
                     k.shadow_meta_subject().is_some_and(|subject| {
                         block_declared.contains(&subject)
                             && crate::runtime::runtime_var_meta::type_meta_key_for_sym(subject)
                                 == *k
-                    })
+                    }) || marks_terms
+                        && k.with_str(|key| {
+                            key.strip_prefix(crate::meta_ns::MetaNs::SigillessReadonly.prefix())
+                                .is_some_and(|term| block_declared.contains(&Symbol::intern(term)))
+                        })
                 };
                 for (k, v) in overlay.iter() {
                     if !declared_record(k) {
@@ -528,15 +563,44 @@ impl Interpreter {
         code: &CompiledCode,
         body_end: u32,
         has_value: bool,
+        reach: crate::opcode::SucceedReach,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let body_start = *ip + 1;
+        use crate::opcode::SucceedReach;
+        let barrier_ip = *ip;
         let body_end = body_end as usize;
         let stack_base = self.stack.len();
         let saved_when_matched = self.topic_state.when_matched();
-        match self.run_range(code, body_start, body_end, compiled_fns) {
-            Err(mut e) if e.is_succeed() => {
+        // A lazy-gather pull that suspended inside the body re-enters here and
+        // continues where it stopped.
+        let body_start = self
+            .clause_gather_resume(code, barrier_ip)
+            .unwrap_or(barrier_ip + 1);
+        let result = {
+            let _taker = (reach != SucceedReach::Clause)
+                .then(crate::runtime::when_clause_depth::SucceedTakerGuard::new);
+            self.run_range(code, body_start, body_end, compiled_fns)
+        };
+        match result {
+            Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
+                return Err(
+                    match self.park_clause_gather_suspend(code, barrier_ip, body_end, e, stack_base)
+                    {
+                        Ok(e) | Err(e) => e,
+                    },
+                );
+            }
+            Err(e) if reach == SucceedReach::CallsOfBody => {
+                return Err(if e.is_succeed_call() {
+                    e.into_clause_succeed()
+                } else {
+                    e
+                });
+            }
+            Err(mut e)
+                if e.is_succeed() || (reach == SucceedReach::Calls && e.is_succeed_call()) =>
+            {
                 // Drop whatever the aborted body had pushed; the clause's value
                 // takes its place where the block's value is wanted.
                 self.stack.truncate(stack_base);
@@ -727,7 +791,7 @@ impl Interpreter {
                 && !spec.isolate_topic
             {
                 let hot = iterations > 0;
-                kernel_at = (!hot).then_some(256);
+                kernel_at = (!hot).then(super::vm_loop_kernel::hot_iterations);
                 let shape = super::vm_loop_kernel_types::LoopShape::While {
                     cond: (cond_start, body_start),
                     body_end: loop_end,
@@ -1133,8 +1197,9 @@ impl crate::runtime::topic_state::TopicState {
         param_names: rustc_hash::FxHashSet<Symbol>,
         rw_param_names: rustc_hash::FxHashSet<String>,
     ) {
-        self.loop_local_vars
-            .push(crate::runtime::topic_state::LoopLocals::default());
+        let mut scope = crate::runtime::topic_state::LoopLocals::default();
+        scope.opened_in_condition = std::mem::take(&mut self.loop_cond_active);
+        self.loop_local_vars.push(scope);
         self.loop_local_saved_env
             .push(rustc_hash::FxHashMap::default());
         self.active_loop_param_names.push(param_names);

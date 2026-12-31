@@ -221,6 +221,9 @@ impl Interpreter {
                 }
                 self.caches.native_ctor_plan_cache.clear();
                 self.caches.native_ctor_plan_builtin.clear();
+                // What was found through the old parents is no answer any more:
+                // methods, and what `.isa` and `.does` said.
+                self.types.registry_mut().bump_method_generation();
             }
             Ok(Value::NIL)
     }
@@ -371,7 +374,7 @@ impl Interpreter {
                 self.mixin_role_attribute_objects(&args[0], &owner_class)
             };
             if !(local_only && !values.is_empty()) {
-                values.extend(self.collect_attribute_objects(&owner_class, local_only));
+                values.extend(self.listed_attribute_objects(Symbol::intern(&owner_class), local_only));
             }
             Ok(Value::array(values))
     }

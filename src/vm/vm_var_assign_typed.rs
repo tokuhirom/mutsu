@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::builtins_atomic::finish_update;
 use crate::value::ValueMap;
 
 impl Interpreter {
@@ -159,10 +160,50 @@ impl Interpreter {
             if next.starts_with("__mutsu_bind_index_ref_") {
                 break;
             }
+            // The entry of a caller's variable of this name says nothing about
+            // the file's own (#25620).
+            if seen.is_empty() && self.names_the_units_own(source_name) {
+                break;
+            }
             seen.push(resolved);
             resolved = next;
         }
         resolved.to_string()
+    }
+
+    /// Whether the variable `name` that the running code object captured names
+    /// `container`.
+    // Cost: O(u), u = captured variables of `code`.
+    pub(super) fn captures_container(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        container: &Value,
+    ) -> bool {
+        let names_it = |cell: &Value| {
+            cell.is_container_ref()
+                && Self::bound_container(cell.clone())
+                    .same_binding(&Self::bound_container(container.clone()))
+        };
+        code.upvalue_syms
+            .iter()
+            .position(|sym| sym.with_str(|captured| captured == name))
+            .and_then(|index| self.upvalues.get(index)?.as_ref())
+            .is_some_and(names_it)
+            || self.env().frame_capture_holds_name(name, None)
+                && self.env().get(name).is_some_and(names_it)
+    }
+
+    /// Whether the scalar `name` in the running code is a variable of the
+    /// file's own scope or of a package block: the code has no local of that
+    /// name, and the env may show the one of a calling routine.
+    // Cost: as `own_unit_variable`, then as `package_scope_lexical`.
+    fn names_the_units_own(&self, name: &str) -> bool {
+        let sym = Symbol::intern(name);
+        self.running_code()
+            .is_some_and(|code| code.local_slots_of(sym).is_empty())
+            && (self.own_unit_variable(name, sym).is_some()
+                || self.package_scope_lexical(name).is_some())
     }
 
     pub(super) fn coerce_typed_container_assignment(
@@ -832,6 +873,9 @@ impl Interpreter {
             } else {
                 v
             };
+            // An Array or a Hash is rendered from a copy, as `~` does it: other
+            // threads may restructure it (ADR-0068).
+            let v = crate::value::container_tree::rendered_copy(&v, false).unwrap_or(v);
             // A Range with a `Real`-object endpoint renders its elements.
             let v = self.object_endpoint_range_for_str(v)?;
             // Interpolating a not-yet-run `.map`/`.grep` Seq must run its
@@ -1113,6 +1157,35 @@ impl Interpreter {
                 };
                 return Err(self.type_check_assignment_failure(&display, &constraint, new_val));
             }
+            self.check_step_converts(&constraint, new_val)?;
+        }
+        Ok(())
+    }
+
+    /// Refuse a step out of the subset that a coercion type converts to: `Even()`
+    /// accepts any value it can convert, and `5` is one it cannot. A step keeps
+    /// the type of its operand, so nothing else is left to convert.
+    // Cost: O(1), plus the subset's `where` for a coercion to a subset.
+    fn check_step_converts(
+        &mut self,
+        constraint: &str,
+        new_val: &Value,
+    ) -> Result<(), RuntimeError> {
+        if new_val.is_nil() {
+            return Ok(());
+        }
+        let Some(coercion) = self.types.coercion_of(constraint) else {
+            return Ok(());
+        };
+        // A value of the very type converted to stays as it is.
+        let converts_to = coercion.split('(').next().unwrap_or_default();
+        if converts_to != crate::value::type_name::value_type_name(new_val)
+            || self.types.is_subset_type_name(converts_to)
+        {
+            loan_env!(
+                self,
+                try_coerce_value_for_constraint(constraint, new_val.clone())
+            )?;
         }
         Ok(())
     }
@@ -1148,14 +1221,16 @@ impl Interpreter {
         // section.
         let env_constraint = if cell_constraint.is_none() {
             loan_env!(self, var_type_constraint_for(name, Some(name_sym)))
-                .or_else(|| self.scalar_attr_type_constraint(name))
+                .or_else(|| self.scalar_attr_store_constraint(name, Some(name_sym)))
         } else {
             None
         };
-        let mut guard = arc.lock().unwrap();
-        if matches!(
-            guard.view(),
-            ValueView::Instance { .. }
+        let mut attempt = 0;
+        loop {
+            let mut guard = arc.lock().unwrap();
+            if matches!(
+                guard.view(),
+                ValueView::Instance { .. }
                 | ValueView::ContainerRef(_)
                 | ValueView::Array(..)
                 | ValueView::Hash(_)
@@ -1165,43 +1240,56 @@ impl Interpreter {
                 | ValueView::Mixin(..)
                 // The deferred token of a missing element: the step creates it.
                 | ValueView::HashEntryRef { .. }
-        ) {
-            return Ok(false);
-        }
-        let old = self.normalize_incdec_source_with_type(name, guard.clone());
-        let new_val = if increment {
-            crate::vm::vm_value_helpers::increment_value(&old)
-        } else {
-            crate::vm::vm_value_helpers::decrement_value(&old)
-        };
-        let Some(new_val) = new_val else {
-            return Ok(false);
-        };
-        let new_val = match cell_constraint.as_ref().or(env_constraint.as_ref()) {
-            Some(constraint) => {
-                crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint(
-                    constraint, new_val,
-                )
+            ) {
+                return Ok(false);
             }
-            None => new_val,
-        };
-        // A native integer type accepts every `Int` the wrap above leaves
-        // (it is in the type's range by construction), as `Int` itself does:
-        // the general type check has nothing to add for them.
-        if let Some(constraint) = &cell_constraint
-            && !matches!(constraint.as_str(), "Any" | "Mu")
-            && !new_val.is_nil()
-            && !(matches!(new_val.view(), ValueView::Int(_))
-                && (constraint == "Int"
-                    || crate::runtime::native_types::is_native_int_type(constraint)))
-            && !self.declared_type_accepts(constraint, &new_val)?
-        {
-            return Err(self.typecheck_assignment_failure(constraint, &new_val, None));
+            let old = self.normalize_incdec_source_with_type(name, guard.clone());
+            let new_val = if increment {
+                crate::vm::vm_value_helpers::increment_value(&old)
+            } else {
+                crate::vm::vm_value_helpers::decrement_value(&old)
+            };
+            let Some(new_val) = new_val else {
+                return Ok(false);
+            };
+            let new_val = match cell_constraint.as_ref().or(env_constraint.as_ref()) {
+                Some(constraint) => {
+                    crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint(
+                        constraint, new_val,
+                    )
+                }
+                None => new_val,
+            };
+            // A native integer type accepts every `Int` the wrap above leaves
+            // (it is in the type's range by construction), as `Int` itself does:
+            // the general type check has nothing to add for them.
+            if let Some(constraint) = &cell_constraint
+                && !matches!(constraint.as_str(), "Any" | "Mu")
+                && !new_val.is_nil()
+                && !(matches!(new_val.view(), ValueView::Int(_))
+                    && (constraint == "Int"
+                        || crate::runtime::native_types::is_native_int_type(constraint)))
+            {
+                // The `where` of a subset can read this variable, so the check runs
+                // outside the lock, and the step starts over when another thread
+                // changed the value in between.
+                let current = guard.clone();
+                drop(guard);
+                if !self.declared_type_accepts(constraint, &new_val)? {
+                    return Err(self.typecheck_assignment_failure(constraint, &new_val, None));
+                }
+                self.check_step_converts(constraint, &new_val)?;
+                if finish_update(&self.threads, arc, (&current, &new_val), attempt).is_err() {
+                    attempt += 1;
+                    continue;
+                }
+            } else {
+                *guard = new_val.clone();
+                drop(guard);
+            }
+            self.stack.push(if post { old } else { new_val });
+            return Ok(true);
         }
-        *guard = new_val.clone();
-        drop(guard);
-        self.stack.push(if post { old } else { new_val });
-        Ok(true)
     }
 
     /// Decrement a value, calling .pred() on Instance values with custom methods.

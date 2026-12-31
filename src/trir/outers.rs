@@ -88,7 +88,8 @@ impl Interpreter {
             }
         }
         for v in &bindings {
-            let v = super::entry::deref_cell(v);
+            let mut v = super::entry::deref_cell(v);
+            v.read_missing_element();
             self.trir.outers.push(Some(v));
         }
         // Only a binding `unit_lexical_gen` covers may be cached: a shared
@@ -168,7 +169,8 @@ impl Interpreter {
             fresh
         };
         for (i, v) in fresh.iter().enumerate() {
-            let v = super::entry::deref_cell(v);
+            let mut v = super::entry::deref_cell(v);
+            v.read_missing_element();
             self.trir.outers[base + i] = Some(v);
         }
         true
@@ -222,6 +224,16 @@ impl Interpreter {
         // cell: assign the container it is bound to now, not the binding,
         // which every holder of the variable shares (#23904).
         let cell = Self::value_cell_of(&cell);
+        // (An element that is not there yet takes the `Nil` itself, below.)
+        let val = if val.is_nil() {
+            if cell.load().is_hash_entry_ref_value() {
+                val
+            } else {
+                self.cell_nil_reset_value(&cell)
+            }
+        } else {
+            Self::assigned_scalar_value(val)
+        };
         // A variable bound to a Proxy runs its STORE, as the untyped store
         // does: user code, so the deferred routine-stack entries are pushed
         // first. (A container the cell holds is the value assigned to it --
@@ -233,6 +245,21 @@ impl Interpreter {
             self.store_proxy_lvalue(&current, val)?;
             self.trir.outers[base + i] = Some(current);
             return Ok(());
+        }
+        // A variable bound to an element that is not there yet: the store
+        // makes the element, whose container the variable becomes.
+        if current.is_hash_entry_ref_value() {
+            self.trir_observe();
+            if let Some(terminal) = self.entry_terminal(&current)? {
+                if !self.materialize_entry_in_cell(&cell, &terminal, val.clone())? {
+                    let made = self.store_into_missing_element(&current, val)?;
+                    cell.store(Value::container_ref(made));
+                }
+                let mut stored = binding.deref_clone();
+                stored.read_missing_element();
+                self.trir.outers[base + i] = Some(stored);
+                return Ok(());
+            }
         }
         drop(current);
         // A constraint check can run code (a `where`, a subset's predicate),

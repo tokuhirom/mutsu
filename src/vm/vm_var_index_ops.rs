@@ -450,6 +450,18 @@ impl Interpreter {
             return Ok(());
         }
         self.seq_subscript_on_top()?;
+        if is_positional
+            && terminal
+            && let [.., target, index] = self.stack.as_slice()
+            && matches!(target.view(), ValueView::LazyList(_))
+        {
+            let (target, index) = (target.clone(), index.clone());
+            if let Some(cell) = self.lazy_list_element_cell(&target, &index)? {
+                self.stack.truncate(self.stack.len() - 2);
+                self.stack.push(cell);
+                return Ok(());
+            }
+        }
         if !is_positional {
             self.aggregate_key_on_top();
             self.failure_key_on_top()?;
@@ -824,7 +836,8 @@ impl Interpreter {
             }
             ValueView::Array(..) if terminal => {
                 if let Some(idx) = crate::vm::vm_var_multidim_helpers::index_to_usize(&index) {
-                    if let Some(slot_ref) = resolved.array_slot_ref(idx, true) {
+                    let row = crate::value::shaped_array::shaped_array_row(&resolved, idx);
+                    if let Some(slot_ref) = row.or_else(|| resolved.array_slot_ref(idx, true)) {
                         self.stack.push(slot_ref);
                     } else {
                         self.stack.push(Value::NIL);
@@ -1792,6 +1805,7 @@ impl Interpreter {
             return Ok(());
         }
         if let ValueView::LazyList(ll) = target.view() {
+            ll.keep_elements()?;
             let forced = self.force_lazy_list_for_index(&ll, &index)?;
             target = Value::array_with_kind(
                 crate::value::Value::array_arc(forced),
@@ -3379,6 +3393,18 @@ impl Interpreter {
                             self.exec_index_op_with_positional(is_positional)?;
                             self.stack.pop().unwrap_or(Value::NIL)
                         }
+                        // `$h{1, 2}` of an `is Hash` object: numbers are keys.
+                        ValueView::Int(_) | ValueView::Num(_)
+                            if !is_positional
+                                && matches!(target.view(), ValueView::Instance { attributes, .. }
+                                    if attributes.contains_key(crate::symbol::wk::hash_storage())) =>
+                        {
+                            self.try_compiled_method_or_interpret(
+                                target.clone(),
+                                "AT-KEY",
+                                vec![k.clone()],
+                            )?
+                        }
                         ValueView::Int(_)
                         | ValueView::Num(_)
                         | ValueView::Range(_, _)
@@ -4011,6 +4037,8 @@ impl Interpreter {
                             &format!("0..{}", len - 1),
                         )
                     }
+                    // `$/[*-1]` past the first positional capture.
+                    Some(i) if target.is_match_instance() => make_out_of_range_failure(i),
                     _ => Value::NIL,
                 }
             }
@@ -4450,25 +4478,12 @@ fn held_range_index(index: &Value) -> Result<Option<Value>, RuntimeError> {
 }
 
 pub(super) fn make_assoc_indexing_failure(type_name: &str) -> Value {
-    RuntimeError::assoc_indexing_failure(type_name)
+    RuntimeError::assoc_indexing_failure(&crate::value::user_facing_type_name(type_name))
 }
 
 /// Create a Failure wrapping X::OutOfRange for effective negative indices.
 pub(super) fn make_out_of_range_failure(effective_index: i64) -> Value {
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert(
-        "message".to_string(),
-        Value::str_from(&format!(
-            "Effective index out of range. Is: {}, should be in 0..^Inf",
-            effective_index
-        )),
-    );
-    attrs.insert("got".to_string(), Value::int(effective_index));
-    attrs.insert("range".to_string(), Value::str_from("0..^Inf"));
-    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
-    let mut failure_attrs = std::collections::HashMap::new();
-    failure_attrs.insert("exception".to_string(), ex);
-    crate::value::failure_class::new_failure(failure_attrs)
+    RuntimeError::out_of_range_failure("Effective index", Value::int(effective_index), "0..^Inf")
 }
 
 /// Create a Failure wrapping X::OutOfRange for indexing a scalar value (a

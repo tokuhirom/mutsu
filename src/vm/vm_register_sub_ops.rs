@@ -266,11 +266,15 @@ impl Interpreter {
         // execution — a frame-lexical sub derives its definition only once.
         self.bind_lexsub_free_aliases(code, idx, compiled_fns);
         // ADR-0113: a frame-lexical `my sub` registers nothing.
-        if let Some(r) = code
+        if let Some((r, multi)) = code
             .sub_decl_plans
             .get(idx as usize)
-            .and_then(|plan| plan.frame_lexical)
+            .and_then(|plan| Some((plan.frame_lexical?, plan.multi)))
         {
+            if multi {
+                self.exec_declare_lexical_family(code, r, compiled_fns)?;
+                return self.declared_monkey_see_no_eval(code, idx);
+            }
             self.exec_declare_frame_lexical_routine(code, idx, r, compiled_fns)?;
             self.start_from_site_prototype(code, idx, true)?;
             return self.declared_monkey_see_no_eval(code, idx);
@@ -295,7 +299,7 @@ impl Interpreter {
     // Cost: O(1) when no prototype exists (one emptiness test); otherwise as
     // `adopt_scope_routine_prototype`, or `adopt_scope_proto_prototype` for a
     // `multi` candidate.
-    fn start_from_site_prototype(
+    pub(super) fn start_from_site_prototype(
         &mut self,
         code: &CompiledCode,
         idx: u32,
@@ -692,6 +696,14 @@ impl Interpreter {
                     )
                 })?
             };
+            if self.enclosing_routine_exists()
+                && let Some(compiled) = primary_compiled
+            {
+                self.note_callable_id_of_compiled_package(
+                    Symbol::intern(&resolved_name),
+                    compiled.get(),
+                );
+            }
             // ADR-18012 S2a: the log keys a deferrable trait by the plan's
             // site, which a warm load's registration op reads.
             if let Some(site) = site_fp

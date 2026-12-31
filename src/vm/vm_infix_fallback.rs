@@ -160,21 +160,21 @@ impl Interpreter {
                         "(<=)" | "⊆" => |_, l, r| {
                             Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
                                 &l, &r,
-                            )))
+                            )?))
                         },
                         "(>=)" | "⊇" => |_, l, r| {
                             Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
                                 &r, &l,
-                            )))
+                            )?))
                         },
                         "(<)" | "⊂" => |_, l, r| {
                             Ok(Value::truth(
-                                crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r),
+                                crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r)?,
                             ))
                         },
                         _ => |_, l, r| {
                             Ok(Value::truth(
-                                crate::vm::vm_set_ops::quant_hash_strict_subset(&r, &l),
+                                crate::vm::vm_set_ops::quant_hash_strict_subset(&r, &l)?,
                             ))
                         },
                     };
@@ -223,6 +223,7 @@ impl Interpreter {
             for arg in &call_args {
                 operands.push(self.fetch_proxy_for_store(unwrap_operand_value(arg.clone()))?);
             }
+            crate::value::lazy_iterator_use::own_lazy_operands(&mut operands)?;
             // An infinite operand makes the product a lazy stage, as for the
             // meta-operator form.
             let combine = crate::vm::vm_meta_ops::meta_row_combine(crate::sym!(""), false);

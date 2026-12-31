@@ -500,6 +500,21 @@ impl Interpreter {
             if let Some(order) = small_real_order(l, r) {
                 return Ok(Value::truth(order == Some(std::cmp::Ordering::Equal)));
             }
+            if let Some(order) = self.core_moment_order(l, r) {
+                return Ok(Value::truth(order == Some(std::cmp::Ordering::Equal)));
+            }
+            // `($a cmp $b) == Less`; an operator that takes the enum's keys
+            // is not one `plain_infix_override` counts.
+            if crate::vm::vm_spec_order::has_enum(l, r)
+                && self.dispatch.user_declared_infix_ops.is_empty()
+                && let Some(same) = crate::vm::vm_spec_order::enum_num_cmp(
+                    crate::vm::vm_method_kernel_value::NumCmp::Eq,
+                    l,
+                    r,
+                )
+            {
+                return Ok(Value::truth(same));
+            }
         }
         // A container operand holding a plain number (a parameter returned
         // bare, #17094) reads through and takes the fast paths above.
@@ -724,6 +739,9 @@ impl Interpreter {
         if !has_override && let Some(order) = small_real_order(&left, &right) {
             return Ok(Value::truth(order.is_some_and(|o| o.is_lt())));
         }
+        if !has_override && let Some(order) = self.core_moment_order(&left, &right) {
+            return Ok(Value::truth(order.is_some_and(|o| o.is_lt())));
+        }
         // A container operand holding a plain number (a parameter returned
         // bare, #17094) reads through and takes the fast paths above.
         if left.is_container_ref() || right.is_container_ref() {
@@ -773,6 +791,9 @@ impl Interpreter {
         }
         // A Num, Rat or Int pair the numeric bridge would only convert.
         if !has_override && let Some(order) = small_real_order(&left, &right) {
+            return Ok(Value::truth(order.is_some_and(|o| o.is_le())));
+        }
+        if !has_override && let Some(order) = self.core_moment_order(&left, &right) {
             return Ok(Value::truth(order.is_some_and(|o| o.is_le())));
         }
         // A container operand holding a plain number (a parameter returned
@@ -842,6 +863,9 @@ impl Interpreter {
         if !has_override && let Some(order) = small_real_order(&left, &right) {
             return Ok(Value::truth(order.is_some_and(|o| o.is_gt())));
         }
+        if !has_override && let Some(order) = self.core_moment_order(&left, &right) {
+            return Ok(Value::truth(order.is_some_and(|o| o.is_gt())));
+        }
         // A container operand holding a plain number (a parameter returned
         // bare, #17094) reads through and takes the fast paths above.
         if left.is_container_ref() || right.is_container_ref() {
@@ -891,6 +915,9 @@ impl Interpreter {
         }
         // A Num, Rat or Int pair the numeric bridge would only convert.
         if !has_override && let Some(order) = small_real_order(&left, &right) {
+            return Ok(Value::truth(order.is_some_and(|o| o.is_ge())));
+        }
+        if !has_override && let Some(order) = self.core_moment_order(&left, &right) {
             return Ok(Value::truth(order.is_some_and(|o| o.is_ge())));
         }
         // A container operand holding a plain number (a parameter returned

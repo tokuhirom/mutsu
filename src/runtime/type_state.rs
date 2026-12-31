@@ -24,6 +24,17 @@ pub(crate) struct RoutineScope {
     pub(super) is_our: bool,
 }
 
+/// A bare enum key that a scope declared.
+#[derive(Debug, Clone)]
+pub(crate) struct DeclaredEnumKey {
+    pub(crate) name: String,
+    /// The invocation of the routine it was declared in.
+    pub(crate) invocation: u64,
+    /// The number of its lexical scope (`OpCode::RegisterEnum`).
+    pub(crate) scope: u32,
+    pub(crate) enum_type: String,
+}
+
 pub(crate) struct TypeState {
     /// Reflection while a class's header and body run, outermost first.
     pub(super) class_headers: Vec<super::registration_class_header::Header>,
@@ -126,6 +137,8 @@ pub(crate) struct TypeState {
     /// Per-`(class, attribute)` memo of `self_attr_type_constraint`, keyed by
     /// the same `registry_write_gen` (ADR-0121). See `vm_attr_type_constraint`.
     pub(crate) attr_type_constraint_cache: std::cell::RefCell<crate::vm::AttrTypeConstraintCache>,
+    /// Which kinds of values typed scalar attributes take as they are.
+    pub(crate) attr_store_admits: crate::vm::AttrStoreAdmits,
     /// Per-`(class, role)` memo of `class_does_role`, valid for one
     /// `registry_write_gen` (the answer reads the registry and the builtin
     /// catalog only). Its generation is `None` until first used.
@@ -151,6 +164,8 @@ pub(crate) struct TypeState {
     /// never answers for a later sequence at the same address (#20061). An
     /// entry whose Seq is gone is dropped when the next one is recorded.
     pub(crate) predictive_seq_iters: HashMap<usize, PredictiveSeqIter>,
+    /// What the innermost object being built has had checked.
+    pub(crate) ctor_checks: Option<super::ctor_checks::CtorChecks>,
     /// Compiled bytecode for subset `where` predicates, keyed by subset name.
     /// A subset's predicate is a fixed `Expr`, so it is compiled once and reused
     /// across all type checks instead of recompiling + cloning the entire
@@ -304,7 +319,7 @@ pub(crate) struct TypeState {
     /// declares it, by `decl_id`: the declaration does not compute them again.
     pub(crate) enum_shell_values: std::sync::Arc<HashMap<u64, super::registration_sub::EnumShell>>,
     /// Per-scope stack of bare enum names introduced, for cleanup on scope exit.
-    pub(crate) enum_scope_names: Vec<Vec<(String, u64)>>,
+    pub(crate) enum_scope_names: Vec<Vec<DeclaredEnumKey>>,
     /// Fully-qualified names of `my`-scoped types inside packages.
     /// These should NOT appear in the parent package's stash.
     pub(crate) my_scoped_package_items: std::sync::Arc<HashSet<String>>,
@@ -386,7 +401,7 @@ pub(crate) struct TypeState {
     /// Signature, exception types, ...) are NOT here — their attributes live only
     /// in the stored map and are not collected — so the accessor fallback still
     /// reads them.
-    pub(crate) user_declared_classes: std::sync::Arc<rustc_hash::FxHashSet<String>>,
+    pub(crate) user_declared_classes: super::user_declared_classes::UserDeclaredClasses,
     /// Whether the program declared a subset under a name the core scalar
     /// type check answers by itself (`subset Int of Any where ...`): that
     /// check then must not short-cut past the subset's `where` (#19013). Never
@@ -443,11 +458,13 @@ impl TypeState {
             registry_write_gen: Interpreter::fresh_registry_write_gen(),
             registry_decl_gen: Interpreter::fresh_registry_write_gen(),
             swap_generations: Default::default(),
+            attr_store_admits: Default::default(),
             attr_type_constraint_cache: Default::default(),
             class_does_role_memo: Default::default(),
             nominal_bind_memo: Default::default(),
             package_stash_hidden: Default::default(),
             predictive_seq_iters: HashMap::new(),
+            ctor_checks: None,
             subset_predicate_cache: HashMap::new(),
             inline_subset_constraints: HashMap::new(),
             package_type_aliases: std::sync::Arc::new(PackageKeyed::default()),
@@ -550,11 +567,13 @@ impl TypeState {
                     .load(std::sync::atomic::Ordering::Relaxed),
             ),
             swap_generations: Default::default(),
+            attr_store_admits: Default::default(),
             attr_type_constraint_cache: Default::default(),
             class_does_role_memo: Default::default(),
             nominal_bind_memo: Default::default(),
             package_stash_hidden: self.package_stash_hidden.clone(),
             predictive_seq_iters: self.predictive_seq_iters.clone(),
+            ctor_checks: None,
             subset_predicate_cache: HashMap::new(),
             inline_subset_constraints: HashMap::new(),
             package_type_aliases: self.package_type_aliases.clone(),
@@ -612,7 +631,7 @@ impl TypeState {
             minted_type_misses: Default::default(),
             adopting_mixins: Vec::new(),
             sc: self.sc.fork_for_thread(),
-            user_declared_classes: self.user_declared_classes.clone(),
+            user_declared_classes: self.user_declared_classes.share(),
         }
     }
 }

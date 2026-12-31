@@ -38,34 +38,54 @@ impl SliceKeyTree {
 }
 
 impl Interpreter {
+    /// The keys that `key` names, lists in it included.
+    // Cost: O(n), n = values in `key` at every depth, plus reading what is
+    // lazy; times the depth for an array in an array.
     fn build_slice_key_tree(&mut self, key: &Value) -> Result<SliceKeyTree, RuntimeError> {
+        self.build_slice_key_tree_in(key, &mut Vec::new())
+    }
+
+    /// [`Self::build_slice_key_tree`] in the arrays `around`: one of them met
+    /// again is a key, not a list of keys.
+    // Cost: as `build_slice_key_tree`.
+    fn build_slice_key_tree_in(
+        &mut self,
+        key: &Value,
+        around: &mut Vec<usize>,
+    ) -> Result<SliceKeyTree, RuntimeError> {
         match key.view() {
             ValueView::LazyList(ll) => {
                 let items = self.force_lazy_list_vm(&ll)?;
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, true))
             }
             ValueView::Array(items, _) => {
+                let id = crate::gc::Gc::as_ptr(&items) as usize;
+                if around.contains(&id) {
+                    return Ok(SliceKeyTree::Leaf(key.clone()));
+                }
+                around.push(id);
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(SliceKeyTree::Nested(children, false))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
+                    .collect::<Result<Vec<_>, _>>();
+                around.pop();
+                Ok(SliceKeyTree::Nested(children?, false))
             }
             ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, false))
             }
             ValueView::Slip(items) => {
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, false))
             }
@@ -227,6 +247,9 @@ impl Interpreter {
             // Its bind source belonged to the binding frame; a lexical with
             // the same name in this frame can be a different array or hash.
             !crate::value::is_attr_twigil_sym(original_var_sym)
+                // The tag of a bound element (`my $x := %h<k>`) is no variable:
+                // it keeps what the bind saw, and `$x` holds the container.
+                && !target.starts_with("__mutsu_bind_index_ref_")
                 && (self.env().get(target).is_some()
                     || self.find_local_slot(code, target).is_some()
                     || self.module_scope_lexical(target).is_some())
@@ -491,7 +514,7 @@ impl Interpreter {
                 && items.len() > 1
             {
                 let keys: Vec<Value> = items.iter().cloned().collect();
-                let values = self.assignment_rhs_values(&val)?;
+                let values = self.slice_source_values(&val, keys.len())?;
                 for (offset, key) in keys.into_iter().enumerate() {
                     let value = values.get(offset).cloned().unwrap_or(Value::NIL);
                     self.try_compiled_method_or_interpret(
@@ -1054,22 +1077,40 @@ impl Interpreter {
             }
             _ => idx,
         };
-        // `my $n; $n[0, 1] = 5, 6` and `$n[*] = 5`: the variable takes a new
-        // Array, and an undefined value counts as one element.
-        if is_positional
-            && !self.stack.last().is_some_and(Self::is_bind_index_value)
+        // `my $n; $n[0, 1] = 5, 6`, `$n[0..1] = 5, 6` and `$n[*] = 5`: the
+        // variable takes a new Array, and an undefined value counts as one
+        // element. So does a variable that shares its container with another
+        // one (`my $q := $n; $q<a b> = 5, 6`) take its new Hash through it.
+        let names_places = match idx.view() {
+            ValueView::Array(_, kind) => is_positional || !kind.is_itemized(),
+            ValueView::Whatever => is_positional,
+            _ => is_positional && idx.is_range(),
+        };
+        if names_places
+            && !(is_positional && self.stack.last().is_some_and(Self::is_bind_index_value))
             && !var_name.starts_with(['@', '%', '&'])
-            && matches!(idx.view(), ValueView::Whatever | ValueView::Array(..))
-            && self
-                .place_env_get_sym(place, var_sym)
-                .is_some_and(|held| held.deref_container().descalarize().is_any_type_object())
+            && self.place_env_get_sym(place, var_sym).is_some_and(|held| {
+                (is_positional || held.is_container_ref())
+                    && held.deref_container().descalarize().is_any_type_object()
+            })
+            && let Some(places) = match idx.view() {
+                ValueView::Whatever => Some(Value::array(vec![Value::int(0)])),
+                ValueView::Array(..) => Some(idx.clone()),
+                _ => finite_int_range_as_list(&idx),
+            }
         {
-            let places = match idx.view() {
-                ValueView::Whatever => Value::array(vec![Value::int(0)]),
-                _ => idx,
+            let fresh = Self::fresh_autoviv_container(is_positional);
+            let shared = match self.place_env_get_sym(place, var_sym).map(Value::view) {
+                Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),
+                _ => None,
             };
-            let fresh = Self::fresh_autoviv_container(true);
-            self.store_index_zero_into_var(code, name_idx, target_slot, 0, fresh)?;
+            if let Some(cell) = shared {
+                let fresh = self.element_store_through_cell(&cell, fresh)?;
+                Value::store_through_cell(&cell, &fresh);
+                self.stack.push(Value::NIL);
+            } else {
+                self.store_index_zero_into_var(code, name_idx, target_slot, 0, fresh)?;
+            }
             self.stack.pop();
             self.stack.push(places);
             return self.exec_index_assign_expr_named_op(
@@ -1325,9 +1366,12 @@ impl Interpreter {
                 .or_else(|| self.place_get_sym(place, &var_name, var_sym))
                 .map(|v| v.deref_container().descalarize().clone())
             && (!var_name.starts_with('%')
-                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&target))
+                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&target)
+                || (is_positional && self.is_hash_object_without_positions(&target)))
             && crate::runtime::types::value_is_defined(&target)
-            && let Some(err) = if is_positional && is_keyed_container(&target) {
+            && let Some(err) = if is_positional
+                && (is_keyed_container(&target) || self.is_hash_object_without_positions(&target))
+            {
                 // A Hash or a QuantHash is not Positional: index 0 is the
                 // variable that holds it.
                 Some(RuntimeError::assignment_ro_value(target.clone()))
@@ -1447,7 +1491,11 @@ impl Interpreter {
                         .with_got(val.clone())
                         .into_error(crate::value::NativeNilStoreOp::Element(i))
                 })?;
-            if val.is_nil() { default } else { val }
+            if val.is_nil() {
+                self.list_element_nil(&container, &idx)?.unwrap_or(default)
+            } else {
+                val
+            }
         } else {
             val
         };
@@ -1634,7 +1682,7 @@ impl Interpreter {
             }
             // `$h<a b> = 1, 2`: one store per key.
             if !bind_mode && let Some(keys) = slice_keys(&idx) {
-                let mut values = self.assignment_rhs_values(&val)?.into_iter();
+                let mut values = self.slice_source_values(&val, keys.len())?.into_iter();
                 let mut assigned = Vec::with_capacity(keys.len());
                 for key in keys {
                     // A key without a value gets the element default, as `Nil` does.
@@ -1711,16 +1759,17 @@ impl Interpreter {
             && let Some(map) = self.bound_positional_store_holder(code, &var_name, var_sym)
             && map.is_immutable_map()
         {
-            return Err(if bind_mode {
-                RuntimeError::typed(
+            if bind_mode {
+                return Err(RuntimeError::typed(
                     "X::Bind",
                     [("target".to_string(), Value::str_from("Map"))]
                         .into_iter()
                         .collect(),
-                )
-            } else {
-                crate::runtime::refuse_map_assignment(&map, &idx)
-            });
+                ));
+            }
+            let stored = self.store_into_map_entries("Map", &map, &idx, val)?;
+            self.stack.push(stored);
+            return Ok(());
         }
         if declared_type.as_deref().is_some_and(|t| t == "Map") && !is_shadowing_user_class {
             if bind_mode {
@@ -1736,10 +1785,12 @@ impl Interpreter {
                 let map = self
                     .place_env_get_sym(place, var_sym)
                     .map(Value::deref_container);
-                return Err(match map {
-                    Some(map) => crate::runtime::refuse_map_assignment(&map, &idx),
-                    None => RuntimeError::assignment_ro_typename("Map", "Map"),
-                });
+                let Some(map) = map else {
+                    return Err(RuntimeError::assignment_ro_typename("Map", "Map"));
+                };
+                let stored = self.store_into_map_entries("Map", &map, &idx, val)?;
+                self.stack.push(stored);
+                return Ok(());
             }
         }
         // A Pair value (either flavour) answers `<key>` element access
@@ -2128,7 +2179,12 @@ impl Interpreter {
             // current length (`assign_slice_key_tree`), while any plain nested
             // sublist inside it (like `(4,5)` above) still extends normally.
             ValueView::LazyList(_) if is_positional && var_name.starts_with('@') => {
-                let vals = self.assignment_rhs_values(&val)?;
+                let needed = crate::runtime::utils::MAX_LAZY_RANGE_PREFIX as usize;
+                let vals = if bind_mode {
+                    self.assignment_rhs_values(&val)?
+                } else {
+                    self.slice_source_values(&val, needed)?
+                };
                 let top_tree = self.build_slice_key_tree(&idx)?;
                 if let Some(container) = self.place_root_mut(place, &var_name).as_deref_mut()
                     && matches!(container.view(), ValueView::Array(..))
@@ -3109,7 +3165,12 @@ impl Interpreter {
                 let range_slice = if let Some(indices) =
                     crate::vm::vm_var_assign_typed::slice_indices_from_index(idx_for_slice)
                 {
-                    Some((indices, self.assignment_rhs_values(&val)?))
+                    let values = if bind_mode {
+                        self.assignment_rhs_values(&val)?
+                    } else {
+                        self.slice_source_values(&val, indices.len())?
+                    };
+                    Some((indices, values))
                 } else {
                     None
                 };
@@ -4191,7 +4252,7 @@ impl Interpreter {
                     ));
                 }
                 if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {
-                    val = loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?;
+                    val = self.coerced_item(&constraint, val)?;
                 }
             }
 
@@ -4313,12 +4374,12 @@ impl Interpreter {
     /// which has no elements, or of a list, which has none by key.
     // Cost: O(k), k = length of the key.
     fn refuse_keyless_step(
-        &self,
+        &mut self,
         place: StorePlace,
         var_sym: Symbol,
         key: &Value,
     ) -> Result<(), RuntimeError> {
-        let Some(root) = self.place_env_get_sym(place, var_sym) else {
+        let Some(root) = self.place_env_get_sym(place, var_sym).cloned() else {
             return Ok(());
         };
         let held;
@@ -4338,6 +4399,7 @@ impl Interpreter {
                     | ValueView::Slip(_)
                     | ValueView::Seq(_)
             )
+            || self.object_without_subscripts(root)
         {
             return Err(Self::no_associative_indexing(root));
         }
@@ -4417,6 +4479,7 @@ impl Interpreter {
         if let Some(result) = self.try_deferred_token_index_assign(
             code,
             name_idx,
+            target_slot,
             &[inner_positional, outer_positional],
         ) {
             return result;
@@ -4661,7 +4724,10 @@ impl Interpreter {
                     jv.as_ref().clone()
                 }
                 (ValueView::Junction { .. }, _) => vec![val.clone(); outer_keys.len()],
-                _ => self.assignment_rhs_values_bounded(&val, outer_keys.len().max(1))?,
+                _ if is_bind_value => {
+                    self.assignment_rhs_values_bounded(&val, outer_keys.len().max(1))?
+                }
+                _ => self.slice_source_values(&val, outer_keys.len().max(1))?,
             };
             let slice = matches!(outer_idx.view(), ValueView::Array(..));
             let mut stored = Vec::with_capacity(if slice { outer_keys.len() } else { 0 });
@@ -5089,7 +5155,11 @@ impl Interpreter {
         let val = if let Some(cell) = &bound_leaf_cell {
             self.element_store_through_cell(cell, val)?
         } else if val.is_nil() && !is_bind_value {
-            self.nested_store_nil_default(row, outer_positional)
+            let missing = match &row {
+                Some(row) => self.list_element_nil(row, &outer_idx)?,
+                None => None,
+            };
+            missing.unwrap_or_else(|| self.nested_store_nil_default(row, outer_positional))
         } else {
             val
         };
@@ -5409,10 +5479,12 @@ impl Interpreter {
                         return Ok(true);
                     }
                     if !outer_positional && arr[inner_i].is_immutable_map() {
-                        return Err(crate::runtime::refuse_map_assignment(
-                            arr[inner_i].descalarize(),
+                        crate::vm::vm_map_entry_store::store_into_untyped_map_entry(
+                            &arr[inner_i],
                             &outer_idx,
-                        ));
+                            &val,
+                        )?;
+                        return Ok(true);
                     }
                     // A slot that already holds a DEFINED non-container value
                     // is not autovivifiable: rakudo refuses the store instead
@@ -5862,7 +5934,22 @@ impl Interpreter {
         }
         self.stack.push(val.into_deref());
         match target_slot {
-            Some(slot) => self.exec_assign_expr_local_op_inner(code, slot),
+            Some(slot) => {
+                self.exec_assign_expr_local_op_inner(code, slot)?;
+                // The frame's environment may still hold the object an earlier
+                // `$x<k> = v` wrote to, and what follows an element store takes
+                // the variable's object from there.
+                if self.env().get_sym_in_frame(name_sym).is_some_and(|held| {
+                    matches!(
+                        held.view(),
+                        ValueView::Instance { .. } | ValueView::Mixin(..)
+                    )
+                }) && let Some(stored) = self.locals.get(slot as usize).cloned()
+                {
+                    self.env_mut().insert_sym(name_sym, stored);
+                }
+                Ok(())
+            }
             None => self.exec_assign_expr_op(code, name_idx, false),
         }
     }
@@ -6388,7 +6475,7 @@ impl Interpreter {
         };
         if !flags_for_token.is_empty()
             && let Some(result) =
-                self.try_deferred_token_index_assign(code, name_idx, &flags_for_token)
+                self.try_deferred_token_index_assign(code, name_idx, target_slot, &flags_for_token)
         {
             return result;
         }
@@ -6524,7 +6611,7 @@ impl Interpreter {
                 (ValueView::Junction { .. }, _) => {
                     vec![raw_val_for_junction.clone(); outer_keys.len()]
                 }
-                _ => self.assignment_rhs_values(&raw_val_for_junction)?,
+                _ => self.slice_source_values(&raw_val_for_junction, outer_keys.len().max(1))?,
             };
             for (i, ok) in outer_keys.into_iter().enumerate() {
                 let v = vals.get(i).cloned().unwrap_or(Value::NIL);
@@ -6738,6 +6825,7 @@ impl Interpreter {
             && self.bind_shaped_multidim_leaf(
                 code,
                 &var_name,
+                target_slot,
                 &indices_val,
                 &val_unitemized,
                 bind_cell.as_ref(),
@@ -6842,7 +6930,12 @@ impl Interpreter {
         let val = if let Some(cell) = &bound_leaf_cell {
             self.element_store_through_cell(cell, val)?
         } else if val.is_nil() && !is_bind_value {
-            self.nested_store_nil_default(row, positional_flags[depth - 1])
+            let missing = match &row {
+                Some(row) => self.list_element_nil(row, &indices_val[depth - 1])?,
+                None => None,
+            };
+            missing
+                .unwrap_or_else(|| self.nested_store_nil_default(row, positional_flags[depth - 1]))
         } else {
             val
         };
@@ -7442,6 +7535,44 @@ hash.insert(
         Ok(())
     }
 
+    /// `target[keys] = vals` as one element store per key, each with the
+    /// element's type check and default. Pushes the list of what was stored:
+    /// `foo()[0, 1] = 10, 20, 30` answers `(10, 20)`, not the values assigned.
+    // Cost: k stores of one element, k = `keys`.
+    fn store_each_key(
+        &mut self,
+        code: &CompiledCode,
+        target: &Value,
+        keys: Vec<Value>,
+        vals: Vec<Value>,
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let mut vals = vals.into_iter();
+        let mut assigned = Vec::with_capacity(keys.len());
+        for key in keys {
+            // A list among the keys of a hash is one key: `f(){'a', <b c>}`.
+            let key = match is_positional {
+                true => key,
+                false => Self::itemize_value(key),
+            };
+            let val = match vals.next() {
+                Some(val) if !val.is_nil() => val,
+                // A slice resets a native element, which refuses a lone `Nil`.
+                _ if matches!(target.view(), ValueView::Array(..)) => {
+                    self.element_store_default(target)
+                }
+                _ => Value::NIL,
+            };
+            self.stack.push(target.clone());
+            self.stack.push(key);
+            self.stack.push(val);
+            self.exec_index_assign_generic_op(code, is_positional)?;
+            assigned.push(self.stack.pop().unwrap_or(Value::NIL));
+        }
+        self.stack.push(Value::array(assigned));
+        Ok(())
+    }
+
     /// Generic index assignment on a stack-computed target.
     /// Stack order: target (bottom), index, value (top).
     /// If the target hash has `__callframe_depth`, routes through set_caller_var.
@@ -7482,17 +7613,67 @@ hash.insert(
         } else {
             target
         };
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && let Some(cell) = self.lazy_list_element_cell(&target, &idx)?
+            && let Some(stored) = self.assign_lvalue_container(&cell, raw_val.clone())
+        {
+            self.stack.push(stored?);
+            return Ok(());
+        }
+        // `f($r)<a> = 2` for a `sub f($x) { $x }`: the read-only container of the
+        // parameter, which no store puts a Hash into.
+        if let ValueView::ContainerRef(cell) = target.view()
+            && let Some(kind) = cell.readonly_kind()
+            && let ValueView::Package(class) = cell.load().view()
+            && !self.has_user_method(
+                class.as_str(),
+                if is_positional { "AT-POS" } else { "AT-KEY" },
+            )
+        {
+            return Err(super::vm_check_read_only::readonly_binding_error(
+                kind, &target,
+            ));
+        }
         let target = match self.subclass_storage_for_store(&target, is_positional, &raw_val) {
             // A `Map` subclass names itself where it refuses the store.
             Some(storage) if !is_positional && storage.is_immutable_map() => {
-                return Err(crate::runtime::refuse_map_assignment_of(
-                    &crate::value::types::what_type_name(&target),
-                    &storage,
-                    &idx,
-                ));
+                let type_name = crate::value::types::what_type_name(&target);
+                if Self::is_bind_index_value(&raw_val) {
+                    return Err(crate::runtime::refuse_map_assignment_of(
+                        &type_name, &storage, &idx,
+                    ));
+                }
+                let stored = self.store_into_map_entries(&type_name, &storage, &idx, raw_val)?;
+                self.stack.push(stored);
+                return Ok(());
             }
             Some(storage) => storage,
             None => target,
+        };
+        // `f()<a> = Nil` gives the element its default.
+        let raw_val = if raw_val.is_nil() {
+            let aggregate = target.deref_container();
+            // A native element has none.
+            if is_positional
+                && let ValueView::Array(items, _) = aggregate.descalarize().view()
+                && let Some(of) = items.value_type.as_deref()
+                && let Some(refusal) = self.native_element_refusal(
+                    of,
+                    &raw_val,
+                    crate::vm::vm_var_multidim_helpers::index_to_usize(&idx),
+                )
+            {
+                return Err(refusal);
+            }
+            match aggregate.descalarize().view() {
+                ValueView::Hash(_) | ValueView::Array(..) => {
+                    self.element_store_default(aggregate.descalarize())
+                }
+                _ => raw_val,
+            }
+        } else {
+            raw_val
         };
         let idx = if is_positional && matches!(target.descalarize().view(), ValueView::Array(..)) {
             super::vm_positional_index_key::positional_indices_as_int(idx)
@@ -7606,10 +7787,15 @@ hash.insert(
         // An immutable `Map` reached through an expression (`@rows[0].raw<k> =
         // v`) refuses the store, as a Map held in a variable does.
         if !is_positional && target.deref_container().is_immutable_map() {
-            return Err(crate::runtime::refuse_map_assignment(
-                target.deref_container().descalarize(),
-                &idx,
-            ));
+            if Self::is_bind_index_value(&raw_val) {
+                return Err(crate::runtime::refuse_map_assignment(
+                    target.deref_container().descalarize(),
+                    &idx,
+                ));
+            }
+            let stored = self.store_into_map_entries("Map", &target, &idx, raw_val)?;
+            self.stack.push(stored);
+            return Ok(());
         }
         let idx = if is_positional {
             self.storage_store_index(idx, &target)
@@ -7745,6 +7931,18 @@ hash.insert(
             self.stack.push(result?);
             return Ok(());
         }
+        // A slice of it is one call per key.
+        let object = target.deref_container().descalarize().clone();
+        if !was_bind
+            && let ValueView::Array(keys, kind) = idx.view()
+            && !kind.is_itemized()
+            && self.is_subscripted_object(&object, is_positional)
+        {
+            let mut flat = Vec::with_capacity(keys.len());
+            flatten_slice_keys(keys.items(), is_positional, &mut flat);
+            let vals = self.slice_source_values(&val, flat.len().max(1))?;
+            return self.store_each_key(code, &object, flat, vals, is_positional);
+        }
         if !was_bind
             && let Some(result) =
                 self.assign_through_object_location(&target, &idx, &val, is_positional)
@@ -7864,13 +8062,17 @@ hash.insert(
                 idx.view(),
                 ValueView::Junction { .. } | ValueView::Array(..)
             )
+            && (is_positional
+                || !matches!(idx.view(), ValueView::Array(_, kind) if kind.is_itemized()))
         {
             let resolved = match target.view() {
                 ValueView::HashEntryRef { .. } => target.hash_entry_read(),
                 ValueView::Scalar(inner) => inner.clone(),
                 _ => target.clone(),
             };
-            if matches!(resolved.view(), ValueView::Hash(_) | ValueView::Array(..)) {
+            if matches!(resolved.view(), ValueView::Hash(_) | ValueView::Array(..))
+                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&resolved)
+            {
                 let (keys, vals): (Vec<Value>, Vec<Value>) = match idx.view() {
                     ValueView::Junction { values, .. } => {
                         // A scalar RHS is assigned to every junction key; a
@@ -7882,31 +8084,14 @@ hash.insert(
                         (values.as_ref().clone(), vals)
                     }
                     ValueView::Array(keys, ..) => {
-                        let keys = keys.iter().cloned().map(Value::into_deref);
-                        (keys.collect(), self.assignment_rhs_values(&val)?)
+                        let mut flat = Vec::with_capacity(keys.len());
+                        flatten_slice_keys(keys.items(), is_positional, &mut flat);
+                        let vals = self.slice_source_values(&val, flat.len().max(1))?;
+                        (flat, vals)
                     }
                     _ => unreachable!(),
                 };
-                for (i, k) in keys.iter().enumerate() {
-                    let v = vals.get(i).cloned().unwrap_or(Value::NIL);
-                    self.assign_into_computed_target(&resolved, k, v)?;
-                }
-                // A slice assignment's rvalue is the list of values actually
-                // assigned (`foo()[0,1] = 10, 20, 30` yields `(10, 20)`), truncated
-                // to the number of slots -- not the whole RHS. A 1-element slice
-                // yields one itemized element.
-                let assigned: Vec<Value> = keys
-                    .iter()
-                    .enumerate()
-                    .map(|(i, _)| vals.get(i).cloned().unwrap_or(Value::NIL))
-                    .collect();
-                let result = if idx_is_single_element {
-                    Self::itemize_value(assigned.into_iter().next().unwrap_or(Value::NIL))
-                } else {
-                    Value::array(assigned)
-                };
-                self.stack.push(result);
-                return Ok(());
+                return self.store_each_key(code, &resolved, keys, vals, is_positional);
             }
         }
 
@@ -8846,10 +9031,11 @@ pub(crate) fn assign_into_nested_container_keyed(
     } else if target.is_immutable_map() {
         // A Map reached through a chained subscript (`$m<a><b> = v`, where
         // `$m<a>` is a Map) is as immutable as one addressed directly.
-        return Err(crate::runtime::refuse_map_assignment(
-            target.descalarize(),
+        crate::vm::vm_map_entry_store::store_into_untyped_map_entry(
+            target,
             &Value::str(outer_key.to_string()),
-        ));
+            &val,
+        )?;
     } else if let Some(aggregate) =
         crate::runtime::Interpreter::pair_subscript_aggregate(target, Some(outer_key))
     {
@@ -9116,4 +9302,20 @@ fn refused_object_bind(class: &str, is_positional: bool) -> RuntimeError {
 // Cost: O(1).
 fn holds_a_container(held: &Value) -> bool {
     held.with_deref(|held| !matches!(held.view(), ValueView::Nil | ValueView::Package(_)))
+}
+
+/// The keys that the subscript list `keys` names. The lists in it name
+/// elements of their own in `f()[0, (1, 2)]`, one key each in `f(){'a', <b c>}`.
+// Cost: O(k), k = keys.
+fn flatten_slice_keys(keys: &[Value], nested: bool, flat: &mut Vec<Value>) {
+    let mut pending: Vec<Value> = keys.iter().rev().cloned().collect();
+    while let Some(key) = pending.pop() {
+        let key = key.into_deref();
+        match key.view() {
+            ValueView::Array(items, kind) if nested && !kind.is_itemized() => {
+                pending.extend(items.iter().rev().cloned());
+            }
+            _ => flat.push(key.clone()),
+        }
+    }
 }

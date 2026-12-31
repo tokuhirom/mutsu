@@ -61,8 +61,10 @@ impl Interpreter {
                 stack.pop()?;
             }
             SOp::BareWord(idx) => {
-                let v = self.bare_word_memo_answer(body, idx)?;
-                if !matches!(v.view(), ValueView::Package(_)) {
+                let v = self
+                    .bare_word_memo_answer(body, idx)
+                    .or_else(|| self.enum_key_of_written_word(body, idx))?;
+                if !matches!(v.view(), ValueView::Package(_) | ValueView::Enum { .. }) {
                     return None;
                 }
                 stack.push(v)?;
@@ -223,6 +225,10 @@ impl Interpreter {
         i: u16,
         arg: &Value,
     ) -> Option<Value> {
+        // An enum value is as immutable as the number behind it.
+        if matches!(arg.view(), ValueView::Enum { .. }) {
+            return Some(arg.clone());
+        }
         if !matches!(
             arg.view(),
             ValueView::Array(
@@ -281,7 +287,9 @@ impl Interpreter {
         }
         // A small pure closure runs frameless, before any store commits.
         #[cfg(feature = "jit")]
-        if let Some(v) = self.try_spec_leaf_closure(stack.peek(n)?, stack.top(n)?) {
+        if stores.len == 0
+            && let Some(v) = self.try_spec_leaf_closure(stack.peek(n)?, stack.top(n)?)
+        {
             stack.truncate(stack.len - n - 1);
             stack.push(v)?;
             return Some(Step::Next);

@@ -20,7 +20,7 @@ plan 2;
 my $noise = start {
     for ^3000 {
         my $s = Supplier.new;
-        $s.Supply.tap({ });
+        $s.Supply.tap({;});
         $s.done;
     }
 };

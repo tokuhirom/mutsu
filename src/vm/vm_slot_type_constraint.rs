@@ -181,8 +181,12 @@ impl Interpreter {
                 {
                     let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
                     let record = self.own_var_type_constraint_record(sym);
+                    // The record of a slot that hides an enclosing variable can
+                    // be that variable's: a regex code block runs in the env
+                    // of the scope around it.
                     debug_assert!(
                         record.is_none()
+                            || code.hiding_block_slots.contains(&(idx as u32))
                             || record
                                 .as_ref()
                                 .and_then(|r| r.as_str().map(str::to_owned))
@@ -233,6 +237,9 @@ impl Interpreter {
                 _ => None,
             });
         let Some((idx, cell)) = held else {
+            if slot_hint.is_some_and(|slot| self.slot_is_rebound(code, slot as usize, name)) {
+                return;
+            }
             self.register_container_cell_constraint_for_name(value, name);
             return;
         };
@@ -497,6 +504,14 @@ impl Interpreter {
                 name_sym.as_str(),
                 Some(name_sym),
             ));
+        }
+        // A native attribute has no Scalar, which a raw parameter asks for.
+        if name_sym.as_str().starts_with('!')
+            && let Some(native) = self
+                .scalar_attr_type_constraint(name_sym.as_str())
+                .filter(|ty| crate::runtime::native_types::native_family(ty).is_some())
+        {
+            return VarRefDeclared::Resolved(Some(Value::str(native)));
         }
         VarRefDeclared::Resolved(
             self.running_baked_scalar_type(name_sym.as_str())

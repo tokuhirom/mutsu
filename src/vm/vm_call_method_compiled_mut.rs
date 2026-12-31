@@ -379,6 +379,7 @@ impl Interpreter {
                 self,
                 try_builtin_how_meta_lane(&how, meta_method, &how_args)
             ) {
+                self.note_caret_type_answer(method_sym, &target, &how_args, &result);
                 return result;
             }
             return self.try_compiled_method_or_interpret(how, meta_method, how_args);

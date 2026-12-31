@@ -68,6 +68,11 @@ impl Interpreter {
         from: usize,
         needed: usize,
     ) -> Result<Vec<Value>, RuntimeError> {
+        if let Some(items) = list.cached_window(from, needed) {
+            return Ok(items);
+        }
+        // Held until the window is copied: a running body has the cache.
+        let _producing = list.claim_producer().map_err(RuntimeError::new)?;
         match self.fill_lazy_list_vm_n(list, needed)? {
             Some(items) => Ok(items.get(from..).map(<[Value]>::to_vec).unwrap_or_default()),
             None => Ok(list.cache_window(from, needed)),
@@ -155,10 +160,19 @@ impl Interpreter {
 
         // Check if coroutine is finished (body completed, all elements produced)
         if let Some(ref coro_mutex) = list.coroutine {
-            let coro = coro_mutex.lock().unwrap();
+            let mut coro = coro_mutex.lock().unwrap();
             if coro.finished {
                 // Body is done; whatever we have cached is the whole list.
                 return Ok(None);
+            }
+            // The body died after the values cached so far.
+            if let Some(error) = coro.dies_with.take() {
+                coro.finished = true;
+                let error = error
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                return error.map_or(Ok(None), Err);
             }
         }
 
@@ -222,6 +236,7 @@ impl Interpreter {
                 )));
         }
 
+        let let_mark = self.control.let_saves_len();
         // Determine starting IP and locals from coroutine state or fresh start
         let mut ip;
         let has_prior_state;
@@ -242,6 +257,7 @@ impl Interpreter {
                 self.async_state.gather_for_loop_resume = coro.for_loop_resume.clone();
                 self.async_state.suspended_registries = coro.registries.clone();
                 self.async_state.suspended_loop_scopes = coro.loop_scopes.clone();
+                self.resume_let_saves(&coro.let_saves);
                 own_dynamics.clone_from(&coro.own_dynamics);
                 self.inherit_resuming_puller_dynamics(&puller, &own_dynamics);
                 has_prior_state = true;
@@ -367,6 +383,7 @@ impl Interpreter {
         let run_fns = fns.as_ref();
         let mut run_result = Ok(());
         let mut body_finished = false;
+        let mut suspended = false;
 
         // A gather handles an unlabeled `last` that leaves its body: the
         // gather ends with what it took so far (#22015).
@@ -376,7 +393,9 @@ impl Interpreter {
         while ip < cc.ops.len() {
             match self.exec_one_ladder_polled(&cc, &mut ip, run_fns, polls, given_base) {
                 Ok(()) => {}
-                Err(e) if e.is_last() && e.label.is_none() => {
+                Err(e) if e.is_last() && e.label.is_none() || e.is_succeed() => {
+                    // Also where a clause of the body's own ends it.
+                    self.topic_state.set_when_matched(false);
                     ip = cc.ops.len();
                     break;
                 }
@@ -393,6 +412,7 @@ impl Interpreter {
                 // Suspended in a routine the body called: `ip` is the call
                 // op (or the loop or `try` around it), run again on resume.
                 Err(e) if Self::is_await_park(&e) => {
+                    suspended = true;
                     self.async_state.gather_take_return = None;
                     self.stack = self
                         .async_state
@@ -406,6 +426,7 @@ impl Interpreter {
                     if e.message == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
                 {
                     // Take limit reached — the gather body yielded.
+                    suspended = true;
                     if self.async_state.gather_for_loop_resume.is_some() {
                         // From inside a compound ForLoop op — keep ip here.
                     } else {
@@ -436,9 +457,16 @@ impl Interpreter {
         drop(gather_last_guard);
         let parked_calls =
             std::mem::replace(&mut self.async_state.task_park, saved_chain).parked_frames;
-        // If we exited the loop normally (ip >= cc.ops.len()), body is finished
-        if run_result.is_ok() && ip >= cc.ops.len() {
+        // If we exited the loop normally (ip >= cc.ops.len()), body is finished.
+        // One that yielded in its last statement ends with the next pull, which
+        // takes back what `temp` saved.
+        let ends_later = suspended && self.control.let_saves_len() > let_mark;
+        if run_result.is_ok() && ip >= cc.ops.len() && !ends_later {
             body_finished = true;
+        }
+        if body_finished || run_result.is_err() {
+            let value = self.stack.last().cloned();
+            self.settle_gather_let_saves(&cc, let_mark, body_finished, value.as_ref());
         }
 
         self.leave_gather_defining_unit(gather_scope);
@@ -452,6 +480,18 @@ impl Interpreter {
         .map_or_else(Vec::new, |own| own.names);
         self.async_state.take_defer_to_op_end = saved_take_defer_to_op_end;
         self.async_state.lazy_take_boundary_defer = saved_lazy_take_boundary_defer;
+        // A handler or phaser took what the pull asked for and then died: hand
+        // the values out first, as rakudo does, which stops at the `take`.
+        let mut dies_with = None;
+        if self.async_state.gather_suspend_pending
+            && let Err(mut e) = run_result
+        {
+            // Which handlers have run says nothing to those of a later pull.
+            e.set_catch_inline_verdict(None);
+            e.set_catch_inline_payload(None);
+            dies_with = Some(Arc::new(std::sync::Mutex::new(Some(e))));
+            run_result = Ok(());
+        }
         // The body may finish (or error) with the deferred-suspension flag
         // still set (straight-line takes, last iteration); it must not leak
         // into an unrelated later loop.
@@ -496,7 +536,9 @@ impl Interpreter {
                 parked_calls,
                 registries: std::mem::take(&mut self.async_state.suspended_registries),
                 loop_scopes: std::mem::take(&mut self.async_state.suspended_loop_scopes),
+                let_saves: self.suspend_let_saves(let_mark),
                 own_dynamics,
+                dies_with,
             };
             if let Some(ref coro_mutex) = list.coroutine {
                 *coro_mutex.lock().unwrap() = coro_state;
@@ -719,9 +761,9 @@ impl Interpreter {
             match self.pull_source_element(&source, source_idx)? {
                 None => {
                     // Source exhausted: mark done and return what we have.
-                    let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                    spec.done = true;
-                    return Ok(());
+                    if list.end_pipe_at(source_idx) {
+                        return Ok(());
+                    }
                 }
                 Some(elem) if index_transform.is_some() && !is_grep => {
                     // `.pairs`/`.antipairs`/`.kv` over a lazy source: emit the
@@ -763,12 +805,7 @@ impl Interpreter {
                             vec![crate::value::flat::tree_to_depth(&elem, depth)]
                         }
                     };
-                    {
-                        let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                        spec.source_idx = source_idx + 1;
-                    }
-                    let mut cache = list.cache.lock().unwrap();
-                    cache.get_or_insert_with(Vec::new).extend(produced);
+                    list.commit_pipe_step(source_idx, produced, None);
                 }
                 Some(elem) => {
                     // Apply the stage with Interpreter-native dispatch so the callback
@@ -832,19 +869,15 @@ impl Interpreter {
                         Ok(p) => p,
                         Err(e) if e.is_own_last() => {
                             // `last`: terminate the sequence, current element excluded.
-                            let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                            spec.done = true;
-                            return Ok(());
+                            if list.end_pipe_at(source_idx) {
+                                return Ok(());
+                            }
+                            continue;
                         }
                         // `next`: skip the current element and continue.
                         Err(e) if e.is_own_next() => Vec::new(),
                         Err(e) => return Err(e),
                     };
-                    {
-                        let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                        spec.source_idx = source_idx + 1;
-                        spec.pending_slip = pending_slip.map(|slipped| (slipped, 0));
-                    }
                     // `.grep(&f, :k)`: the position of an accepted element.
                     let produced = match (index_transform, produced.as_slice()) {
                         (Some(transform), [elem]) => {
@@ -860,8 +893,7 @@ impl Interpreter {
                         }
                         _ => produced,
                     };
-                    let mut cache = list.cache.lock().unwrap();
-                    cache.get_or_insert_with(Vec::new).extend(produced);
+                    list.commit_pipe_step(source_idx, produced, pending_slip);
                 }
             }
         }

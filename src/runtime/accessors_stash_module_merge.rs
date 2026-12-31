@@ -32,6 +32,7 @@ impl Interpreter {
         let registry = self.types.registry();
         self.types
             .user_declared_classes
+            .names()
             .iter()
             .chain(registry.user_declared_roles.iter())
             .chain(registry.package_kinds.keys())
@@ -80,7 +81,8 @@ impl Interpreter {
     pub(super) fn add_subset_members(&self, package: &str, symbols: &mut ValueMap) {
         let is_global = Symbol::intern(package) == crate::symbol::wk::global_package();
         let registry = self.types.registry();
-        for name in registry.subsets.keys() {
+        let names = crate::runtime::accessors_stash_package::member_type_names(package, registry.subsets.keys());
+        for name in names {
             if name.contains('\0')
                 || registry.has_lexical_type_key_for(name)
                 || self.types.is_my_scoped_package_item(name)
@@ -101,6 +103,56 @@ impl Interpreter {
                 continue;
             }
             let member = crate::runtime::accessors_stash::stash_tail_sub_package(rest).unwrap_or(rest);
+            symbols.entry(member.to_string()).or_insert_with(|| {
+                Value::package(Symbol::intern(&Self::qualify_stash_name(package, member)))
+            });
+        }
+    }
+
+    /// List the `our` enums of `package` and their keys in its stash: only
+    /// the frame that declares them has env bindings for them (#25676).
+    // Cost: O(t + k), t = registered enums, k = enum keys of the package.
+    pub(super) fn add_enum_members(&self, package: &str, symbols: &mut ValueMap) {
+        let root = Symbol::intern(package) == crate::symbol::wk::global_package();
+        for (key, value) in self.package_enum_keys(package) {
+            // The registry does not tell an `our` enum of the root from one
+            // of a block; the keys recorded for the root do.
+            if root
+                && let ValueView::Enum { enum_type, .. } = value.view()
+                && !crate::qualified::is_qualified(enum_type)
+                && !enum_type.as_str().contains('\0')
+                && enum_type.as_str() != "__ANON_ENUM__"
+            {
+                symbols
+                    .entry(enum_type.resolve())
+                    .or_insert_with(|| Value::package(enum_type));
+            }
+            symbols.entry(key).or_insert(value);
+        }
+        if root {
+            return;
+        }
+        let registry = self.types.registry();
+        let names = crate::runtime::accessors_stash_package::member_type_names(
+            package,
+            registry.enum_types.keys(),
+        );
+        for name in names {
+            if name.contains('\0')
+                || self.types.is_my_scoped_package_item(name)
+                || (package != "MY" && self.types.package_stash_hidden.contains(name))
+            {
+                continue;
+            }
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(name, package)
+            else {
+                continue;
+            };
+            if rest.is_empty() {
+                continue;
+            }
+            let member =
+                crate::runtime::accessors_stash::stash_tail_sub_package(rest).unwrap_or(rest);
             symbols.entry(member.to_string()).or_insert_with(|| {
                 Value::package(Symbol::intern(&Self::qualify_stash_name(package, member)))
             });

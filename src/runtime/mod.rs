@@ -492,7 +492,10 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
     // rewrites the appended element. Only a bind aliases.
     flattened
         .into_iter()
-        .map(|v| v.into_deref().itemize_for_element_store())
+        .map(|mut v| {
+            v.read_missing_element();
+            v.into_deref().itemize_for_element_store()
+        })
         .collect()
 }
 
@@ -2672,7 +2675,8 @@ pub(crate) struct ImportScopeSnapshot {
     /// The routine aliases (`Pkg::name`) imported while this scope was the
     /// innermost one, including re-imports of an alias an enclosing scope
     /// already had: the block's own `MY::` lists exactly these (#10626).
-    pub(crate) own_routine_imports: rustc_hash::FxHashSet<Symbol>,
+    /// Shared with the record a later run of the same `use` replays.
+    pub(crate) own_routine_imports: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
     /// Export tags inherited by local multis extending imported exported protos.
     pub(crate) imported_exported_proto_tags: std::sync::Arc<HashMap<Symbol, HashSet<String>>>,
     pub(crate) newline_mode: NewlineMode,
@@ -2765,36 +2769,7 @@ pub(crate) const DEFAULT_READ_ELEMS: i64 = 65536;
 /// under in `Interpreter::unit_lexicals` (ADR-0024). Contains `<`/`>`, which
 /// cannot appear in a real Raku package name, so no user `package`/`module`/
 /// `class` can collide with it.
-/// One `let`/`temp` save (`Interpreter::let_saves`).
-#[derive(Clone)]
-pub(crate) struct LetSaveEntry {
-    /// The saved variable (unused for an element save).
-    pub(crate) name: String,
-    /// The value to restore.
-    pub(crate) value: Value,
-    /// `temp` (always restore) rather than `let` (restore on failure only).
-    pub(crate) is_temp: bool,
-    /// Compiler-baked local slot of `name` (§1.4/§1.5): the scope-exit
-    /// restore writes `locals[slot]` directly instead of resolving the name to
-    /// the OUTER slot via `find_local_slot`. `None` for a non-local target
-    /// (by-name fallback).
-    pub(crate) slot: Option<u32>,
-    /// An element save (`temp @a[i]`, `temp $t[1]<k>[1]`): the container the
-    /// element lives in and its key. The restore writes `value` back into that
-    /// element in place, so the rest of the container -- and every other name
-    /// bound to it -- is untouched (#9434).
-    pub(crate) elem: Option<(Value, Value)>,
-    /// A method-attribute save (`temp $obj.attr = v`): the invocant object
-    /// (the shared instance, not a copy), the method name and its arguments.
-    /// The restore assigns `value` back through the same rw accessor, so the
-    /// object keeps its identity and every holder of it sees the old value
-    /// again (#16144).
-    pub(crate) method_attr: Option<Box<(Value, String, Vec<Value>)>>,
-    /// The Array or Hash an `@` / `%` variable was bound to when it was saved.
-    /// The restore puts the saved elements back into it, so that every other
-    /// name of the container sees them.
-    pub(crate) aggregate: Option<Value>,
-}
+pub(crate) use crate::value::LetSaveEntry;
 
 pub(crate) const MAINLINE_UNIT_KEY: &str = "UNIT<mainline>";
 

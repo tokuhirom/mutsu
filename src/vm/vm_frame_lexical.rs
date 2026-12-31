@@ -317,9 +317,14 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         call_site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some(target) = self.lexicals.frame_lexical_routines.get(&r).cloned() else {
-            return Ok(None);
+        let target = self.lexicals.frame_lexical_routines.get(&r).cloned();
+        let family = match target {
+            Some(_) => None,
+            None => self.lexical_family(r),
         };
+        if target.is_none() && family.is_none() {
+            return Ok(None);
+        }
         let FrameLexicalCallSite {
             arity,
             arg_sources_idx,
@@ -331,7 +336,11 @@ impl Interpreter {
             return Err(RuntimeError::new("Interpreter stack underflow in CallFunc"));
         }
         let start = self.stack.len() - arity;
-        let raw_args: Vec<Value> = self.stack.drain(start..).collect();
+        // A family's call can turn out to go by name, from the same stack.
+        let raw_args: Vec<Value> = match &family {
+            Some(_) => self.stack[start..].to_vec(),
+            None => self.stack.drain(start..).collect(),
+        };
         let decoded_sources = if track_sources {
             self.decode_arg_sources(code, arg_sources_idx)
         } else {
@@ -353,7 +362,10 @@ impl Interpreter {
                 .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)));
         let args = if self.in_lvalue_assignment {
             args
-        } else if let Some(def) = &target.def {
+        } else if family.is_some() {
+            // The candidates' types say whether a Proxy is fetched.
+            args
+        } else if let Some(def) = target.as_ref().and_then(|target| target.def.as_ref()) {
             self.auto_fetch_proxy_args_for_params(&def.param_defs, args)?
         } else {
             self.auto_fetch_proxy_args(args)?
@@ -366,18 +378,34 @@ impl Interpreter {
             },
             ..call_site.clone()
         };
-        let result = self.call_frame_lexical_target(
-            Some(code),
-            &target,
-            args,
-            arg_sources,
-            compiled_fns,
-            &call_site,
-        );
+        let result = match (&target, &family) {
+            (Some(target), _) => self
+                .call_frame_lexical_target(
+                    Some(code),
+                    target,
+                    args,
+                    arg_sources,
+                    compiled_fns,
+                    &call_site,
+                )
+                .map(Some),
+            (None, Some(family)) => self.call_lexical_family(
+                Some(code),
+                (r, family),
+                &args,
+                arg_sources,
+                compiled_fns,
+                &call_site,
+            ),
+            (None, None) => Ok(None),
+        };
+        if family.is_some() && !matches!(result, Ok(None)) {
+            self.stack.truncate(start);
+        }
         // Captured-outer and `is rw` writes the callee recorded reach the
         // caller's slots on either exit, as for any compiled call.
         self.apply_pending_rw_writeback(code);
-        result.map(Some)
+        result
     }
 
     /// Call `target` with `args`. `code` is the calling chunk, which the
@@ -435,7 +463,6 @@ impl Interpreter {
         // routine that declares it (`trir_declared_binding`).
         if !call_has_named
             && cf.trir.is_some()
-            && (!cf.param_defs.is_empty() || crate::vm::vm_call_zero_param::zero_param_trir_ok(cf))
             && let Some(result) = {
                 self.trir.pending_activation = inherited_activation;
                 let r = self.try_call_trir_values(cf, &args, code, compiled_fns, true);
@@ -451,14 +478,30 @@ impl Interpreter {
         {
             self.call_compiled_function_fast(cf, name, name_sym, compiled_fns)?
         } else if !call_has_named
-            && self.is_positional_light_call_eligible(
+            && self.is_positional_light_call_eligible_where(
                 cf,
                 name,
                 Self::positional_light_argc(&args),
                 &args,
                 code,
+                if site.skip_constraint_recheck {
+                    crate::vm::LightBindTrust::Wheres
+                } else {
+                    crate::vm::LightBindTrust::None
+                },
             )
         {
+            if site.skip_constraint_recheck {
+                let result = self.call_compiled_function_positional_light_wheres_run(
+                    cf,
+                    &args,
+                    compiled_fns,
+                    (name, name_sym),
+                    code,
+                    site,
+                )?;
+                return self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy());
+            }
             self.call_compiled_function_positional_light(
                 cf,
                 &args,

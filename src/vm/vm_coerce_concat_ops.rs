@@ -83,8 +83,15 @@ impl Interpreter {
     // Cost: O(e), e = elements slipped, plus producing those of a lazy list.
     pub(super) fn exec_make_argument_slip_op(&mut self) -> Result<(), RuntimeError> {
         self.fetch_proxy_on_stack(0)?;
-        if let Some(operand) = self.stack.last().cloned() {
-            self.reify_ending_lazy_array(&operand.into_deref().into_descalarized())?;
+        if let Some(operand) = self.stack.pop() {
+            let operand = operand.into_deref().into_descalarized();
+            if let Some(slip) = Self::plain_array_slip(&operand) {
+                self.stack.push(slip);
+                return Ok(());
+            }
+            // The general slip reads through the same containers.
+            self.stack.push(operand.clone());
+            self.reify_ending_lazy_array(&operand)?;
         }
         self.exec_make_slip_op()?;
         if self.stack.last().is_some_and(Value::is_lazy_tail_slip)
@@ -152,7 +159,9 @@ impl Interpreter {
         let operand =
             crate::vm::vm_storage_backed_instance::storage_backed_step_target(&operand, true)
                 .unwrap_or(operand);
-        if let Some(cells) = Self::array_element_cells(&operand) {
+        if let Some(cells) = crate::vm::vm_array_lazy_tail::lazy_array_cells(&operand) {
+            self.stack[at] = cells;
+        } else if let Some(cells) = Self::array_element_cells(&operand) {
             self.stack[at] = Value::array(cells);
         }
     }
@@ -203,6 +212,12 @@ impl Interpreter {
         slip: &crate::opcode::SlipArgMark,
     ) -> Result<(), RuntimeError> {
         let at = self.stack.len() - 1 - slip.depth as usize;
+        // Most callees bind no container: an array then stays as it is.
+        let is_array =
+            self.stack[at].with_deref(|operand| matches!(operand.view(), ValueView::Array(..)));
+        if is_array && !self.rw_arg_callee_binds_container(code, &slip.mark) {
+            return Ok(());
+        }
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         // The elements of a native array are in no Scalar.
         let holds_natives = matches!(operand.view(), ValueView::Array(data, _)
@@ -230,7 +245,7 @@ impl Interpreter {
             }
             return Ok(());
         }
-        if !self.rw_arg_callee_binds_container(code, &slip.mark) {
+        if !is_array && !self.rw_arg_callee_binds_container(code, &slip.mark) {
             return Ok(());
         }
         self.reify_ending_lazy_array(&operand)?;
@@ -347,6 +362,7 @@ impl Interpreter {
         // wrapped as one slip item (#19958).
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
         let val = self.mixed_in_slip_operand(val)?;
+        let val = crate::value::lazy_iterator_use::own_lazy_seq(val)?;
         // A lazy-tailed Array slips as its lazy view (ADR-19760).
         let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.
@@ -662,6 +678,11 @@ impl Interpreter {
             // flavour (I4) — this is the one case where the value itself,
             // not a container it lives in, decides named-ness by being
             // slipped directly.
+            // An `Iterable` object is one item of the slip, no longer held in a
+            // `$`: a `*@a` parameter takes the elements of `f(|$obj)`.
+            ValueView::Instance { .. } if val.instance_is_itemized() => {
+                vec![val.with_instance_itemized(false)]
+            }
             _ => vec![crate::vm::vm_call_helpers::namify_pair_item(val)],
         };
         self.stack.push(Value::slip(items));

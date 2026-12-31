@@ -344,17 +344,17 @@ fn atan2(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 }
 
 // Cost: O(1) (O(n) for a Str receiver or argument, n = chars of the parse).
-fn atan2_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn atan2_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let y = match real_of(target) {
         Ok(y) => y,
         Err(Some(failure)) => return Some(Err(thrown(failure))),
         Err(None) => return Some(Err(no_such_method("atan2", target))),
     };
-    // A `Complex` argument is not a `Real`: the call fails to bind.
+    // A `Complex` argument is not a `Real`: it has no `Bridge`.
     let x = match real_of(&args[0]) {
         Ok(x) => x,
         Err(Some(failure)) => return Some(Err(thrown(failure))),
-        Err(None) => return None,
+        Err(None) => return Some(Err(no_such_method("Bridge", &args[0]))),
     };
     Some(Ok(Value::num(y.atan2(x))))
 }
@@ -402,7 +402,7 @@ pub(crate) fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
 /// `$x.exp($base)`, which is `$base ** $x`.
 // Cost: O(M(d) log k + n), d = bits in the exact result, k = integer exponent
 // magnitude, n = chars parsed from a Str receiver or argument.
-fn exp_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn exp_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if let (Err(failure), _) | (_, Err(failure)) = (parts_of(target), parts_of(&args[0])) {
         return Some(Err(thrown(failure)));
     }

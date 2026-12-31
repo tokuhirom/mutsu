@@ -879,6 +879,7 @@ impl Interpreter {
             return cached.clone();
         }
         let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_detached_from_scopes();
         // The predicate calls what the `use`s around the check imported (the
         // first check's context is frozen with the rest).
         compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
@@ -1169,7 +1170,11 @@ impl Interpreter {
         value: &Value,
         why: &mut Option<Box<RuntimeError>>,
     ) -> bool {
-        if core_scalar_satisfies(constraint, value) && !self.core_name_subset_applies(constraint) {
+        if (core_scalar_satisfies(constraint, value)
+            || (matches!(constraint, "str" | "Str")
+                && crate::runtime::box_native::is_null_string("a str", value)))
+            && !self.core_name_subset_applies(constraint)
+        {
             return true;
         }
         // The check recurses through subset bases, parameterizations and type
@@ -1267,7 +1272,11 @@ impl Interpreter {
             return ok;
         }
         self.keeping_call_arg_sources(|this| {
-            this.subset_predicate_holds(constraint, subset, value, predicate_value, why)
+            let holds = this.subset_predicate_holds(constraint, subset, value, predicate_value, why);
+            if holds {
+                this.note_clause_accepted(Some(crate::runtime::ctor_checks::subset_address(subset)), value);
+            }
+            holds
         })
     }
 

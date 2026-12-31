@@ -16,10 +16,14 @@ impl Interpreter {
     /// The key of a Pair built from `key`: `infix:<=>` takes a decontainerized
     /// `Mu $key`, so a `Proxy` key (bare, or reached through an alias cell such
     /// as a `BIND-POS`-bound array slot) is FETCHed down to its value, through
-    /// any container a FETCH answers. Any other key is kept as given.
+    /// any container a FETCH answers. An element of an array (`[1, [2, 3]] Z=>
+    /// 1..2`) is the value it holds. Any other key is kept as given.
     // Cost: O(1) unless a Proxy's FETCH runs; then its FETCH chain, bounded by
     // `auto_fetch_proxy`.
     pub(crate) fn pair_key_fetching_proxy(&mut self, key: Value) -> Result<Value, RuntimeError> {
+        // The key of an element that is not there is what a read of it answers.
+        let mut key = key;
+        key.read_missing_element();
         let inner = key.deref_container();
         if matches!(inner.view(), ValueView::Proxy { .. }) {
             // All the way down: a FETCH may answer another container (a
@@ -29,8 +33,10 @@ impl Interpreter {
                 return Ok(inner);
             }
             self.auto_fetch_proxy(&inner)
-        } else {
+        } else if key.is_container_ref() {
             Ok(key)
+        } else {
+            Ok(key.deitemize_element())
         }
     }
 
@@ -220,18 +226,37 @@ impl Interpreter {
         )
     }
 
-    /// The receiver a gist renderer (`.gist`, `.say`, `.note`) actually
-    /// reads: a long list cut down to its rendered head (see
+    /// The receiver a renderer actually reads. While other threads run, a
+    /// copy of the containers in it, so that no thread restructures one that
+    /// is being rendered (ADR-0068). For `.gist`, `.say` and `.note` a long list cut down to its rendered head (see
     /// [`crate::runtime::utils::gist_head`]), so the Proxy scan and the render
     /// that follow never walk elements that are not printed. Any other method
     /// gets `target` back unchanged.
-    // Cost: O(1) for a non-gist method; O(k), k = the rendered head, otherwise.
+    // Cost: O(1) for a method that renders nothing; O(k), k = the rendered head,
+    // for a gist; with other threads as `rendered_copy`.
     pub(crate) fn gist_receiver(method: &str, target: Value) -> Value {
-        if matches!(method, "gist" | "say" | "note") {
+        let gist = matches!(method, "gist" | "say" | "note");
+        if Self::renders_receiver_elements(method)
+            && let Some(copy) = crate::value::container_tree::rendered_copy(&target, gist)
+        {
+            return copy;
+        }
+        if gist {
             crate::runtime::utils::gist_head(&target)
         } else {
             target
         }
+    }
+
+    /// Whether rendering `value` takes the steps of a full call: the FETCH of a
+    /// `Proxy` inside it, or, while other threads run, the copy of its
+    /// containers ([`Self::gist_receiver`]).
+    // Cost: O(1) for a container while other threads run; else as
+    // `holds_nested_proxy`.
+    pub(crate) fn renders_through_full_call(value: &Value) -> bool {
+        (crate::value::container_lock::multi_mutator_threads_live()
+            && (value.is_array_view_value() || value.is_pair_or_hash_value()))
+            || Self::holds_nested_proxy(value)
     }
 
     /// Whether `value` is a *container* holding a `Proxy` somewhere inside it,
@@ -523,8 +548,23 @@ impl Interpreter {
                     Some(refilled) => refilled,
                     None => value,
                 };
+                // `$o.m = Nil` stores one element, which resets as any other.
+                let value = match value.is_nil() {
+                    true => Value::real_array(vec![value]),
+                    false => value,
+                };
                 let coerced = crate::runtime::utils::stored_lazy_array(&value)
                     .unwrap_or_else(|| crate::runtime::utils::coerce_to_array(value));
+                // A native element has no default to reset to.
+                if let (ValueView::Array(held, _), ValueView::Array(items, _)) =
+                    (result.view(), coerced.view())
+                    && let Some(of) = held.value_type.as_deref()
+                    && let Some(nil) = items.iter().find(|item| item.is_nil())
+                    && let Some(refusal) = self.native_element_refusal(of, nil, None)
+                {
+                    return Err(refusal);
+                }
+                let coerced = self.nil_items_reset_for(result, coerced);
                 if let ValueView::Array(items, _) = coerced.view() {
                     self.check_aggregate_element_types(result, &items)?;
                 }
@@ -533,6 +573,12 @@ impl Interpreter {
                     .then(|| result.clone())
             }
             ValueView::Hash(_) if !result.is_immutable_map() => {
+                if value.is_nil() {
+                    return Err(crate::builtins::map_hash_coerce::odd_number_error(
+                        1,
+                        Some(&value),
+                    ));
+                }
                 if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
                     return Err(err);
                 }
@@ -548,6 +594,14 @@ impl Interpreter {
                             built, &value, &key_type,
                         );
                         self.checked_attr_hash_keys(None, "", &key_type, tagged)?
+                    }
+                    None if crate::vm::hash_initializer_has_nil(&value) => {
+                        let reset = self.element_store_default(result);
+                        let items = match value.view() {
+                            ValueView::Pair(..) | ValueView::ValuePair(..) => vec![value],
+                            _ => crate::runtime::utils::value_to_list(&value),
+                        };
+                        self.build_hash_from_items_warning_or(items, Some(&reset))?
                     }
                     None => self.coerce_object_to_hash(value)?,
                 };
@@ -591,6 +645,22 @@ impl Interpreter {
         let elems = self.buf_new_elements(class_name.as_str(), std::slice::from_ref(value))?;
         crate::value::value_buf::replace_buf_elems(&attributes, class_name, elems);
         Ok(())
+    }
+
+    /// `items`, a fresh Array about to be stored in the Array `target`, with
+    /// what an element of `target` resets to in place of each `Nil`.
+    // Cost: O(n), n = elements.
+    fn nil_items_reset_for(&mut self, target: &Value, items: Value) -> Value {
+        let ValueView::Array(data, kind) = items.view() else {
+            return items;
+        };
+        if data.lazy_tail.is_some() || !data.iter().any(Value::is_nil) {
+            return items;
+        }
+        let reset = self.element_store_default(target);
+        let mut data = data.as_ref().clone();
+        data.decay_nil_elems_to(&reset);
+        Value::array_with_kind(crate::gc::Gc::new(data), kind)
     }
 
     /// Refuse `values` the element type of the Array or Hash `target` does not

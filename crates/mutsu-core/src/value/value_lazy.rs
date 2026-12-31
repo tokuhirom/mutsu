@@ -52,6 +52,8 @@ impl Clone for LazyList {
             cached_no_sink: self.cached_no_sink,
             generator_origin: self.generator_origin.clone(),
             exhausted: std::sync::atomic::AtomicBool::new(self.is_exhausted()),
+            iterator_use: self.iterator_use.clone(),
+            producer: Default::default(),
             itemized: self.itemized,
         }
     }
@@ -74,6 +76,19 @@ impl LazyList {
             return Vec::new();
         }
         cached[from..to].to_vec()
+    }
+
+    /// Elements `from..to` when all of them are reified already.
+    // Cost: O(k), k = to - from.
+    pub fn cached_window(&self, from: usize, to: usize) -> Option<Vec<Value>> {
+        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let cached = cache.as_ref().filter(|cached| cached.len() >= to)?;
+        Some(
+            cached
+                .get(from..to)
+                .map(<[Value]>::to_vec)
+                .unwrap_or_default(),
+        )
     }
 
     /// True when this list is genuinely lazy (`.is-lazy`), so gist/Str/raku
@@ -327,6 +342,12 @@ impl LazyList {
             Some(crate::value::PipeAdaptor::Concat { parts, .. }) => {
                 parts.iter().all(Self::value_source_is_finite)
             }
+            Some(crate::value::PipeAdaptor::ArrayCells) => {
+                let array = spec.source.clone();
+                drop(spec);
+                let tail = array.read_lazy_tail(|_, tail| tail.source.clone());
+                tail.is_none_or(|source| Self::value_source_is_finite(&source))
+            }
             _ => {
                 let source = spec.source.clone();
                 drop(spec);
@@ -371,6 +392,91 @@ impl LazyList {
             ValueView::LazyList(ll) => ll.draws_on_open_source(),
             ValueView::Seq(body) => body.is_gather_source() || body.is_map_grep_source(),
             _ => false,
+        }
+    }
+
+    /// Whether reading this list to its end is known to end: its elements are
+    /// all there, or it is a stage over such a source that adds none of its
+    /// own. Anything that runs code of the program per element answers `false`
+    /// (a `.map` callback may slip an endless list, an iterator, a gather and
+    /// a closure sequence may go on forever), and so does an unknown source.
+    // Cost: O(p), p = pipe stages walked, one lock read each; O(n) more for
+    // a list without a stage and below a `.flat`, n = elements of the source.
+    pub fn surely_ends(&self) -> bool {
+        self.ends_below(false)
+    }
+
+    /// [`Self::surely_ends`]; `flattened` says that a stage above flattens the
+    /// elements.
+    // Cost: as `surely_ends`.
+    fn ends_below(&self, flattened: bool) -> bool {
+        use crate::value::PipeAdaptor;
+        let Some(spec) = self.lazy_pipe.as_ref() else {
+            let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            // `.flat` cuts an endless list inside a list: at this length, or
+            // by keeping it as an element. The elements are not all there then.
+            let whole = |items: &Vec<Value>| {
+                items.len() < crate::value::to_list::MAX_RANGE_EXPAND as usize
+                    && items.iter().all(|item| {
+                        item.is_scalar_leaf()
+                            || !flattened
+                                && !matches!(item.view(), ValueView::LazyList(_))
+                                && !crate::value::flat::is_infinite_range(item)
+                    })
+            };
+            let items_end = cache.as_ref().is_some_and(whole);
+            drop(cache);
+            return items_end && self.is_cache_only();
+        };
+        let spec = spec.lock().unwrap_or_else(|e| e.into_inner());
+        let flattens = match (spec.adaptor.as_deref(), spec.index_transform) {
+            // The read elements of a lazy array and the source of the others.
+            (Some(PipeAdaptor::Concat { parts, .. }), _) => {
+                let parts = parts.clone();
+                drop(spec);
+                return parts.iter().all(|part| Self::source_ends(part, flattened));
+            }
+            (Some(PipeAdaptor::Take { .. }), _) if !flattened => return true,
+            // These answer at most the elements of the source.
+            (
+                Some(
+                    PipeAdaptor::ArrayCells
+                    | PipeAdaptor::Skip { .. }
+                    | PipeAdaptor::Take { .. }
+                    | PipeAdaptor::Last { .. }
+                    | PipeAdaptor::ButLast { .. }
+                    | PipeAdaptor::Chunk { .. }
+                    | PipeAdaptor::Distinct(_)
+                    | PipeAdaptor::Pairup,
+                ),
+                _,
+            ) => false,
+            (Some(_), _) => return false,
+            (None, Some(transform)) => matches!(transform, IndexTransform::Flat),
+            (None, None) if spec.is_grep => false,
+            (None, None) => return false,
+        };
+        let source = spec.source.clone();
+        drop(spec);
+        Self::source_ends(&source, flattened || flattens)
+    }
+
+    // Cost: as `surely_ends`.
+    fn source_ends(source: &Value, flattened: bool) -> bool {
+        match source.view() {
+            ValueView::LazyList(ll) => ll.ends_below(flattened),
+            ValueView::Seq(body) => body.holds_eager_elements() && !flattened,
+            ValueView::Array(..) => source
+                .with_array_inplace(|data, _| {
+                    let items_end = !flattened || data.iter().all(Value::is_scalar_leaf);
+                    let rest = data.lazy_tail.as_deref().filter(|tail| !tail.done);
+                    (items_end, rest.map(|tail| tail.source.clone()))
+                })
+                .is_some_and(|(items_end, rest)| {
+                    items_end && rest.is_none_or(|rest| Self::source_ends(&rest, flattened))
+                }),
+            _ if source.is_range() => !crate::value::flat::is_infinite_range(source),
+            _ => source.is_scalar_leaf(),
         }
     }
 
@@ -600,6 +706,10 @@ impl LazyList {
         let mut cloned = self.clone();
         cloned.list_context = false;
         cloned.itemized = false;
+        if self.list_context {
+            // `$list.Seq` is a new Seq over the list.
+            cloned.iterator_use = Default::default();
+        }
         cloned
     }
 

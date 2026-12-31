@@ -76,7 +76,13 @@ impl Interpreter {
             }
         }
         self.refuse_untranslatable(&target)?;
-        let text = self.subst_subject(&target)?;
+        // `.trans` is a method of `Str`, on its own characters: a string mixed
+        // into the topic is not read, unlike in `s///`.
+        let held = target.deref_container();
+        let text = match held.view() {
+            ValueView::Mixin(inner, _) if inner.is_str_value() => inner.to_string_value(),
+            _ => self.subst_subject(&target)?,
+        };
 
         // `tr/a..c/xy/` is `.trans("a..c" => "xy")` with the same adverbs.
         let mut args = vec![Value::value_pair(
@@ -277,6 +283,17 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // Another thread may be restructuring an operand: read a copy. An
+        // operator that assigns reads the live elements it writes.
+        let name = op.as_str();
+        let assigns = assigning
+            || name == "="
+            || mutsu_syntax::rakuast::function_meta::is_assignment_op(name);
+        let copied = |side: Value| match assigns {
+            true => side,
+            false => crate::value::container_read::read_operand(side),
+        };
+        let (left, right) = (copied(left), copied(right));
         // A multi-dimensional array is the list of its leaves.
         let (left, right) = if assigning {
             (left, right)
@@ -519,6 +536,9 @@ impl Interpreter {
             self,
             self.hyper_op_pair(op, left, right, dwim_left, dwim_right)
         );
+        if let Some((crate::compiled_operator::MetaLayer::Store, inner)) = op.split_first() {
+            return self.hyper_store_pair((op, inner), left, right, (dwim_left, dwim_right));
+        }
         let object = Self::hyper_class_donor(left, right);
         let answer = self.hyper_op_pair_elements(op, left, right, dwim_left, dwim_right)?;
         Ok(match object {
@@ -528,7 +548,7 @@ impl Interpreter {
     }
 
     // Cost: as `hyper_op_pair`.
-    fn hyper_op_pair_elements(
+    pub(super) fn hyper_op_pair_elements(
         &mut self,
         op: crate::compiled_operator::InfixRef<'_>,
         left: &Value,
@@ -635,13 +655,19 @@ impl Interpreter {
                 self.note_element_operands(op, [value, right], [left, right], [0, 0]);
                 let v = self.hyper_op_pair(op, value, right, dwim_left, dwim_right);
                 self.io.element_operand_names = None;
-                result.insert(key.clone(), Self::itemize_value_for_element_store(v?));
+                // A stored result is the container of the target.
+                let v = match op.split_first() {
+                    Some((crate::compiled_operator::MetaLayer::Store, _)) => v?,
+                    _ => Self::itemize_value_for_element_store(v?),
+                };
+                result.insert(key.clone(), v);
             }
             let mut data = crate::value::HashData::new(result);
             data.key_type = map.key_type.clone();
             data.value_type = map.value_type.clone();
             data.declared_type = map.declared_type.clone();
             data.original_keys = map.original_keys.clone();
+            crate::vm::settle_answered_entries(&mut data);
             return Ok(Value::hash_with_data(Value::hash_arc(data)));
         }
         if let ValueView::Hash(map) = right.view()
@@ -663,6 +689,7 @@ impl Interpreter {
             data.value_type = map.value_type.clone();
             data.declared_type = map.declared_type.clone();
             data.original_keys = map.original_keys.clone();
+            crate::vm::settle_answered_entries(&mut data);
             return Ok(Value::hash_with_data(Value::hash_arc(data)));
         }
         // At least one side is a (non-hash) Iterable: distribute element-wise,
@@ -900,6 +927,7 @@ impl Interpreter {
         if !original_keys.is_empty() {
             data.original_keys = Some(original_keys);
         }
+        crate::vm::settle_answered_entries(&mut data);
         Ok(Value::hash_with_data(Value::hash_arc(data)))
     }
 }
@@ -938,7 +966,7 @@ fn is_list_value(val: &Value) -> bool {
 
 /// Whether `val` is a list whose elements have an order.
 // Cost: O(1).
-fn is_ordered_list(val: &Value) -> bool {
+pub(super) fn is_ordered_list(val: &Value) -> bool {
     is_listy(val)
         && !matches!(
             val.view(),
@@ -1056,7 +1084,7 @@ pub(super) fn is_itemized_operand(v: &Value) -> bool {
 
 /// A Pair's (key, value) regardless of flavour, as a `(Value, Value)`
 /// key/value pair ready to feed back into `Value::value_pair`.
-fn as_pair_key_value(v: &Value) -> Option<(Value, Value)> {
+pub(super) fn as_pair_key_value(v: &Value) -> Option<(Value, Value)> {
     match v.view() {
         ValueView::Pair(k, val) => Some((Value::str(k.clone()), val.clone())),
         ValueView::ValuePair(k, val) => Some((k.clone(), val.clone())),

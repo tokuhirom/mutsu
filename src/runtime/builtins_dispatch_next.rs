@@ -14,7 +14,7 @@ use super::methods_mixin_dispatch::MixinRoles;
 /// forwarded to the next candidate, and the chain's final value is written back
 /// into the first candidate's VM local slot so its exit flush propagates it
 /// rather than clobbering it with its own pre-nextsame value.
-pub(super) fn rw_scalar_positional_params(
+pub(crate) fn rw_scalar_positional_params(
     param_defs: &[crate::ast::ParamDef],
 ) -> Vec<(usize, String)> {
     let mut out = Vec::new();
@@ -1372,6 +1372,23 @@ impl Interpreter {
                         NativeBase::GrammarRule => {
                             self.native_grammar_builtin_rule_base(&invocant, &name)
                         }
+                        NativeBase::InheritedRule(scope) => self
+                            .call_grammar_rule_of(
+                                &invocant,
+                                Symbol::intern(&receiver_class),
+                                scope,
+                                Symbol::intern(&name),
+                                &args,
+                            )
+                            .transpose(),
+                        NativeBase::InheritedMethod(scope) => {
+                            let method = crate::qualified::qualified(scope, Symbol::intern(&name));
+                            Some(self.call_method_with_values(
+                                invocant.clone(),
+                                method.as_str(),
+                                args.clone(),
+                            ))
+                        }
                         NativeBase::Storage => {
                             self.native_storage_base_entry(&invocant, &name, &args)
                         }
@@ -2159,6 +2176,8 @@ impl Interpreter {
         // An `is raw` candidate hands back its container through the callee
         // too (`my \r := nextcallee()(self, |c)`), as through a direct call.
         data.is_raw = def.is_raw;
+        // It is a Method, of the class that declares it.
+        data.env.insert_sym(crate::symbol::wk::callable_type(), Value::str_from("Method"));
         Value::sub_value(crate::gc::Gc::new(data))
     }
 

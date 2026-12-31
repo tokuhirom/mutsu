@@ -561,7 +561,7 @@ impl Interpreter {
             ValueView::Seq(body) if matches!(body.view(), SeqView::Seq | SeqView::ItemSeq) => {
                 Arc::clone(&body)
             }
-            _ => return Ok(value),
+            _ => return crate::value::lazy_iterator_use::own_lazy_seq(value),
         };
         // A plain gather becomes a List that keeps pulling its coroutine, and
         // a not-yet-run `.map`/`.grep` one that keeps pulling its source
@@ -758,14 +758,20 @@ impl Interpreter {
     }
 
     /// The first element of an unread Seq, which decides its truth. A hyper or
-    /// race sequence is true whatever it holds, and stays unread.
-    // Cost: as `reify_map_grep_prefix` for one element.
+    /// race sequence is true whatever it holds, and stays unread. Rakudo's
+    /// `Seq.Bool` caches the Seq, so a later read or a sink does not use it up.
+    // Cost: as `reify_map_grep_prefix` for one element, plus two locks.
     #[inline]
     pub(crate) fn pull_for_truth(&mut self, value: &Value) -> Result<(), RuntimeError> {
         if !value.holds_seq_body()
             || matches!(value.view(), ValueView::HyperSeq(_) | ValueView::RaceSeq(_))
         {
             return Ok(());
+        }
+        if let ValueView::Seq(body) = value.view()
+            && !body.is_consumed()
+        {
+            body.mark_cache_requested();
         }
         self.reify_map_grep_prefix_seq(value, 1)
     }
@@ -1157,6 +1163,9 @@ impl Interpreter {
         args: &mut [Value],
         authoritative: bool,
     ) -> Result<Value, RuntimeError> {
+        if Self::lazy_seq_call_is_refused(&target, method, args) {
+            return Ok(target);
+        }
         // A call touch reads the arguments (`Seq.ACCEPTS` against a list-like
         // topic consumes both sides as `.List`).
         let consume_as = match crate::builtins::method_table::seq_touch_call::call_touch_of(method)
@@ -1169,6 +1178,43 @@ impl Interpreter {
         } else {
             self.reify_or_consume_seq_target(target, consume_as)
         }
+    }
+
+    /// Whether a lazy `Seq` refuses the call before it takes its iterator, so
+    /// that the Seq can still be read: no candidate takes that many
+    /// positionals, or the method asks `is-lazy` first (`.sort`, `.sum` and the
+    /// like refuse too, but with the iterator in hand).
+    // Cost: O(1) for any other receiver; else as `seq_refuses_arity`, plus
+    // O(p), p = arguments.
+    fn lazy_seq_call_is_refused(target: &Value, method: &str, args: &[Value]) -> bool {
+        use crate::builtins::method_table::{seq_consumes, seq_refuses_arity};
+        let held = target.deref_container();
+        let held = held.descalarize();
+        if !held.is_lazy_list_value() || !seq_consumes(method) {
+            return false;
+        }
+        let ValueView::LazyList(list) = held.view() else {
+            return false;
+        };
+        if list.iterator_is_taken() {
+            return false;
+        }
+        if matches!(method, "min" | "max" | "minmax" | "classify") && list.is_lazy_now() {
+            return true;
+        }
+        let given = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .count();
+        // The rows of these take any number, and their code refuses.
+        let refused = match method {
+            "map" | "grep" => given != 1,
+            "first" | "tail" | "skip" | "rotate" => given > 1,
+            "batch" => given > 1 || args.is_empty(),
+            "unique" | "repeated" => given > 0,
+            _ => false,
+        };
+        refused || seq_refuses_arity(method, given)
     }
 
     /// The ONE call site allowed to actually consume `.iterator` — see
@@ -1195,6 +1241,47 @@ impl Interpreter {
         self.reify_or_consume_seq_target_inner(target, method, true)
     }
 
+    /// [`Self::reify_or_consume_seq_target_inner`] for a `Seq` that is held as
+    /// a lazy list, bare or in a container: a method that iterates it takes
+    /// its iterator, and one that reads it through its cache keeps it. `None`
+    /// for any other receiver.
+    // Cost: O(1), or as `own_lazy_seq` for a method that iterates.
+    fn touch_lazy_seq(&self, target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
+        use crate::builtins::method_table::{seq_consumes, seq_lazy_ok};
+        let derefed;
+        let held = if target.is_container_ref() {
+            derefed = target.deref_container();
+            derefed.descalarize()
+        } else {
+            target.descalarize()
+        };
+        let ValueView::LazyList(list) = held.view() else {
+            return None;
+        };
+        if method == "cache" {
+            return Some(list.keep_elements().map(|()| target.clone()));
+        }
+        // `Seq.lazy` answers the same Seq, marked, and `Seq.sink` pulls what
+        // the iterator has left, also when somebody else has it.
+        if method == "sink" && list.iterator_is_taken() {
+            return Some(Ok(Value::NIL));
+        }
+        if matches!(method, "WHAT" | "HOW" | "VAR" | "lazy") || seq_lazy_ok(method) {
+            return Some(Ok(target.clone()));
+        }
+        if !seq_consumes(method) {
+            let kept = list.keep_elements();
+            // A method that a Seq does not have fails as that.
+            if kept.is_err()
+                && !crate::runtime::methods_signature_errors::builtin_type_declares(held, method)
+            {
+                return Some(Ok(target.clone()));
+            }
+            return Some(kept.map(|()| target.clone()));
+        }
+        Some(crate::value::lazy_iterator_use::own_lazy_seq(held.clone()))
+    }
+
     fn reify_or_consume_seq_target_inner(
         &mut self,
         target: Value,
@@ -1207,6 +1294,9 @@ impl Interpreter {
         // would materialize it (#12917).
         if method.starts_with('^') || target.is_scalar_leaf() || target.is_lazy_match_value() {
             return Ok(target);
+        }
+        if let Some(answer) = self.touch_lazy_seq(&target, method) {
+            return answer;
         }
         let ValueView::Seq(body) = target.view() else {
             // A Seq read out of a container (`%h<k>`, `@a[0]`, a `$`-bound
@@ -1665,6 +1755,7 @@ impl Interpreter {
 
     fn force_lazy_list_vm_inner(&mut self, list: &LazyList) -> Result<Vec<Value>, RuntimeError> {
         crate::runtime::utils::refuse_permutations(list)?;
+        let _producing = list.claim_producer().map_err(RuntimeError::new)?;
         // A lazy `WALK(method)()` list is finite (one element per MRO-level
         // candidate): force them all by invoking every remaining candidate.
         if let Some(ref wp) = list.walk_pending {
@@ -1879,6 +1970,7 @@ impl Interpreter {
         let run_fns = fns.as_ref();
 
         let gather_scope = self.enter_gather_defining_unit(list);
+        let let_mark = self.control.let_saves_len();
         let mut ip = 0;
         let mut run_result = Ok(());
         // A gather handles an unlabeled `last` that leaves its body (#22015).
@@ -1888,7 +1980,11 @@ impl Interpreter {
         while ip < cc.ops.len() {
             match self.exec_one_ladder_polled(&cc, &mut ip, run_fns, polls, given_base) {
                 Ok(()) => {}
-                Err(e) if e.is_last() && e.label.is_none() => break,
+                Err(e) if e.is_last() && e.label.is_none() || e.is_succeed() => {
+                    // Also where a clause of the body's own ends it.
+                    self.topic_state.set_when_matched(false);
+                    break;
+                }
                 Err(e) if e.is_warn() => {
                     if !self.io.warning_suppressed() {
                         self.write_warn_to_stderr(&e.message);
@@ -1910,6 +2006,8 @@ impl Interpreter {
         }
 
         drop(gather_last_guard);
+        let value = self.stack.last().cloned();
+        self.settle_gather_let_saves(&cc, let_mark, run_result.is_ok(), value.as_ref());
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
         let (items, puller) = self.async_state.close_gather(saved_gather_len);

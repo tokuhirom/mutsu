@@ -242,7 +242,9 @@ impl Interpreter {
     // Cost: O(p), p = pending entries, plus each taken declaration's
     // registration.
     pub(crate) fn materialize_pending_under(&mut self, package: &str) {
-        if !self.types.routines().functions.has_pending() {
+        // Taking moves the registry write generation, which drops every method
+        // plan and type memo: only when something is pending there.
+        if !self.types.routines().functions.has_pending_under(package) {
             return;
         }
         let ((entries, aliases), window) = self.types.take_for_materialization(|table| {
@@ -320,7 +322,7 @@ impl Interpreter {
             std::mem::replace(&mut self.module.suppress_exports, entry.suppress_exports);
         // The declaration was deferred at its unit's top level; the first
         // lookup may come from anywhere (a routine, a block, an `EVAL`).
-        let saved_context = self.enter_replay_context();
+        let saved_context = self.enter_replay_context(pending_base_of(entry.key));
         let loading = entry.loading_module.clone();
         let saved_file = self.env().get("?FILE").cloned();
         if let Some(file) = &entry.source_file {

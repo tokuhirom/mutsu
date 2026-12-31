@@ -17,8 +17,7 @@
 //!   `builtins/label.rs` (a `Label` value, or `X::Multi::NoMatch`).
 
 use crate::ast::{ControlFlowKind, Expr};
-use crate::parser::expr::{expression, term_expr};
-use crate::parser::fat_arrow::FatArrow;
+use crate::parser::expr::term_expr;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
@@ -45,18 +44,14 @@ pub(super) fn loop_control_call_form<'a>(name: &str, input: &'a str) -> PResult<
         return Ok((rest, Some(loop_control_call(name, vec![slip]))));
     }
     let (after_ws, _) = ws(input)?;
-    // `last $res` / `last 42`: a listop argument, not a label. Under v6.e a
-    // spaced `last (1, 2)` is the same listop applied to one parenthesized
-    // term (the value is the list), not a two-argument call.
-    if loop_control_listop_arg_start(input, after_ws)
-        || (after_ws.len() < input.len()
-            && after_ws.starts_with('(')
-            && !opens_empty_parens(after_ws)
-            && v6e_loop_values())
-    {
-        let (rest, arg) = expression(after_ws)?;
-        let expr = loop_control_with_args(name, vec![arg], input)
-            .map_err(|error| error.starting_earlier(name.len()))?;
+    // `last $res` / `last 42`: a listop argument, not a label.
+    if loop_control_listop_arg_start(input, after_ws) {
+        let (rest, call) = super::listop::parse_expr_listop_args(after_ws, name.to_string())?;
+        let expr = match call {
+            Expr::Call { args, .. } => loop_control_with_args(name, args, input)
+                .map_err(|error| error.starting_earlier(name.len()))?,
+            other => other,
+        };
         return Ok((rest, Some(expr)));
     }
     let Some(after_paren) = after_ws.strip_prefix('(') else {
@@ -75,17 +70,24 @@ pub(super) fn loop_control_call_form<'a>(name: &str, input: &'a str) -> PResult<
 }
 
 /// Whether a loop-control keyword is followed, after whitespace, by a term
-/// that can only be its argument: a variable, a literal, or a prefix operator
-/// glued to its operand (`next -1`, as for any listop). A bare word stays a
-/// label (`last OUTER`), and `(` is the parenthesized call form.
+/// that can only be its argument: a variable, a literal, a prefix operator
+/// glued to its operand (`next -1`, as for any listop), or a word that is not a
+/// label (`last Empty`). A spaced `last (1, 2)` is the listop applied to one
+/// parenthesized term; only a glued `(` opens the call form.
+// Cost: O(n), n = length of the word that follows.
 pub(in crate::parser) fn loop_control_listop_arg_start(input: &str, after_ws: &str) -> bool {
     after_ws.len() < input.len()
         // `last [9]` (v6.e): an array composer after the space is the value;
         // glued (`last[9]`) it would be a subscript and never reaches here.
-        && (after_ws.starts_with(['$', '@', '%', '['])
+        && (after_ws.starts_with(['$', '@', '%', '[', '(', '{', '*', '\\', '«'])
+            || after_ws.starts_with('/') && !after_ws.starts_with("//")
+            || after_ws.starts_with("->")
+            || after_ws.starts_with("sub ")
+            || starts_with_glued_sigil(after_ws)
             || crate::parser::term_boundary::starts_with_unambiguous_term(after_ws)
             || starts_with_glued_prefix_op(after_ws)
-            || starts_with_v6e_bareword_value(after_ws)
+            || starts_with_word_value(after_ws)
+            || starts_with_label_list(after_ws)
             || starts_with_call_term(after_ws))
 }
 
@@ -104,22 +106,117 @@ fn starts_with_call_term(input: &str) -> bool {
     rest.starts_with('(') && !crate::parser::primary::ident::predicates::is_infix_word_op(&word)
 }
 
-/// v6.e's `last Nil` / `next Empty`: a bare word that is not a loop label is
-/// the value term. A statement modifier (`last if ...`), a word infix
-/// (`last and ...`) and a pair key (`next => 1`) still end the term.
-fn starts_with_v6e_bareword_value(input: &str) -> bool {
-    if !input.starts_with(crate::parser::helpers::is_raku_identifier_start)
-        || crate::parser::primary::ident::predicates::is_stmt_modifier_ahead(input)
-        || !v6e_loop_values()
-    {
+/// `last Nil` / `next Empty` / `last a => 1`: a bare word that is not a loop
+/// label is the argument. A statement modifier (`last if ...`) and a word infix
+/// (`last and ...`) still end the term.
+// Cost: O(n), n = length of the word.
+fn starts_with_word_value(input: &str) -> bool {
+    use super::predicates::{is_stmt_modifier_ahead, next_word_is_listop_bareword_arg};
+    if is_stmt_modifier_ahead(input) {
         return false;
     }
-    let Ok((rest, word)) = crate::parser::stmt::ident_pub(input) else {
+    if starts_with_term_keyword(input) {
+        return true;
+    }
+    if !next_word_is_listop_bareword_arg(input) {
+        return false;
+    }
+    crate::parser::stmt::ident_pub(input).is_ok_and(|(_, word)| !is_loop_control_label(&word))
+}
+
+/// `last do { 5 }`, `next my $x = 5`, `last die "x"`: a declarator, a prefix, a
+/// phaser or a listop that is a keyword to the parser opens a term, as it does
+/// after any listop.
+// Cost: O(n), n = length of the word.
+fn starts_with_term_keyword(input: &str) -> bool {
+    crate::parser::stmt::ident_pub(input).is_ok_and(|(rest, word)| {
+        // `last fail => 1` is a pair, `last do(5)` a call.
+        rest.starts_with(|c: char| c.is_whitespace() || c == ';' || c == '}')
+            && !ws(rest).is_ok_and(|(rest, _)| rest.starts_with("=>"))
+            && matches!(
+                word.as_str(),
+                "my" | "our"
+                    | "state"
+                    | "constant"
+                    | "anon"
+                    | "temp"
+                    | "let"
+                    | "do"
+                    | "try"
+                    | "gather"
+                    | "start"
+                    | "supply"
+                    | "react"
+                    | "quietly"
+                    | "eager"
+                    | "lazy"
+                    | "hyper"
+                    | "race"
+                    | "sink"
+                    | "once"
+                    | "not"
+                    | "so"
+                    | "return"
+                    | "die"
+                    | "fail"
+                    | "last"
+                    | "next"
+                    | "redo"
+                    | "take"
+                    | "emit"
+                    | "make"
+                    | "sub"
+                    | "method"
+                    | "submethod"
+                    | "regex"
+                    | "token"
+                    | "rule"
+                    | "class"
+                    | "role"
+                    | "grammar"
+                    | "enum"
+                    | "subset"
+                    | "BEGIN"
+                    | "CHECK"
+                    | "INIT"
+                    | "END"
+                    | "say"
+                    | "print"
+                    | "put"
+                    | "note"
+                    | "list"
+                    | "cache"
+                    | "module"
+                    | "package"
+            )
+    })
+}
+
+/// `last OUTER, 5`: a list whose first element is a label is no labelled form.
+// Cost: O(n), n = length of the word and the space behind it.
+fn starts_with_label_list(input: &str) -> bool {
+    input.starts_with(crate::parser::helpers::is_raku_identifier_start)
+        && crate::parser::stmt::ident_pub(input).is_ok_and(|(rest, word)| {
+            is_loop_control_label(&word) && ws(rest).is_ok_and(|(rest, _)| rest.starts_with(','))
+        })
+}
+
+/// `&f`, `^3`, `.so`, `:a`, `<a b>`: a term whose first character is an
+/// operator's too, told by what is glued to it.
+// Cost: O(1).
+fn starts_with_glued_sigil(input: &str) -> bool {
+    let mut chars = input.chars();
+    let first = chars.next();
+    let Some(next) = chars.next() else {
         return false;
     };
-    !crate::parser::helpers::is_loop_label_name(&word)
-        && !crate::parser::primary::ident::predicates::is_infix_word_op(&word)
-        && !rest.quotes_word_before()
+    match first {
+        Some('&' | '.') => next.is_alphabetic() || next == '_',
+        Some('^') => next.is_ascii_digit() || next == '$',
+        Some(':') => next.is_alphabetic() || next == '_' || next == '!',
+        Some('<') => next.is_alphanumeric(),
+        _ => false,
+    }
 }
 
 /// `-1`, `+$x`, `!$ok`, `~$s`, `?$v`: a symbolic prefix operator directly
@@ -133,23 +230,20 @@ fn starts_with_glued_prefix_op(input: &str) -> bool {
             .is_some_and(|c| !c.is_whitespace() && c != '=' && c != '>')
 }
 
-fn opens_empty_parens(input: &str) -> bool {
-    input
-        .strip_prefix('(')
-        .and_then(|r| ws(r).ok())
-        .is_some_and(|(r, _)| r.starts_with(')'))
+/// Whether the bare word `name` after `last` / `next` / `redo` is a loop
+/// label rather than an argument (`next Empty`): a declared one, or an all-caps
+/// one that is no type and no declared constant.
+// Cost: O(n), n = length of `name`.
+pub fn is_loop_control_label(name: &str) -> bool {
+    crate::parser::stmt::simple::is_declared_loop_label(name)
+        || crate::parser::helpers::is_loop_label_name(name)
+            && !crate::known_types::is_known_type_constraint(name)
+            && !crate::parser::stmt::simple::is_user_declared_value_term(name)
 }
 
 /// Whether the language version in force has the value-taking `last` /
 /// `next` candidates (v6.e and later).
-/// Whether the bare word `name` after `last` / `next` / `redo` is a loop
-/// label rather than the v6.e value term (`next Empty`): before v6.e every
-/// bare word is a label; from v6.e only a declared or all-caps one is.
-// Cost: O(n), n = length of `name`.
-pub fn is_loop_control_label(name: &str) -> bool {
-    !v6e_loop_values() || crate::parser::helpers::is_loop_label_name(name)
-}
-
+// Cost: O(1).
 fn v6e_loop_values() -> bool {
     let version = crate::parser::current_language_version();
     version
@@ -198,7 +292,14 @@ fn loop_control_with_args(name: &str, args: Vec<Expr>, at: &str) -> Result<Expr,
             take_value: false,
         });
     }
-    if let Some(types) = static_non_label_arg_types(&args) {
+    // A word quote (`last <a>`) and a constant (`last pi`) are left to the run
+    // time, as rakudo does.
+    let named = |at: &str| {
+        at.starts_with('<') || at.starts_with(char::is_alphabetic) && !at.starts_with("Nil")
+    };
+    if !ws(at).is_ok_and(|(at, _)| named(at))
+        && let Some(types) = static_non_label_arg_types(&args)
+    {
         return Err(never_work_error(name, &types, at));
     }
     Ok(loop_control_call(name, args))
@@ -209,7 +310,7 @@ fn loop_control_with_args(name: &str, args: Vec<Expr>, at: &str) -> Result<Expr,
 /// refutes against the `( --> Nil)` / `(Label:D $x --> Nil)` candidates.
 fn static_non_label_arg_types(args: &[Expr]) -> Option<Vec<String>> {
     args.iter()
-        .map(|arg| match arg {
+        .map(|arg| match arg.peel_parens() {
             Expr::Literal(v)
                 if matches!(
                     v.view(),
@@ -218,10 +319,12 @@ fn static_non_label_arg_types(args: &[Expr]) -> Option<Vec<String>> {
                         | crate::ast::LitView::Num(_)
                         | crate::ast::LitView::Rat(..)
                         | crate::ast::LitView::Str(_)
-                        | crate::ast::LitView::Bool(_)
                 ) =>
             {
                 Some(v.type_name())
+            }
+            Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Nil) => {
+                Some("Nil".to_string())
             }
             _ => None,
         })
@@ -231,14 +334,16 @@ fn static_non_label_arg_types(args: &[Expr]) -> Option<Vec<String>> {
 /// Rakudo's compile-time `X::TypeCheck::Argument` for a loop-control call no
 /// candidate can bind.
 fn never_work_error(name: &str, types: &[String], at: &str) -> PError {
-    let mut signatures = String::from("    ( --> Nil)\n    (Label:D $x --> Nil)");
-    if name != "redo" && v6e_loop_values() {
-        signatures.push_str("\n    (\\x --> Nil)");
-    }
-    let message = format!(
-        "Calling {name}({}) will never work with any of these multi signatures:\n{signatures}",
-        types.join(", ")
-    );
+    let call = format!("Calling {name}({}) will never work with", types.join(", "));
+    let message = if types.len() > 1 {
+        format!("{call} signature of the proto ($?, *%)")
+    } else {
+        let mut signatures = String::from("    ( --> Nil)\n    (Label:D $x --> Nil)");
+        if name != "redo" && v6e_loop_values() {
+            signatures.push_str("\n    (\\x --> Nil)");
+        }
+        format!("{call} any of these multi signatures:\n{signatures}")
+    };
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
         "message",

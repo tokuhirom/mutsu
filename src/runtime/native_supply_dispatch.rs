@@ -14,38 +14,40 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let as_fn = crate::runtime::call_helpers::named_value(args, "as");
         let with_fn = crate::runtime::call_helpers::named_value(args, "with");
+        // The source is tapped per tap of the stage, as for `unique`.
+        if attributes.contains_key("on_demand_callback")
+            || Self::is_channel_backed_source(attributes)
+            || attributes.contains_key("head_limit")
+            || as_fn.is_some()
+            || with_fn.is_some()
+        {
+            return Ok(super::native_methods::make_per_tap_repeated_supply(
+                Self::supply_from_attrs(attributes),
+                as_fn,
+                with_fn,
+            ));
+        }
         let values = match attributes.get("values").map(Value::view) {
             Some(ValueView::Array(items, ..)) => items.to_vec(),
             _ => Vec::new(),
         };
         let mut seen_keys: Vec<Value> = Vec::new();
         let mut result = Vec::new();
-        for val in &values {
-            let key = if let Some(ref f) = as_fn {
-                self.call_supply_callback(f.clone(), vec![val.clone()])?
+        for val in values {
+            if seen_keys
+                .iter()
+                .any(|seen| crate::runtime::values_identical(seen, &val))
+            {
+                result.push(val);
             } else {
-                val.clone()
-            };
-            let found = seen_keys.iter().any(|s| {
-                if let Some(ref f) = with_fn {
-                    self.call_supply_callback(f.clone(), vec![s.clone(), key.clone()])
-                        .map(|v| v.truthy())
-                        .unwrap_or(false)
-                } else {
-                    s == &key
-                }
-            });
-            if found {
-                result.push(val.clone());
-            } else {
-                seen_keys.push(key);
+                seen_keys.push(val);
             }
         }
-        let mut new_attrs = HashMap::new();
-        new_attrs.insert("values".to_string(), Value::array(result));
-        new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        new_attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
+        Ok(super::methods_supply_dispatch::static_supply_from_stage(
+            result,
+            attributes,
+            attributes.get("quit_reason").cloned(),
+        ))
     }
 
     pub(super) fn native_supply(
@@ -365,6 +367,11 @@ impl Interpreter {
             }
             "Promise" => {
                 let promise = self.new_bound_promise(crate::sym!("Promise"), None);
+                // `await $supply` (`await_normalize`, which passes an argument)
+                // answers the emitted value as it is.
+                if args.is_empty() {
+                    promise.await_without_container();
+                }
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     supplier_register_promise(supplier_id, promise.clone());
                 } else if let Some(reason) = attributes.get("quit_reason").cloned() {
@@ -1347,7 +1354,11 @@ impl Interpreter {
                         }
                     }
                     if is_latest {
-                        let tuples = latest_tuples(source_values, other_values, initial);
+                        let tuples: Vec<Vec<Value>> =
+                            latest_tuples(source_values, other_values, initial)
+                                .into_iter()
+                                .map(|t| t.into_iter().map(Value::deitemize_element).collect())
+                                .collect();
                         let emitted = match with_fn {
                             Some(with) => tuples
                                 .into_iter()
@@ -1363,9 +1374,9 @@ impl Interpreter {
                         .unwrap_or(0);
                     let mut zipped = Vec::new();
                     for i in 0..min_len {
-                        let mut tuple = vec![source_values[i].clone()];
+                        let mut tuple = vec![source_values[i].clone().itemize_for_element_store()];
                         for other in &other_values {
-                            tuple.push(other[i].clone());
+                            tuple.push(other[i].clone().itemize_for_element_store());
                         }
                         if let Some(ref wf) = with_fn {
                             let combined = self.call_supply_callback(wf.clone(), tuple)?;
@@ -1419,7 +1430,7 @@ impl Interpreter {
                     return if quit {
                         Err(self.await_died_error(result))
                     } else {
-                        Ok(result)
+                        Ok(result.deitemize_element())
                     };
                 }
                 if Self::is_proc_stream(attributes) {
@@ -1429,7 +1440,7 @@ impl Interpreter {
                     return if promise.status() == "Broken" {
                         Err(self.await_died_error(result))
                     } else {
-                        Ok(result)
+                        Ok(result.deitemize_element())
                     };
                 }
                 let source_values =
@@ -1441,7 +1452,7 @@ impl Interpreter {
                                 err
                             }
                         })?;
-                Ok(source_values.last().cloned().unwrap_or(Value::NIL))
+                Ok(source_values.last().map_or(Value::NIL, |last| last.clone().deitemize_element()))
             }
             "Channel" => {
                 // `Supply.Channel` is Rakudo's `self.tap(-> \v { $c.send(v) },
@@ -1464,7 +1475,7 @@ impl Interpreter {
                 {
                     let supply_val =
                         Value::make_instance(crate::sym!("Supply"), attributes.clone());
-                    return Ok(Value::channel(self.supply_tap_into_channel(&supply_val)?));
+                    return Ok(Value::channel(self.supply_tap_into_channel(&supply_val, true)?));
                 }
                 // A preserving supply hands its un-replayed backlog to the
                 // channel, exactly as it does to a `.tap` (the backlog is what

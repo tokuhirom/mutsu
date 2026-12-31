@@ -61,8 +61,7 @@ impl Interpreter {
             return;
         };
         // Collected first: `value` can be the very Array that is extended.
-        let mut added = Vec::with_capacity(1);
-        each_stacked(&value, is_push, |item| added.push(item));
+        let added = stacked_items(&value, is_push);
         let stacked = slot.with_deref(|existing| match existing.view() {
             // The push goes into the Array the key holds, which every other
             // holder of it (`%h<a> = @a`, `my $r = %h<a>`) sees.
@@ -70,13 +69,13 @@ impl Interpreter {
                 existing.with_array_inplace(|array, _| array.extend(added));
                 None
             }
-            // For `push` an immutable List value (`push('k' => ('a','b'))`) is
-            // one element to wrap; `append` flattens it into the stack.
-            ValueView::Array(arr, kind) if !is_push && !kind.is_real_array() => {
-                Some(arr.iter().cloned().chain(added).collect::<Vec<_>>())
+            // The first values of the key: `append` flattens them too, and so
+            // does a Slip (`%h<a> = |@b`).
+            _ => {
+                let mut items = stacked_items(existing, is_push);
+                items.extend(added);
+                Some(items)
             }
-            // First duplicate: create array [existing, new]
-            _ => Some(std::iter::once(existing.clone()).chain(added).collect()),
         });
         if let Some(items) = stacked {
             let stack = Value::real_array(items).itemize_for_hash_element();
@@ -128,19 +127,39 @@ pub(crate) fn is_push_stack(array: &crate::value::ArrayData, kind: crate::value:
             .is_some_and(|declared| declared.starts_with("array["))
 }
 
-/// Hand `add` what stacking `value` onto the values of a key adds: the elements
-/// of a Slip, those of an Array or a List for an `append`, else `value`.
+/// What stacking `value` onto the values of a key adds: the elements of a Slip,
+/// those of any list, hash or finite Range for an `append`, else `value`. They
+/// are values: the Array has containers of its own.
 // Cost: O(n), n = elements added.
-fn each_stacked(value: &Value, is_push: bool, mut add: impl FnMut(Value)) {
-    match value.descalarize().view() {
-        ValueView::Slip(items) => items.iter().cloned().for_each(add),
-        ValueView::Array(items, ..) if !is_push => items.iter().cloned().for_each(add),
-        _ => add(value.clone()),
+pub(crate) fn stacked_items(value: &Value, is_push: bool) -> Vec<Value> {
+    let listed = value.descalarize();
+    match listed.view() {
+        ValueView::Slip(items) => return items.iter().map(Value::deref_container).collect(),
+        _ if is_push => {}
+        ValueView::Array(items, ..) => {
+            return items.iter().map(Value::deref_container).collect();
+        }
+        ValueView::Hash(hash) => {
+            return hash
+                .iter()
+                .map(|(key, value)| hash.typed_pair(key, value.clone()))
+                .collect();
+        }
+        ValueView::Seq(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            return crate::runtime::value_to_list(listed);
+        }
+        // An endless Range is added as it is.
+        _ if listed.is_range() && !crate::value::flat::is_infinite_range(listed) => {
+            return crate::runtime::value_to_list(listed);
+        }
+        _ => {}
     }
+    vec![value.clone()]
 }
 
 /// The elements of `arg`, the one argument of a `+values` slurpy, or `None`
-/// for an item, which is one element itself.
+/// for an item, which is one element itself. So is a `Set`, a `Bag` or a `Mix`,
+/// which is not `Iterable`.
 // Cost: O(n), n = its elements.
 fn hash_push_single_argument(arg: &Value) -> Option<Vec<Value>> {
     if matches!(arg.view(), ValueView::Scalar(_)) || arg.container_ref_is_itemized() {
@@ -175,9 +194,6 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         | ValueView::RangeExclStart(..)
         | ValueView::RangeExclBoth(..)
         | ValueView::GenericRange { .. }
-        | ValueView::Set(..)
-        | ValueView::Bag(..)
-        | ValueView::Mix(..)
         | ValueView::LazyList(_) => Some(crate::runtime::utils::value_to_list(&arg)),
         _ => None,
     }

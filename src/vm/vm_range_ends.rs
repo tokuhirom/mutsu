@@ -96,7 +96,7 @@ impl Interpreter {
             let right = if open(&right) {
                 Value::num(f64::INFINITY)
             } else {
-                bare_end(right)
+                last_end(right)
             };
             if let Some(err) = check_range_invalid_arg(&left, &right) {
                 return Err(err);
@@ -104,7 +104,7 @@ impl Interpreter {
             let left = Value::num(f64::NEG_INFINITY);
             return Ok(settled_range(left, right, excludes_min, excludes_max));
         }
-        let right = bare_end(right);
+        let right = last_end(right);
         // `@a .. *` is no Range of numbers: the star leaves the start alone.
         let (left, start) = if open(&right) && is_list(left.descalarize()) {
             (bare_end(left), Start::Other)
@@ -117,7 +117,10 @@ impl Interpreter {
         }
         if start == Start::UndefinedReal
             && let Some(name) = self.undefined_real_type(&left)
-            && (right.is_numeric() || matches!(right.view(), ValueView::Bool(_)))
+            && (right.is_numeric()
+                || matches!(right.view(), ValueView::Bool(_))
+                || self.is_real_object(&right)
+                || self.is_bridged_type(&right))
             && !open(&right)
         {
             return Err(RuntimeError::numeric_uninitialized(name.as_str()));
@@ -140,6 +143,15 @@ impl Interpreter {
             }
             _ => None,
         })
+    }
+
+    /// Whether `value` is the type object of a class of the program that is a
+    /// `Real` number by a `Bridge` of its own.
+    // Cost: O(1); O(d) for a type of the program, d = its MRO depth.
+    fn is_bridged_type(&mut self, value: &Value) -> bool {
+        matches!(value.view(), ValueView::Package(name) if is_program_type(name))
+            && self.type_matches_value("Real", value)
+            && self.undefined_real_type(value).is_none()
     }
 
     /// The start of a Range, and what it asks of the end.
@@ -165,7 +177,8 @@ impl Interpreter {
             )
             || matches!(left.view(), ValueView::Instance { class_name, .. }
                 if class_name == crate::sym!("Duration") || class_name == crate::sym!("Instant"))
-            || self.is_real_object(&left);
+            || self.is_real_object(&left)
+            || self.is_bridged_type(&left);
         Ok((left, if is_real { Start::Real } else { Start::Other }))
     }
 
@@ -250,12 +263,27 @@ impl Interpreter {
     }
 }
 
-/// `value` out of its containers.
+/// [`bare_end`] for the last value of a Range. A string with another one mixed
+/// in stays: the Range runs up to that one, though it compares with its own
+/// characters (`"a" .. ("c" but "b")`).
+// Cost: O(1).
+fn last_end(value: Value) -> Value {
+    let held = value.deref_container().descalarize().clone();
+    match held.view() {
+        ValueView::Mixin(_, mixins) if mixins.contains_key("Str") => held,
+        _ => bare_end(value),
+    }
+}
+
+/// `value` out of its containers; a string without the roles mixed into it.
 // Cost: O(1).
 fn bare_end(value: Value) -> Value {
     match value.view() {
         ValueView::Scalar(inner) => bare_end(inner.clone()),
         ValueView::ContainerRef(_) => bare_end(value.deref_container()),
+        ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Str(_)) => {
+            inner.as_ref().clone()
+        }
         _ => value,
     }
 }

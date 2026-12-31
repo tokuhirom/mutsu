@@ -18,7 +18,9 @@ pub mod subscript_target_sites;
 mod topic_param_code;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use by_name_reason::ByNameReason;
-pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
+pub use compile_latches::{
+    CompileLatchSet, frame_name_reader_generation, record_compile_latches, replay_compile_latches,
+};
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
 mod compile_latches;
@@ -494,6 +496,16 @@ pub enum FailedSource {
     ThrowsIfMissing,
     /// The source is a plain value (`for f()`): iterating the Failure throws.
     Throws,
+}
+
+/// The variable a hyper method call is written on (`@a>>++`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub struct HyperTargetVar {
+    /// Constant-pool index of its name, sigil included.
+    pub name_idx: u32,
+    /// The local slot the compiler resolved it to, when it is a local of this
+    /// frame.
+    pub slot: Option<u32>,
 }
 
 /// Payload of `OpCode::ForLoop`, boxed to keep `size_of::<OpCode>()` small.
@@ -1464,8 +1476,6 @@ pub enum ThroughSource {
     /// right side sets the length (`«+=«`) and may cycle the targets, each
     /// step applying the operator to the updated slot.
     Cycled(Symbol),
-    /// `[targets, results, mutated] → [results]`: `X` or `Z`.
-    Meta,
 }
 
 /// How [`OpCode::CheckCodeVarValue`]'s value reaches the variable.
@@ -1535,6 +1545,22 @@ pub enum HeldCells {
 /// again after the store it was evaluated for.
 /// The '#' keeps it distinct from a user variable.
 pub const STASH_KEY_SLOT: &str = "__mutsu_stash_key_#";
+
+/// Which `succeed` signals an [`OpCode::SucceedBarrier`] stops. A block with a
+/// `when`/`default` among its own statements is also what a `succeed` leaves
+/// that some code it runs raises outside of any clause: in a loop, a closure or
+/// a routine (#25675).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum SucceedReach {
+    /// The end of a clause only.
+    Clause,
+    /// Such a `succeed` too.
+    Calls,
+    /// Such a `succeed`, for a body whose own caller or loop takes the end of
+    /// a clause: it goes on as that.
+    CallsOfBody,
+}
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -2644,8 +2670,9 @@ pub enum OpCode {
     /// itemization ONLY — no readonly/decont/bind side effects.
     MarkParamRawBindContext,
     /// Signal that the next SetLocal is a `:=` rebind (not a VarDecl).
-    /// Triggers cleanup of old bind pairs and reverse aliases.
-    MarkRebindContext,
+    /// Triggers cleanup of old bind pairs and reverse aliases. `topic`: it is
+    /// `$_` that is bound again, so the block has a topic of its own.
+    MarkRebindContext { topic: bool },
     /// Emitted immediately before a `CallMethod`/`CallMethodMut` whose result is
     /// wanted as a *container* rather than a value copy (a `:=` bind RHS like
     /// `my $ref := $obj.attr`, or the inner call of a `.VAR` chain like
@@ -3931,7 +3958,13 @@ pub enum OpCode {
     /// `has_value`: the block stands where its value is wanted (`do if`), so a
     /// succeed leaves the clause's value on the stack (#23983). Otherwise it
     /// leaves nothing.
-    SucceedBarrier { body_end: u32, has_value: bool },
+    ///
+    /// `reach`: which signals stop here.
+    SucceedBarrier {
+        body_end: u32,
+        has_value: bool,
+        reach: SucceedReach,
+    },
     /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
     /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
     /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
@@ -4414,8 +4447,13 @@ pub enum OpCode {
     /// (possibly shaped) Positional, while `{...}` / `<...>` walks a chain of
     /// nested Hash keys — an Associative has no shape, so each level
     /// autovivifies a Hash and stringifies its key.
+    ///
+    /// `target_slot` is the local slot the compiler resolved the variable to,
+    /// when it is a local of this frame: a search by name finds the outer one
+    /// of two variables of that name.
     MultiDimIndexAssign {
         name_idx: u32,
+        target_slot: Option<u32>,
         ndims: u32,
         is_positional: bool,
     },
@@ -4428,9 +4466,11 @@ pub enum OpCode {
     /// root variable, so the assignment lands in the real container instead of
     /// the detached value `MultiDimIndexAssignGeneric` would have popped.
     /// `prefix_flags_idx` names a constant Array of Bool: the `is_positional`
-    /// flag of each prefix subscript, innermost first.
+    /// flag of each prefix subscript, innermost first. `target_slot` is as in
+    /// `MultiDimIndexAssign`.
     MultiDimIndexAssignNested {
         name_idx: u32,
+        target_slot: Option<u32>,
         prefix_depth: u32,
         prefix_flags_idx: u32,
         ndims: u32,
@@ -4593,6 +4633,10 @@ pub enum OpCode {
     /// Clear a pending `TagElementSource` when a `with`/`without` condition
     /// takes its false branch without entering the topicalizing `given`.
     ClearElementSource,
+    /// Empty the slot of a scalar whose block has ended and that a `:=` may
+    /// have bound to another container, so that a reader by name does not take
+    /// it for the variable of the same name around the block (#25692).
+    ForgetSlot(u32),
 
     /// Clear an aggregate variable (@/%) in-place so references see the change.
     UndefineAggregate(u32),
@@ -5619,7 +5663,7 @@ pub enum OpCode {
         /// that binding (cell-write if bound, COW-detach otherwise) instead of
         /// the Arc-identity scan that over-reaches COW-shared copies. `None` for
         /// non-variable targets (`@b[0]>>++`, `(1,2,3)>>.uc`).
-        target_name_idx: Option<u32>,
+        target_var: Option<HyperTargetVar>,
         /// ADR-0054 S3: `|EXPR` positions, baked the same way `CallMethod`'s
         /// `arg_sources_idx` is.
         arg_sources_idx: Option<u32>,
@@ -5737,6 +5781,10 @@ pub enum OpCode {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
         right_outer: bool,
+        /// The left side is the targets `OpCode::AssignTargets` settled: each
+        /// pair is stored before the next one reads its operands. Stack:
+        /// `[targets, right] → [results]`.
+        through: bool,
     },
     /// Settle the left side of an element-wise assignment that is not a plain
     /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,
@@ -6033,8 +6081,14 @@ pub enum OpCode {
     PushScalarBesideType(u32),
     /// After that declaration: put the entry back, which the type's short name
     /// took over. Stack: `[entry] → []`, or `[entry, value] → [value]` for a
-    /// declaration that leaves a value (`enum`).
-    PopScalarBesideType { name_idx: u32, under_value: bool },
+    /// declaration that leaves a value (`enum`). `outer`: the scalar is of an
+    /// enclosing scope, so the exit of this one does not take back what was
+    /// stored into it.
+    PopScalarBesideType {
+        name_idx: u32,
+        under_value: bool,
+        outer: bool,
+    },
     /// Record the lexical capture of a `method` declared in a nested block of
     /// a package body (`Stmt::NestedMethodCapture`). Stack: `[closure] → []`.
     ///
@@ -6065,8 +6119,12 @@ pub enum OpCode {
     ///
     /// The operand indexes `CompiledCode::stmt_pool` (a `Stmt::EnumDecl`), which
     /// is handed to the runtime `register_enum_decl`. A `my enum`'s name and
-    /// values are added to the enclosing block's declared names.
-    RegisterEnum(u32),
+    /// values are added to the enclosing block's declared names. `scope` tells
+    /// the lexical scopes of one code object apart: only two enums of one scope
+    /// poison a key that both declare. `package` indexes the constant that names
+    /// the package a `my enum` is written in (`u32::MAX`: the running one): a
+    /// method runs in the package of its caller.
+    RegisterEnum { idx: u32, scope: u32, package: u32 },
     /// Install an `our` enum declared inside code in its package, as the
     /// compile-time half of the declaration. Stack: `[] → []`.
     ///
@@ -7529,11 +7587,9 @@ fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
             Stmt::VarDecl {
                 name,
                 is_dynamic: false,
-                constant: Some(_),
+                constant: Some(crate::ast::ConstantSigil::Scalar),
                 ..
-            } if !name.starts_with(['$', '@', '%', '&']) => {
-                Some(Symbol::intern(&crate::term_names::term_key(name)))
-            }
+            } => Some(Symbol::intern(name)),
             // A sigilless `my \x` also by its mark: a class body's
             // declaration need not sit in a `TermDeclGroup` (#22295).
             Stmt::VarDecl {
@@ -9215,6 +9271,10 @@ pub struct CompiledCode {
     /// `my package P`, `P` for a plain one. The scope that calls the code may
     /// declare another `P` (#24689).
     pub written_packages: Vec<(Symbol, Symbol)>,
+    /// The enum keys this chunk reads before the enum that declares them,
+    /// where a scope further out has a key of the name as well. A compile of
+    /// the code away from that scope must be told of it.
+    pub keys_read_ahead: Vec<Symbol>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -9680,8 +9740,8 @@ pub struct CompiledCode {
     /// boxing.
     pub free_var_container_writes: Vec<Symbol>,
     /// Free plain-scalar names (`$`-sigil, a user lexical) that reach a call as a
-    /// positional argument anywhere in this code or a closure nested at any
-    /// depth. The call's parameter may be `is rw` / `is raw`, and then the
+    /// positional argument, or to a `:=` as its source, anywhere in this code or
+    /// a closure nested at any depth. The call's parameter may be `is rw` / `is raw`, and then the
     /// callee writes straight into the caller's variable: a write that no
     /// name-write op shows, so `free_var_writes` never lists it.
     ///
@@ -10905,6 +10965,8 @@ pub type JitRangeTable = Vec<((u32, u32), std::sync::Arc<JitRangeState>)>;
 #[derive(Debug, Default)]
 pub struct JitRangeState {
     pub calls: std::sync::atomic::AtomicU32,
+    /// The `calls` at which fast-tier code moves up; stored before `entry`.
+    pub moves_up_at: std::sync::atomic::AtomicU32,
     pub entry: std::sync::atomic::AtomicU64,
 }
 
@@ -11582,6 +11644,7 @@ impl CompiledCode {
             return_written_type: None,
             written_type_words: Vec::new(),
             written_packages: Vec::new(),
+            keys_read_ahead: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
@@ -12900,6 +12963,14 @@ impl CompiledCode {
     #[inline]
     pub fn declares_slot(&self, idx: usize) -> bool {
         self.binding_descs.get(idx).is_some_and(|d| d.declared_here)
+    }
+
+    /// Whether slot `idx` is a variable that this routine (or a chunk written
+    /// in one) declares: no variable around it is meant by the slot.
+    // Cost: O(1).
+    #[inline]
+    pub fn binds_slot_in_routine(&self, idx: usize) -> bool {
+        (self.is_routine || self.declared_in_routine) && self.declares_slot(idx)
     }
 
     /// Whether a frame entry leaves slot `idx` alone instead of seeding it
@@ -14680,6 +14751,26 @@ impl CompiledCode {
             .then(|| name.clone())
     }
 
+    /// The variable whose container `op`, the op at `pos`, hands to a `:=`
+    /// (`my $w := $x`, `@a[0] := $x`).
+    // Cost: O(1).
+    fn bind_source_name(&self, pos: usize, op: &OpCode) -> Option<&str> {
+        let name_idx = match op {
+            OpCode::WrapVarRef { name_idx, .. }
+                if (pos > 0 && matches!(self.ops[pos - 1], OpCode::ContainerizePair))
+                    // `my $w := do { $x }`, `($x if 1).push(3)`.
+                    // The value of the body itself is no bind.
+                    || (matches!(self.ops.get(pos + 1), Some(OpCode::CaptureVarCell))
+                        && !self.ends_body_at(pos + 2)) =>
+            {
+                *name_idx
+            }
+            OpCode::BindLocalScalar { name_idx, .. } => *name_idx,
+            _ => return None,
+        };
+        self.constants.get(name_idx as usize)?.as_str()
+    }
+
     fn op_name_write_const_idx(&self, op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetScalarContainer { name_idx: idx, .. }
@@ -15133,7 +15224,8 @@ impl CompiledCode {
     }
 
     /// Names this code declares itself: `my` declarations (`SetVarDynamic`)
-    /// and `for`-loop parameters (`ForLoop`). A lazily-forced `gather` body
+    /// with the readonly marker of a term, and `for`-loop parameters
+    /// (`ForLoop`). A lazily-forced `gather` body
     /// uses this to keep its OWN declarations out of the pull-site env merge —
     /// a body loop var that shadows a consumer-scope lexical of the same name
     /// (`for f() -> $a { ... }` pulling a gather whose body also loops `-> $a`)
@@ -15157,7 +15249,11 @@ impl CompiledCode {
                     if let Some(ValueView::Str(name)) =
                         self.constants.get(*name_idx as usize).map(Value::view)
                     {
-                        declared.insert(Symbol::intern(&name));
+                        let name = Symbol::intern(&name);
+                        declared.insert(name);
+                        if name.as_str().starts_with(crate::term_names::TERM_PREFIX) {
+                            declared.insert(crate::meta_ns::MetaNs::SigillessReadonly.key(name));
+                        }
                     }
                 }
                 OpCode::ForLoop(spec) => {
@@ -15198,11 +15294,29 @@ impl CompiledCode {
     /// `$x++`, `@x.push(...)` or `bump($x)` after `{ my $x }` for a use of that
     /// local, and the write would never reach the enclosing variable.
     // Cost: O(1) for a chunk without such a block; else O(p * r), p = ops,
-    // r = `block_shadow_ranges`.
+    // r = `block_shadow_ranges` and the body's own declarations of their names.
     fn force_shadowed_outer_captures(&mut self) {
-        let ranges = std::mem::take(&mut self.block_shadow_ranges);
+        let mut ranges = std::mem::take(&mut self.block_shadow_ranges);
         if ranges.is_empty() {
             return;
+        }
+        // A `my $x` of the body itself, beside the block's: from there on the
+        // name is that one's.
+        let end = self.ops.len() as u32;
+        for (pos, op) in self.ops.iter().enumerate() {
+            let pos = pos as u32;
+            if let OpCode::SetVarDynamic { name_idx, .. } = op
+                && let Some(ValueView::Str(name)) =
+                    self.constants.get(*name_idx as usize).map(Value::view)
+            {
+                let sym = Symbol::intern(name.as_str());
+                let mut blocks = ranges.iter().filter(|r| r.0 == sym).peekable();
+                if blocks.peek().is_some()
+                    && !blocks.any(|&(_, start, end)| (start..end).contains(&pos))
+                {
+                    ranges.push((sym, pos, end));
+                }
+            }
         }
         let mut reads: Vec<Symbol> = Vec::new();
         let mut writes: Vec<Symbol> = Vec::new();
@@ -15223,6 +15337,10 @@ impl CompiledCode {
             reads.extend(named(Self::op_name_const_idx(op)));
             writes.extend(named(self.op_name_write_const_idx(op)));
             writes.extend(named(self.op_container_mutate_const_idx(op)));
+            writes.extend(
+                self.smartmatch_writeback_name(pos as usize, op)
+                    .and_then(|name| outer(&name)),
+            );
             // A callee can write its caller's variable through an `is rw`
             // parameter or invocant.
             if let OpCode::CallMethodMut {
@@ -15427,6 +15545,15 @@ impl CompiledCode {
                         }
                     }
                 }
+            }
+            // `my $w := $x` hands the container of a captured scalar to another
+            // name, whose stores no name-write op of `$x` shows (#25641).
+            if let Some(name) = self.bind_source_name(pos, op)
+                && !own.contains(name)
+                && crate::env::is_plain_user_lexical(name)
+                && !name.starts_with(['@', '%', '&'])
+            {
+                free_call_arg_syms.insert(Symbol::intern(name));
             }
             // A method called on a captured plain scalar (`$x.m`) may write
             // straight into the variable's container (`method m(\\SELF:) {
@@ -17147,7 +17274,7 @@ impl CompiledCode {
                     | OpCode::BlockScope { .. }
                     | OpCode::BlockLocalScope { .. }
                     | OpCode::RegisterDecl(_)
-                    | OpCode::RegisterEnum(_)
+                    | OpCode::RegisterEnum { .. }
                     | OpCode::RegisterEnumShell { .. }
                     | OpCode::RegisterPackage { .. }
                     | OpCode::RegisterPackageMy { .. }

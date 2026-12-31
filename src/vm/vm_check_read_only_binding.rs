@@ -24,6 +24,13 @@ impl Interpreter {
         if !code.local_slots_of(sym).is_empty() {
             return None;
         }
+        // The constant of the package body the code is written in, where the
+        // env can show a variable of the name around the call.
+        if let Some(record) = self.package_scope_lexical_in(code, name)
+            && let Some(decision @ FreeVarBinding::Readonly(..)) = binding_chain_decision(record)
+        {
+            return Some(decision);
+        }
         self.free_var_nonlocal_decision(name, sym)
     }
 
@@ -37,9 +44,116 @@ impl Interpreter {
     ) -> Option<FreeVarBinding> {
         let binding = self.free_scalar_binding(name, sym)?;
         if crate::runtime::term_names::term_spelling(name).is_some() {
-            return Some(term_binding_decision(binding));
+            return Some(match term_binding_decision(binding) {
+                FreeVarBinding::Readonly(..) if self.term_names_writable(name) => {
+                    FreeVarBinding::Writable
+                }
+                decision => decision,
+            });
         }
         binding_chain_decision(binding)
+    }
+
+    /// Whether the term `name`, which holds a plain value, stands for a
+    /// writable variable that it is linked to by name: the `nn` of a
+    /// pattern's `:my \nn = $p` (#25706).
+    // Cost: O(1), plus the read-only lookup of the variable.
+    fn term_names_writable(&self, name: &str) -> bool {
+        // Anywhere else the link can be that of a caller's term of the name.
+        if !self.regex_state.in_regex_code_block || !self.lexicals.sigilless_alias_seen {
+            return false;
+        }
+        match self
+            .env()
+            .get_sym(crate::runtime::sigilless_alias_key(name))
+            .map(Value::view)
+        {
+            Some(ValueView::Str(source)) => {
+                !source.starts_with('\\') && !self.name_is_readonly_binding(&source)
+            }
+            _ => false,
+        }
+    }
+
+    /// What the sigilless term `name` of an enclosing scope says about a store
+    /// to it, for an op that knows it means that one: the running chunk can
+    /// have a term of the name in a nested scope (#25644). `None` for a
+    /// variable.
+    // Cost: O(1) for a variable; else as `free_scalar_binding`.
+    pub(super) fn free_term_decision(
+        &self,
+        name: &str,
+        sym: crate::symbol::Symbol,
+    ) -> Option<FreeVarBinding> {
+        name.starts_with('\\')
+            .then(|| self.free_var_nonlocal_decision(name, sym))
+            .flatten()
+    }
+
+    /// The read-only check of an assignment to the term of an enclosing scope
+    /// that `code.constants[name_idx]` names.
+    // Cost: as `free_term_decision`.
+    pub(super) fn check_free_term_store(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Result<(), RuntimeError> {
+        let sym = code.const_sym(name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let decision = match self.lexsub_frame_cell(code, name_idx) {
+            Some(cell) => Some(term_binding_decision(cell.clone())),
+            None => self.free_term_decision(name, sym),
+        };
+        match decision {
+            Some(FreeVarBinding::Readonly(kind, bound)) => {
+                self.store_into_readonly_binding(name, kind, &bound)
+            }
+            Some(FreeVarBinding::Writable) => {
+                self.mark_store_into_free_object(sym);
+                Ok(())
+            }
+            None => self.exec_check_read_only_op(code, name_idx),
+        }
+    }
+
+    /// A store to `name`, whose binding `bound` is read-only for the reason
+    /// `kind`: refused, unless a sigilless name is bound to a mutable
+    /// Array/Hash, which takes it (see `vm_sigilless_aggregate_store`).
+    // Cost: O(1), plus a method lookup for an object.
+    pub(super) fn store_into_readonly_binding(
+        &mut self,
+        name: &str,
+        kind: crate::ast::ReadonlyKind,
+        bound: &Value,
+    ) -> Result<(), RuntimeError> {
+        use crate::ast::ReadonlyKind;
+        // A sigilless name of a bare element is the value itself.
+        let kind = if kind == ReadonlyKind::Immutable && name.starts_with('\\') {
+            ReadonlyKind::ImmutableValue
+        } else {
+            kind
+        };
+        if kind == ReadonlyKind::ImmutableValue && self.sigilless_store_goes_into_bound(bound) {
+            self.sigilless_store_context().set(true);
+            return Ok(());
+        }
+        Err(super::vm_check_read_only::readonly_binding_error(
+            kind, bound,
+        ))
+    }
+
+    /// A store to the writable free name `sym`: an object with its own `STORE`
+    /// takes the assignment.
+    // Cost: as `free_scalar_binding`, plus a method lookup for an object.
+    pub(super) fn mark_store_into_free_object(&mut self, sym: crate::symbol::Symbol) {
+        let bound = self
+            .free_scalar_binding(sym.as_str(), sym)
+            .filter(boxes_bare_object);
+        if let Some(bound) = bound
+            && self.sigilless_store_goes_into_bound(&bound)
+        {
+            self.sigilless_store_context().set(true);
+        }
     }
 
     /// What the scalar or sigilless term `name`, no local of the running
@@ -94,7 +208,8 @@ impl Interpreter {
         let (Some(code), Some(source)) = (code, source) else {
             // A Proxy stores what it is assigned.
             if let ValueView::ContainerRef(cell) = boxed.view()
-                && !self.term_awaits_its_value(name, &cell.load())
+                && (code.is_some_and(|code| code.param_locals.contains(&code.locals_sym[slot]))
+                    || !self.term_awaits_its_value(name, &cell.load()))
             {
                 mark_term_value_cell(&cell);
             }
@@ -122,6 +237,20 @@ impl Interpreter {
     fn term_awaits_its_value(&self, name: &str, value: &Value) -> bool {
         matches!(value.view(), ValueView::Package(p) if p == crate::symbol::wk::any())
             && !self.term_marked_as_value(name)
+    }
+
+    /// After the declaration of a readonly term in `slot`: a cell its store
+    /// made around `Any` was left undecided ([`Self::term_awaits_its_value`]),
+    /// and `Any` is the value.
+    // Cost: O(1).
+    pub(super) fn settle_term_of_type_object(&self, slot: usize) {
+        if let Some(held) = self.locals.get(slot)
+            && let ValueView::ContainerRef(cell) = held.view()
+            && cell.binding_decision().is_none()
+            && matches!(cell.load().view(), ValueView::Package(p) if p == crate::symbol::wk::any())
+        {
+            mark_term_value_cell(&cell);
+        }
     }
 
     /// Whether the declaration of the running frame's term `name` found it
@@ -274,10 +403,17 @@ impl Interpreter {
             // writable (`decide_captured_cell`): the registry's mark is then
             // another variable's.
             code.local_slots_of(sym).is_empty()
-                && self
+                && (self
                     .unit_lexical_slot(name, Some(sym))
-                    .filter(Value::is_container_ref)
                     .is_some_and(|cell| Self::binding_chain_readonly_kind(&cell) == Some(None))
+                    // Undecided: the mark is a caller's when a routine still
+                    // running made it (#25620).
+                    || self.own_unit_variable(name, sym).is_some_and(|cell| {
+                        Self::binding_chain_readonly_kind(&cell)
+                            .map_or_else(|| self.lexicals.unmarked_outside_routines(sym), |kind| {
+                                kind.is_none()
+                            })
+                    }))
                 || crate::value::readonly_binding_cells_possible()
                     && matches!(
                         self.free_var_binding_decision(code, name, sym),
@@ -291,7 +427,8 @@ impl Interpreter {
     /// Its store records a read-only binding on the variable's cell, and a
     /// writable one only while a statement of the body shadows the variable
     /// (`share_shadowed_lexical`): the mark is then that statement's. Without a
-    /// decision, the registry's mark is another variable's when a routine still running made it, over a name that was not marked.
+    /// decision, the registry's mark is another variable's when a routine still
+    /// running made it, over a name that was not marked.
     /// A routine can also declare its own variable of that name in a block
     /// (`$x //= do { my $x; ... }`): the mark is a caller's once the running
     /// code's own marks are gone.

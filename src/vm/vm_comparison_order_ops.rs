@@ -4,6 +4,7 @@ use super::vm_comparison_ops::{
     is_neg_inf, is_pos_inf, is_range_value, is_rationalish, range_cmp, range_cmp_parts,
     value_to_f64,
 };
+use super::vm_mu_operands::of_one_class;
 use super::vm_small_real_order::small_real_order;
 use super::vm_undefined_operands::version_operands;
 use super::*;
@@ -58,8 +59,15 @@ impl Interpreter {
         // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
         // attribute stored through `(my $ = $value)`) is no part of its
         // value: `$(Buf.new(1)) eq Buf.new(1)` compares the Blobs (#20924).
-        let left = left.into_deref().into_descalarized();
-        let right = right.into_deref().into_descalarized();
+        let mut left = left.into_deref().into_descalarized();
+        let mut right = right.into_deref().into_descalarized();
+        // Their strings read every element, which another thread may be
+        // restructuring.
+        for side in [&mut left, &mut right] {
+            if let Some(copy) = crate::value::container_tree::rendered_copy(side, false) {
+                *side = copy;
+            }
+        }
         // `eq` and its siblings compare the operands' Str values. A lazy
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
@@ -215,6 +223,11 @@ impl Interpreter {
         };
         if let Some(order) = plain {
             // A `NaN` is unordered.
+            return Ok(order.map_or(Value::NIL, runtime::make_order));
+        }
+        if !self.plain_infix_override("infix:<<=>>>")
+            && let Some(order) = self.core_moment_order(&left, &right)
+        {
             return Ok(order.map_or(Value::NIL, runtime::make_order));
         }
         self.eval_counting_with_junctions(left, right, |vm, l, r| {
@@ -400,6 +413,7 @@ impl Interpreter {
         {
             return self.cmp_undefined(left, right, None);
         }
+        self.refuse_outside_any("cmp", &left, &right)?;
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
         // Two pairs, objects of an `is Pair` class among them, compare by key
@@ -1025,8 +1039,7 @@ impl Interpreter {
         // Both walks below run user code (a Proxy FETCH, an element's `eqv`)
         // over the operands, so a shared Array/Hash is compared as a snapshot
         // (ADR-0068 §20).
-        let left = crate::value::container_read::read_operand(left);
-        let right = crate::value::container_read::read_operand(right);
+        let (left, right) = crate::value::container_read::read_operands(left, right);
         if let Some(answer) = self.eqv_arrays_lockstep(&left, &right)? {
             return Ok(Value::truth(answer));
         }
@@ -1068,6 +1081,10 @@ impl Interpreter {
             self.resolve_proxies_in_value(&right)?,
         );
         self.eval_binary_with_junctions(left, right, |interp, l, r| {
+            // The comparison itself asks two objects of one class.
+            if !of_one_class(&l, &r) {
+                interp.refuse_unlikenable(&l, &r)?;
+            }
             interp.eqv_rakudo(&l, &r).map(Value::truth)
         })
     }
@@ -1111,6 +1128,9 @@ impl Interpreter {
             };
             let x = self.resolve_proxies_in_value(&x)?;
             let y = self.resolve_proxies_in_value(&y)?;
+            if !of_one_class(&x, &y) {
+                self.refuse_unlikenable(&x, &y)?;
+            }
             if !self.eqv_rakudo(&x, &y)? {
                 return Ok(Some(false));
             }

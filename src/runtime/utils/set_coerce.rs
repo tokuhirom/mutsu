@@ -156,7 +156,7 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
             // flattens to its pairs.
             ValueView::Hash(_) if held_hash || value.hash_is_itemized() => {
                 let (key, elem) = quanthash_elem_entry(value);
-                record_quanthash_original(originals, &key, &elem);
+                record_set_original(originals, &key, &elem);
                 elems.insert(key);
             }
             ValueView::Hash(items) => {
@@ -210,7 +210,7 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
             }
             _ => {
                 let (key, elem) = quanthash_elem_entry(value);
-                record_quanthash_original(originals, &key, &elem);
+                record_set_original(originals, &key, &elem);
                 elems.insert(key);
             }
         }
@@ -263,7 +263,7 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
         _ => {
             let mut s = HashSet::new();
             let (key, elem) = quanthash_elem_entry(val);
-            record_quanthash_original(originals, &key, &elem);
+            record_set_original(originals, &key, &elem);
             s.insert(key);
             s
         }

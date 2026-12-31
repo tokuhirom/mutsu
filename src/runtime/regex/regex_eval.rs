@@ -21,6 +21,27 @@ pub(super) struct InlineCodeOutcome {
 /// frame. Its presence also records that the block ran.
 pub(super) const CODE_RAN_VAR: &str = "\u{0}code-ran";
 
+/// Call `found` with the env name of each variable and term that `stmts`
+/// declare in their own scope, a list declaration (`my ($a, $b) = ...`)
+/// included.
+// Cost: O(s), s = the statements of the scope.
+// ast-walkers: allow -- the declarations of one scope; must not enter nested blocks
+pub(super) fn for_each_declared_variable(stmts: &[Stmt], found: &mut dyn FnMut(String)) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::DestructureGroup(parts) | Stmt::TermDeclGroup(parts) => {
+                for_each_declared_variable(parts, found);
+            }
+            Stmt::VarDecl { .. } => {
+                if let Some(name) = crate::term_names::stmt_decl_storage_name(stmt) {
+                    found(name);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Interpreter {
     /// Preserve a control signal or exception until the match entry point can
     /// re-raise it after the regex engine unwinds.
@@ -66,28 +87,41 @@ impl Interpreter {
     /// `registry_write_gen`) is a refcount bump instead of a full re-parse.
     /// Returns `None` when the code does not parse (not cached — the caller
     /// treats it as a no-op/no-match either way).
-    pub(in crate::runtime) fn parse_regex_code_cached(
-        &self,
-        code: &str,
-    ) -> Option<Arc<Vec<crate::ast::Stmt>>> {
-        self.parse_regex_code_cached_with_id(code).map(|(s, _)| s)
-    }
-
-    /// `parse_regex_code_cached`, additionally returning the entry's stable
-    /// compile-cache id (see `CachedCodeParse`). A caller that evaluates the
-    /// body in *this* interpreter passes the id to `eval_block_value_cached`,
-    /// so the body is compiled once per code string rather than once per
-    /// cursor position; a caller whose body runs once per resolution uses the
-    /// plain entry point.
+    ///
+    /// The entry comes with its stable compile-cache id (see
+    /// `CachedCodeParse`). A caller that evaluates the body in *this*
+    /// interpreter passes the id to `eval_block_value_cached`, so the body is
+    /// compiled once per code string rather than once per cursor position.
     pub(in crate::runtime) fn parse_regex_code_cached_with_id(
         &self,
         code: &str,
     ) -> Option<(Arc<Vec<crate::ast::Stmt>>, u64)> {
+        self.parse_regex_code_cached_among(code, None)
+    }
+
+    /// [`Self::parse_regex_code_cached_with_id`] of code that runs behind what
+    /// `caps` holds of the pattern's own declarations.
+    // Cost: O(1) expected on a hit, plus the scan of
+    // `regex_terms::live_terms`; a miss parses `code`.
+    pub(in crate::runtime) fn parse_regex_code_cached_among(
+        &self,
+        code: &str,
+        caps: Option<&RegexCaptures>,
+    ) -> Option<(Arc<Vec<crate::ast::Stmt>>, u64)> {
         use crate::runtime::regex_parse::REGEX_CODE_PARSE_CACHE;
+        let terms = super::regex_terms::live_terms(code, |key| {
+            caps.is_some_and(|caps| caps.regex_vars().contains_key(key))
+                || self.env.get(key).is_some()
+        });
+        // The same text is other code where a name of it is a term.
+        let key = match terms.is_empty() {
+            true => std::borrow::Cow::Borrowed(code),
+            false => std::borrow::Cow::Owned(format!("{code}\0{}", terms.join("\0"))),
+        };
         let cur_gen = self.types.registry_write_generation();
         if let Some(hit) = REGEX_CODE_PARSE_CACHE.with(|c| {
             c.borrow()
-                .get(code)
+                .get(key.as_ref())
                 .and_then(|(g, stmts, id)| (*g == cur_gen).then(|| (Arc::clone(stmts), *id)))
         }) {
             crate::vm::vm_stats::record_regex_code_parse(true);
@@ -98,12 +132,13 @@ impl Interpreter {
         // declared are known to its parse (#11616); a miss is cached per
         // registry generation, so the name scan is paid once per code string.
         let user_subs = self.collect_eval_user_sub_names();
-        let (stmts, _) = crate::parser::parse_regex_code_with_user_subs(code, &user_subs).ok()?;
+        let (stmts, _) = crate::parser::parse_regex_code_with_user_subs(code, &user_subs, &terms).ok()?;
+        super::regex_terms::note_declared(&stmts);
         let stmts = Arc::new(stmts);
         let id = crate::value::next_instance_id();
         REGEX_CODE_PARSE_CACHE.with(|c| {
             c.borrow_mut()
-                .insert(code.to_string(), (cur_gen, Arc::clone(&stmts), id));
+                .insert(key.into_owned(), (cur_gen, Arc::clone(&stmts), id));
         });
         Some((stmts, id))
     }
@@ -143,7 +178,7 @@ impl Interpreter {
                 interp.eval_block_value_cached_for_site(body)
             })
         } else {
-            let (stmts, id) = self.parse_regex_code_cached_with_id(code)?;
+            let (stmts, id) = self.parse_regex_code_cached_among(code, Some(caps))?;
             self.run_regex_sub_eval(env, None, |interp| {
                 interp.eval_block_value_cached(&stmts, id)
             })
@@ -325,7 +360,7 @@ impl Interpreter {
         let (stmts, code_cache_id) = if let Some(body) = parsed_body {
             (std::sync::Arc::clone(body), parsed_cache_id)
         } else {
-            let Some((stmts, code_cache_id)) = self.parse_regex_code_cached_with_id(code) else {
+            let Some((stmts, code_cache_id)) = self.parse_regex_code_cached_among(code, Some(caps)) else {
                 return InlineCodeOutcome {
                     value: None,
                     writes: ValueMap::default(),
@@ -463,17 +498,21 @@ impl Interpreter {
         // block overwrites the freshly-initialized slot with the outer binding
         // (or `Any` when there is none).
         let mut block_locals: Vec<String> = Vec::new();
-        for stmt in stmts.iter() {
-            if let Stmt::VarDecl { name, .. } = stmt {
-                if !block_locals.contains(name) {
-                    block_locals.push(name.clone());
-                }
-                let sym = Symbol::intern(name);
-                if !scoped.contains(&sym) {
-                    scoped.push(sym);
+        for_each_declared_variable(&stmts, &mut |name| {
+            let sym = Symbol::intern(&name);
+            if !scoped.contains(&sym) {
+                scoped.push(sym);
+            }
+            if name.starts_with(crate::term_names::TERM_PREFIX) {
+                let marker = crate::meta_ns::MetaNs::SigillessReadonly.key(sym);
+                if !scoped.contains(&marker) {
+                    scoped.push(marker);
                 }
             }
-        }
+            if !block_locals.contains(&name) {
+                block_locals.push(name);
+            }
+        });
         let saved: Vec<(Symbol, Option<Value>)> = scoped
             .iter()
             .map(|k| (*k, self.env.get_sym(*k).cloned()))
@@ -481,6 +520,7 @@ impl Interpreter {
         for (k, v) in env {
             self.env.insert_sym_noting(k, v);
         }
+        let writable = self.enter_regex_variables(caps.regex_vars().keys());
         // `make` writes `env["made"]`. Running the block inline means that slot
         // is shared with every other rule being matched right now, so it is
         // cleared for the body and restored afterwards; what the body left in it
@@ -537,6 +577,7 @@ impl Interpreter {
             }
             r
         };
+        self.lexicals.exit_readonly_frame(writable);
         // Harvest writes to the in-regex lexicals *before* restoring them: the
         // value has to survive as a `regex_vars` delta so a later `$name`
         // interpolation or `<?{ … }>` assertion in the same match reads it, while
@@ -601,6 +642,24 @@ impl Interpreter {
         }
     }
 
+
+    /// Open a scope in which the variables `names`, which a pattern declares,
+    /// can be written, whatever a read-only variable of the same name around
+    /// the pattern says (`sub f($n) { token t { :my $n = 0; [ . { $n++ } ]+ } }`).
+    /// The answer goes to `exit_readonly_frame`.
+    // Cost: O(v), v = the names; O(1) while nothing is read-only.
+    pub(super) fn enter_regex_variables<'a>(
+        &mut self,
+        names: impl Iterator<Item = &'a String>,
+    ) -> usize {
+        let mark = self.lexicals.enter_readonly_frame();
+        if !self.lexicals.no_readonly_vars() {
+            for name in names {
+                self.lexicals.unmark_readonly(name);
+            }
+        }
+        mark
+    }
 
     /// Carry an assertion body's assignments to *outer* lexicals through to the
     /// caller's compiled local slots.

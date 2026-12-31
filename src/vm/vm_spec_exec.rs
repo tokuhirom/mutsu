@@ -14,6 +14,7 @@ use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_loop_run::LoopRun;
 use super::vm_spec_ops::IndexFrom;
+use super::vm_spec_pending_read::PendingRead;
 use super::vm_spec_run::{SpecResume, SpecStores};
 pub(super) use super::vm_spec_stack::SpecStack;
 use super::*;
@@ -41,6 +42,9 @@ pub(super) struct SpecRun<'a> {
     /// A run where no call is prepared, and how many more may nest in it
     /// (`run_light_method_spec`); `None` for a full one.
     pub(super) light: Option<u8>,
+    /// A block run for a body that holds back attribute stores of its own
+    /// (`vm_spec_pending_read`): the block may not read any object.
+    pub(super) held_back: bool,
 }
 
 /// How a run ended.
@@ -97,7 +101,7 @@ impl Interpreter {
         // ADR-22989 N2: the lowered body runs until a step it does not
         // handle itself, which the match below handles as before.
         #[cfg(feature = "jit")]
-        let native = spec.native_entry(run.body);
+        let native = spec.native_entry(self, run.body);
         #[cfg(not(feature = "jit"))]
         let native: Option<usize> = None;
         // (The stress mode looks at every op, and a `given` clause's ops run
@@ -484,7 +488,7 @@ impl Interpreter {
             }
             SOp::Named(idx) => stack.push(self.spec_named_param(run, usize::from(idx))?)?,
             SOp::SelfValue => stack.push(run.receiver.clone())?,
-            SOp::Upvalue(i) => stack.push(spec_upvalue(run, i)?)?,
+            SOp::Upvalue(i) => stack.push(self.spec_upvalue(run, i)?)?,
             SOp::Free(i) => stack.push(self.spec_free_read(run, i)?)?,
             SOp::Attr(idx) => {
                 let v = match stores.get(idx) {
@@ -518,7 +522,7 @@ impl Interpreter {
                         return (!self.native_lever_a_user_override_sym(&v, name))
                             .then_some(Step::Next);
                     }
-                    if Self::holds_nested_proxy(&v) {
+                    if Self::renders_through_full_call(&v) {
                         return None;
                     }
                 }
@@ -563,6 +567,14 @@ impl Interpreter {
                     && matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
                 {
                     return self.spec_call(run, (at, 0, name), stack, stores, effected);
+                }
+                match self.spec_pending_accessor(run, stores, target, name) {
+                    PendingRead::Object => {}
+                    PendingRead::Value { value, .. } => {
+                        stack.set_top(value)?;
+                        return Some(Step::Next);
+                    }
+                    PendingRead::Unknown => return None,
                 }
                 let read = self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name);
                 match read {
@@ -616,13 +628,20 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
+                match self.spec_pending_accessor(run, stores, target, name) {
+                    PendingRead::Object => {}
+                    // As below: only an `is rw` accessor hands out more.
+                    PendingRead::Value { value, rw: false } => {
+                        stack.set_top(value)?;
+                        return Some(Step::Next);
+                    }
+                    _ => return None,
+                }
                 let v =
                     match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
                         AccessorRead::Value(v) => v.into_value(),
                         AccessorRead::NotHeld => {
-                            let v = self.spec_class_scoped_read(target, name)?;
-                            stack.set_top(v)?;
-                            return Some(Step::Next);
+                            return self.spec_ref_call(run, (at, name), stack, stores, effected);
                         }
                         AccessorRead::Bail => {
                             self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?
@@ -736,11 +755,9 @@ impl Interpreter {
                     // Itemized already: what the `my` would hold.
                     ValueView::Array(_, kind) if kind.is_itemized() => v,
                     ValueView::Sub(_) => v,
-                    _ if v.is_inert_scalar_store_payload()
-                        || v.plain_instance_class().is_some() =>
-                    {
-                        v
-                    }
+                    _ if v.is_inert_scalar_store_payload() => v,
+                    // One of an Iterable class is one item in a `$`.
+                    _ if v.plain_instance_class().is_some() => v.with_instance_itemized(true),
                     // Any other aggregate is the frame's to itemize.
                     _ => return None,
                 };
@@ -799,7 +816,7 @@ impl Interpreter {
                 stack.set_top(v)?;
             }
             SOp::HyperScalar(name) => {
-                let v = self.spec_hyper_scalar(run, name, stack.peek(0)?)?;
+                let v = self.spec_hyper_scalar(run, name, stack.peek(0)?, stores)?;
                 stack.set_top(v)?;
             }
             SOp::WhichJoin(separator) => {
@@ -852,8 +869,20 @@ impl Interpreter {
                 let (a, b) = (stack.peek(1)?, stack.peek(0)?);
                 let r = match super::vm_spec_exec_arith::rat_cmp(cmp, a, b) {
                     Some(holds) => Value::truth(holds),
+                    None if super::vm_spec_order::has_enum(a, b) => {
+                        // An operator of the enum's type takes its keys.
+                        if !self.dispatch.user_declared_infix_ops.is_empty() {
+                            return None;
+                        }
+                        Value::truth(super::vm_spec_order::enum_num_cmp(cmp, a, b)?)
+                    }
                     None => kv::num_cmp(cmp, &KV::of(a)?, &KV::of(b)?)?.into_value(),
                 };
+                stack.pop()?;
+                stack.set_top(r)?;
+            }
+            SOp::Order(op) => {
+                let r = super::vm_spec_order::order(op, stack.peek(1)?, stack.peek(0)?)?;
                 stack.pop()?;
                 stack.set_top(r)?;
             }
@@ -968,6 +997,7 @@ impl Interpreter {
             SOp::RealArray(_) | SOp::CommaList(_) | SOp::VarCell { .. } => {
                 self.spec_small_list(run, op, stack)?;
             }
+            SOp::AttrCell(slot) => self.spec_attr_cell(run, slot, stack, stores)?,
             SOp::FreePush(at) => self.spec_free_push(run, at, stack, (stores, effected))?,
             SOp::FreeHashStore(i) => {
                 self.spec_free_hash_store(run, i, stack, (stores, effected))?;
@@ -1127,6 +1157,7 @@ impl Interpreter {
                 stack.set_top(v)?;
             }
             SOp::ReplaceBelow(n) => stack.replace_below(usize::from(n))?,
+            SOp::DecontBelow(n) => stack.decont_below(usize::from(n))?,
             SOp::NamedPair => Self::spec_named_pair(stack)?,
             SOp::MakeHash(n) => self.spec_make_hash(stack, n)?,
             SOp::FromEnd { k, upto, at } => self.spec_from_end(run.body, stack, (k, upto, at))?,
@@ -1200,16 +1231,22 @@ impl Interpreter {
     }
 }
 
-/// What `GetUpvalue` reads for upvalue `i` of the closure being run. `None`
-/// for a variable the frame reads by name and for a value whose read runs
-/// code.
-// Cost: O(1), one cell read.
-pub(super) fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
-    let held = run.upvalues.get(usize::from(i))?.as_ref()?;
-    let v = if held.is_container_ref() {
-        held.deref_clone()
-    } else {
-        held.clone()
-    };
-    (!v.is_lazy_thunk_value() && !v.is_proxy_value()).then(|| v.into_deref())
+impl Interpreter {
+    /// What `GetUpvalue` reads for upvalue `i` of the closure or method being
+    /// run. `None` for a variable the frame reads by name and for a value
+    /// whose read runs code.
+    // Cost: O(1), one cell read; as `spec_captured_read` for a method.
+    #[inline]
+    pub(super) fn spec_upvalue(&self, run: &SpecRun<'_>, i: u16) -> Option<Value> {
+        if run.target.is_method() {
+            return self.spec_captured_read(run, i);
+        }
+        let held = run.upvalues.get(usize::from(i))?.as_ref()?;
+        let v = if held.is_container_ref() {
+            held.deref_clone()
+        } else {
+            held.clone()
+        };
+        (!v.is_lazy_thunk_value() && !v.is_proxy_value()).then(|| v.into_deref())
+    }
 }

@@ -427,6 +427,25 @@ fn raku_array_wrap_counted(
     }
 }
 
+/// `base` as an item when it declares a name for a structure that holds itself
+/// (`((my @Array_1) = [@Array_1,])`): the item is what the name is declared
+/// with, `((my @Array_1) = $[@Array_1,])`. `None` for any other repr.
+// Cost: O(n), n = length of `base`, for such a repr; else O(1).
+fn itemize_named_loop(base: &str) -> Option<String> {
+    if !["((my @Array_", "((my %Hash_", "(my \\List_"]
+        .iter()
+        .any(|declaration| base.starts_with(declaration))
+    {
+        return None;
+    }
+    let (declared, value) = base.split_once(" = ")?;
+    Some(if value.starts_with('$') {
+        base.to_string()
+    } else {
+        format!("{declared} = ${value}")
+    })
+}
+
 /// Apply the `Scalar`-container itemization rule to an already-rendered repr.
 ///
 /// Every value held in a `$`-container — a `$(...)` item, a `$`-sigil
@@ -443,6 +462,9 @@ pub fn itemize_scalar_repr(v: &Value, base: String) -> String {
     // recursive structure (`%Hash_<ptr>` / `@Array_<ptr>`).
     if base.starts_with(['$', '@', '%']) {
         return base;
+    }
+    if let Some(itemized) = itemize_named_loop(&base) {
+        return itemized;
     }
     // A `:=`-bound hash element holds a `ContainerRef` cell; itemize based on the
     // aggregate it *holds* so it renders like a plain hash value — `{:a($[1, 2])}`,
@@ -668,9 +690,8 @@ fn raku_value_array(items: &[Value], kind: ArrayKind, v: &Value) -> String {
 }
 
 thread_local! {
-    // The arrays a `.raku` walk is inside, each with its back-reference name.
-    static SEEN_PTRS: std::cell::RefCell<crate::value::ancestor_stack::AncestorStack<String>> = std::cell::RefCell::new(crate::value::ancestor_stack::AncestorStack::new());
-    static ARRAY_CYCLE_FOUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // The arrays a `.raku` walk is inside, each with whether it was met again.
+    static SEEN_PTRS: std::cell::RefCell<crate::value::ancestor_stack::AncestorStack<bool>> = std::cell::RefCell::new(crate::value::ancestor_stack::AncestorStack::new());
 }
 
 /// Append the `.raku` of `v` to `out`. A nested Array or List appends its
@@ -709,28 +730,38 @@ fn raku_value_node_into(v: &Value, out: &mut String) {
         return;
     }
     let ptr = crate::gc::Gc::as_ptr(&items) as usize;
-    let var_name = format!("@Array_{}", ptr);
-    // Check for cycle
-    if let Some(name) = SEEN_PTRS.with(|seen| seen.borrow().get(ptr).cloned()) {
-        ARRAY_CYCLE_FOUND.with(|f| f.set(true));
-        out.push_str(&name);
+    // Rakudo names the node a walk loops back to after its type.
+    let list = matches!(kind, ArrayKind::List | ArrayKind::ItemList);
+    let looped_back = SEEN_PTRS.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        match seen.get_mut(ptr) {
+            Some(looped) => {
+                *looped = true;
+                true
+            }
+            None => {
+                seen.push(ptr, false);
+                false
+            }
+        }
+    });
+    if looped_back {
+        out.push_str(if list { "List_" } else { "@Array_" });
+        out.push_str(&items.which_id.get().to_string());
         return;
-    }
-    let is_top = SEEN_PTRS.with(|seen| seen.borrow().is_empty());
-    SEEN_PTRS.with(|seen| seen.borrow_mut().push(ptr, var_name.clone()));
-    if is_top {
-        ARRAY_CYCLE_FOUND.with(|f| f.set(false));
     }
     let start = out.len();
     // A hole renders as the container's `is default(...)` value, not the
     // `Any` marker the slot holds (`items_with_default`).
     raku_value_array_into(&items.items_with_default(kind), kind, v, out);
-    let had_cycle = ARRAY_CYCLE_FOUND.with(|f| f.get());
-    SEEN_PTRS.with(|seen| {
-        seen.borrow_mut().pop(ptr);
-    });
-    if is_top && had_cycle {
-        out.insert_str(start, &format!("((my {}) = ", var_name));
+    if SEEN_PTRS.with(|seen| seen.borrow_mut().pop(ptr)) == Some(true) {
+        let id = items.which_id.get();
+        let declaration = if list {
+            format!("(my \\List_{id} = ")
+        } else {
+            format!("((my @Array_{id}) = ")
+        };
+        out.insert_str(start, &declaration);
         out.push(')');
     }
 }
@@ -801,42 +832,42 @@ fn raku_value_as_element_into(v: &Value, out: &mut String) {
 // Both walks have to see the same "currently rendering" stack, or a cycle that
 // crosses from one to the other recurses forever.
 thread_local! {
-    static SEEN_HASH_PTRS: std::cell::RefCell<crate::value::ancestor_stack::AncestorStack<String>> = std::cell::RefCell::new(crate::value::ancestor_stack::AncestorStack::new());
-    static HASH_CYCLE_FOUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SEEN_HASH_PTRS: std::cell::RefCell<crate::value::ancestor_stack::AncestorStack<bool>> = std::cell::RefCell::new(crate::value::ancestor_stack::AncestorStack::new());
 }
 
 /// The name rakudo gives a hash node a `.raku` walk loops back to.
-pub fn hash_cycle_var_name(ptr: usize) -> String {
-    // Rakudo names the looping node after its *type*: `%Hash_<addr>`
-    // (matching `@Array_<addr>`), so `.raku` round-trips.
-    format!("%Hash_{}", ptr)
+pub fn hash_cycle_var_name(map: &crate::value::HashData) -> String {
+    // Rakudo names the looping node after its *type* and its object id:
+    // `%Hash_<id>` (matching `@Array_<id>`), so `.raku` round-trips.
+    format!("%Hash_{}", map.which_id.get())
 }
 
-/// Push `ptr` onto the in-progress hash walk. `Err(name)` when the node is
-/// already being rendered further up — the caller must emit `name` and stop.
-/// `Ok(is_top)` says whether this is the outermost hash of the walk, i.e. the
-/// node that carries the `((my %Hash_x) = ...)` preamble.
-pub fn hash_cycle_enter(ptr: usize) -> Result<bool, String> {
-    let seen = SEEN_HASH_PTRS.with(|seen| seen.borrow().get(ptr).cloned());
-    if let Some(name) = seen {
-        HASH_CYCLE_FOUND.with(|f| f.set(true));
-        return Err(name);
-    }
-    let is_top = SEEN_HASH_PTRS.with(|seen| seen.borrow().is_empty());
-    SEEN_HASH_PTRS.with(|seen| seen.borrow_mut().push(ptr, hash_cycle_var_name(ptr)));
-    if is_top {
-        HASH_CYCLE_FOUND.with(|f| f.set(false));
-    }
-    Ok(is_top)
-}
-
-/// Pop `ptr`, reporting whether a cycle was found while it was on the stack.
-pub fn hash_cycle_exit(ptr: usize) -> bool {
-    let had_cycle = HASH_CYCLE_FOUND.with(|f| f.get());
+/// Push `map` onto the in-progress hash walk. `Err(name)` when the node is
+/// already being rendered further up: the caller must emit `name` and stop.
+// Cost: as `AncestorStack::get_mut`.
+pub fn hash_cycle_enter(map: &crate::value::HashData) -> Result<(), String> {
+    let ptr = map as *const crate::value::HashData as usize;
     SEEN_HASH_PTRS.with(|seen| {
-        seen.borrow_mut().pop(ptr);
-    });
-    had_cycle
+        let mut seen = seen.borrow_mut();
+        match seen.get_mut(ptr) {
+            Some(looped) => {
+                *looped = true;
+                Err(hash_cycle_var_name(map))
+            }
+            None => {
+                seen.push(ptr, false);
+                Ok(())
+            }
+        }
+    })
+}
+
+/// Pop `map`, reporting whether the walk came back to it: such a node carries
+/// the `((my %Hash_x) = ...)` preamble.
+// Cost: as `AncestorStack::pop`.
+pub fn hash_cycle_exit(map: &crate::value::HashData) -> bool {
+    let ptr = map as *const crate::value::HashData as usize;
+    SEEN_HASH_PTRS.with(|seen| seen.borrow_mut().pop(ptr)) == Some(true)
 }
 
 /// Cost: O(t), t = total output length for the whole structure (elements are
@@ -1168,6 +1199,9 @@ fn raku_value_node(v: &Value) -> String {
                 if base.starts_with(['$', '@', '%']) {
                     return base;
                 }
+                if let Some(itemized) = itemize_named_loop(&base) {
+                    return itemized;
+                }
                 return if base.starts_with(['{', '[', '(']) {
                     format!("${base}")
                 } else {
@@ -1196,12 +1230,9 @@ fn raku_value_node(v: &Value) -> String {
             // Cycle detection for recursive hash structures.
             // When a self-referencing hash is found, produce Raku-style output:
             //   ((my %Hash_<ptr>) = {:a(42), :b(%Hash_<ptr>)})
-            let ptr = crate::gc::Gc::as_ptr(&map) as usize;
-            let var_name = hash_cycle_var_name(ptr);
-            let is_top = match hash_cycle_enter(ptr) {
-                Ok(is_top) => is_top,
-                Err(name) => return name,
-            };
+            if let Err(name) = hash_cycle_enter(&map) {
+                return name;
+            }
             let mut sorted_keys: Vec<&String> = map.keys().collect();
             sorted_keys.sort();
             let parts: Vec<String> = sorted_keys
@@ -1229,7 +1260,7 @@ fn raku_value_node(v: &Value) -> String {
                     }
                 })
                 .collect();
-            let had_cycle = hash_cycle_exit(ptr);
+            let looped = hash_cycle_exit(&map);
             // A typed hash (`my Int %`, `my Int %{Str}`) renders in the
             // `(my ValueType %{KeyType} = ...)` form rather than a bare `{...}`,
             // so `.raku` round-trips its element/key type. Mirrors the slow-path
@@ -1260,8 +1291,8 @@ fn raku_value_node(v: &Value) -> String {
             } else {
                 format!("{{{}}}", parts.join(", "))
             };
-            if is_top && had_cycle {
-                format!("((my {}) = {})", var_name, hash_repr)
+            if looped {
+                format!("((my {}) = {})", hash_cycle_var_name(&map), hash_repr)
             } else {
                 hash_repr
             }
@@ -1444,7 +1475,9 @@ fn raku_value_node(v: &Value) -> String {
             // the inner value's `.raku`. A non-allomorphic mixin falls back to its
             // inner value's `.raku`.
             if let Some(name) = crate::value::types::allomorph_type_name(inner, mixins) {
-                let str_repr = crate::value::types::allomorph_text(mixins)
+                // `self.Str`, which a string mixed in replaces.
+                let str_repr = mixins
+                    .get("Str")
                     .map(raku_value)
                     .unwrap_or_else(|| "\"\"".to_string());
                 let name = match crate::value::types::role_mixin_suffix_excluding(mixins, &name) {

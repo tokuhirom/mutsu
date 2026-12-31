@@ -84,7 +84,7 @@ where
 /// Whether evaluating the subscript `index` runs no code that a second
 /// evaluation could show: a value, a variable, or an operator over those.
 // Cost: O(n), n = nodes of `index`.
-fn subscript_runs_no_code(index: &Expr) -> bool {
+pub fn subscript_runs_no_code(index: &Expr) -> bool {
     let mut pending = vec![index];
     while let Some(part) = pending.pop() {
         match part.peel_parens() {
@@ -108,11 +108,39 @@ fn subscript_runs_no_code(index: &Expr) -> bool {
     true
 }
 
+/// A new name for the temporary that holds a subscript.
+// Cost: O(1).
+pub fn subscript_temp_name() -> String {
+    format!(
+        "__mutsu_idx_{}",
+        TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// Whether `root` answers the container one of its operands or its last
+/// statement names, and may do more than that.
+// Cost: O(1).
+fn is_chosen_root(root: &Expr) -> bool {
+    match root {
+        Expr::Ternary { .. } => true,
+        Expr::Binary { op, .. } => matches!(
+            op,
+            TokenKind::OrOr | TokenKind::SlashSlash | TokenKind::AndAnd
+        ),
+        Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Try { .. } => {
+            crate::ast::call_result::is_container_call(root)
+        }
+        _ => false,
+    }
+}
+
 /// Bind the subscripts of `target`, the element a compound assignment or a
 /// step stores below, to temporaries, so that each is evaluated once, before
 /// `index` and from left to right: `%h{$i++}{$i++} += 1` reads and writes one
-/// element. Answers the declarations; a subscript that is the same each time
-/// stays as written.
+/// element. So is what the subscripts are written on, when that is a block, a
+/// statement or a conditional: `(do { f(); $r })<a> += 1` calls `f` once.
+/// Answers the declarations; a subscript that is the same each time stays as
+/// written.
 // Cost: O(n), n = nodes of the subscripts.
 pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
     let mut levels = Vec::new();
@@ -121,6 +149,12 @@ pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
         levels.push(&mut **index);
         level = &mut **target;
     }
+    let root = is_chosen_root(level.peel_parens()).then(|| {
+        let root = std::mem::replace(level, Expr::Whatever);
+        let (declaration, held) = crate::ast::call_result::bind_chosen_root(root);
+        *level = held;
+        declaration
+    });
     // From the outermost level in: a variable an outer subscript may write is
     // read before that subscript runs.
     let mut settled = subscript_runs_no_code(index);
@@ -131,15 +165,13 @@ pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
         let varies = matches!(level.peel_parens(), Expr::Var(name)
             if !name.starts_with("__mutsu_"));
         if !stays || (!settled && varies) {
-            let name = format!(
-                "__mutsu_idx_{}",
-                TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
-            );
+            let name = subscript_temp_name();
             let subscript = std::mem::replace(level, Expr::Var(name.clone()));
             declarations.push(subscript_declaration(name, subscript));
         }
         settled &= stays;
     }
+    declarations.extend(root);
     declarations.reverse();
     declarations
 }
@@ -394,11 +426,10 @@ pub fn build_compound_assign_expr(
     }
     // `(temp $x) += 2`: save, then assign to what was saved.
     let lhs = match crate::rakuast::assign_target::temporized_lvalue(lhs) {
-        Ok((save, lvalue)) => {
-            return Ok(Expr::desugar_block(vec![
-                save,
-                crate::ast::Stmt::Expr(build_compound_assign_expr(lvalue, op, rhs)?),
-            ]));
+        Ok((mut body, lvalue)) => {
+            let store = build_compound_assign_expr(lvalue, op, rhs)?;
+            body.push(crate::ast::Stmt::Expr(store));
+            return Ok(Expr::desugar_block(body));
         }
         Err(lhs) => lhs,
     };
@@ -646,32 +677,18 @@ pub fn build_compound_assign_expr(
             body.push(Stmt::Expr(tail));
             Expr::desugar_block(body)
         }
-        // A short-circuiting operator on a bareword that names a type object
-        // (`Int andthen= $x++`) stores only when it does not keep the target;
-        // storing the kept value back would assign to the type object.
-        // TODO: the store belongs inside the branch that assigns, as
-        // `short_circuit_compound_assign_expr` does for a variable; a branch
-        // that does assign to a type object should die here, and now yields
-        // the value instead.
-        Expr::BareWord(name)
-            if matches!(
-                op,
-                CompoundAssignOp::Andthen
-                    | CompoundAssignOp::Notandthen
-                    | CompoundAssignOp::Orelse
-                    | CompoundAssignOp::DefinedOr
-                    | CompoundAssignOp::LogicalOr
-                    | CompoundAssignOp::LogicalAnd
-            ) && !crate::parser::is_user_declared_value_term(&name) =>
-        {
-            compound_assigned_value_expr(Expr::BareWord(name), op, rhs)
+        // A bareword target is a term, spelled by its term key (ADR-12441), or
+        // a type object, whose assignment dies.
+        Expr::BareWord(name) => {
+            let key = crate::term_names::bareword_target_key(&name);
+            let term = Expr::BareWord(name);
+            super::op::short_circuit_compound_assign_expr(&key, term.clone(), op, rhs.clone())
+                .unwrap_or_else(|| Expr::AssignExpr {
+                    name: key,
+                    expr: Box::new(compound_assigned_value_expr(term, op, rhs)),
+                    is_bind: false,
+                })
         }
-        // A bareword target is a term, spelled by its term key (ADR-12441).
-        Expr::BareWord(name) => Expr::AssignExpr {
-            name: crate::term_names::bareword_target_key(&name),
-            expr: Box::new(compound_assigned_value_expr(Expr::BareWord(name), op, rhs)),
-            is_bind: false,
-        },
         Expr::BracketArray(items, tc) => Expr::Binary {
             left: Box::new(Expr::BracketArray(items, tc)),
             op: op.token_kind(),

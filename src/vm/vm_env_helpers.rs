@@ -733,6 +733,24 @@ impl Interpreter {
         table.get(cur).and_then(|m| m.get(key.as_ref()).cloned())
     }
 
+    /// Whether the record of `name` in the body of `package` is that of its
+    /// `our` constant: a constant is recorded as the body's `my` are.
+    // Cost: O(|package| + |name|), two table probes.
+    fn records_package_constant(&self, package: Symbol, name: &str) -> bool {
+        let table = self.lexicals.package_lexicals.read();
+        let recorded = table
+            .get(package.as_str())
+            .and_then(|names| names.get(name))
+            .filter(|held| {
+                matches!(held.view(), ValueView::ContainerRef(cell) if cell.readonly_kind().is_some())
+            });
+        recorded.is_some_and(|held| {
+            let key = crate::qualified::qualified(package, Symbol::intern(name));
+            self.get_our_var(key.as_str())
+                .is_some_and(|ours| ours.deref_container().same_binding(&held.deref_container()))
+        })
+    }
+
     /// The package and the store key [`Self::package_scope_lexical`] looks
     /// `name` up under, or `None` when no package-block lexical can be meant.
     // Cost: O(|name|) for the memoized qualified-name split; O(1) otherwise.
@@ -760,7 +778,8 @@ impl Interpreter {
         // nearer than the body's `my` (#23622).
         if self.running_code().is_some_and(|code| {
             !code.our_over_my.is_empty() && code.our_over_my.contains(&Symbol::intern(name))
-        }) {
+        }) && !self.records_package_constant(cur_sym, name)
+        {
             return None;
         }
         // A closure's authoritative capture -- a `my` its creating routine
@@ -771,6 +790,13 @@ impl Interpreter {
         // its env holds their captured values.
         if !self.frame_authoritative.is_empty()
             && self.frame_authoritative.contains(&Symbol::intern(name))
+        {
+            return None;
+        }
+        // Nor does the body's constant answer for a `my` declared nearer.
+        if self.running_code().is_some_and(|code| {
+            !code.my_over_our.is_empty() && code.my_over_our.contains(&Symbol::intern(name))
+        }) && self.records_package_constant(cur_sym, name)
         {
             return None;
         }
@@ -1023,6 +1049,27 @@ impl Interpreter {
         })
         .ok()?;
         Some((key.as_str(), cells))
+    }
+
+    /// The file's own scalar `name` that the running code closes over:
+    /// [`Self::unit_lexical_slot`] without the variable of a routine that
+    /// encloses the running sub. A sub called through its code object reads its
+    /// capture instead, which holds the file's variables when no routine
+    /// encloses the sub.
+    // Cost: as `unit_lexical_slot`; O(1) for a captured name.
+    pub(crate) fn own_unit_variable(&self, name: &str, sym: Symbol) -> Option<Value> {
+        if self.env().frame_capture_holds_name(name, Some(sym)) {
+            return self
+                .running_code()
+                .filter(|code| code.is_routine && !code.declared_in_routine)
+                .and_then(|_| self.env().get_sym(sym))
+                .filter(|captured| captured.is_container_ref())
+                .cloned();
+        }
+        if self.lexsub_alias_slot_sym(name, Some(sym)).is_some() {
+            return None;
+        }
+        self.unit_lexical_slot(name, Some(sym))
     }
 
     /// The store entry `name` names from the frame that is running, or `None`.
@@ -2057,6 +2104,14 @@ impl Interpreter {
         self.set_env_with_main_alias_inner(name, None, value, true, false);
     }
 
+    /// [`Self::set_env_with_main_alias_fresh_binding`] for a constant that the
+    /// code of a pattern declares: neither the compunit's variable of the name
+    /// nor a cell the scope around the match has is it.
+    // Cost: as `set_env_with_main_alias`.
+    pub(super) fn set_env_pattern_constant(&mut self, name: &str, value: Value) {
+        self.set_env_with_main_alias_inner(name, None, value, true, true);
+    }
+
     /// The by-name env write for a *plain lexical* (see
     /// [`CompiledCode::is_plain_local`]): everything
     /// [`Self::set_env_with_main_alias_sym`] does minus the alias maintenance, every
@@ -2479,6 +2534,24 @@ impl Interpreter {
         fully
     }
 
+    /// Whether local `i`, called `name`, holds `Nil` because its declaration has
+    /// not run, or is over: the env has nothing of the name, or an array or a
+    /// hash, which a `BEGIN` may have filled already.
+    // Cost: O(1).
+    fn slot_is_undeclared(&self, i: usize, name: &str) -> bool {
+        self.locals[i].is_nil() && (name.starts_with(['@', '%']) || !self.env().contains_key(name))
+    }
+
+    /// Whether local `i`, called `name`, is the unit-level slot of a `BEGIN`'s
+    /// value that the prologue stored by name only: the local still has what
+    /// the declaration gave it, and the env has the value.
+    // Cost: O(1); O(|name|) for such a slot.
+    fn begin_value_slot_is_behind(&self, i: usize, name: &str) -> bool {
+        crate::anon_names::is_begin_value_slot(name)
+            && (self.locals[i].is_nil() || self.locals[i].is_package_value())
+            && self.env().contains_key(name)
+    }
+
     /// Unlike the two mirrors below, this one DOES keep publishing to the
     /// cross-thread store. It runs at frame teardown (`run_inner`), where the
     /// frame's own bindings — parameters included — are exactly what a worker
@@ -2495,6 +2568,9 @@ impl Interpreter {
             // sibling's. The per-write mirror (`flush_local_to_env`) keeps env
             // tracking the live slot instead. All-false with the gate off.
             if code.dup_named_locals.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            if self.begin_value_slot_is_behind(i, name) {
                 continue;
             }
             // The slot is a nested block's own variable. The enclosing one of
@@ -2515,7 +2591,7 @@ impl Interpreter {
             // `$plugin` got Nil instead of `M`'s `our` value). Updating an
             // EXISTING entry with Nil stays allowed — only key creation is
             // suppressed.
-            if self.locals[i].is_nil() && !self.env().contains_key(name) {
+            if self.slot_is_undeclared(i, name) {
                 continue;
             }
             // While threads exist, an immutable scalar the slot still holds
@@ -2575,7 +2651,10 @@ impl Interpreter {
             if code.dup_named_locals.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            if self.locals[i].is_nil() && !self.env().contains_key(name) {
+            if self.begin_value_slot_is_behind(i, name) {
+                continue;
+            }
+            if self.slot_is_undeclared(i, name) {
                 continue;
             }
             if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {
@@ -2705,7 +2784,13 @@ impl Interpreter {
         // avoid corrupting outer scope.
         if is_bare_param_name(name, sym.unwrap_or_else(|| Symbol::intern(name))) {
             crate::vm::vm_stats::record_env_flush(1);
-            self.set_env_with_main_alias_sym(name, sym, self.locals[idx].clone());
+            let value = self.locals[idx].clone();
+            if code.hiding_block_slots.contains(&(idx as u32)) {
+                // Never the variable of an enclosing scope that it hides.
+                self.set_env_routine_own_for(name, sym, value);
+            } else {
+                self.set_env_with_main_alias_sym(name, sym, value);
+            }
         }
     }
 
@@ -2796,7 +2881,8 @@ impl Interpreter {
                 } else {
                     // No baked slot (a captured-outer free-var write, …): resolve
                     // the owning slot by name within this frame's code.
-                    self.find_local_slot(code, &source)
+                    self.slot_of_written_name(code, &source)
+                        .filter(|&slot| !self.slot_alone_holds_container(code, slot))
                 };
                 if let Some(slot) = slot {
                     if baked_raw.is_some() {
@@ -2827,7 +2913,15 @@ impl Interpreter {
                             let _ = self.materialize_bound_slot_to_cell(code, slot, val);
                         }
                     } else if !shared_rw_cell && let Some(val) = self.env().get(&source).cloned() {
-                        self.locals[slot] = val;
+                        // The value of a variable that a closure binds goes to
+                        // the container it is bound to.
+                        if !val.is_container_ref()
+                            && let Some(binding) = Self::binding_cell_of(&self.locals[slot])
+                        {
+                            Self::value_cell_of(&binding).store(val);
+                        } else {
+                            self.locals[slot] = val;
+                        }
                     }
                     applied.push(source);
                 } else {
@@ -2990,6 +3084,17 @@ impl Interpreter {
         }
     }
 
+    /// Whether `slot` holds the container a `:=` declaration seated there and
+    /// is the variable's only home: no closure, named sub or reflective lookup
+    /// reaches the name. A pending write of that name is then one to another
+    /// variable, the callee's own of the same name, and the env entry it left
+    /// is not this variable's.
+    // Cost: O(1) expected (hash-set probes).
+    fn slot_alone_holds_container(&self, code: &CompiledCode, slot: usize) -> bool {
+        self.locals.get(slot).is_some_and(Value::is_container_ref)
+            && self.env_free_scalar_bind_static(code, slot).is_some()
+    }
+
     /// Apply the pending caller-var writeback for `code.locals[slot]`, if its
     /// name is pending and this frame owns it (see
     /// [`Self::apply_pending_caller_var_writeback`]).
@@ -3029,7 +3134,11 @@ impl Interpreter {
                 .pending_rw_writeback_slots
                 .remove(name.as_str(), self.call_frames.len());
         }
+        // A write that is not this variable's is dropped rather than left for
+        // an outer frame: a variable out there that the callee does reach is
+        // captured, and so shared by its cell.
         if !matches!(self.locals[slot].view(), ValueView::HashEntryRef { .. })
+            && !self.slot_alone_holds_container(code, slot)
             && let Some(val) = self.env().get(name).cloned()
         {
             self.locals[slot] = val;
@@ -3405,9 +3514,62 @@ impl Interpreter {
             .map(|&slot| slot as usize)
     }
 
+    /// The slot a value written to the env as `name` belongs to. Of two
+    /// variables of that name it is the one that already shows the value
+    /// (`-> $e is rw { { my $e; $e.push(4) } }`), else the first.
+    // Cost: O(1); O(s) for a name with s > 1 slots.
+    fn slot_of_written_name(&self, code: &CompiledCode, name: &str) -> Option<usize> {
+        let slots = code.local_slots_named(name);
+        if slots.len() > 1
+            && let Some(written) = self.env().get(name)
+            && let Some(&shown) = slots.iter().find(|&&slot| {
+                self.locals.get(slot as usize).is_some_and(|held| {
+                    crate::value::identity::container_identity_identical(held, written)
+                })
+            })
+        {
+            return Some(shown as usize);
+        }
+        slots.first().map(|&slot| slot as usize)
+    }
+
     pub(crate) fn update_local_if_exists(&mut self, code: &CompiledCode, name: &str, val: &Value) {
         if let Some(slot) = self.find_local_slot(code, name) {
             self.update_local_at_slot(code, slot, name, val);
+        }
+    }
+
+    /// [`Self::update_local_if_exists`] for an op that carries the slot the
+    /// compiler resolved the name to: the search by name finds the outer one of
+    /// two variables of that name (`my $e; { my $e; $e<a>++ }`).
+    // Cost: O(1).
+    pub(crate) fn update_resolved_local(
+        &mut self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+        val: &Value,
+    ) {
+        match slot {
+            Some(slot) => self.update_local_at_slot(code, slot as usize, name, val),
+            None if Self::names_outer_variable(code, name) => {}
+            None => self.update_local_if_exists(code, name, val),
+        }
+    }
+
+    /// What the variable `name` holds in this frame's slots; `slot` as for
+    /// [`Self::update_resolved_local`].
+    // Cost: O(1).
+    pub(crate) fn resolved_local(
+        &self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+    ) -> Option<Value> {
+        match slot {
+            Some(slot) => self.locals.get(slot as usize).cloned(),
+            None if Self::names_outer_variable(code, name) => None,
+            None => self.locals_get_by_name(code, name),
         }
     }
 
@@ -3499,8 +3661,22 @@ impl Interpreter {
             // "not a local here" (do not fall back to a by-name match, which
             // could pick a different variable's slot).
             Some(_) => None,
+            None if Self::names_outer_variable(code, name) => None,
             None => self.find_local_slot(code, name),
         }
+    }
+
+    /// Whether `name`, which the compiler resolved to no slot of `code`, is a
+    /// variable of an enclosing scope beside one of `code`'s own nested blocks
+    /// (`{ if 1 { my $f = 7 }; $f[0]++ }`): a search by name would find the
+    /// nested one.
+    // Cost: O(1) for a name without a slot, else O(f), f = free names of `code`.
+    fn names_outer_variable(code: &CompiledCode, name: &str) -> bool {
+        code.local_slots_named(name).first().is_some_and(|&slot| {
+            code.local_sym(slot as usize).is_some_and(|sym| {
+                code.free_var_syms.contains(&sym) || code.forced_free_var_syms.contains(&sym)
+            })
+        })
     }
 
     /// Read the local resolved by [`Self::resolve_local_slot`] when it exists.

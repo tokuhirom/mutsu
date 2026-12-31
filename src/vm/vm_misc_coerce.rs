@@ -10,6 +10,19 @@ impl Interpreter {
         } else {
             val
         };
+        // A plain number is itself, and a `Bool` (an `nqp::` test's answer) is
+        // 0 or 1: none of the questions below is about them.
+        match val.view() {
+            ValueView::Int(_) | ValueView::Num(_) => {
+                self.stack.push(val);
+                return Ok(());
+            }
+            ValueView::Bool(truth) => {
+                self.stack.push(Value::int(i64::from(truth)));
+                return Ok(());
+            }
+            _ => {}
+        }
         // An unread Seq whose source knows its count (`+permutations(12)`).
         if let ValueView::Seq(body) = val.view()
             && let Some(count) = body.unread_known_count()
@@ -255,7 +268,7 @@ impl Interpreter {
         // probe, each element's `.Str`), some running user code, so once a
         // second mutator thread exists it renders a snapshot taken under the
         // stripe, as `.Str` does (ADR-0068 §16, #13016).
-        let val = crate::value::container_read::shared_snapshot(&val).unwrap_or(val);
+        let val = crate::value::container_tree::rendered_copy(&val, false).unwrap_or(val);
         // A Range with a `Real`-object endpoint renders its elements.
         let val = self.object_endpoint_range_for_str(val)?;
         // `~("s" but R)` is the value itself, as `.Str` of a Str is.
@@ -297,18 +310,10 @@ impl Interpreter {
         if !lazy_match {
             self.reify_nested_for_text(&val)?;
         }
-        // Mu itself has no Str candidate — stringifying it is a hard
-        // error (Rakudo dies with `Cannot resolve caller prefix:<~>(Mu:U)`).
-        // Tag-probed: `~$match` lands here per capture and a `view()` would
-        // materialize a lazy Match.
-        if val.is_package_value()
-            && let ValueView::Package(name) = val.view()
-            && name.as_str() == "Mu"
-        {
-            return Err(RuntimeError::new(format!(
-                "Cannot resolve caller prefix:<~>({}:U); none of these signatures matches:\n    (\\a)",
-                name.resolve()
-            )));
+        // `prefix:<~>` takes an `Any`. A lazy Match is one, and a look at it
+        // would materialize it.
+        if !lazy_match {
+            self.refuse_prefix_outside_any("prefix:<~>", &val)?;
         }
         if !lazy_match && Self::is_buf_value(&val) {
             let s = crate::vm::vm_coerce_concat_ops::concat_operand_stringy(val)?;

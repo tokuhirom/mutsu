@@ -13,7 +13,8 @@ pub fn conditional_declaration(
     condition: &Expr,
     is_unless: bool,
 ) -> Result<Option<Stmt>, ParseFailure> {
-    if !is_declaration(stmt) {
+    let constant = crate::ast::decl_tail::constant_and_tail(stmt);
+    if constant.is_none() && !is_declaration(stmt) {
         return Ok(None);
     }
     crate::parser::check_source_body(condition, &[], std::slice::from_ref(stmt))?;
@@ -26,6 +27,20 @@ pub fn conditional_declaration(
     } else {
         condition.clone()
     };
+    if let Some((declaration, tail)) = constant {
+        return Ok(Some(Stmt::SyntheticBlock(vec![
+            declaration.clone(),
+            Stmt::If {
+                cond: effective,
+                then_branch: vec![tail.clone()],
+                else_branch: Vec::new(),
+                binding_var: None,
+                is_statement_modifier: true,
+                is_unless,
+                with_kind: None,
+            },
+        ])));
+    }
     try_split_decl_modifier(stmt, &effective, is_unless)
 }
 
@@ -37,11 +52,16 @@ pub fn topical_declaration(
     topic: &Expr,
     is_without: bool,
 ) -> Result<Option<Stmt>, ParseFailure> {
-    if !is_declaration(stmt) {
+    let constant = crate::ast::decl_tail::constant_and_tail(stmt);
+    if constant.is_none() && !is_declaration(stmt) {
         return Ok(None);
     }
     crate::parser::check_source_body(topic, &[], std::slice::from_ref(stmt))?;
-    let Some((decl, assignment)) = split_decl_for_topic_modifier(stmt)? else {
+    let split = match constant {
+        Some((declaration, tail)) => Some((declaration.clone(), Some(tail.clone()))),
+        None => split_decl_for_topic_modifier(stmt)?,
+    };
+    let Some((decl, assignment)) = split else {
         return Ok(None);
     };
     let defined = Expr::MethodCall {
@@ -90,6 +110,7 @@ pub fn topical_declaration(
 /// initializer). `None` for every other statement: the list, compound and
 /// bind groups are split by `ast::modifier_decl_hoist`.
 // Cost: O(n), n = declaration nodes.
+// ast-walkers: allow -- it peels the one node that wraps a declaration; any other statement declares nothing
 pub fn repeated_declaration(stmt: &Stmt) -> Result<Option<(Stmt, Option<Stmt>)>, ParseFailure> {
     // A constant has its value at compile time, whatever the modifier says.
     if matches!(stmt, Stmt::VarDecl { constant, .. } if constant.is_some()) {
@@ -105,6 +126,15 @@ pub fn repeated_declaration(stmt: &Stmt) -> Result<Option<(Stmt, Option<Stmt>)>,
     // `(my $x = $_ for T)`: the value of each pass is the one variable.
     if let Stmt::Expr(Expr::DoStmt(inner)) = stmt {
         return repeated_declaration_value(inner);
+    }
+    // `my $x = $_ or f() for T`: each pass runs the assignment and the tail.
+    if let Some((head, tail)) = crate::ast::decl_tail::lowered_parts(stmt) {
+        return Ok(
+            repeated_declaration(head)?.map(|(declaration, assignment)| {
+                let run = crate::ast::decl_tail::run_with_tail(assignment, tail.clone());
+                (declaration, Some(run))
+            }),
+        );
     }
     // `my \x = $_ given T`: the modifier runs the bind.
     Ok(crate::parser::later_vars::split_sigilless(stmt, |_| true)

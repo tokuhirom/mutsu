@@ -88,7 +88,30 @@ impl Interpreter {
         else {
             return Ok(None);
         };
-        let qualified = crate::qualified::qualified(class_name, method);
+        if let Some(result) = self.call_grammar_rule_of(target, class_name, class_name, method, args)? {
+            return Ok(Some(result));
+        }
+        // `self.alpha`: the built-in rules are methods of every cursor.
+        if args.is_empty() && super::regex_builtin_rule::is_builtin_rule_name(method.as_str()) {
+            return Ok(self.grammar_builtin_rule_on_cursor(target, method.as_str()));
+        }
+        Ok(None)
+    }
+
+    /// [`Self::call_grammar_token_as_method`] for the rule `method` that
+    /// `scope`, a grammar or role in the MRO of the target's `class_name`, has
+    /// or inherits. The rule calls its own subrules through `class_name`.
+    // Cost: as `call_grammar_token_as_method`.
+    pub(crate) fn call_grammar_rule_of(
+        &mut self,
+        target: &Value,
+        class_name: Symbol,
+        scope: Symbol,
+        method: Symbol,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let qualified = crate::qualified::qualified(scope, method);
+        let rule = if scope == class_name { method } else { qualified };
         let Some(defs) = self
             .resolve_token_defs(qualified.as_str())
             .filter(|defs| !defs.is_empty())
@@ -118,7 +141,7 @@ impl Interpreter {
             Some((orig, _, _)) => Value::str(orig.clone()),
             None => Value::str_from(""),
         };
-        let mut call_args = vec![subject, Value::pair("rule".into(), Value::str_from(method.as_str()))];
+        let mut call_args = vec![subject, Value::pair("rule".into(), Value::str_from(rule.as_str()))];
         if !args.is_empty() {
             call_args.push(Value::pair("args".into(), Value::array(args.to_vec())));
         }

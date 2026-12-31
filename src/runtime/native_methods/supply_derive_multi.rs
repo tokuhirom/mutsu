@@ -25,7 +25,7 @@ use crate::value::{AttrMap, ValueView};
 pub(super) const CLASS: &str = "__SupplyDeriveMulti";
 
 /// Take one tuple off the per-source buffers when every buffer holds a
-/// value (`zip`).
+/// value (`zip`). The values are those of the arrays that buffer them.
 // Cost: O(n), n = sources.
 pub(in crate::runtime) fn zip_take_tuple(
     buffers: &mut [std::collections::VecDeque<Value>],
@@ -33,14 +33,22 @@ pub(in crate::runtime) fn zip_take_tuple(
     if buffers.iter().any(|b| b.is_empty()) {
         return None;
     }
-    Some(buffers.iter_mut().filter_map(|b| b.pop_front()).collect())
+    Some(
+        buffers
+            .iter_mut()
+            .filter_map(|b| b.pop_front().map(Value::itemize_for_element_store))
+            .collect(),
+    )
 }
 
 /// The tuple of every source's latest value, once each has one
-/// (`zip-latest`).
+/// (`zip-latest`), without its container.
 // Cost: O(n), n = sources.
 pub(in crate::runtime) fn zip_latest_tuple(latest: &[Option<Value>]) -> Option<Vec<Value>> {
-    latest.iter().cloned().collect()
+    latest
+        .iter()
+        .map(|value| value.clone().map(Value::deitemize_element))
+        .collect()
 }
 
 /// One tap's state.

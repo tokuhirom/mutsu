@@ -54,7 +54,7 @@ pub(super) fn nqp_create_site_len(code: &CompiledCode, i: usize) -> Option<(u32,
         head,
         [
             OpCode::MarkScalarBindContext,
-            OpCode::MarkRebindContext,
+            OpCode::MarkRebindContext { .. },
             OpCode::NqpCreateC(_),
         ]
     ) {

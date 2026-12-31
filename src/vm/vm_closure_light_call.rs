@@ -224,6 +224,9 @@ impl Interpreter {
             .map(|parts| &*parts.params)
             .or(capture.or(packed).map(|slurpy| &*slurpy.params));
         let args = spread.as_deref().unwrap_or(args);
+        if loop_item && !shape.param_method_sites.is_empty() {
+            self.note_light_method_rows(cc, shape, args);
+        }
         let admitted =
             self.closure_light_admits(data, cc, shape, param_syms, (args, laid_out), sources_any)?;
         // A loop binds the parameters of a body that calls methods by name for
@@ -583,7 +586,7 @@ impl Interpreter {
         if !shape
             .bare_words
             .iter()
-            .all(|&idx| self.bare_word_memo_env_free(cc, idx))
+            .all(|&idx| self.bare_word_memo_env_free(cc, idx, &data.env))
         {
             return None;
         }
@@ -1235,9 +1238,10 @@ impl Interpreter {
         ip: usize,
         name_idx: u32,
         slot: u32,
+        upvalue: u32,
     ) -> bool {
         if slot == u32::MAX {
-            return self.hand_out_captured_tail_scalar(code, name_idx);
+            return self.hand_out_captured_tail_scalar(code, name_idx, upvalue);
         }
         let slot = slot as usize;
         let sym = code.const_sym(name_idx);

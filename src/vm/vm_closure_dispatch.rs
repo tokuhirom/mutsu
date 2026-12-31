@@ -474,11 +474,26 @@ impl Interpreter {
         // Resolve an existing source cell while the caller's env is still
         // current. The closure may later install its captured `$_` over that
         // key, which is a different lexical binding from the caller's topic.
-        let mut topic_alias_cell = topic_alias_source
+        // A topic that lives in a slot of the caller (a `for` loop's own) has no
+        // entry there, or that of an enclosing topicalizer.
+        let slot_topic_cell = topic_alias_source
             .as_ref()
-            .and_then(|source| self.env().get(source))
+            .filter(|source| source.as_str() == "_")
+            .and_then(|_| {
+                let topic = crate::symbol::wk::topic();
+                let slot = *self.dispatch.call_arg_source_slots.get(&topic)?;
+                self.locals.get(slot as usize)
+            })
             .filter(|value| value.is_container_ref())
             .cloned();
+        let slot_holds_topic = slot_topic_cell.is_some();
+        let mut topic_alias_cell = slot_topic_cell.or_else(|| {
+            topic_alias_source
+                .as_ref()
+                .and_then(|source| self.env().get(source))
+                .filter(|value| value.is_container_ref())
+                .cloned()
+        });
         // The caller's slot of a slot-only source variable, for binding the
         // topic to that variable's own container through the call-frame
         // record once the frame is pushed (ADR-19693 §1.2).
@@ -984,7 +999,7 @@ impl Interpreter {
             // the shared cell the topic aliases, so `{ $_ }($a) =:= $a` and
             // nothing is installed in the caller's env or written back by
             // name (ADR-19693 §1.2, #17134).
-            let mut topic_slot_bound = false;
+            let mut topic_slot_bound = slot_holds_topic;
             // A captured caller variable is a cell already; `$_.VAR.name` in
             // the block reports its name.
             if let Some(source) = topic_alias_source.as_ref()
@@ -1007,7 +1022,21 @@ impl Interpreter {
                 topic_alias_cell = Some(cell);
                 topic_slot_bound = true;
             }
+            // `my $x := @d[4]; { $_ = 5 }($x)` makes the element.
+            let missing = match (topic_alias_source.as_ref(), topic_source_slot) {
+                (Some(source), Some(slot))
+                    if cc.writes_topic
+                        && !topic_slot_bound
+                        && !topic_arg_is_bare
+                        && !cc.immutable_topic =>
+                {
+                    self.caller_slot_token(source, slot, first)
+                        .map(Value::into_container_ref)
+                }
+                _ => None,
+            };
             let topic = match topic_alias_source {
+                _ if let Some(cell) = missing => cell,
                 Some(ref source)
                     if cc.writes_topic
                         && !first.is_container_ref()
@@ -1936,7 +1965,14 @@ impl Interpreter {
                 // building its key or probing the env (the per-name bitsets of
                 // `env::sigilless_readonly_key_possible_for` and
                 // `sigilless_alias_index`, #21149).
-                if crate::env::sigilless_readonly_key_possible_for(*captured_sym) {
+                //
+                // A term is bound once, by its declaration: a marker the body
+                // wrote is that of a term of its own (#25651).
+                if crate::env::sigilless_readonly_key_possible_for(*captured_sym)
+                    && !captured_sym
+                        .as_str()
+                        .starts_with(crate::term_names::TERM_PREFIX)
+                {
                     let readonly_key =
                         crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
                             *captured_sym,

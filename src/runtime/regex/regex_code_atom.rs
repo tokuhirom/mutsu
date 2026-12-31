@@ -116,7 +116,7 @@ impl Interpreter {
                 // (ADR-0009 part B). It is therefore NOT recorded as a code block
                 // for `execute_regex_code_blocks` to replay on the winning path —
                 // that replay would run it a second time.
-                let outcome = interp.in_method_call(|vm| vm.eval_regex_inline_code(
+                let outcome = interp.in_rule_code(|vm| vm.eval_regex_inline_code(
                     code,
                     body.as_ref(),
                     *code_cache_id,
@@ -149,7 +149,7 @@ impl Interpreter {
             // special case either: `walk_seq_alternation` only evaluates that
             // branch once raku's cursor would enter it, so reaching this point
             // means the block really is on the cursor's path.
-            let outcome = interp.in_method_call(|vm| vm.eval_regex_inline_code(
+            let outcome = interp.in_rule_code(|vm| vm.eval_regex_inline_code(
                 code,
                 body.as_ref(),
                 *code_cache_id,
@@ -193,7 +193,7 @@ impl Interpreter {
         pkg: Symbol,
     ) -> Option<(usize, RegexCaptures)> {
         self.with_rule_self(code, chars, pos, pkg, |interp| {
-            interp.regex_var_decl_run(code, chars, pos, current_caps)
+            interp.in_rule_code(|interp| interp.regex_var_decl_run(code, chars, pos, current_caps))
         })
     }
 
@@ -233,10 +233,12 @@ impl Interpreter {
             saved.push((k.clone(), self.env.get(k).cloned()));
             self.env.insert(k.clone(), v.clone());
         }
+        let writable = self.enter_regex_variables(saved.iter().map(|(name, _)| name));
         let mut writes: Vec<String> = Vec::new();
         let in_code = std::mem::replace(&mut self.regex_state.in_regex_code_block, true);
         let result = self.eval_block_value_reporting_writes(body, &mut writes);
         self.regex_state.in_regex_code_block = in_code;
+        self.lexicals.exit_readonly_frame(writable);
         let value = match variable {
             Some(name) => self.env.get(name).cloned().unwrap_or(Value::NIL),
             None => result.unwrap_or(Value::NIL),
@@ -266,7 +268,7 @@ impl Interpreter {
         current_caps: &RegexCaptures,
     ) -> Option<(usize, RegexCaptures)> {
         let source = format!("{};", code);
-        if let Some(stmts) = self.parse_regex_code_cached(&source) {
+        if let Some((stmts, _)) = self.parse_regex_code_cached_among(&source, Some(current_caps)) {
             let mut new_caps = RegexCaptures::default();
             // Grammar-rule dynamic declarations are initialized by the
             // rule-entry frame. Keep the declaration zero-width here,
@@ -499,11 +501,16 @@ impl Interpreter {
             {
                 env.insert(k.clone(), v.clone());
             }
+            // What a declaration stores by name must not reach the cell of
+            // an enclosing variable called so.
+            super::regex_eval::for_each_declared_variable(&scratch_stmts, &mut |name| {
+                env.remove(&name);
+            });
             // Run over an isolated copy of the env; what the
             // declarations wrote is read back out of it before it is
             // restored.
             let after = self.run_regex_sub_eval(env, None, |interp| {
-                let _ = interp.eval_block_value(&scratch_stmts);
+                let _ = interp.eval_pattern_declarations(&scratch_stmts, None);
                 interp.env.clone()
             });
             for (k, v) in &after {

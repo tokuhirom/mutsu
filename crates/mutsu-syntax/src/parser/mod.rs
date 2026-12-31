@@ -8,6 +8,7 @@ pub(crate) use expr::precedence::operator_adverb::{RefuseLater, refusal_of_call}
 mod fat_arrow;
 mod fatal_worries;
 pub mod static_outer_latch;
+pub mod succeed_latch;
 mod type_qualify;
 pub use type_qualify::{UnitQualify, qualify_program as qualify_type_names};
 // ADR-0033: `crate::whatever_curry::build_closure` (the WhateverCode closure
@@ -419,6 +420,9 @@ pub fn source_declares_export_hook(source: &str) -> bool {
 pub fn imported_type_constant_names() -> Vec<String> {
     stmt::simple::imported_type_constant_names()
 }
+
+#[doc(hidden)]
+pub use stmt::simple::MATH_CONSTANTS;
 
 /// See [`stmt::simple::names_math_constant`].
 // Cost: O(1).
@@ -906,6 +910,29 @@ pub fn parse_nested_block_fragment(
     result
 }
 
+/// Open the scope of the names a pattern of the unit declares.
+// Cost: as `push_scope_without_params`.
+pub(crate) fn push_pattern_scope() {
+    stmt::simple::push_scope_without_params();
+}
+
+/// Close what [`push_pattern_scope`] opened.
+pub(crate) fn pop_pattern_scope() {
+    stmt::simple::pop_scope();
+}
+
+/// Register the terms that `body`, a declaration in a pattern, declares for
+/// the code after it.
+// Cost: O(n), n = the statements of `body`.
+pub(crate) fn register_pattern_terms(body: &[Stmt]) {
+    for name in body
+        .iter()
+        .flat_map(crate::rakuast::shadowed_terms::declared_terms)
+    {
+        stmt::simple::register_sigilless_variable(name);
+    }
+}
+
 /// The enclosing unit's parser scope state a [`parse_nested_block_fragment`]
 /// starts from.
 struct InheritedScopes {
@@ -991,6 +1018,7 @@ pub fn parse_fragment_unfinalized(
     // See the matching call in `parse_program`.
     crate::parse_hooks::note_source(input);
     crate::parser::static_outer_latch::note_mention(input);
+    crate::parser::succeed_latch::note_mention(input);
     let saved_warnings = PARSE_WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()));
     let saved_markers = VCS_CONFLICT_MARKERS.with(|m| std::mem::take(&mut *m.borrow_mut()));
     let saved_source_state = primary::snapshot_source_state();
@@ -2020,6 +2048,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // the frame). See `opcode::dispatcher_possible`.
     crate::parse_hooks::note_source(input);
     crate::parser::static_outer_latch::note_mention(input);
+    crate::parser::succeed_latch::note_mention(input);
     // Clear any stale parse warnings from previous/backtracked parses
     PARSE_WARNINGS.with(|w| w.borrow_mut().clear());
     VCS_CONFLICT_MARKERS.with(|m| m.borrow_mut().clear());
@@ -2288,17 +2317,28 @@ pub(crate) fn with_inherited_language_version<T>(parse: impl FnOnce() -> T) -> T
 /// string is left. `user_sub_names` are the routines the running program has
 /// declared, seeded like an EVAL's so a listop call with a glued prefix
 /// argument (`dec ~$/`) parses as `dec(~$/)` rather than `dec() ~ $/` (#11616).
+/// `terms` are the sigilless names the pattern itself declares (`:my \dd`, a
+/// `token x(\dd)`), which hide a built-in of the same name.
 /// Unlike an EVAL the body keeps plain sink semantics and the enclosing
 /// unit's language revision.
 pub fn parse_regex_code_with_user_subs(
     input: &str,
     user_sub_names: &[String],
+    terms: &[String],
 ) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     stmt::set_eval_user_sub_preseed(user_sub_names.to_vec());
     let saved_language_version = stmt::simple::current_language_version();
     let nested = REGEX_CODE.with(|flag| flag.replace(true));
-    let result = parse_program(input);
+    stmt::set_eval_user_value_term_preseed(terms.to_vec());
+    // A math constant that `terms` hides is still a word here.
+    let result = parse_program_unfinalized(input).and_then(|(stmts, finish)| {
+        Ok((
+            crate::rakuast::frontend::finish_parse_time_statements(stmts)?,
+            finish,
+        ))
+    });
     REGEX_CODE.with(|flag| flag.set(nested));
+    stmt::set_eval_user_value_term_preseed(Vec::new());
     stmt::set_eval_user_sub_preseed(Vec::new());
     stmt::simple::set_current_language_version(&saved_language_version);
     result

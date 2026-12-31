@@ -96,6 +96,13 @@ pub(crate) fn for_live_array_item(array: &Value, idx: usize) -> Option<Value> {
     (!item.is_iteration_end()).then_some(item)
 }
 
+/// Whether `v` is an `Array` with a lazy tail still to pull (ADR-19760).
+// Cost: O(1).
+#[inline]
+pub(crate) fn has_lazy_tail(v: &Value) -> bool {
+    v.read_lazy_tail(|_, _| ()).is_some()
+}
+
 impl Interpreter {
     /// The exception of a `Failure` standing where the loop's source should be.
     // Cost: O(1).
@@ -145,6 +152,22 @@ impl Interpreter {
         Ok(next)
     }
 
+    /// Reify the lazy tail of `array` until element `idx` is there or the tail
+    /// has run out. Another thread that reads the array can take the elements
+    /// this one was about to append, so the array is asked again.
+    // Cost: as `Self::reify_array_to`, once per concurrent reader in the way.
+    fn reify_for_loop_item(&mut self, array: &Value, idx: usize) -> Result<(), RuntimeError> {
+        loop {
+            self.reify_array_to(array, idx + 1)?;
+            let settled = array
+                .with_array_inplace(|data, _| idx < data.len() || data.lazy_tail_done())
+                .unwrap_or(true);
+            if settled || !has_lazy_tail(array) {
+                return Ok(());
+            }
+        }
+    }
+
     /// [`Self::next_for_loop_item`] before a fatal scope's Failure check.
     // Cost: O(1) for a materialized or live source; for a stream, one
     // callback call per source element the item needs.
@@ -162,7 +185,15 @@ impl Interpreter {
             ended,
         } = items
         else {
-            return Ok(items.next_ready());
+            let ready = items.next_ready();
+            if ready.is_none()
+                && let ForItemIter::Live { array, next } = &*items
+                && has_lazy_tail(array)
+            {
+                self.reify_for_loop_item(&array.clone(), *next)?;
+                return Ok(items.next_ready());
+            }
+            return Ok(ready);
         };
         let item = if spec.chunks_items() {
             let mut chunk = Vec::with_capacity(arity);

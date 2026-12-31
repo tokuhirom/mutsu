@@ -4,6 +4,7 @@
 //! them from `methods_0arg::temporal`.
 
 use super::temporal_second::{DateTimeParts, Second, whole_posix};
+use crate::symbol::Symbol;
 use crate::value::{AttrMap, Value, ValueView};
 use std::collections::HashMap;
 
@@ -88,11 +89,11 @@ fn format_timezone(timezone: i64) -> String {
 /// DateTime subclass built by `self.bless(year => $y, ...)` holds its
 /// fields in cells (Date::Calendars).
 trait AttrDecont {
-    fn get_decont(&self, key: &str) -> Option<Value>;
+    fn get_decont(&self, key: Symbol) -> Option<Value>;
 }
 
 impl AttrDecont for AttrMap {
-    fn get_decont(&self, key: &str) -> Option<Value> {
+    fn get_decont(&self, key: Symbol) -> Option<Value> {
         self.get(key).map(Value::deref_container)
     }
 }
@@ -108,13 +109,13 @@ pub const DATETIME_MARK: &str = "__mutsu_datetime";
 /// Whether the attributes are those of a `Date`.
 // Cost: O(1).
 pub fn is_date(attributes: &AttrMap) -> bool {
-    attributes.contains_key(DATE_MARK)
+    attributes.contains_key(crate::sym!("__mutsu_date"))
 }
 
 /// Whether the attributes are those of a `DateTime`.
 // Cost: O(1).
 pub fn is_datetime(attributes: &AttrMap) -> bool {
-    attributes.contains_key(DATETIME_MARK)
+    attributes.contains_key(crate::sym!("__mutsu_datetime"))
 }
 
 /// `.Numeric` of a `Date` (its day count) or of a `DateTime` (the TAI seconds
@@ -134,12 +135,24 @@ pub fn temporal_number(attributes: &AttrMap) -> Option<Value> {
 }
 
 pub fn date_attrs(attributes: &AttrMap) -> (i64, i64, i64) {
-    if let Some(ValueView::Int(y)) = attributes.get_decont("year").as_ref().map(Value::view) {
-        let m = match attributes.get_decont("month").as_ref().map(Value::view) {
+    if let Some(ValueView::Int(y)) = attributes
+        .get_decont(crate::sym!("year"))
+        .as_ref()
+        .map(Value::view)
+    {
+        let m = match attributes
+            .get_decont(crate::sym!("month"))
+            .as_ref()
+            .map(Value::view)
+        {
             Some(ValueView::Int(m)) => m,
             _ => 1,
         };
-        let d = match attributes.get_decont("day").as_ref().map(Value::view) {
+        let d = match attributes
+            .get_decont(crate::sym!("day"))
+            .as_ref()
+            .map(Value::view)
+        {
             Some(ValueView::Int(d)) => d,
             _ => 1,
         };
@@ -150,28 +163,56 @@ pub fn date_attrs(attributes: &AttrMap) -> (i64, i64, i64) {
 
 /// Extract DateTime components from attributes.
 pub fn datetime_attrs(attributes: &AttrMap) -> DateTimeParts {
-    let year = match attributes.get_decont("year").as_ref().map(Value::view) {
+    let year = match attributes
+        .get_decont(crate::sym!("year"))
+        .as_ref()
+        .map(Value::view)
+    {
         Some(ValueView::Int(y)) => y,
         _ => 1970,
     };
-    let month = match attributes.get_decont("month").as_ref().map(Value::view) {
+    let month = match attributes
+        .get_decont(crate::sym!("month"))
+        .as_ref()
+        .map(Value::view)
+    {
         Some(ValueView::Int(m)) => m,
         _ => 1,
     };
-    let day = match attributes.get_decont("day").as_ref().map(Value::view) {
+    let day = match attributes
+        .get_decont(crate::sym!("day"))
+        .as_ref()
+        .map(Value::view)
+    {
         Some(ValueView::Int(d)) => d,
         _ => 1,
     };
-    let hour = match attributes.get_decont("hour").as_ref().map(Value::view) {
+    let hour = match attributes
+        .get_decont(crate::sym!("hour"))
+        .as_ref()
+        .map(Value::view)
+    {
         Some(ValueView::Int(h)) => h,
         _ => 0,
     };
-    let minute = match attributes.get_decont("minute").as_ref().map(Value::view) {
+    let minute = match attributes
+        .get_decont(crate::sym!("minute"))
+        .as_ref()
+        .map(Value::view)
+    {
         Some(ValueView::Int(m)) => m,
         _ => 0,
     };
-    let second = Second::new(attributes.get_decont("second").unwrap_or(Value::int(0)));
-    let timezone = match attributes.get_decont("timezone").as_ref().map(Value::view) {
+    let second = Second::new(
+        attributes
+            .get_decont(crate::sym!("second"))
+            .unwrap_or(Value::int(0)),
+    );
+    let timezone = match attributes
+        .get_decont(crate::sym!("timezone"))
+        .as_ref()
+        .map(Value::view)
+    {
         Some(ValueView::Int(tz)) => tz,
         _ => 0,
     };

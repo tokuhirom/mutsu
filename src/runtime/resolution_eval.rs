@@ -273,6 +273,11 @@ impl Interpreter {
         compiler.enclosing_package = package.enclosing_package;
         compiler.set_current_package(package.scope);
         compiler.current_distribution = package.distribution;
+        if !is_eval_unit && !self.regex_state.hands_declarations_over.take() {
+            // A regex code block, a `where` clause: nothing here tells which
+            // variables the scopes around it declare (#25660).
+            compiler.set_detached_from_scopes();
+        }
         compiler
     }
 
@@ -429,6 +434,8 @@ impl Interpreter {
             let around = self.carrier_regex_routines(is_eval_unit);
             compiler.seed_routines_over_imports(&self.carrier_package_routines(body, &around));
             compiler.seed_enclosing_lexsubs(around);
+            // `e++` of a `my \e` steps the variable.
+            compiler.seed_enclosing_sigilless(&self.visible_sigilless_variables());
             // `my &x; / a {&x = {9}} /` stores in the variable (#24508).
             if let Some(code) = self.running_code() {
                 compiler.seed_constants_over_terms(&code.constants_over_terms);
@@ -531,6 +538,21 @@ impl Interpreter {
             None,
             None,
         )
+    }
+
+    /// [`Interpreter::eval_block_value_cached`] for declarations of a pattern
+    /// (`:my \y = 5`), which leave their variables in the env.
+    // Cost: as `eval_block_value_cached`.
+    pub(crate) fn eval_pattern_declarations(
+        &mut self,
+        body: &[Stmt],
+        cache_id: Option<u64>,
+    ) -> Result<Value, RuntimeError> {
+        self.regex_state.hands_declarations_over.set(true);
+        match cache_id {
+            Some(id) => self.eval_block_value_cached(body, id),
+            None => self.eval_block_value(body),
+        }
     }
 
     /// [`Interpreter::eval_block_value_cached`], keyed by the body's **parse
@@ -879,6 +901,8 @@ impl Interpreter {
             let (code, fns) = self.compile_block_value_opts(body, is_eval_unit);
             (std::sync::Arc::new(code), std::sync::Arc::new(fns))
         };
+        // A chunk that was compiled before took no notice of it.
+        self.regex_state.hands_declarations_over.set(false);
         // An `EVAL` unit's `our sub`s close over their block's lexicals like the
         // program's own: seed the escaping names from the unit's compiled code, as the
         // mainline does at program start (#16356).

@@ -8,11 +8,13 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        self.try_compiled_method_or_interpret_sym(
-            target,
-            crate::symbol::Symbol::intern(method),
-            args,
-        )
+        let method_sym = crate::symbol::Symbol::intern(method);
+        if args.is_empty()
+            && let Some(result) = self.try_internal_conversion_call(method_sym, &target)
+        {
+            return result;
+        }
+        self.try_compiled_method_or_interpret_sym(target, method_sym, args)
     }
 
     /// Symbol-keyed entry: callers that already hold the method name as an
@@ -420,6 +422,7 @@ impl Interpreter {
                 self,
                 try_builtin_how_meta_lane(&how, meta_method, &how_args)
             ) {
+                self.note_caret_type_answer(method_sym, &target, &how_args, &result);
                 return result;
             }
             return self.try_compiled_method_or_interpret(how, meta_method, how_args);

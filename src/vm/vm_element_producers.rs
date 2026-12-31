@@ -80,7 +80,8 @@ use super::*;
 /// The `.kv` output is a **flat** `key, cell, key, cell, …` list, because the
 /// loop chunks it by two. Only the value slot is a container: a key is never one
 /// in raku, the same asymmetry that keeps `.antipairs` off this path.
-pub(super) const ELEMENT_PRODUCERS: [&str; 6] = ["Seq", "values", "reverse", "sort", "kv", "pairs"];
+pub(super) const ELEMENT_PRODUCERS: [&str; 7] =
+    ["Seq", "values", "reverse", "sort", "pairup", "kv", "pairs"];
 
 /// The element views of the producers (`.values`, `.kv`, `.pairs`): the ones
 /// a hash, and a positional view of an Array that is not a named variable
@@ -200,8 +201,12 @@ impl Interpreter {
     /// Every element container of a promotable array, in order. Promotion is
     /// in-place and idempotent (`array_slot_ref` returns an existing cell rather
     /// than allocating a second one), so re-running this over the same array
-    /// costs nothing after the first pass.
+    /// costs nothing after the first pass. One stripe covers the whole pass, so
+    /// the cells are those of the array at one moment.
+    // Cost: O(n), n = elements.
     pub(crate) fn array_element_cells(target: &Value) -> Option<Vec<Value>> {
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
         let len = Self::promotable_array_len(target)?;
         (0..len)
             .map(|i| target.array_slot_ref(i, true))
@@ -268,6 +273,23 @@ impl Interpreter {
                 let mut cells = cells;
                 cells.reverse();
                 Value::seq_element_containers(cells)
+            }
+            // The value of a pair is the container of its element.
+            "pairup" => {
+                let items = cells
+                    .into_iter()
+                    .map(|cell| {
+                        let held = cell.deref_container();
+                        if held.is_any_pair_value() { held } else { cell }
+                    })
+                    .collect();
+                match crate::builtins::method_table::collections::any_views::pairup(
+                    &Value::array(items),
+                    &[],
+                ) {
+                    Some(pairs) => pairs?,
+                    None => return Ok(None),
+                }
             }
             "sort" => {
                 // Sort the CELLS, ordered by what they hold. Carrying the cell
@@ -343,16 +365,14 @@ impl Interpreter {
         match target.view() {
             ValueView::Hash(data) => {
                 // An immutable `Map`'s elements are not assignable, so promoting
-                // one would offer an alias that must not exist.
+                // one would offer an alias that must not exist; the ones that
+                // are containers already (`Map.new((a => $x))`) are handed out.
                 // A bare-valued Hash (slurpy named arguments, Match captures,
                 // and Maps before their declared-type tag is consulted) has no
                 // mutable element containers to expose either. Its producer
                 // must leave raw values raw; otherwise merely asking for
                 // `.pairs` changes `:a` into `:a(Bool::True)`.
-                if data.declared_type.as_deref() == Some("Map") {
-                    return None;
-                }
-                if data.bare_values {
+                if data.bare_values || data.declared_type.as_deref() == Some("Map") {
                     return bare_hash_containers(&data, method);
                 }
             }
@@ -393,7 +413,7 @@ impl Interpreter {
     }
 }
 
-/// `.values`, `.kv` or `.pairs` of a bare-valued hash that holds a container:
+/// `.values`, `.kv` or `.pairs` of a `Map` or a bare-valued hash that holds a container:
 /// a `*%o` keeps the caller's (`f(:$x)`, `f(|%h)`), and a loop over it writes
 /// there. A bare value among them stays read-only. `None` when every value is
 /// bare.

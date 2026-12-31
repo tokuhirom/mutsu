@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::CallArg;
+use crate::opcode::SucceedReach;
 use std::sync::Arc;
 
 impl Compiler {
@@ -76,7 +77,7 @@ impl Compiler {
     /// the restore assigns into (and so mutates) the enclosing `@_` Array.
     fn emit_rebind_args(&mut self) {
         self.code.emit(OpCode::MarkBindContext);
-        self.code.emit(OpCode::MarkRebindContext);
+        self.code.emit(OpCode::MarkRebindContext { topic: false });
         self.emit_set_named_var("@_");
     }
 
@@ -837,6 +838,21 @@ impl Compiler {
             || !super::require_stubs::static_require_targets(stmts).is_empty()
     }
 
+    /// Whether a branch needs the scope that takes its names back:
+    /// [`Self::branch_declares_block_local`], or a `state` variable or constant
+    /// of it has the name of a variable of this chunk, or of one that a scope
+    /// around the chunk may declare. The branch's is bound under the same name,
+    /// by which the other may be read.
+    // Cost: O(n), n = size of the part of `stmts` in the branch's own scope.
+    pub(super) fn branch_takes_names_back(&self, stmts: &[Stmt]) -> bool {
+        Self::branch_declares_block_local(stmts)
+            || super::body_scans::own_lasting_names(stmts)
+                .iter()
+                .any(|name| {
+                    self.local_map.contains_key(*name) || self.enclosing_scope_may_declare(name)
+                })
+    }
+
     /// Whether a branch body declares a `sub`/`proto` in its own scope. Such a
     /// branch runs under `BlockLocalScope`, whose exit takes the routine back
     /// out of the registry: a branch's `sub` is lexical to the branch (#21848).
@@ -925,12 +941,23 @@ impl Compiler {
             body(self);
             return;
         }
+        // The code after the `if` can read the variable that a declaration of
+        // the branch hides (`{ try { if 1 { my $e = 7 } }; $e }`).
+        let scope = self.body_hides_enclosing_variable(stmts).then(|| {
+            self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            })
+        });
         self.with_branch_routine_scope(stmts, |c| {
             c.with_value_let_frame(stmts, |c| {
                 c.with_succeed_barrier(stmts, true, body);
                 c.emit_block_return_check(crate::ast::block_return::of_branch(stmts));
             })
         });
+        if let Some(idx) = scope {
+            self.code.patch_block_local_body_end(idx);
+        }
     }
 
     /// Hold the value on the stack, that of a block compiled in line, to the
@@ -1317,9 +1344,135 @@ impl Compiler {
         let idx = self.code.emit(OpCode::SucceedBarrier {
             body_end: 0,
             has_value,
+            reach: Self::succeed_reach(stmts),
         });
+        let outer_when = self.enter_barrier_block(stmts);
         f(self);
+        self.in_when_block = outer_when;
         self.code.patch_succeed_barrier_body_end(idx);
+    }
+
+    /// Note that the body of a block, `stmts`, is compiled next, and answer
+    /// what [`Self::in_when_block`] was. A block with a `when` or `default`
+    /// block among its statements is what a `succeed` leaves, also one written
+    /// outside of the clauses (`given 5 { succeed 3 when Int; when 6 { } }`).
+    /// A `when` as a statement modifier does not count (rakudo).
+    ///
+    /// `takes_signal`: the block's own op takes the signal of a `succeed`, so
+    /// one that is for a block further out cannot pass it, and keeps dying
+    /// with "succeed without when clause".
+    // Cost: O(s), s = statements of the block.
+    pub(super) fn enter_when_block(&mut self, stmts: &[Stmt], takes_signal: bool) -> bool {
+        let outer = self.in_when_block;
+        self.in_when_block &= !takes_signal;
+        self.in_when_block |= Self::has_clause(stmts);
+        outer
+    }
+
+    /// Whether a `when` or `default` block is among `stmts`.
+    // Cost: O(s), s = statements.
+    fn has_clause(stmts: &[Stmt]) -> bool {
+        stmts.iter().any(|stmt| {
+            matches!(
+                stmt,
+                Stmt::Default(_)
+                    | Stmt::When {
+                        is_statement_modifier: false,
+                        ..
+                    }
+            )
+        })
+    }
+
+    /// Whether the block of `stmts` has to take a `succeed` that code it runs
+    /// raises: it has a clause, and some unit read so far mentions `succeed`.
+    // Cost: O(s), s = statements.
+    pub fn takes_succeed_calls(stmts: &[Stmt]) -> bool {
+        Self::has_clause(stmts) && super::compile_inputs::succeed_observed()
+    }
+
+    /// Open the barrier of a body that leaves a value and
+    /// [`Self::takes_succeed_calls`]; the caller patches its end.
+    // Cost: O(s), s = statements.
+    pub(super) fn emit_succeed_taker(&mut self, stmts: &[Stmt]) -> Option<usize> {
+        Self::takes_succeed_calls(stmts).then(|| {
+            self.code.emit(OpCode::SucceedBarrier {
+                body_end: 0,
+                has_value: true,
+                reach: SucceedReach::Calls,
+            })
+        })
+    }
+
+    /// What the barrier of the block of `stmts` stops.
+    // Cost: O(s), s = statements.
+    pub(super) fn succeed_reach(stmts: &[Stmt]) -> SucceedReach {
+        if Self::takes_succeed_calls(stmts) {
+            SucceedReach::Calls
+        } else {
+            SucceedReach::Clause
+        }
+    }
+
+    /// [`Self::enter_when_block`] for a block whose own op or barrier takes the
+    /// signal. Where that barrier takes a `succeed` of any code, one written in
+    /// the block needs no other way to it.
+    // Cost: O(s), s = statements.
+    pub(super) fn enter_barrier_block(&mut self, stmts: &[Stmt]) -> bool {
+        let outer = self.enter_when_block(stmts, true);
+        self.in_when_block &= !Self::takes_succeed_calls(stmts);
+        outer
+    }
+
+    /// Open the barrier of a routine or loop body that
+    /// [`Self::takes_succeed_calls`] and whose caller or loop ends it with the
+    /// value of a clause; the caller patches its end.
+    // Cost: O(s), s = statements.
+    pub(super) fn emit_succeed_taker_of_body(&mut self, stmts: &[Stmt]) -> Option<usize> {
+        Self::takes_succeed_calls(stmts).then(|| {
+            self.in_when_block = false;
+            self.code.emit(OpCode::SucceedBarrier {
+                body_end: 0,
+                has_value: true,
+                reach: SucceedReach::CallsOfBody,
+            })
+        })
+    }
+
+    /// End the barrier that `idx` opened, if one was.
+    // Cost: O(1).
+    pub(super) fn close_succeed_taker(&mut self, idx: Option<usize>) {
+        if let Some(idx) = idx {
+            self.code.patch_succeed_barrier_body_end(idx);
+        }
+    }
+
+    /// Whether the signal of [`Self::succeed_of_when_block`] would end in
+    /// `stmt` rather than reach the block around it: a loop takes it for the
+    /// end of a pass. A `succeed` in a clause has that clause to leave.
+    // Cost: O(1).
+    pub(super) fn catches_succeed(stmt: &Stmt) -> bool {
+        matches!(
+            stmt,
+            Stmt::For { .. }
+                | Stmt::While { .. }
+                | Stmt::Loop { .. }
+                | Stmt::Default(_)
+                | Stmt::When {
+                    is_statement_modifier: false,
+                    ..
+                }
+        )
+    }
+
+    /// `succeed(ARGS)` in a block that [`Self::enter_when_block`] noted.
+    // Cost: O(1).
+    pub(super) fn succeed_of_when_block(args: Vec<Expr>) -> Expr {
+        Expr::Call {
+            name: Symbol::intern("__mutsu_succeed"),
+            args,
+            listop: true,
+        }
     }
 
     /// Compile a block body, automatically wrapping in implicit try if it contains
@@ -1459,6 +1612,8 @@ impl Compiler {
     /// TryCatch opcode. This region *traps*: an exception that no handler
     /// matched is swallowed into `$!`.
     pub(super) fn compile_try(&mut self, body: &[Stmt], catch: &Option<Vec<Stmt>>) {
+        let assigned = self.declare_ahead_of_try(body);
+        let body = assigned.as_deref().unwrap_or(body);
         // The source block belonging to `try { ... }` is a genuine anonymous
         // Raku callframe, just like a standalone bare block.  The TryCatch
         // boundary carries that fact to the VM so a backtrace captured in the
@@ -1564,9 +1719,11 @@ impl Compiler {
             self.mark_scope_no_block();
         }
         let hands_over_scope = std::mem::take(&mut self.next_try_hands_over_scope);
-        let mut saved = self.push_dynamic_scope_lexical();
-        if is_try_block {
-            self.open_own_match_var(&mut saved, body);
+        // `try my $x = 9` is a statement of the scope around it, so what it
+        // declares is that scope's (#25663).
+        let mut saved = (!traps || is_try_block).then(|| self.push_dynamic_scope_lexical());
+        if is_try_block && let Some(saved) = &mut saved {
+            self.open_own_match_var(saved, body);
         }
         // Detect duplicate CATCH/CONTROL phasers in the same block: Raku
         // requires at most one of each per block (X::Phaser::Multiple).
@@ -1589,7 +1746,9 @@ impl Compiler {
                 user_throw: false,
                 list_arg: false,
             });
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
             return;
         }
         // Separate CATCH/CONTROL blocks from body. Also track, in the
@@ -1625,13 +1784,17 @@ impl Compiler {
         if let Some(ref catch_body) = catch_stmts
             && self.emit_block_placeholder_die(catch_body)
         {
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
             return;
         }
         if let Some(ref control_body) = control_stmts
             && self.emit_block_placeholder_die(control_body)
         {
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
             return;
         }
         let has_explicit_catch = catch_stmts.is_some();
@@ -2000,9 +2163,11 @@ impl Compiler {
             self.code.patch_block_local_body_end(idx);
         }
         if hands_over_scope {
-            self.open_region_scope = Some(saved);
+            self.open_region_scope = saved;
         } else {
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
         }
     }
 

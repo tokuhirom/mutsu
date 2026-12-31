@@ -303,7 +303,7 @@ impl OpCode {
             | OpCode::MarkBindContext
             | OpCode::MarkScalarBindContext
             | OpCode::MarkParamRawBindContext
-            | OpCode::MarkRebindContext
+            | OpCode::MarkRebindContext { .. }
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkValuesReadContext
             | OpCode::ConsumeReifiedSeq
@@ -475,6 +475,7 @@ impl OpCode {
             | OpCode::TagElementSource { .. }
             | OpCode::TagElementSourcePath { .. }
             | OpCode::ClearElementSource
+            | OpCode::ForgetSlot(..)
             | OpCode::UndefineAggregate(..)
             | OpCode::NumCoerce
             | OpCode::StrCoerce
@@ -556,7 +557,7 @@ impl OpCode {
             | OpCode::ReturnFromNonRoutine(..)
             | OpCode::RegisterDecl(..)
             | OpCode::ThrowUndeclaredRoutine(..)
-            | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnum { .. }
             | OpCode::RegisterEnumShell { .. }
             | OpCode::AugmentClass { .. }
             | OpCode::RegisterSubset { .. }

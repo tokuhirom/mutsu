@@ -619,7 +619,11 @@ impl Interpreter {
         // A Buf/Blob (or other storage-backed native array) is Positional too:
         // `$buf[*-1] +&= 0x7F` resolves `*-1` against its element count.
         let positional_len = |v: &Value| match v.view() {
-            ValueView::Array(items, ..) => Some(items.len()),
+            ValueView::Array(items, ..) => {
+                let _structure =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, v);
+                Some(items.len())
+            }
             ValueView::Instance { attributes, .. }
                 if crate::value::value_buf::has_buf_elems(&attributes) =>
             {
@@ -1541,7 +1545,7 @@ fn array_inplace_reassign_inner(
     // contents do not carry (#21619).
     new_data.which_id.inherit(&old_gc.which_id);
     new_data.composition = old_gc.composition.copy_for_clone();
-    new_data.lazy_tail = old_gc.tail_after_store(&new_data);
+    new_data.lazy_tail = old_gc.tail_after_store(new_data.lazy_tail.take());
     // SAFETY: single audited aliased in-place write; `new_data` is a fresh
     // clone and no borrow into `old_gc`'s contents is live across the write.
     let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };

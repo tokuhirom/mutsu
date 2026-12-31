@@ -90,6 +90,10 @@ impl Interpreter {
         let mut idx = self.control.catch_handlers.len();
         let mut exhausted = true;
         while idx > 0 {
+            if self.async_state.gather_suspend_pending && idx <= self.gather_catch_floor() {
+                exhausted = false;
+                break;
+            }
             idx -= 1;
             let entry = &self.control.catch_handlers[idx];
             // What a `CONTROL` block threw is not for the `CATCH` beside it.
@@ -191,8 +195,13 @@ impl Interpreter {
                 self.set_current_package_sym(throw_package);
             }
             match outcome {
-                CatchRunOutcome::Resumed => return Ok(Value::package(crate::symbol::wk::any())),
-                CatchRunOutcome::Handled(mut e, value) => {
+                CatchRunOutcome::Resumed(caught) => {
+                    self.publish_caught(caught, (level, installing_base, installing_call_depth), (token, same_routine));
+                    self.async_state.gather_resumed_in_place = self.async_state.gather_suspend_pending;
+                    return Ok(Value::package(crate::symbol::wk::any()));
+                }
+                CatchRunOutcome::Handled(mut e, value, caught) => {
+                    self.publish_caught(caught, (level, installing_base, installing_call_depth), (token, same_routine));
                     e.set_catch_inline_verdict(Some((token, CatchInlineVerdict::Handled)));
                     e.set_catch_inline_payload(value.map(CatchInlinePayload::Value));
                     return Err(e);
@@ -244,7 +253,7 @@ impl Interpreter {
                         signal.set_fail_target(return_target);
                     }
                     signal.set_raised_by_catch(Some(token));
-                    self.control.left_catch = Some((token, caught));
+                    self.control.leave_caught(token, caught);
                     if signal.is_return() && !same_routine && signal.catch_return_depth().is_none() {
                         signal.set_catch_return_depth(Some(routine_depth));
                     }
@@ -277,6 +286,86 @@ impl Interpreter {
             err.set_catch_inline_verdict(passed);
         }
         Err(err)
+    }
+
+    /// How many of the active `CATCH` handlers are those of the code that pulls
+    /// the running gather. Once a handler took what the pull asked for, rakudo
+    /// stops at that `take` and the body dies in the next pull, so they do not
+    /// see its exception now (`GatherCoroutineState::dies_with`).
+    // Cost: O(1).
+    fn gather_catch_floor(&self) -> usize {
+        self.async_state
+            .gathers
+            .last()
+            .map_or(0, |gather| gather.puller.catch_handlers)
+    }
+
+    /// Leave a handled or resumed exception in the `$!` of the scope that
+    /// installed the handler of region `token`, as rakudo's `try` does
+    /// (#12904), and of the throwing block when it is a block of the same
+    /// routine. A routine in between keeps its own `$!`. An activation whose
+    /// environment no call frame holds gets it from the block it runs, and when
+    /// the region ends.
+    // Cost: O(d + h + l), d = as `Env::assign_error_var`, h = hooks running at
+    // once, l = nested runs above the region's level.
+    fn publish_caught(
+        &mut self,
+        caught: Value,
+        (level, base, depth): (usize, usize, usize),
+        (token, same_routine): (u64, bool),
+    ) {
+        let installing = self.installing_env_at_level_mut(level, base, depth);
+        let found = installing.is_some();
+        if let Some(env) = installing {
+            env.assign_error_var(caught.clone());
+        }
+        // The block of an `EVAL`, a `.map` or a regex hands its environment on
+        // to the scope that runs it.
+        if same_routine {
+            self.env_mut().assign_error_var(caught);
+            return;
+        }
+        if !found {
+            self.env_run_by_level_mut(level).assign_error_var(caught.clone());
+        }
+        // The environment written may be a copy that is dropped with the call
+        // (the `FETCH` of a Proxy).
+        self.control.leave_caught(token, caught);
+    }
+
+    /// Give the scope that is running the exception its region's handler resumed
+    /// below code whose environment does not come back (the `FETCH` of a Proxy,
+    /// a block of `gather`), before the scope reads or replaces its `$!`.
+    // Cost: O(1) unless an exception waits, else O(r * w + d), r = open regions, w = exceptions
+    // waiting, d = as `Env::assign_error_var`.
+    #[inline]
+    pub(crate) fn settle_resumed_error(&mut self) {
+        if !self.control.left_catches.is_empty() {
+            self.settle_waiting_error();
+        }
+    }
+
+    // Cost: O(r * w + d), as `settle_resumed_error`.
+    #[cold]
+    fn settle_waiting_error(&mut self) {
+        let level = self.control.nested_run_frames.len();
+        let waits = |token: u64| self.control.left_catches.iter().any(|(left, _)| *left == token);
+        let here = self
+            .control
+            .catch_handlers
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.nesting_level == level
+                    && entry.installing_base == self.locals.base()
+                    && entry.installing_call_depth == self.call_frames.len()
+                    && entry.installing_code == self.current_code
+                    && waits(entry.token)
+            })
+            .map(|entry| entry.token);
+        if let Some(caught) = self.control.take_caught_by(here) {
+            self.env_mut().assign_error_var(caught);
+        }
     }
 
     /// Run `code[catch_begin..control_begin]` as a CATCH handler for `err`, with
@@ -355,24 +444,13 @@ impl Interpreter {
             self.env_mut().remove("_");
         }
 
-        // A handled (or resumed) exception is published in `$!`, as rakudo's
-        // `try` does (#12904).
         match result {
             // `.resume` — the throw resumes at its own call site.
-            Err(ce) if ce.is_resume() => {
-                self.env_mut().assign_error_var(err_val);
-                CatchRunOutcome::Resumed
-            }
+            Err(ce) if ce.is_resume() => CatchRunOutcome::Resumed(err_val),
             // A `when`/`default` matched and exited via succeed: handled, but not
             // resumed — the region must still be abandoned, which needs unwinding.
-            Err(ce) if ce.is_succeed() => {
-                self.env_mut().assign_error_var(err_val);
-                CatchRunOutcome::Handled(err, ce.return_value)
-            }
-            Ok(()) if handled => {
-                self.env_mut().assign_error_var(err_val);
-                CatchRunOutcome::Handled(err, None)
-            }
+            Err(ce) if ce.is_succeed() => CatchRunOutcome::Handled(err, ce.return_value, err_val),
+            Ok(()) if handled => CatchRunOutcome::Handled(err, None, err_val),
             Ok(()) => CatchRunOutcome::Declined(err),
             // The handler itself threw (an explicit `die`, a `.rethrow`, or a
             // control signal such as `return`).
@@ -384,10 +462,11 @@ impl Interpreter {
 /// What one inline `CATCH` handler run decided.
 enum CatchRunOutcome {
     /// `.resume`: the throw site continues.
-    Resumed,
+    Resumed(Value),
     /// A `when`/`default` matched without resuming: the region ends, with the
-    /// value the arm succeeded with, if any.
-    Handled(RuntimeError, Option<Value>),
+    /// value the arm succeeded with, if any. The last field, as that of
+    /// `Resumed`, is the exception object.
+    Handled(RuntimeError, Option<Value>, Value),
     /// No arm matched: the exception is still live.
     Declined(RuntimeError),
     /// The handler raised something (a new or re-thrown exception, or a

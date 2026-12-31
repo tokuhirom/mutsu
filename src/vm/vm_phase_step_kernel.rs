@@ -208,7 +208,7 @@ impl Interpreter {
         // A user `subset` can redirect a constraint's name (`subset Int of
         // ...`), which the layout's store kind cannot see.
         let allow_typed = self.types.subsets_keep_core_names();
-        match attributes.store_slots_checked(layout_id, items, allow_typed) {
+        match attributes.store_slots_checked(layout_id, items, allow_typed, 0) {
             Ok(keys) => {
                 for key in keys {
                     self.types.record_build_attr_write(&attributes, key);

@@ -536,6 +536,7 @@ impl Interpreter {
         let raw = slot
             .and_then(|s| self.locals.get(s as usize).cloned())
             .filter(|v| !v.is_nil())
+            .or_else(|| self.captured_scalar_container(bare))
             .or_else(|| self.get_env_with_main_alias(bare))?;
         if raw.is_container_ref() {
             return Some(Self::bound_container(raw));
@@ -716,8 +717,9 @@ fn items_are_cells_in_order(items: &[Value], source: &[Value]) -> bool {
 /// Shared shape test for the array entry points. `idx` additionally
 /// requires that index to exist today.
 ///
-/// The kind test is a **denial list**, not an allow list. `Shaped` and
-/// `Lazy` are unable to hand out an element container, and an immutable
+/// The kind test is a **denial list**, not an allow list. `Shaped` is unable
+/// to hand out an element container (a `Lazy` array hands out those of the
+/// elements it has taken from its source), and an immutable
 /// `List`/`ItemList` has no element containers to hand out (#10349:
 /// promoting its items would turn raku's refusal into a silent write into
 /// the List); every other kind is an ordinary `ArrayData` whose elements
@@ -728,10 +730,7 @@ fn items_are_cells_in_order(items: &[Value], source: &[Value]) -> bool {
 /// writeback — and that writeback rebuilds a fresh `ArrayData`, severing
 /// `@row` from the `@m` element it was sharing (row 37).
 fn array_kind_is_aliasable(data: &crate::value::ArrayData, kind: crate::value::ArrayKind) -> bool {
-    if kind.is_immutable_list()
-        || matches!(kind, crate::value::ArrayKind::Lazy)
-        || data.native_storage_node().is_some()
-    {
+    if kind.is_immutable_list() || data.native_storage_node().is_some() {
         return false;
     }
     // A one-dimensional shaped array (`my @s[3]`, or a row of a
@@ -745,6 +744,35 @@ fn array_kind_is_aliasable(data: &crate::value::ArrayData, kind: crate::value::A
         ),
         Some(shape) => shape.len() == 1,
     }
+}
+
+/// The cell of element `idx` of `array`, a loop's live source named `source`,
+/// when the element is an ordinary one: `None` past the end, and for an element
+/// the loop has to look at first (a type object, which may stand for a hole, a
+/// `Proxy`, an entry not made yet, a bound value, a native element).
+// Cost: O(1).
+pub(super) fn live_element_cell(array: &Value, idx: usize, source: &str) -> Option<Value> {
+    // The probes and the promotion read and write the live node (ADR-0068);
+    // both are leaves.
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+    let (items, kind) = array.as_array()?;
+    let slot = items.get(idx)?;
+    let ordinary = |v: &Value| {
+        !(v.is_package_value()
+            || v.is_proxy_value()
+            || v.is_hash_entry_ref_value()
+            || v.is_iteration_end())
+    };
+    if crate::value::readonly_cells_possible() && slot.is_immutable_element()
+        || !ordinary(slot)
+        || slot.is_container_ref() && !slot.with_deref(ordinary)
+        || !array_kind_is_aliasable(&items, kind)
+        || (items.value_type.as_deref())
+            .is_some_and(|t| crate::runtime::native_pos_ref::NativeRefKind::of_element(t).is_some())
+    {
+        return None;
+    }
+    Some(name_element_owner(loop_slot_ref(array, idx)?, source))
 }
 
 fn array_is_aliasable(v: &Value, idx: Option<usize>) -> bool {

@@ -436,9 +436,17 @@ impl Interpreter {
             // A name `:=`-bound to another container (`my $y := $typed`)
             // reports that container's descriptor when it has no declaration
             // of its own (#18764).
-            let bound_cell = self.env.get(target_var).and_then(|v| match v.view() {
-                ValueView::ContainerRef(cell) => Some(cell.clone()),
-                _ => None,
+            // Bound over a declaration of its own, that container answers
+            // alone (#25692).
+            let other_container = Symbol::lookup(target_var)
+                .filter(|_| !target_var.starts_with(['@', '%', '&']))
+                .and_then(|name| self.other_container_of(name));
+            let own_declaration = other_container.is_none();
+            let bound_cell = other_container.or_else(|| {
+                self.env.get(target_var).and_then(|v| match v.view() {
+                    ValueView::ContainerRef(cell) => Some(cell.clone()),
+                    _ => None,
+                })
             });
             let bound_of = bound_cell
                 .as_ref()
@@ -451,6 +459,7 @@ impl Interpreter {
                 def
             } else if let Some(tc) = self
                 .running_baked_scalar_type(target_var)
+                .filter(|_| own_declaration)
                 .or_else(|| self.var_type_constraint(target_var))
                 .or_else(|| bound_of.clone())
             {
@@ -481,6 +490,7 @@ impl Interpreter {
             // it is `:=`-bound to (`my $y := $typed`; #18764), Mu otherwise.
             let of_val = if let Some(tc) = self
                 .running_baked_scalar_type(target_var)
+                .filter(|_| own_declaration)
                 .or_else(|| self.var_type_constraint(target_var))
                 .or(bound_of)
             {
@@ -617,6 +627,9 @@ impl Interpreter {
             // deferred map body. Let the ordinary map dispatcher preserve
             // its lazy source instead of turning it into an empty Seq.
             && !matches!(target.view(), ValueView::LazyList(ll) if ll.needs_vm_lazy_dispatch())
+            // An array whose tail is still unread (`my @a = 1..Inf`) holds
+            // only the elements read so far: its lazy view is mapped.
+            && !matches!(target.view(), ValueView::Array(_, kind) if kind.is_lazy())
         {
             return self.map_rw_writeback_seq(&target, &args);
         }
@@ -702,7 +715,7 @@ impl Interpreter {
                     return Err(RuntimeError::new(format!(
                         "No such method '{}' for invocant of type '{}'",
                         target_method,
-                        class_name.resolve()
+                        crate::value::user_facing_type_name(&class_name.resolve())
                     )));
                 }
                 let was_proxy = delegate.clone().deref_container().is_proxy_value();

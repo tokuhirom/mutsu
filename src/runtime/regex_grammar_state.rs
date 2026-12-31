@@ -88,6 +88,9 @@ pub(crate) struct RegexGrammarState {
     /// outer-lexical-write fallback to exactly this context so ordinary `our`/
     /// package-qualified writes elsewhere are unaffected.
     pub(crate) in_regex_code_block: bool,
+    /// The next chunk compiled holds declarations of a pattern (`:my \y = 5`),
+    /// whose variables are read back out of the env by name.
+    pub(crate) hands_declarations_over: std::cell::Cell<bool>,
     /// The next code block is a rule's `:temp` / `:let` statement: what it
     /// saves belongs to the rule, so the block's end leaves it in
     /// `rule_let_saves` instead of restoring it.
@@ -104,6 +107,9 @@ pub(crate) struct RegexGrammarState {
     /// `Interpreter::with_rule_def_file`). Set right before the atom runs and
     /// taken by it.
     pub(crate) code_atom_rule: Option<crate::symbol::Symbol>,
+    /// The dispatcher of the rule whose code the engine's current op runs, lent
+    /// to that op (`lend_rule_dispatch`).
+    pub(crate) rule_dispatch: Option<Box<crate::runtime::MethodDispatchFrame>>,
 }
 
 impl RegexGrammarState {

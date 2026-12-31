@@ -786,6 +786,13 @@ impl Compiler {
             self.compile_expr_index_assign(&cells, index, value, outer_positional, spelling);
             return;
         }
+        if let Some(target) = self
+            .hold_choice(target)
+            .or_else(|| self.hold_choice_root(target))
+        {
+            self.compile_expr_index_assign(&target, index, value, outer_positional, spelling);
+            return;
+        }
         let original_target = target;
         let target = target.peel_parens();
         if self.emit_lexical_stash_bind(target, index, value) {
@@ -1286,9 +1293,11 @@ impl Compiler {
                     c.compile_expr(value);
                 }
             });
+            let target_slot = self.local_map.get(&var_name).copied();
             let name_idx = self.variable_name_constant(&var_name);
             self.code.emit(OpCode::MultiDimIndexAssign {
                 name_idx,
+                target_slot,
                 ndims: dimensions.len() as u32,
                 is_positional,
             });
@@ -1309,9 +1318,11 @@ impl Compiler {
             self.compile_dimension_store_operands(&prefix, dimensions, value, |c| {
                 c.compile_expr(value);
             });
+            let target_slot = self.local_map.get(&name).copied();
             let name_idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::MultiDimIndexAssignNested {
                 name_idx,
+                target_slot,
                 prefix_depth: chain.len() as u32,
                 prefix_flags_idx,
                 ndims: dimensions.len() as u32,

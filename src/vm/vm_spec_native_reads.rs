@@ -14,13 +14,13 @@ use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, SigRef, Value as ClVal
 use cranelift_frontend::FunctionBuilder;
 
 /// Not the word of any value.
-const NO_WORD: u64 = 0;
+pub(super) const NO_WORD: u64 = 0;
 
 /// The signatures of the helpers below.
 #[derive(Clone, Copy)]
 pub(super) struct Reads {
     /// `fn(*const Value) -> u64`
-    copy: SigRef,
+    pub(super) copy: SigRef,
     /// `fn(u64) -> u64`
     word: SigRef,
     /// `fn(*mut NativeCtx, u32) -> u64`
@@ -29,6 +29,18 @@ pub(super) struct Reads {
     attr_index: SigRef,
     /// `fn(*const Value, *const Value) -> u64`
     pub(super) pair: SigRef,
+    /// `fn(u64, u64) -> u64`
+    pub(super) words: SigRef,
+    /// `fn(*mut NativeCtx, u64, u32) -> u64`
+    pub(super) word_op: SigRef,
+    /// `fn(*mut NativeCtx, *const InlineSite, u64) -> u64`
+    pub(super) site_word: SigRef,
+    /// `fn(*mut NativeCtx, *const InlineSite, u64, u32) -> u64`
+    pub(super) site_op: SigRef,
+    /// `fn(*mut NativeCtx, *const InlineSite, u64, u64, u32) -> u64`
+    pub(super) site_store: SigRef,
+    /// `fn(*mut NativeCtx, *const InlineSite, u64, u64) -> u64`
+    pub(super) site_words: SigRef,
 }
 
 impl Reads {
@@ -50,13 +62,19 @@ impl Reads {
             attr: sig(&[ptr, types::I32]),
             attr_index: sig(&[ptr, types::I32, types::I64]),
             pair: sig(&[ptr, ptr]),
+            words: sig(&[types::I64, types::I64]),
+            word_op: sig(&[ptr, types::I64, types::I32]),
+            site_word: sig(&[ptr, ptr, types::I64]),
+            site_op: sig(&[ptr, ptr, types::I64, types::I32]),
+            site_store: sig(&[ptr, ptr, types::I64, types::I64, types::I32]),
+            site_words: sig(&[ptr, ptr, types::I64, types::I64]),
         }
     }
 }
 
 /// `v`'s word, now owned by whoever holds it; `NO_WORD` for `None`.
 // Cost: O(1).
-fn into_word(v: Option<Value>) -> u64 {
+pub(super) fn into_word(v: Option<Value>) -> u64 {
     match v {
         Some(v) => {
             let word = v.nanbox_bits();
@@ -79,7 +97,7 @@ extern "C" fn spec_native_copy(at: *const Value) -> u64 {
 
 /// The value whose word native code owns and hands over.
 // Cost: O(1).
-fn from_word(word: u64) -> Value {
+pub(super) fn from_word(word: u64) -> Value {
     const _: () = assert!(std::mem::size_of::<Value>() == std::mem::size_of::<u64>());
     // SAFETY: `word` is the word of a value native code owns (it came from
     // `into_word`, or was moved off the run's stack) and gives up with this
@@ -133,6 +151,32 @@ extern "C" fn spec_native_is_pair(word: u64) -> u64 {
 extern "C" fn spec_native_holds_slip(word: u64) -> u64 {
     let v = std::mem::ManuallyDrop::new(from_word(word));
     u64::from(super::vm_spec_exec_guard::holds_slip(&v))
+}
+
+/// 1 when `word`, which its holder keeps, could be an array's share source.
+// Cost: O(1).
+extern "C" fn spec_native_may_share(word: u64) -> u64 {
+    let v = std::mem::ManuallyDrop::new(from_word(word));
+    u64::from(!v.is_never_array_share_source())
+}
+
+/// `SOp::ReplaceBelow` of the entry `below` by `top`, both given up: the one
+/// that stays.
+// Cost: O(1).
+extern "C" fn spec_native_replace(below: u64, top: u64) -> u64 {
+    let (below, top) = (from_word(below), from_word(top));
+    let keep = super::vm_spec_stack::keeps_its_place(&below);
+    let (stays, goes) = if keep { (below, top) } else { (top, below) };
+    // As in `spec_native_drop`.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(goes)));
+    into_word(Some(stays))
+}
+
+/// The parameter value of `word` in the read-only Scalar a routine hands it
+/// out in (`SOp::ParamCell`).
+// Cost: O(1).
+extern "C" fn spec_native_param_cell(word: u64) -> u64 {
+    into_word(Some(Interpreter::readonly_param_cell(from_word(word))))
 }
 
 /// Run `f` on the run's environment. A panic gives no value: the executor's
@@ -257,6 +301,36 @@ impl Emit {
     /// Go on only when `x` holds no `Slip`, else to `slow`.
     pub(super) fn not_slip(&self, b: &mut FunctionBuilder, x: Word, slow: Block) {
         self.unless(b, x, spec_native_holds_slip as *const (), slow);
+    }
+
+    /// Go on only when `x` can never be an array's share source.
+    pub(super) fn never_shared(&self, b: &mut FunctionBuilder, x: Word, slow: Block) {
+        self.unless(b, x, spec_native_may_share as *const (), slow);
+    }
+
+    /// The entry `below` after `ReplaceBelow` by `top`.
+    pub(super) fn replace(&self, b: &mut FunctionBuilder, below: Word, top: Word) -> Word {
+        let Word::Any(word) = below else {
+            return top;
+        };
+        let top = Self::bits(b, top);
+        let owned = b.create_block();
+        let done = b.create_block();
+        b.append_block_param(done, types::I64);
+        let free = Self::is_free(b, word);
+        b.ins().brif(free, done, &[top.into()], owned, &[]);
+        b.switch_to_block(owned);
+        let f = (self.reads.words, spec_native_replace as *const ());
+        let got = self.call_read(b, f, &[word, top]);
+        b.ins().jump(done, &[got.into()]);
+        b.switch_to_block(done);
+        Word::Any(b.block_params(done)[0])
+    }
+
+    /// `x` in the Scalar of a returned parameter.
+    pub(super) fn param_cell(&self, b: &mut FunctionBuilder, x: Word) -> Word {
+        let word = Self::bits(b, x);
+        Word::Any(self.call_word(b, spec_native_param_cell as *const (), word))
     }
 
     /// Go on only when `test`, false for a value that owns nothing, answers 0

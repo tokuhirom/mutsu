@@ -31,7 +31,7 @@ impl Interpreter {
         code: &str,
         caps: &RegexCaptures,
     ) -> Option<(usize, Option<usize>)> {
-        let (stmts, id) = self.parse_regex_code_cached_with_id(code)?;
+        let (stmts, id) = self.parse_regex_code_cached_among(code, Some(caps))?;
         let env = self.repeat_count_env(caps);
         let val = match self.run_regex_sub_eval(env, None, |interp| {
             interp.eval_block_value_cached(&stmts, id)
@@ -503,7 +503,7 @@ impl Interpreter {
                 .strip_prefix(crate::runtime::methods_grammar::DEFERRED_DYNVAR_INIT)
                 .unwrap_or(decl);
             if let Some((stmts, id)) = self.parse_regex_code_cached_with_id(&format!("{decl};")) {
-                let _ = self.eval_block_value_cached(&stmts, id);
+                let _ = self.eval_pattern_declarations(&stmts, Some(id));
             }
             keys.push(main_key);
         }

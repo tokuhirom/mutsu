@@ -352,7 +352,20 @@ impl Compiler {
             .count();
         let fingerprint =
             crate::ast::function_body_fingerprint(&effective_params, &effective_param_defs, body);
-        let key_str = format!("{package_name}::{method_name}!m/{arity}#{fingerprint:x}");
+        let mut key_str = format!("{package_name}::{method_name}!m/{arity}#{fingerprint:x}");
+        // The package of a role's method does not tell two lexical roles of
+        // one name apart, and neither does the source text of the method when
+        // each role declares its own `G` that the text names. Registration
+        // finds a method by its position in the plan.
+        if self.in_role_body && self.body_types_hold_symbols() {
+            let taken = |key: &str| self.compiled_functions.contains_key(&Symbol::intern(key));
+            let plain = key_str.clone();
+            let mut n = 1;
+            while taken(&key_str) {
+                n += 1;
+                key_str = format!("{plain}~{n}");
+            }
+        }
 
         // Merge any nested subs the method body declares into THIS (the
         // real, program-wide) compiler's table, applying the same
@@ -490,7 +503,7 @@ impl Compiler {
     /// constraints of `param_defs`, harvested by compiling each expression as
     /// a standalone analysis chunk (the same throwaway-compile technique
     /// [`Self::record_type_body_captures_uncompiled`] uses). Filtered to plain
-    /// user lexicals: a standalone chunk owns no locals, so EVERY name it
+    /// variables: a standalone chunk owns no locals, so EVERY name it
     /// touches looks free, and attribute/dynamic/special names resolve through
     /// their own stores rather than the enclosing lexical env.
     pub fn decl_time_param_free_var_syms(
@@ -622,7 +635,9 @@ impl Compiler {
         code.free_var_syms
             .iter()
             .copied()
-            .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+            // A type name is no variable read, so a capitalized name here is
+            // a `$M` or `$EPS`.
+            .filter(|sym| sym.with_str(crate::env::is_declaring_scope_lexical))
             .collect()
     }
 

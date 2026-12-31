@@ -1,6 +1,6 @@
 use super::list_assign_slices::{
-    Takes, declared_variable, flatten_variable_lists, is_list_assign_target, is_variable_list,
-    split_saves, target_width,
+    Takes, declared_variable, flatten_variable_lists, is_aggregate, is_list_assign_target,
+    is_variable_list, split_saves, target_width,
 };
 use super::*;
 use crate::lvalue_call::LvalueCallForm;
@@ -134,6 +134,31 @@ impl Compiler {
                 is_bind: false,
                 ..
             } if !name.starts_with(['@', '%', '&']) && !name.contains("::") => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The variable whose container `arg` hands a parameter that binds it
+    /// raw: `$v`, `my $v = 3`, `$v = 3`, or a sigilless name.
+    // Cost: O(g + t), g = grouping parens, t = custom traits of a declaration.
+    pub(super) fn raw_arg_container_name(&self, arg: &Expr) -> Option<String> {
+        match arg {
+            Expr::Var(name) => (!name.contains("::")).then(|| name.clone()),
+            _ => self
+                .scalar_decl_container_name(arg)
+                .or_else(|| Self::scalar_assign_container_name(arg))
+                .map(str::to_string)
+                .or_else(|| self.sigilless_arg_name(arg)),
+        }
+    }
+
+    /// The storage name of the sigilless variable `arg` is.
+    // Cost: O(1).
+    pub(super) fn sigilless_arg_name(&self, arg: &Expr) -> Option<String> {
+        match arg {
+            Expr::BareWord(name) if self.sigilless_locals.contains(name.as_str()) => {
+                Some(self.sigilless_storage_key(name))
+            }
             _ => None,
         }
     }
@@ -691,7 +716,7 @@ impl Compiler {
     }
 
     // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
-    fn compile_expr_call_inner(
+    pub(super) fn compile_expr_call_inner(
         &mut self,
         name: &Symbol,
         args: &[Expr],
@@ -998,14 +1023,11 @@ impl Compiler {
             return;
         }
         // `(do { $x }) = v`, `(if $c { $x } else { $y }) = v`: the container the
-        // last statement answers is assigned.
+        // last statement answers is assigned. `(@a[0] := @x) = v`: the bound one.
         if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
-            && Self::is_bind_container_block(call.callable)
-            && !matches!(call.callable, Expr::Grouped(_) | Expr::PhaserExpr { .. })
-            && !matches!(call.callable, Expr::DoStmt(stmt)
-                if crate::ast::decl_compound_assign::declared(stmt).is_some())
+            && Self::answers_assignable(call.callable)
         {
             let result = self.assign_to_call_result(call.callable.clone(), call.value.clone());
             self.compile_expr(&result);
@@ -1499,13 +1521,13 @@ impl Compiler {
                         self.code.emit(OpCode::Pop);
                         offset += usize::from(!nothing);
                     }
-                    Expr::ArrayVar(_) | Expr::HashVar(_) if nothing => {
+                    _ if nothing && is_aggregate(target) => {
                         self.assign_list_rest(target, None);
                     }
-                    Expr::ArrayVar(_) | Expr::HashVar(_) if rest_is_late => {
+                    _ if rest_is_late && (is_aggregate(target) || takes == Takes::Rest) => {
                         late_rest = Some(target.clone());
                     }
-                    Expr::ArrayVar(_) | Expr::HashVar(_) => {
+                    _ if is_aggregate(target) || takes == Takes::Rest => {
                         self.assign_list_rest(target, Some((&tmp_name, offset)));
                     }
                     Expr::Index {
@@ -1905,7 +1927,8 @@ impl Compiler {
         // answers, held by a temporary.
         if *name == crate::sym!("cas")
             && (args.len() == 2 || args.len() == 3)
-            && Self::cas_target_is_held(&args[0])
+            && (Self::cas_target_is_held(&args[0])
+                || args.len() == 2 && Self::cas_code_target_is_held(&args[0]))
         {
             let (decl, held) = crate::ast::call_result::bind_container(args[0].clone());
             let mut held_args = args.to_vec();

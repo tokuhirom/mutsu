@@ -189,6 +189,20 @@ pub(super) fn list_infix_operator(
     infix
 }
 
+/// The node of `read`, the expression that reads what `head` declares.
+// Cost: O(k), k = length of the name.
+fn head_read_node(
+    names: &NameScope,
+    head: &Stmt,
+    read: &Expr,
+) -> Result<RakuAstNode, ParseFailure> {
+    match declared_variable(head) {
+        Some((_, "__ANON_STATE#")) => Ok(anonymous_declaration(None, "$", None)),
+        Some((sigil, name)) if !matches!(read, Expr::BareWord(_)) => Ok(var_lexical(sigil, name)),
+        _ => view_expr(names, read),
+    }
+}
+
 fn declared_variable(head: &Stmt) -> Option<(&str, &str)> {
     crate::ast::decl_tail::head_name(head).map(split_sigil)
 }
@@ -201,7 +215,7 @@ pub(super) fn view_node(
     tail: &Expr,
 ) -> Result<RakuAstNode, ParseFailure> {
     (|| {
-        if let Some((sigil, name)) = declared_variable(head) {
+        if let Some(read) = crate::ast::decl_tail::head_read(head) {
             // The head is converted first, as it is written first: a term of
             // the tail copied during its conversion then finds the head's
             // terms already placed, not free to take (#18578).
@@ -214,11 +228,7 @@ pub(super) fn view_node(
             let converted = view_expr(names, tail)?;
             let (bottom, depth) = leftmost(&converted, true);
             // The tail must start with a re-read of the variable the head declares.
-            let reread = if name == "__ANON_STATE#" {
-                anonymous_declaration(None, "$", None)
-            } else {
-                var_lexical(sigil, name)
-            };
+            let reread = head_read_node(names, head, &read)?;
             if depth == 0 || *bottom != reread {
                 return Err(unsupported_statement());
             }
@@ -407,7 +417,12 @@ pub(super) fn feeds_will_declaration(node: &RakuAstNode) -> bool {
 // Cost: O(n), n = size of the node.
 pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Stmt, ParseFailure>> {
     let (bottom, depth) = leftmost(node, false);
-    let is_declaration = bottom.class == RakuAstClass::VarDeclarationSimple;
+    let is_declaration = matches!(
+        bottom.class,
+        RakuAstClass::VarDeclarationSimple
+            | RakuAstClass::VarDeclarationTerm
+            | RakuAstClass::VarDeclarationConstant
+    );
     let is_compound_assignment = bottom.class == RakuAstClass::ApplyInfix
         && super::lower::infix_is_compound_assignment(bottom);
     let is_signature_declaration = bottom.class == RakuAstClass::VarDeclarationSignature;
@@ -452,8 +467,11 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Stmt
             Err(error) => return Some(Err(error)),
         }
     } else {
-        let (sigil, name) = declared_variable(&head)?;
-        var_lexical(sigil, name)
+        let read = crate::ast::decl_tail::head_read(&head)?;
+        match head_read_node(names, &head, &read) {
+            Ok(seed) => seed,
+            Err(error) => return Some(Err(error)),
+        }
     };
     let tail = match lower_expr(names, &replace_leftmost(node, &seed)) {
         Ok(tail) => tail,

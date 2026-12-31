@@ -590,9 +590,7 @@ impl Compiler {
                     custom_traits,
                     ..
                 } => {
-                    custom_traits.retain(|(t, _)| {
-                        t.starts_with("__") || t == "default" || t.starts_with("DEPRECATED")
-                    });
+                    custom_traits.retain(|(t, _)| crate::ast::routine_trait::is_kept_ahead(t));
                     *name
                 }
                 _ => unreachable!("nested_our_subs() only collects SubDecl statements"),
@@ -1033,9 +1031,7 @@ impl Compiler {
             // Traits like `is description(...)` require types/roles to be
             // registered first; they will be applied during the normal pass.
             // Keep internal (__) and well-known traits (default, DEPRECATED).
-            custom_traits.retain(|(t, _)| {
-                t.starts_with("__") || t == "default" || t.starts_with("DEPRECATED")
-            });
+            custom_traits.retain(|(t, _)| crate::ast::routine_trait::is_kept_ahead(t));
         }
         // Every hoist-pass registration (including the mainline hoist, which
         // passes `lexical_hoist == false`) is marked so the `our multi` scope
@@ -1544,8 +1540,7 @@ impl Compiler {
     /// statements only run when the role is composed.
     pub(super) fn emit_type_decl_shell(&mut self, stmt: &Stmt, kind: TypeShell) {
         let nested = kind != TypeShell::Forward;
-        let keep_trait =
-            |t: &str| t.starts_with("__") || t == "default" || t.starts_with("DEPRECATED");
+        let keep_trait = crate::ast::routine_trait::is_kept_ahead;
         let pass = crate::ast::DeclPass {
             hoisted: true,
             hoisted_nested: nested,
@@ -1676,9 +1671,7 @@ impl Compiler {
                 Stmt::MethodDecl { .. } => {
                     let mut d = s.clone();
                     if let Stmt::MethodDecl { custom_traits, .. } = &mut d {
-                        custom_traits.retain(|(t, _)| {
-                            t.starts_with("__") || t == "default" || t.starts_with("DEPRECATED")
-                        });
+                        custom_traits.retain(|(t, _)| crate::ast::routine_trait::is_kept_ahead(t));
                     }
                     shell.push(d);
                 }

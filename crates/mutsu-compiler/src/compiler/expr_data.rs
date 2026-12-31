@@ -31,7 +31,18 @@ impl Compiler {
             self.code.emit(OpCode::MarkScalarBindContext);
         }
         // Signal rebind context for cleanup of old bind pairs / aliases.
-        self.code.emit(OpCode::MarkRebindContext);
+        self.code
+            .emit(OpCode::MarkRebindContext { topic: name == "_" });
+    }
+
+    /// The source of a `:=` rebind, compiled as an argument is, except that a
+    /// pair (`$!p := k => 3`) is the value and not a named argument.
+    // Cost: O(n), n = size of `expr`.
+    pub(super) fn compile_bind_source(&mut self, expr: &Expr) {
+        self.compile_call_arg(expr);
+        if matches!(self.code.ops.last(), Some(OpCode::MakeNamedArg { .. })) {
+            self.code.emit(OpCode::ContainerizePair);
+        }
     }
 
     /// Compile AssignExpr: assignment as expression.
@@ -41,6 +52,7 @@ impl Compiler {
         // the right-hand side compiles as an ordinary one.
         let dot_twigil_rmw = std::mem::take(&mut self.dot_twigil_rmw_assign);
         let modifies = std::mem::take(&mut self.compound_assign_target);
+        let value_only = std::mem::take(&mut self.assign_value_only);
         // Statement assignment has a dedicated marker too, because plain
         // `AssignExpr("self")` would rebind an ordinary object invocant.  The
         // VM accepts this marker only when the implicit invocant is a live
@@ -83,7 +95,9 @@ impl Compiler {
                 self.emit_rebind_marks(name);
             }
             if scalar_target
-                && (matches!(expr, Expr::Index { .. }) || Self::is_bind_container_block(expr))
+                && (matches!(expr, Expr::Index { .. })
+                    || self.is_container_choice(expr)
+                    || Self::is_bind_container_block(expr))
             {
                 // `($x := @a[0])`: alias the element's own cell, exactly as the
                 // statement form (`Stmt::Assign`'s `scalar_elem_bind`) does.
@@ -108,7 +122,7 @@ impl Compiler {
                         expr,
                         Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                     );
-                self.compile_call_arg(expr);
+                self.compile_bind_source(expr);
             }
             if defer_bind_marks {
                 self.emit_rebind_marks(name);
@@ -190,10 +204,7 @@ impl Compiler {
         // stack, exactly what expression context wants.
         let bound = modifies && !is_bind && self.unit_writes.bound.contains(name);
         if !bound && self.try_compile_fused_compound_assign(name, expr, None) {
-            let source_slot = self.local_map.get(name).copied();
-            let name_idx = self.variable_name_constant(name);
-            self.code
-                .emit(OpCode::TagContainerRef(name_idx, source_slot));
+            self.emit_assigned_tag(name, value_only);
             return;
         }
         // The RHS value is stored into the target, so a closure literal here
@@ -245,10 +256,7 @@ impl Compiler {
         }
         // Preserve lvalue container identity for expression-context consumers
         // (e.g. collected postfix `for` results).
-        let source_slot = self.local_map.get(name).copied();
-        let name_idx = self.variable_name_constant(name);
-        self.code
-            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+        self.emit_assigned_tag(name, value_only);
         if let Some(stored) = stored {
             self.code.patch_jump(stored);
         }
@@ -280,8 +288,11 @@ impl Compiler {
             .code
             .add_constant(Value::str(self.qualify_variable_name(name)));
         // A term bound to a plain value is readonly through its binding's
-        // marker, which only `CheckReadOnly` consults (#17677).
-        self.code.emit(OpCode::CheckReadOnly(name_idx));
+        // marker, which only `CheckReadOnly` consults (#17677). The store
+        // into a term of an enclosing scope checks for itself.
+        if !self.names_free_term(name) {
+            self.code.emit(OpCode::CheckReadOnly(name_idx));
+        }
         self.code.emit(OpCode::SigillessAggregateStore {
             name_idx,
             slot: source_slot.unwrap_or(u32::MAX),
@@ -753,20 +764,26 @@ impl Compiler {
     /// same `once` under the same key, which (with the shared `once_values`
     /// store) is what makes `once` fire once across threads.
     pub(super) fn compile_expr_once(&mut self, body: &[Stmt]) {
+        let valued = super::sunk_tail::valued_loop(body);
+        let body = valued.as_deref().unwrap_or(body);
         let once_idx = self.code.emit(OpCode::OnceExpr {
             body_end: 0,
             candidate: 0,
         });
-        // A `my $*x` is found by name, so the block has to take it away.
+        // The block's exit takes away what its declarations left by name.
         let scope = (!super::require_stubs::is_prefix_try_body(body)
-            && super::body_scans::declares_dynamic_local(body))
+            && (super::body_scans::declares_dynamic_local(body)
+                || super::body_scans::declares_block_local(body)))
         .then(|| {
             self.code.emit(OpCode::BlockLocalScope {
                 body_end: 0,
                 succeed_boundary: false,
             })
         });
-        self.compile_block_inline(body);
+        // `temp` lasts until the end of the block, which has the variable.
+        self.with_value_let_frame(body, |c| {
+            c.with_succeed_barrier(body, true, |c| c.compile_block_inline(body))
+        });
         if let Some(scope) = scope {
             self.code.patch_block_local_body_end(scope);
         }
@@ -1344,6 +1361,7 @@ impl Compiler {
             && (!use_autovivify || stash.starts_with("CLIENT::") || stash == "DYNAMIC::")
             && !is_positional
             && !Self::is_lexical_stash_name(stash)
+            && self.class_body_stash_type(stash).is_none()
             // `OUTER::{$k}` reads the pad of that scope. That of an `EVAL` is
             // the caller's, which its env holds.
             && (self.in_eval_unit
@@ -1684,18 +1702,8 @@ impl Compiler {
                     expr: Box::new(Expr::HashVar(name.clone())),
                     word: false,
                 }),
-                // A `{ … }` closure part is its own Raku call frame
-                // (`"{callframe(0).code.^name}"` is `Block`, the enclosing
-                // routine one level up), so count it like a `for` body for the
-                // `callframe` call sites inside (see `callframe_block_depth`).
-                Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::Block(_)) => {
-                    self.callframe_block_depth += 1;
-                    self.compile_expr(part);
-                    self.callframe_block_depth -= 1;
-                    // Each part is stringified as it is evaluated: a block part
-                    // whose tail is a variable yields that variable's
-                    // container, and a later part must not see its write.
-                    self.code.emit(OpCode::DerefContainer);
+                Expr::DoStmt(stmt) if let Stmt::Block(body) = stmt.as_ref() => {
+                    self.compile_interpolated_block(part, body);
                 }
                 Expr::CallOn { .. } | Expr::Call { .. } | Expr::LvalueCall { .. } => {
                     self.compile_expr(part);

@@ -713,12 +713,12 @@ impl ParamDef {
         }
         // An untyped `$` parameter `is copy` gets a fresh container whose `of`
         // is `Any`, a parameter's implicit type: `$p = Mu` dies and
-        // `$p.VAR.of` is `Any`, as on rakudo (#19046).
+        // `$p.VAR.of` is `Any`, as on rakudo (#19046). A block's is `Mu`.
         if self.type_constraint.is_none()
             && !self.name.starts_with(['@', '%', '&'])
             && self.traits.iter().any(|t| t == "copy")
         {
-            return Some("Any");
+            return Some(if self.block_param { "Mu" } else { "Any" });
         }
         self.type_constraint.as_deref()
     }
@@ -1081,12 +1081,6 @@ pub struct FunctionDef {
     /// Whether this routine carries Raku's `is hidden-from-backtrace` trait.
     #[serde(default)]
     pub is_hidden_from_backtrace: bool,
-    /// `is implementation-detail` -- read back via `Code.is-implementation-detail`
-    /// (`dispatch_sub_method`'s `"line" | "file"` neighbor arm). `false` for
-    /// anything with no declaration to carry the trait (a builtin like `&say`),
-    /// matching real Raku.
-    #[serde(default)]
-    pub is_implementation_detail: bool,
     #[serde(default)]
     pub is_cached: bool,
     pub is_rw: bool,
@@ -1152,6 +1146,10 @@ pub struct FunctionDef {
     /// `.wrap` chain (`wrap_tables::family_anchor`, #20983).
     #[serde(default)]
     pub scope_depth: u32,
+    /// Whether this is a rule declared `multi token` (or `regex`, `rule`).
+    /// Stamped when the rule is registered.
+    #[serde(skip)]
+    pub is_multi_rule: bool,
     /// The stamp the parse reserved for this candidate, on the scale of the
     /// program's parse (`compile_time_loader::reserve_decl_order`): its
     /// `decl_order` for a candidate of the program's top level, the

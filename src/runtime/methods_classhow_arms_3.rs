@@ -244,6 +244,7 @@ impl Interpreter {
                 .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
                 .cloned()
                 .collect::<Vec<_>>();
+            self.refuse_boxed_array_element(base, &written)?;
             if base == "Hash" {
                 written = crate::runtime::hash_type_arguments::canonical_hash_arguments(written)?;
                 if written.is_empty() {
@@ -325,6 +326,18 @@ impl Interpreter {
             // composition is keyed by the role group, so normalise first
             // like every other consumer of a role type object.
             let role = self.types.normalize_role_type_object(&args[1]);
+            // A role made with `ParametricRoleHOW.new_type` does the role as a
+            // declared `role R does A` does: what composes it composes both.
+            if self.types.is_role(&class_name) && !self.types.registry().classes.contains_key(&class_name) {
+                let role_name = super::registration_class::type_value_name(&role);
+                self.types
+                    .registry_mut()
+                    .role_parents
+                    .entry(class_name)
+                    .or_default()
+                    .push(role_name);
+                return Ok(Value::NIL);
+            }
             if self.types.registry().composed_classes.contains(&class_name) {
                 self.types.registry_mut().deferred_roles.push((class_name, role));
                 return Ok(Value::NIL);

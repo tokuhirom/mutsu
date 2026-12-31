@@ -70,6 +70,13 @@ impl Interpreter {
             }) => (class_name, Some(attributes.clone()), Some(id)),
             None => match target.view() {
                 ValueView::Package(name) => (name, None, None),
+                // `P but R` calls as its composed class (`vm_method_site_ic_mixin`).
+                ValueView::Mixin(inner, mixins) if inner.is_package_value() => {
+                    match self.mixin_type_object_class_of(inner, mixins) {
+                        Some(class) => (class, None, None),
+                        None => return PlanReplay::Declined(target, args),
+                    }
+                }
                 // A plan is only looked up for a class receiver; anything
                 // else declines to the general path rather than panicking.
                 _ => return PlanReplay::Declined(target, args),
@@ -391,6 +398,7 @@ impl Interpreter {
                     ),
                 },
                 can_skip_merge: plan.can_skip_merge,
+                installs_role_bindings: plan.installs_role_bindings,
                 slot_body,
                 slot_overlay: plan.slot_overlay,
                 slot_marks_params: plan.slot_marks_params,

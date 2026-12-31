@@ -428,6 +428,10 @@ impl Interpreter {
         if self.types.routines().has_proto(def.package.as_str(), name) || self.has_proto(name) {
             return CoreInfixVerdict::User;
         }
+        // The core candidates take an `Any` (`class M is Mu` is none).
+        if self.is_outside_any(left) || self.is_outside_any(right) {
+            return CoreInfixVerdict::User;
+        }
         let Some(core) = self.narrowest_core_infix_candidate(&shape, left, right) else {
             return CoreInfixVerdict::User;
         };

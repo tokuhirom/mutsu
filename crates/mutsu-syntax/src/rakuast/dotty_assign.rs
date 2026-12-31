@@ -161,6 +161,18 @@ fn expand_dot_assign(
         Expr::CompoundAssign { expanded, .. } => *expanded,
         other => other,
     };
+    // `(temp $x) .= m`: save, then assign to what was saved.
+    let target = match super::assign_target::temporized_lvalue(target) {
+        Ok((mut body, lvalue)) => {
+            body.push(Stmt::Expr(expand_dot_assign(
+                lvalue,
+                method_call_fn,
+                is_term,
+            )));
+            return Expr::desugar_block(body);
+        }
+        Err(target) => target,
+    };
     if crate::ast::call_result::is_container_call(&target) {
         return dot_assign_to_call(target, method_call_fn);
     }
@@ -277,12 +289,13 @@ fn expand_dot_assign(
         // `DoStmt(VarDecl)`. Run the declaration (which declares and initializes the
         // variable), then assign the method result back to the just-declared
         // variable so the outer `.=` writes through, mirroring the AssignExpr case.
-        // `(my $x += 1).=succ` declares and assigns first in the same way.
+        // `(my $x += 1).=succ` and `(my $y := $x).=succ` declare first in the
+        // same way.
         Expr::DoStmt(stmt)
-            if let Stmt::VarDecl { name, .. } =
-                crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) =>
+            if let Some(decl_name) = crate::ast::decl_target_var_name(
+                crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt),
+            ) =>
         {
-            let decl_name = name.clone();
             chained_assign_writeback(target, decl_name, method_call_fn)
         }
         // A chained `.=` on an index lvalue (`@a[i] .= m1 .= m2`). The first `.=`

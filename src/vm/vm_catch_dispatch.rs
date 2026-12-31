@@ -40,7 +40,8 @@ impl Interpreter {
         self.control
             .handled_exceptions
             .push(exception.unwrap_or(Value::NIL));
-        let result = self.run_range(code, begin, end, compiled_fns);
+        let result =
+            self.run_take_deferring_handler(|vm| vm.run_range(code, begin, end, compiled_fns));
         self.control.handled_exceptions.pop();
         for (slot, saved) in topic_slots {
             self.locals[slot] = saved;
@@ -76,8 +77,9 @@ impl Interpreter {
             V::Handled => {
                 // A handled exception ends the region with `Nil`, the same value
                 // the non-inline path leaves (the compiled CATCH range ends in
-                // `LoadNil`). `$!` was already restored to its pre-throw value by
-                // the inline runner.
+                // `LoadNil`), and the exception stays in `$!`.
+                let err_val = self.caught_exception_value(&e);
+                self.env_mut().assign_error_var(err_val);
                 self.stack.truncate(saved_depth);
                 let mut e = e;
                 let value = match e.take_catch_inline_payload() {
@@ -218,7 +220,7 @@ impl Interpreter {
                 // Resume from the instruction after die
                 if let Some(resume_point) = self.take_resume_ip_for(code) {
                     // Run from the resume point to the end of the try body
-                    match self.run_range(code, resume_point, catch_begin, compiled_fns) {
+                    match self.run_resumed_range(code, resume_point, catch_begin, compiled_fns) {
                         Ok(()) => {}
                         // The resumed remainder of the body is still inside
                         // this CATCH's region: a further exception is handled

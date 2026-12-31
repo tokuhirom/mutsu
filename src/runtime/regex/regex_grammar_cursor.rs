@@ -43,6 +43,18 @@ impl Interpreter {
         spec: &NamedRegexLookupSpec,
         pkg: Symbol,
     ) -> bool {
+        // `<.H::a>`: the method of a grammar this one inherits.
+        if !spec.token_lookup
+            && !pkg.is_empty()
+            && let Some((qualifier, name)) = crate::qualified::split_qualified(spec.lookup_sym)
+        {
+            return self
+                .types
+                .mro_readonly(pkg.as_str())
+                .iter()
+                .any(|scope| scope.as_str() == qualifier.as_str())
+                && self.grammar_has_user_method_memo(qualifier, name);
+        }
         !spec.token_lookup
             && !pkg.is_empty()
             && self.grammar_has_user_method_memo(pkg, spec.lookup_sym)
@@ -77,7 +89,7 @@ impl Interpreter {
             // Only when `chars` IS the published subject's own buffer: a nested
             // match on another subject must not lend its text.
             Some(target) if std::ptr::eq(target.chars().as_ptr(), chars.as_ptr()) => {
-                Value::str_arc(std::sync::Arc::clone(target.text()))
+                target.orig()
             }
             _ => Value::str(chars.iter().collect::<String>()),
         };
@@ -195,6 +207,8 @@ pub(crate) struct StartRule {
     pub(crate) name: Symbol,
     /// The package its code runs in (`rule_code_package`).
     pub(crate) code_package: Symbol,
+    /// The arguments it was called with.
+    pub(crate) args: Vec<Value>,
 }
 
 /// The `self` of the code in a rule's body.

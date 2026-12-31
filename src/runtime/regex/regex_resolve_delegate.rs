@@ -173,6 +173,13 @@ impl Interpreter {
         }
         let (mro, base) = self.mro_with_base(pkg)?;
         let name_sym = Symbol::intern(name);
+        // A method of the name ends the walk where it stands (#25591).
+        if mro
+            .iter()
+            .any(|&scope| self.types.scope_has_public_method(scope, name_sym, scope != pkg))
+        {
+            return None;
+        }
         let OwnPart {
             entries: mut out,
             identities: seen,
@@ -199,7 +206,7 @@ impl Interpreter {
         let mut out = Vec::new();
         let mut seen: std::collections::HashSet<Option<String>> = std::collections::HashSet::new();
         let mut own = None;
-        for scope in self.types.mro_readonly(pkg.as_str()) {
+        for scope in self.types.rule_scopes(pkg.as_str(), Symbol::intern(name)) {
             if scope.as_str() != pkg.as_str() && own.is_none() {
                 own = Some(out.len());
             }

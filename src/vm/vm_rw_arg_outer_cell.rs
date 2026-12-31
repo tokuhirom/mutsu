@@ -80,6 +80,159 @@ impl Interpreter {
             .filter(|v| v.is_container_ref())
     }
 
+    /// `$x := ...` in a method whose class declares `our $x`: the package
+    /// variable is bound to `container` as well.
+    // Cost: O(1), two table probes.
+    pub(super) fn bind_our_var_of_method_class(&mut self, name: Symbol, container: &Value) {
+        let Some(class) = self.types.method_class_stack_top_sym() else {
+            return;
+        };
+        let qualified = crate::qualified::qualified(class, name).as_str();
+        if self.has_our_var(qualified) {
+            self.set_our_var(qualified.to_string(), container.clone());
+            self.env_mut()
+                .insert(qualified.to_string(), container.clone());
+        }
+    }
+
+    /// Why the source of a `:=` refuses assignment: the variable `source`, or
+    /// the binding of `val` when it came as a cell without its name.
+    // Cost: as `source_readonly_kind`, plus O(c), c = cells `val` chains.
+    pub(super) fn bind_source_kind(
+        &self,
+        source: Option<&str>,
+        val: &Value,
+    ) -> Option<crate::ast::ReadonlyKind> {
+        match source {
+            Some(source) => self.source_readonly_kind(source),
+            None => Self::binding_chain_readonly_kind(val).flatten(),
+        }
+    }
+
+    /// Whether `sym` was bound to another variable by name (`my $z := $p`).
+    // Cost: O(1), one env probe.
+    fn is_alias_of_variable(&self, sym: Symbol) -> bool {
+        crate::env::closure_meta_keys_possible()
+            && self
+                .env()
+                .get_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(sym))
+                .is_some_and(|source| matches!(source.view(), ValueView::Str(_)))
+    }
+
+    /// The container of the module's or package's own scalar `name_idx`, which
+    /// a routine hands out as its value, when the name shows another variable:
+    /// `module M { my $z = 4; our sub f is rw { $z } }; my $z = 9; M::f() = 5`.
+    // Cost: as `outer_store_lexical_cell`, plus one env probe.
+    pub(super) fn hidden_store_cell(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
+        self.hidden_store_cell_of(code, code.const_sym(name_idx))
+    }
+
+    /// [`Self::hidden_store_cell`] of the variable `sym`.
+    // Cost: as `hidden_store_cell`.
+    pub(super) fn hidden_store_cell_of(
+        &mut self,
+        code: &CompiledCode,
+        sym: Symbol,
+    ) -> Option<Value> {
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
+            return None;
+        }
+        let cell = Self::bound_container(self.outer_store_lexical_cell(code, sym)?);
+        let named_here = self
+            .env()
+            .get_sym(sym)
+            .is_none_or(|named| Self::bound_container(named.clone()).same_binding(&cell));
+        (!named_here).then_some(cell)
+    }
+
+    /// The container of the captured scalar `name_idx`, the source of a `:=`,
+    /// when the name finds another variable: a `:=` looks its source up by
+    /// name, and the caller can have a variable of that name
+    /// (`sub g { $y := $x }; { my $x = 5; g() }`).
+    // Cost: O(1) for an upvalue, else as `lex_free_binding`; plus one env probe.
+    pub(super) fn hidden_bind_source(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        upvalue: u32,
+    ) -> Option<Value> {
+        let sym = code.const_sym(name_idx);
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
+            return None;
+        }
+        // `exec_wrap_var_ref_op` finds a variable of a module or a package.
+        if self.outer_store_lexical_cell(code, sym).is_some() {
+            return None;
+        }
+        let captured = match self.upvalues.get(upvalue as usize) {
+            Some(cell) => cell.clone(),
+            None => self.lex_free_binding(code, name_idx, crate::opcode::LexFreeKind::Scalar),
+        }
+        .filter(Value::is_container_ref)?;
+        // The name finds it as well, and knows more about it (its type, its
+        // default). It does not when the variable is another name of one that
+        // is out of reach by name.
+        let same_cell = |named: &Value| {
+            let of = |v: &Value| match Self::bound_container(v.clone()).view() {
+                ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
+                _ => None,
+            };
+            of(named) == of(&captured)
+        };
+        let decided = Self::binding_chain_readonly_kind(&captured);
+        let marked = self.source_readonly_kind(name);
+        // A bind by name gives an Array or a List a container of its own.
+        let holds_items = captured.with_deref(|held| !held.is_inert_scalar_store_payload());
+        if !holds_items
+            && Self::binding_cell_of(&captured).is_none()
+            && !self.is_alias_of_variable(sym)
+            // A variable of the same name in an inner block took the mark.
+            && !(marked.is_none() && decided.flatten().is_some())
+            && self.env().get_sym(sym).is_some_and(same_cell)
+        {
+            return None;
+        }
+        let decided = decided.unwrap_or(marked);
+        let mut cell = Self::bound_container(captured);
+        if let Some(kind) = decided
+            && !cell.is_readonly_cell()
+        {
+            cell = super::vm_register_ops::readonly_binding_of(cell, kind);
+        }
+        if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+            crate::value::name_container_cell(&cell, name);
+        }
+        Some(cell)
+    }
+
+    /// The container of the module's or package's own scalar `name_idx`, the
+    /// source of a `:=`. A bind by name would seat the container under the
+    /// name in the env, from where it reaches the caller's variable of the
+    /// name: `class M { my $z = 4; our sub f { my $q := $z } }; my $z = 9`.
+    // Cost: as `outer_store_lexical_cell`.
+    pub(super) fn outer_store_bind_source(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
+        let sym = code.const_sym(name_idx);
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
+            return None;
+        }
+        let cell = Self::bound_container(self.outer_store_lexical_cell(code, sym)?);
+        if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+            crate::value::name_container_cell(&cell, name);
+        }
+        Some(cell)
+    }
+
     /// Replace the current package's plain `package_lexicals` entry `name`
     /// with a `ContainerRef` cell holding `stored`, and return the cell. Only
     /// a bare scalar name is promoted: the qualified spelling

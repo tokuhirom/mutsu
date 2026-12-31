@@ -69,9 +69,9 @@ pub(crate) fn rebuild_date_like(original: &Value, new_days: i64) -> Value {
         ValueView::Instance { attributes, .. } => attributes.to_map(),
         _ => crate::value::AttrMap::new(),
     };
-    attrs.insert("year", Value::int(y));
-    attrs.insert("month", Value::int(m));
-    attrs.insert("day", Value::int(d));
+    attrs.insert(crate::sym!("year"), Value::int(y));
+    attrs.insert(crate::sym!("month"), Value::int(m));
+    attrs.insert(crate::sym!("day"), Value::int(d));
     attrs.insert(temporal_core::DATE_MARK, Value::TRUE);
     Value::make_instance(class_name, attrs)
 }
@@ -185,13 +185,13 @@ fn rebuild_datetime_like(original: &Value, parts: DateTimeParts) -> Value {
         } => (class_name, attributes.to_map()),
         _ => (crate::sym!("DateTime"), crate::value::AttrMap::new()),
     };
-    attrs.insert("year", Value::int(year));
-    attrs.insert("month", Value::int(month));
-    attrs.insert("day", Value::int(day));
-    attrs.insert("hour", Value::int(hour));
-    attrs.insert("minute", Value::int(minute));
-    attrs.insert("second", second.value().clone());
-    attrs.insert("timezone", Value::int(timezone));
+    attrs.insert(crate::sym!("year"), Value::int(year));
+    attrs.insert(crate::sym!("month"), Value::int(month));
+    attrs.insert(crate::sym!("day"), Value::int(day));
+    attrs.insert(crate::sym!("hour"), Value::int(hour));
+    attrs.insert(crate::sym!("minute"), Value::int(minute));
+    attrs.insert(crate::sym!("second"), second.value().clone());
+    attrs.insert(crate::sym!("timezone"), Value::int(timezone));
     attrs.insert(temporal_core::DATETIME_MARK, Value::TRUE);
     // Rakudo builds the sum from the Instant (`self.new($instant, :timezone)`),
     // which does not pass the formatter along: `~($dt + $dur)` is ISO.
@@ -326,6 +326,9 @@ pub(crate) fn beside_operand(moment: Value, other: &Value) -> Value {
 // Cost: O(n), n = length of a Str operand to numify; O(1) otherwise.
 pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value) {
     if !is_temporal_operand(&left) && !is_temporal_operand(&right) {
+        return (left, right);
+    }
+    if super::moment::is_settled_pair(&left, &right) {
         return (left, right);
     }
     let is_date = |v: &Value| instance_days(v).is_some();

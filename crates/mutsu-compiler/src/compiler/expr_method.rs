@@ -1,5 +1,5 @@
 use super::*;
-use crate::opcode::SubscriptKind;
+use crate::opcode::{HyperTargetVar, SubscriptKind};
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -290,6 +290,7 @@ impl Compiler {
                 self.code.var_reflected_slots.push(slot);
             }
         }
+        self.hoist_late_receiver(target, name.as_str(), args);
         self.compile_expr(target);
         // `$x.list` of a value that is no list holds `$x` itself.
         if lists_variable
@@ -329,7 +330,8 @@ impl Compiler {
         let pair_value_capture = pair_of_two
             && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
                 || self.scalar_decl_container_name(&args[1]).is_some()
-                || Self::scalar_assign_container_name(&args[1]).is_some());
+                || Self::scalar_assign_container_name(&args[1]).is_some()
+                || self.sigilless_arg_name(&args[1]).is_some());
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = is_core_type_term(target, "List")
@@ -340,7 +342,7 @@ impl Compiler {
             && modifier.is_none()
             && !quoted
             && args.len() == 2
-            && matches!(&args[1], Expr::Var(n) if !n.contains("::"));
+            && self.raw_arg_container_name(&args[1]).is_some();
         let immutable_topic_cb = self.method_binds_immutable_topic(target, &mname);
         let positional_indices = Self::arg_positional_indices(args);
         let deferred_slips = Self::deferred_slips(args);
@@ -464,13 +466,7 @@ impl Compiler {
             }
             if (pair_value_capture || attribute_value_capture)
                 && i == 1
-                && let Some(n) = match arg {
-                    Expr::Var(n) => Some(n.as_str()),
-                    // `Pair.new("a", my $v = 3)`, `Pair.new("a", $v = 3)`
-                    _ => self
-                        .scalar_decl_container_name(arg)
-                        .or_else(|| Self::scalar_assign_container_name(arg)),
-                }
+                && let Some(n) = self.raw_arg_container_name(arg)
             {
                 // ADR-0021's `ContainerizePair` (just emitted above by
                 // `compile_method_arg_with_escape`, since a bare `$v` is not
@@ -483,7 +479,7 @@ impl Compiler {
                 // `emit_wrap_var_ref` itself (does `n` resolve to a local of
                 // THIS frame?), which does not care what op precedes it, so
                 // the op is simply left in place now.
-                self.emit_wrap_var_ref(n);
+                self.emit_wrap_var_ref(&n);
             }
         }
         self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
@@ -582,10 +578,9 @@ impl Compiler {
                     && !quoted
                     && args.len() == 2
                     && i == 1
-                    && let Expr::Var(source) = arg
-                    && !source.contains("::")
+                    && let Some(source) = self.raw_arg_container_name(arg)
                 {
-                    self.emit_wrap_var_ref(source);
+                    self.emit_wrap_var_ref(&source);
                 }
             }
             let name_idx = self.code.add_constant(Value::str(name_resolved));
@@ -1080,6 +1075,7 @@ impl Compiler {
         // as writable containers.  Cookie::Jar and similar code use
         // `%hash{*;*}.map({ $_ = ... })` to normalize values in place; a plain
         // read here would decontainerize the slice before `map` sees it.
+        self.hoist_late_receiver(target, name.as_str(), args);
         match target {
             Expr::MultiDimIndex {
                 target: index_target,
@@ -1231,10 +1227,9 @@ impl Compiler {
                 && !quoted
                 && args.len() == 2
                 && i == 1
-                && let Expr::Var(source) = arg
-                && !source.contains("::")
+                && let Some(source) = self.raw_arg_container_name(arg)
             {
-                self.emit_wrap_var_ref(source);
+                self.emit_wrap_var_ref(&source);
             }
             // ADR-0067's argument producer, as in the sibling loop: this path
             // serves a receiver that is not a plain variable (`S.new.take(...)`,
@@ -1523,6 +1518,32 @@ impl Compiler {
             self.compile_hyper_step_of_subscript(target.peel_parens(), *name);
             return;
         }
+        // `($c ?? @a[0, 1] !! @b)>>++` steps the branch it chooses.
+        if args.is_empty()
+            && modifier.is_none()
+            && matches!(resolved.as_str(), "postfix:<++>" | "postfix:<-->")
+            && let Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } = target.peel_parens()
+        {
+            let step = |branch: &Expr| {
+                Box::new(Expr::HyperMethodCall {
+                    target: Box::new(branch.clone()),
+                    name: *name,
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted,
+                })
+            };
+            self.compile_expr(&Expr::Ternary {
+                cond: cond.clone(),
+                then_expr: step(then_expr),
+                else_expr: step(else_expr),
+            });
+            return;
+        }
         let cells = resolved
             .contains("fix:<")
             .then(|| self.core_list_cells(target, super::list_item_cells::containers_source))
@@ -1551,23 +1572,27 @@ impl Compiler {
         // hyper (`@a>>++`) writes back precisely to that binding rather than to
         // every Arc-identity-sharing binding (which corrupts COW copies like
         // `my @x = @a`).
-        let target_name_idx = match target {
-            Expr::ArrayVar(n) => Some(self.code.add_constant(Value::str(format!("@{}", n)))),
-            Expr::HashVar(n) => Some(self.code.add_constant(Value::str(format!("%{}", n)))),
+        let target_var = match target {
+            Expr::ArrayVar(n) => Some(format!("@{}", n)),
+            Expr::HashVar(n) => Some(format!("%{}", n)),
             // A scalar holding a QuantHash (`$b>>--`, `$b := <...>.BagHash`) also
             // needs its name for precise weight writeback. The `@`/`%` writeback
             // paths below are sigil-guarded so a bare scalar name only drives the
             // QuantHash postfix path, leaving Array/Hash behavior unchanged.
-            Expr::Var(n) => Some(self.code.add_constant(Value::str(n.clone()))),
+            Expr::Var(n) => Some(n.to_string()),
             _ => None,
-        };
+        }
+        .map(|name| HyperTargetVar {
+            slot: self.local_map.get(&name).copied(),
+            name_idx: self.code.add_constant(Value::str(name)),
+        });
         self.note_hyper_coercion_receiver(name.resolve().as_ref(), args, target);
         self.code.emit(OpCode::HyperMethodCall {
             name_idx,
             arity,
             modifier_idx,
             quoted,
-            target_name_idx,
+            target_var,
             arg_sources_idx,
         });
         self.mark_bare_args_site_of_unknown_callee(args);

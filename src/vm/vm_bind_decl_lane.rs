@@ -3,6 +3,16 @@
 //! ([`Interpreter::env_free_bind_decl_slot`]). ADR-18244 stage B (#18274).
 use super::*;
 
+/// How `my $x := $y` binds: [`Interpreter::scalar_alias_bind_plan`].
+#[derive(Clone, Copy)]
+pub(super) struct ScalarAliasBind {
+    /// The source slot already holds its own cell; else a fresh cell boxes
+    /// its plain value.
+    reuse_cell: bool,
+    /// The source is a parameter, so the alias refuses assignment as it does.
+    readonly: bool,
+}
+
 impl Interpreter {
     /// The `SetLocal` store of a `$` scalar's `:=` declaration
     /// (`my $x := EXPR`) whose slot is its variable's only home and whose
@@ -207,8 +217,11 @@ impl Interpreter {
     /// those for env-free slots. So the lane does the declaration's own
     /// clearing steps (`exec_set_local_bind_decl_fast`'s) and seats the cell.
     ///
-    /// Declines (`false`, nothing consumed) for anything else: a typed or
-    /// readonly source or target, a source that is an attribute, the topic,
+    /// A parameter's alias is readonly: its cell stays undecided and its name
+    /// gets the parameter's mark, as in the general store.
+    ///
+    /// Declines (`false`, nothing consumed) for anything else: a typed source
+    /// or target, a source bound to a value, a source that is an attribute, the topic,
     /// an aggregate, a code value or holds a binding cell, a source cell
     /// another variable reached by name, or any pending store flavour beyond
     /// the declaration's bind.
@@ -241,20 +254,21 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(reuse_cell) = self.scalar_alias_bind_plan(code, idx, src) else {
+        let Some(plan) = self.scalar_alias_bind_plan(code, idx, src) else {
             return false;
         };
         // -- committed: from here the store cannot fall back --
         self.stack.pop();
         self.mark_ctx.consume_for_store();
-        self.commit_scalar_alias_bind(code, idx, src, reuse_cell);
+        self.commit_scalar_alias_bind(code, idx, src, plan);
         true
     }
 
     /// The `SetLocal` store of `my $x := @a[EXPR]` / `my $x := %h{EXPR}`
     /// (#17874) whose subscript has already run: the stack holds the
     /// per-site `__mutsu_bind_index_ref_N` tag around the element's own
-    /// promoted cell. This is the tail of
+    /// promoted cell. The cell of an attribute (`my $x := $!a`) or of the
+    /// topic is bound the same way ([`Self::unnamed_source_cell`]). This is the tail of
     /// `Self::try_fused_element_bind_decl` for a subscript the fused step
     /// does not take (a computed key, `@ch[$i]`): the tag names no source
     /// (`scalar_index_bind_names_no_source`), so on an env-free untyped slot
@@ -277,21 +291,6 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(top) = self.stack.last() else {
-            return false;
-        };
-        let Some((tag, cell, _)) = top.as_varref() else {
-            return false;
-        };
-        // The tag is no variable of this frame (`WrapVarRef`'s `u32::MAX`).
-        if top.varref_slot().is_some_and(|slot| slot != u32::MAX)
-            || !tag.as_str().starts_with("__mutsu_bind_index_ref_")
-            || !cell.is_container_ref()
-            || cell.container_ref_is_itemized()
-            || Self::binding_cell_of(cell).is_some()
-        {
-            return false;
-        }
         let (Some(name), Some(desc)) = (code.locals.get(idx), code.simple_scalar_local_desc(idx))
         else {
             return false;
@@ -302,11 +301,14 @@ impl Interpreter {
             // type the element's current value has exactly; anything else
             // (a subtype, a failing check) takes the general binder.
             crate::binding_desc::DeclaredConstraint::NonNative => {
+                let Some(value) = self.stack.last().map(|source| match source.as_varref() {
+                    Some((_, held, _)) => held.deref_container(),
+                    None => source.deref_container(),
+                }) else {
+                    return false;
+                };
                 if !self.baked_slot_constraint(code, idx).is_some_and(|tc| {
-                    super::vm_var_assign_set_local::builtin_value_type_exact(
-                        &tc,
-                        &cell.deref_container(),
-                    )
+                    super::vm_var_assign_set_local::builtin_value_type_exact(&tc, &value)
                 }) {
                     return false;
                 }
@@ -322,61 +324,82 @@ impl Interpreter {
         {
             return false;
         }
-        // -- committed: from here the store cannot fall back --
-        let cell = match self
-            .stack
-            .pop()
-            .and_then(|v| v.as_varref().map(|(_, c, _)| c.clone()))
-        {
-            Some(cell) => cell,
-            None => return false,
+        // Asked last: it may turn the topic's element into a container, which
+        // the general store would do itself and then not find done.
+        let Some(cell) = self.unnamed_source_cell(code) else {
+            return false;
         };
+        // -- committed: from here the store cannot fall back --
+        self.stack.pop();
         self.mark_ctx.consume_for_store();
-        self.bind_decl_clear_steps(code, idx);
-        if self.locals[idx].nanbox_bits() != cell.nanbox_bits() {
-            self.locals[idx] = cell;
-        }
+        self.seat_bound_cell(code, idx, cell);
         true
     }
 
     /// The checks [`Self::exec_set_local_bind_decl_var_fast`] and
     /// `Self::try_fused_scalar_alias_bind_decl` share for binding slot
-    /// `idx` to slot `src`'s container: `None` declines; `Some(true)` reuses
-    /// the source's own cell, `Some(false)` boxes its plain value in a fresh
-    /// one. The caller checks the store flavour and the target slot's value.
-    // Cost: O(1).
-    fn scalar_alias_bind_plan(&self, code: &CompiledCode, idx: usize, src: usize) -> Option<bool> {
+    /// `idx` to slot `src`'s container: `None` declines. The caller checks the
+    /// store flavour and the target slot's value.
+    // Cost: O(1); as `source_readonly_kind` for a source marked readonly.
+    fn scalar_alias_bind_plan(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        src: usize,
+    ) -> Option<ScalarAliasBind> {
         if src == idx || src >= self.locals.len() || idx >= self.locals.len() {
             return None;
         }
+        let name = code.locals.get(idx)?;
+        let desc = code.simple_scalar_local_desc(idx)?;
+        if code.declared_constraint(idx) != crate::binding_desc::DeclaredConstraint::Untyped
+            || self.env_free_bind_decl_slot(code, name, idx).is_none()
+            || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
+        {
+            return None;
+        }
+        self.alias_source_plan(code, src)
+    }
+
+    /// The half of [`Self::scalar_alias_bind_plan`] that asks the source: how
+    /// slot `src`'s container is shared, `None` when only the general store
+    /// can.
+    // Cost: O(1); as `source_readonly_kind` for a source marked readonly.
+    pub(super) fn alias_source_plan(
+        &self,
+        code: &CompiledCode,
+        src: usize,
+    ) -> Option<ScalarAliasBind> {
         let src_sym = *code.locals_sym.get(src)?;
         if crate::symbol::wk::is_topic_slot_sym(src_sym) {
             return None;
         }
-        let (name, src_name) = (code.locals.get(idx)?, code.locals.get(src)?);
+        let src_name = code.locals.get(src)?;
         // A plain lexical: no topic, twigil (attribute, dynamic, `our`) or
         // sigil'd aggregate name.
         if src_name == "_" || !src_name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
             return None;
         }
-        // A readonly source (a parameter) makes its alias readonly too, which
-        // the general store records by name.
-        if !self.lexicals.no_readonly_vars() && self.lexicals.readonly_kind_sym(src_sym).is_some() {
+        // A parameter makes its alias readonly too. A source bound to a value
+        // hands that value on (`WrapVarRef`), so it is no alias at all.
+        let readonly = if !self.lexicals.no_readonly_vars()
+            && self.lexicals.readonly_kind_sym(src_sym).is_some()
+        {
+            self.source_readonly_kind(src_name)
+        } else {
+            None
+        };
+        if readonly.is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias) {
             return None;
         }
-        let desc = code.simple_scalar_local_desc(idx)?;
         code.simple_scalar_local_desc(src)?;
         // A native source (`my int $i`) keeps its type on the shared cell
         // (`commit_scalar_alias_bind` seeds it), as the general store does.
         use crate::binding_desc::DeclaredConstraint as Dc;
-        if code.declared_constraint(idx) != Dc::Untyped
-            || !matches!(
-                code.declared_constraint(src),
-                Dc::Untyped | Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
-            )
-            || self.env_free_bind_decl_slot(code, name, idx).is_none()
-            || self.env_free_bind_decl_slot(code, src_name, src).is_none()
-            || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
+        if !matches!(
+            code.declared_constraint(src),
+            Dc::Untyped | Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
+        ) || self.env_free_bind_decl_slot(code, src_name, src).is_none()
         {
             return None;
         }
@@ -385,17 +408,21 @@ impl Interpreter {
         // which a fresh cell boxes. An aggregate or code value is aliased by
         // the general store's whole-container arm instead.
         let source = &self.locals[src];
-        match source.view() {
+        let reuse_cell = match source.view() {
             ValueView::ContainerRef(_) => {
                 if source.container_ref_is_itemized() || Self::binding_cell_of(source).is_some() {
                     return None;
                 }
-                Some(true)
+                true
             }
-            ValueView::Array(..) | ValueView::Hash(..) | ValueView::Sub(..) => None,
-            _ if source.is_plain_scalar_store_slot() && !source.is_nil() => Some(false),
-            _ => None,
-        }
+            ValueView::Array(..) | ValueView::Hash(..) | ValueView::Sub(..) => return None,
+            _ if source.is_plain_scalar_store_slot() && !source.is_nil() => false,
+            _ => return None,
+        };
+        Some(ScalarAliasBind {
+            reuse_cell,
+            readonly: readonly.is_some(),
+        })
     }
 
     /// The declaration steps the general store runs for every `my $x := ...`
@@ -403,7 +430,7 @@ impl Interpreter {
     /// constant marker, binding keys and stale env cell describe an earlier
     /// binding, not this one.
     // Cost: O(1) when no such metadata of the name exists.
-    fn bind_decl_clear_steps(&mut self, code: &CompiledCode, idx: usize) {
+    pub(super) fn bind_decl_clear_steps(&mut self, code: &CompiledCode, idx: usize) {
         let Some(name) = code.locals.get(idx) else {
             return;
         };
@@ -417,12 +444,15 @@ impl Interpreter {
     /// slots, after the declaration steps the general store runs for every
     /// `my`.
     // Cost: O(1).
-    fn commit_scalar_alias_bind(
+    pub(super) fn commit_scalar_alias_bind(
         &mut self,
         code: &CompiledCode,
         idx: usize,
         src: usize,
-        reuse_cell: bool,
+        ScalarAliasBind {
+            reuse_cell,
+            readonly,
+        }: ScalarAliasBind,
     ) {
         let Some(src_name) = code.locals.get(src) else {
             return;
@@ -449,7 +479,15 @@ impl Interpreter {
         crate::value::name_container_cell(container, src_name);
         // The alias is exactly as writable as the source's container, which
         // a writable source leaves decided writable (see the general store).
-        if let ValueView::ContainerRef(cell) = container.view()
+        // A readonly one leaves it undecided and marks the alias's name, which
+        // the assignment check asks.
+        if readonly {
+            let kind = crate::ast::ReadonlyKind::Alias;
+            match code.locals_sym.get(idx).copied() {
+                Some(sym) => self.lexicals.mark_readonly_sym_with(sym, kind),
+                None => self.lexicals.mark_readonly_with(&code.locals[idx], kind),
+            }
+        } else if let ValueView::ContainerRef(cell) = container.view()
             && cell.binding_decision().is_none()
         {
             cell.set_binding_decision(None);
@@ -523,9 +561,9 @@ impl Interpreter {
         }
         // `WrapVarRef`'s third hand-on case, `wrap_source_readonly_binding`,
         // cannot hold for a source the plan accepts: that source is a binding
-        // cell of none (so carries no rebind decision) and has no readonly
-        // registry entry.
-        let Some(reuse_cell) = self.scalar_alias_bind_plan(code, dst, src) else {
+        // cell of none (so carries no rebind decision) and is writable or
+        // readonly as a parameter is, which `WrapVarRef` names all the same.
+        let Some(plan) = self.scalar_alias_bind_plan(code, dst, src) else {
             return false;
         };
         // -- committed --
@@ -533,7 +571,7 @@ impl Interpreter {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         self.set_var_dynamic(name, false);
         self.vm_set_var_type_constraint_for(name, Some(code.const_sym(name_idx)), None);
-        self.commit_scalar_alias_bind(code, dst, src, reuse_cell);
+        self.commit_scalar_alias_bind(code, dst, src, plan);
         true
     }
 

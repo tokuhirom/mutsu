@@ -62,6 +62,7 @@ impl Interpreter {
                 self.run_composed_role_ancestor_bodies(
                     base_role_name,
                     cx.name,
+                    cx.class_body_names,
                     &role.arguments_of_ancestors(&names, &values),
                 )?;
                 self.run_sibling_candidate_body(base_role_name, role, cx.name)?;

@@ -647,6 +647,40 @@ impl Interpreter {
         Some(Ok(Value::str(body)))
     }
 
+    /// The error of an accessor `method` called on a type object: with a
+    /// positional argument, or on a role. `None` for a class's accessor called
+    /// without one, which may be wrapped, and for any other method.
+    // Cost: O(m), m = the class's MRO, or the attributes of a role.
+    fn accessor_of_type_object_refusal(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<RuntimeError> {
+        let name = match target.view() {
+            ValueView::Package(name) => name,
+            ValueView::ParametricRole { base_name, .. } => base_name,
+            _ => return None,
+        };
+        let of_role = self.types.role_has_accessor(name.as_str(), method);
+        if !of_role && (args.is_empty() || !self.types.has_public_accessor(name.as_str(), method)) {
+            return None;
+        }
+        let positionals = args.iter().filter(|arg| !arg.is_string_pair_value()).count();
+        if positionals > 0 {
+            return Some(RuntimeError::new(
+                super::types::arity_message::too_many_positionals(1, 1, positionals + 1),
+            ));
+        }
+        of_role.then(|| {
+            let shown = crate::value::what_type_name(target);
+            RuntimeError::new(format!(
+                "Invocant of method '{method}' must be an object instance of type 'Mu',\n\
+                 not a type object of type '{shown}'. Did you forget a '.new'?"
+            ))
+        })
+    }
+
     /// The error of `method` (`default`, `name`), which reads the container
     /// descriptor of an `Array` or `Hash`, on a type object of either: it has
     /// no descriptor. `None` for any other receiver.
@@ -1280,6 +1314,8 @@ impl Interpreter {
                 }
                 if class_attrs.is_empty() {
                     if !self.types.user_declared_classes.contains(&cn)
+                        // A type made at run time has the accessors it was given.
+                        && !self.types.registry().minted_types.contains(&cn)
                         // A resource keeps its path in the stored map, but has no
                         // `path` method: rakudo's `Distribution::Resource` is not an
                         // `IO::Path` (#16206).
@@ -2093,6 +2129,9 @@ impl Interpreter {
                 // accessor name, generalizing the `.name`-only special case
                 // above (which needs its own arm since `.name` also has a
                 // type-name-introspection meaning).
+                if let Some(refused) = self.accessor_of_type_object_refusal(&target, method, &args) {
+                    return Err(refused);
+                }
                 if let ValueView::Package(name) = target.view()
                     && args.is_empty()
                     && self.types.has_public_accessor(name.as_str(), method)
@@ -2289,6 +2328,24 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        let method_code = match self.method_of_fallback(target, method)? {
+            Ok(code) => code,
+            Err(e) => return Some(Err(e)),
+        };
+        let mut call_args = vec![target.clone()];
+        call_args.extend_from_slice(args);
+        Some(self.call_sub_value(method_code, call_args))
+    }
+
+    /// The method that a fallback registered via `.^add_fallback` calculates
+    /// for `method` on `target`, `None` when no condition matches.
+    // Cost: O(1) without a registered fallback; else O(c), c = classes of the
+    // MRO, plus the conditions asked and the calculator.
+    pub(crate) fn method_of_fallback(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
         if self.types.method_fallbacks.is_empty() {
             return None;
         }
@@ -2314,25 +2371,14 @@ impl Interpreter {
                 continue;
             };
             for (condition, calculator) in fallbacks {
-                let cond = match self.call_sub_value(
-                    condition,
-                    vec![target.clone(), name_val.clone()]) {
-                    Ok(v) => v,
+                match self.call_sub_value(condition, vec![target.clone(), name_val.clone()]) {
+                    Ok(met) if !met.truthy() => continue,
+                    Ok(_) => {}
                     Err(e) => return Some(Err(e)),
-                };
-                if !cond.truthy() {
-                    continue;
                 }
                 // The calculator returns the method body (a Callable) for this
-                // name; invoke it with the invocant (and any call args).
-                let method_code =
-                    match self.call_sub_value(calculator, vec![target.clone(), name_val]) {
-                        Ok(v) => v,
-                        Err(e) => return Some(Err(e)),
-                    };
-                let mut call_args = vec![target.clone()];
-                call_args.extend_from_slice(args);
-                return Some(self.call_sub_value(method_code, call_args));
+                // name.
+                return Some(self.call_sub_value(calculator, vec![target.clone(), name_val]));
             }
         }
         None

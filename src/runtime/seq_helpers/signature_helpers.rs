@@ -251,6 +251,18 @@ impl Interpreter {
             let args = Self::capture_to_call_args(left);
             return self.signature_binds_in_scope(binder, &args);
         }
+        // A signature of a declaration takes a capture when the one signature
+        // binder does, as a call of its routine would.
+        if let Some(defs) = &signature.param_defs
+            && matches!(left.view(), ValueView::Capture { .. })
+            && !defs.iter().any(|def| def.is_invocant)
+        {
+            let args = Self::capture_to_call_args(left);
+            return match Self::defs_for_loose_arguments(signature, defs, &args) {
+                Some(defs) => self.signature_binds(&defs, &args),
+                None => self.signature_binds(defs, &args),
+            };
+        }
         let capture_source = self.coerce_via_user_capture(left);
         let Some((positional, named)) = Self::signature_capture_like(&capture_source) else {
             return false;
@@ -287,6 +299,53 @@ impl Interpreter {
             }
         }
         result
+    }
+
+    /// The parameters `defs` of `signature` as a match binds `args` to them
+    /// when one of these is a `Junction` or no `Any`: an untyped parameter of
+    /// a signature literal or a block takes `Mu`, and a scalar parameter takes
+    /// a junction whatever its type, since a call would thread over it. `None`
+    /// when the arguments are ordinary ones.
+    // Cost: O(a), a = the arguments, plus a copy of `defs` for a junction or a
+    // `Mu` among them.
+    fn defs_for_loose_arguments(
+        signature: &SigInfo,
+        defs: &[ParamDef],
+        args: &[Value],
+    ) -> Option<Vec<ParamDef>> {
+        let named = |arg: &Value| match arg.view() {
+            ValueView::Pair(key, value) => Some((key.clone(), value.clone())),
+            _ => None,
+        };
+        let is_loose = |value: &Value| {
+            value.passes_junction()
+                || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Mu"))
+        };
+        let any_loose = args
+            .iter()
+            .any(|arg| is_loose(&named(arg).map_or_else(|| arg.clone(), |(_, value)| value)));
+        if !any_loose || signature.params.len() != defs.len() {
+            return None;
+        }
+        let mut positional = args.iter().filter(|arg| named(arg).is_none());
+        let mut loose = defs.to_vec();
+        for (def, param) in loose.iter_mut().zip(&signature.params) {
+            let arg = if def.is_variadic() {
+                break;
+            } else if def.named {
+                args.iter().filter_map(named).find(|(key, _)| **key == *param.name).map(|(_, v)| v)
+            } else {
+                positional.next().cloned()
+            };
+            if param.sigil != '$' || def.sub_signature.is_some() {
+                continue;
+            }
+            let threads = arg.is_some_and(|arg| arg.passes_junction());
+            if threads || def.type_constraint.is_none() && param.untyped_is_mu {
+                def.type_constraint = Some("Mu".to_string());
+            }
+        }
+        Some(loose)
     }
 
     fn signature_accepts_value_checked(

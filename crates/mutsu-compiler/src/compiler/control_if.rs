@@ -155,7 +155,11 @@ impl Compiler {
             self.exempt_condition(cond);
             has_element_source_capture =
                 self.with_element_capture(then_branch, else_branch, cond, |c| {
-                    c.compile_condition_expr(cond)
+                    if needs_cond_value || !else_branch.is_empty() {
+                        c.compile_condition_expr(cond)
+                    } else {
+                        c.compile_tested_condition(cond)
+                    }
                 });
         }
         if needs_cond_value {
@@ -340,8 +344,7 @@ impl Compiler {
     fn if_param_hides_outer(&self, param: &str) -> bool {
         // A sigilless name is kept under its `\\name` spelling.
         let name = param.trim_start_matches('$');
-        name != "_"
-            && (self.local_map.contains_key(name) || self.enclosing_local_names.contains(name))
+        name != "_" && (self.local_map.contains_key(name) || self.enclosing_scope_may_declare(name))
     }
 
     /// End what [`Self::open_if_param_scope`] opened.
@@ -493,7 +496,7 @@ impl Compiler {
             self.next_body_wraps_construct = is_statement_modifier;
             self.compile_stmt(&Stmt::Block(branch.to_vec()));
         } else if !is_statement_modifier
-            && (Self::branch_declares_block_local(branch) || Self::branch_declares_routine(branch))
+            && (self.branch_takes_names_back(branch) || Self::branch_declares_routine(branch))
         {
             if Self::has_let_deep(branch) {
                 self.compile_block_local_branch_with_let(branch);

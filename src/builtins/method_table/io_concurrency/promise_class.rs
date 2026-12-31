@@ -65,7 +65,12 @@ const CLASS: RowFlags = RowFlags::OWNER_ONLY
 pub(super) static ROWS: &[MethodRow] = &[
     // `start(&code, :&catch, :$scheduler, |c)`: `|c` takes every other named
     // argument.
-    row!("start", 1, start, CLASS.or(RowFlags::ANY_NAMED)),
+    row!(
+        "start",
+        1,
+        start,
+        CLASS.or(RowFlags::ANY_NAMED).or(RowFlags::SLURPY)
+    ),
     row!("in", 1, in_row, CLASS, &["scheduler"]),
     row!("at", 1, at, CLASS, &["scheduler"]),
     row!("kept", 0, kept),
@@ -136,6 +141,11 @@ fn at(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answe
 // Cost: O(1).
 fn kept(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     let answer = i.dispatch_promise_kept(t, &all_args(args, named));
+    if let Some(Ok(kept)) = &answer
+        && let ValueView::Promise(shared) = kept.view()
+    {
+        shared.await_without_container();
+    }
     subclass_instance(i, t, answer)
 }
 

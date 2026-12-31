@@ -104,11 +104,17 @@ pub fn is_plain_user_lexical(name: &str) -> bool {
     }
 }
 
-/// [`is_plain_user_lexical`], or the `@_` a routine declares: a class in the
-/// routine reads both as variables of the scope around it.
+/// [`is_plain_user_lexical`], a scalar with a capitalized name (`$EPS`), or
+/// the `@_` a routine declares: a class in the routine reads them all as
+/// variables of the scope around it. Only for names known to be variables:
+/// the key of `$F` is that of a type `F`. A term key (`\F`) is refused as
+/// [`is_plain_user_lexical`] refuses it.
 // Cost: that of `is_plain_user_lexical`.
 pub fn is_declaring_scope_lexical(name: &str) -> bool {
-    name == "@_" || is_plain_user_lexical(name)
+    name == "@_"
+        || is_plain_user_lexical(name)
+        || (name.starts_with(|c: char| c.is_ascii_uppercase())
+            && !crate::qualified::has_separator(name))
 }
 
 /// True for a plain code lexical's env key: `&` followed by an ASCII
@@ -281,6 +287,10 @@ pub fn lexically_scoped_name(s: &str) -> bool {
     is_plain_user_lexical(s)
         || is_attr_twigil_env_key(s)
         || s.strip_prefix(crate::symbol::TYPE_META_PREFIX)
+            .is_some_and(is_plain_user_lexical)
+        // What a caller's `$x` is bound to says nothing about the running
+        // code's own `$x` (#25620).
+        || s.strip_prefix(crate::symbol::SIGILLESS_ALIAS_KEY_PREFIX)
             .is_some_and(is_plain_user_lexical)
         || upper_ident(s)
         || s.starts_with(crate::meta_ns::MetaNs::ModuleMerge.prefix())

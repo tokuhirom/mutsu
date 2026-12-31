@@ -1,3 +1,4 @@
+use crate::vm::vm_array_lazy_tail::lazy_arrays_as_lists;
 use crate::value::ItemValueExt;
 use super::*;
 use crate::symbol::Symbol;
@@ -362,6 +363,7 @@ impl Interpreter {
             "die" => self.builtin_die(&args),
             "fail" => self.builtin_fail(&args),
             "succeed" => self.builtin_succeed(&args),
+            "__mutsu_succeed" => Err(self.succeed_of_when_block(&args)),
             "proceed" => Err(self.proceed_error()),
             "__mutsu_scalar_source_callback" => self.builtin_scalar_source_callback(args),
             "leave" => self.builtin_leave(&args),
@@ -765,7 +767,7 @@ impl Interpreter {
             "circumfix:<{ }>" => self.builtin_hash(&args),
             "circumfix:<:{ }>" => self.builtin_object_hash(&args),
             "lol" => Ok(Value::array(args.clone())),
-            "flat" => self.builtin_flat(&args),
+            "flat" => self.builtin_flat(&lazy_arrays_as_lists(name, args)),
             "duckmap" => self.in_method_call(|vm| vm.builtin_duckmap(&args)),
             "deepmap" => self.in_method_call(|vm| vm.builtin_deepmap(&args)),
             "nodemap" => self.in_method_call(|vm| vm.builtin_nodemap(&args)),
@@ -840,16 +842,28 @@ impl Interpreter {
             }
             "reverse" => self.builtin_reverse(&args),
             "sort" => self.in_method_call(|vm| vm.builtin_sort(&args)),
-            "unique" => self.in_method_call(|vm| vm.builtin_unique(&args)),
-            "repeated" => self.in_method_call(|vm| vm.builtin_repeated(&args)),
-            "squish" => self.in_method_call(|vm| vm.builtin_squish(&args)),
+            "unique" => {
+                let args = lazy_arrays_as_lists(name, args);
+                self.in_method_call(|vm| vm.builtin_unique(&args))
+            }
+            "repeated" => {
+                let args = lazy_arrays_as_lists(name, args);
+                self.in_method_call(|vm| vm.builtin_repeated(&args))
+            }
+            "squish" => {
+                let args = lazy_arrays_as_lists(name, args);
+                self.in_method_call(|vm| vm.builtin_squish(&args))
+            }
             "reduce" => self.in_method_call(|vm| vm.builtin_reduce(&args)),
             "produce" => self.in_method_call(|vm| vm.builtin_produce(&args)),
             // Higher-order functions
-            "map" => self.builtin_map(&args),
-            "grep" => self.builtin_grep(&args),
+            "map" => self.builtin_map(&lazy_arrays_as_lists(name, args)),
+            "grep" => self.builtin_grep(&lazy_arrays_as_lists(name, args)),
             "snip" => self.builtin_snip(&args),
-            "first" => self.in_method_call(|vm| vm.builtin_first(&args)),
+            "first" => {
+                let args = lazy_arrays_as_lists(name, args);
+                self.in_method_call(|vm| vm.builtin_first(&args))
+            }
             // `head($n, +values)` / `tail($n, +values)`.
             "head" | "tail" => {
                 if args.is_empty() {
@@ -1042,10 +1056,7 @@ impl Interpreter {
             "getlogin" => Ok(Value::str(crate::runtime::system_introspect::get_login_name().unwrap_or_default())),
             "gethost" => self.builtin_gethost(&args),
             "chroot" => self.builtin_chroot(&args),
-            "run" => {
-                let args = self.stringify_run_object_args(args)?;
-                self.builtin_run(&args)
-            }
+            "run" => self.builtin_run(&args),
             "shell" => self.builtin_shell(&args),
             "QX" | "__mutsu_qx" => self.builtin_qx(&args),
             "kill" => self.builtin_kill(&args),

@@ -427,7 +427,8 @@ impl Interpreter {
                     *remaining -= 1;
                     return Ok(Vec::new());
                 }
-                Ok(vec![value])
+                // A copy of the value is handed on, not its container.
+                Ok(vec![value.deitemize_element()])
             }
             StepState::Extreme { max, by, cur } => {
                 if !crate::runtime::types::value_is_defined(&value) {
@@ -450,6 +451,12 @@ impl Interpreter {
                     return Ok(Vec::new());
                 }
                 let value = keyed.0.clone();
+                // `max` keeps the value in a variable and emits that one.
+                let value = if *max {
+                    value.itemize_for_element_store()
+                } else {
+                    value
+                };
                 *cur = Some(keyed);
                 Ok(vec![value])
             }

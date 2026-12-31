@@ -12,11 +12,12 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         var_name: &str,
+        target_slot: Option<u32>,
         dims: &[Value],
         source: &Value,
         bind_cell: Option<&crate::gc::Gc<crate::value::ContainerCell>>,
     ) -> Result<bool, RuntimeError> {
-        let target = self.subscripted_variable(code, var_name);
+        let target = self.subscripted_variable(code, var_name, target_slot);
         if crate::runtime::utils::shaped_array_shape(&target.deref_container()).is_none() {
             return Ok(false);
         }
@@ -29,9 +30,15 @@ impl Interpreter {
         let value = bind_cell
             .map(|cell| Value::container_ref_bound_itemized(cell.clone()))
             .unwrap_or_else(|| Value::bound_element(source.deref_container()));
-        self.mutate_named_container(code, var_name, false, move |_slf, container| {
-            crate::vm::vm_var_multidim_helpers::bind_array_multidim(container, &indices, value)
-        })?;
+        self.mutate_named_container(
+            code,
+            var_name,
+            target_slot,
+            false,
+            move |_slf, container| {
+                crate::vm::vm_var_multidim_helpers::bind_array_multidim(container, &indices, value)
+            },
+        )?;
         self.stack.push(source.clone());
         Ok(true)
     }
@@ -139,12 +146,8 @@ impl Interpreter {
         } else {
             self.multi_dim_index_read(&target, &dims)?
         };
-        if (result.is_nil()
-            || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
-            && is_positional
-            && let Some(of) = missing_typed_element(&target, &dims)
-        {
-            result = of;
+        if let Some(of) = missing_typed_element(&target, dims.len()) {
+            result = fill_missing_leaves(result, dims.iter().any(dim_is_multi), &of);
         }
         if (result.is_nil()
             || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
@@ -1247,6 +1250,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
+        target_slot: Option<u32>,
         ndims: u32,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
@@ -1260,7 +1264,7 @@ impl Interpreter {
         let value = self.stack.pop().unwrap_or(Value::NIL);
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let dims = if !is_positional && dims.iter().any(Self::index_runs_str) {
-            let root = self.subscripted_variable(code, &var_name);
+            let root = self.subscripted_variable(code, &var_name, target_slot);
             self.dims_as_stored_keys(&root, dims, is_positional)?
         } else {
             dims
@@ -1268,7 +1272,7 @@ impl Interpreter {
         // `%h{'a';1}` of a shaped hash names one entry (#19283).
         let shaped_hash = !is_positional
             && self
-                .subscripted_variable(code, &var_name)
+                .subscripted_variable(code, &var_name, target_slot)
                 .with_deref(crate::value::shaped_hash::shaped_hash_dims)
                 .is_some();
         let shaped_hash_entry = shaped_hash && !dims.iter().any(dim_is_multi);
@@ -1280,7 +1284,7 @@ impl Interpreter {
         if let [first, rest @ ..] = dims.as_slice()
             && !rest.is_empty()
             && let Some(mut argument) = Self::captured_element_reference(
-                &self.subscripted_variable(code, &var_name),
+                &self.subscripted_variable(code, &var_name, target_slot),
                 first,
                 is_positional,
             )
@@ -1307,7 +1311,7 @@ impl Interpreter {
         // it resolves each dimension against the actual nested container as it
         // descends (a flat pre-pass mis-resolves a deeper `*`/slice — it would
         // use the outermost length, not the inner container's).
-        let target_val = self.subscripted_variable(code, &var_name);
+        let target_val = self.subscripted_variable(code, &var_name, target_slot);
         // The shape lives on the array itself (`ArrayData.shape`), so a
         // `:=`-bound shaped array carries it too (ADR-0097).
         // Read through a capture cell: an escaping closure's `@a[3;3]` is a
@@ -1330,7 +1334,7 @@ impl Interpreter {
             && !var_name.starts_with(['@', '%'])
             && self.dims_name_the_one_item(&target_val, &dims)?
         {
-            return self.store_index_zero_into_var(code, name_idx, None, 0, value);
+            return self.store_index_zero_into_var(code, name_idx, target_slot, 0, value);
         }
         let storage = self.storage_behind_subscript(&target_val, is_positional, protocol);
         let into_storage = storage.is_some();
@@ -1405,47 +1409,53 @@ impl Interpreter {
             ));
             return Ok(());
         }
-        self.mutate_named_container(code, &var_name, !is_shaped, move |slf, container| {
-            if is_shaped && is_slice_assignment {
-                let values = assign_value.as_list_items().unwrap_or_default().to_vec();
-                crate::vm::vm_var_multidim_helpers::assign_shaped_slice(
-                    slf,
-                    container,
-                    &resolved_dims,
-                    &values,
-                    assigned_values_ref,
-                )
-            } else if is_shaped {
-                // For shaped arrays, use bounds-checked assignment
-                let assign_value =
-                    slf.shaped_leaf_value(container, assign_value, assigned_values_ref)?;
-                crate::vm::vm_var_multidim_helpers::assign_array_multidim(
-                    container,
-                    &resolved_dims,
-                    assign_value,
-                )
-            } else if shaped_hash && is_slice_assignment {
-                let values = assign_value.as_list_items().unwrap_or_default().to_vec();
-                let keys = dims.iter().map(normalize_multidim_dim).collect::<Vec<_>>();
-                slf.shaped_hash_store_slice(container, &keys, values, assigned_values_ref)
-            } else if !is_positional
-                && !dims.iter().any(dim_is_multi)
-                && slf.shaped_hash_store(container, &dims, assign_value.clone())?
-            {
-                Ok(())
-            } else {
-                let assign_value =
-                    slf.jagged_native_value(container, assign_value, is_slice_assignment)?;
-                slf.prepare_jagged_write(container, &resolved_dims, Some(&assign_value))?;
-                slf.multi_dim_assign(
-                    container,
-                    &dims,
-                    assign_value,
-                    is_positional,
-                    assigned_values_ref,
-                )
-            }
-        })?;
+        self.mutate_named_container(
+            code,
+            &var_name,
+            target_slot,
+            !is_shaped,
+            move |slf, container| {
+                if is_shaped && is_slice_assignment {
+                    let values = assign_value.as_list_items().unwrap_or_default().to_vec();
+                    crate::vm::vm_var_multidim_helpers::assign_shaped_slice(
+                        slf,
+                        container,
+                        &resolved_dims,
+                        &values,
+                        assigned_values_ref,
+                    )
+                } else if is_shaped {
+                    // For shaped arrays, use bounds-checked assignment
+                    let assign_value =
+                        slf.shaped_leaf_value(container, assign_value, assigned_values_ref)?;
+                    crate::vm::vm_var_multidim_helpers::assign_array_multidim(
+                        container,
+                        &resolved_dims,
+                        assign_value,
+                    )
+                } else if shaped_hash && is_slice_assignment {
+                    let values = assign_value.as_list_items().unwrap_or_default().to_vec();
+                    let keys = dims.iter().map(normalize_multidim_dim).collect::<Vec<_>>();
+                    slf.shaped_hash_store_slice(container, &keys, values, assigned_values_ref)
+                } else if !is_positional
+                    && !dims.iter().any(dim_is_multi)
+                    && slf.shaped_hash_store(container, &dims, assign_value.clone())?
+                {
+                    Ok(())
+                } else {
+                    let assign_value =
+                        slf.jagged_native_value(container, assign_value, is_slice_assignment)?;
+                    slf.prepare_jagged_write(container, &resolved_dims, Some(&assign_value))?;
+                    slf.multi_dim_assign(
+                        container,
+                        &dims,
+                        assign_value,
+                        is_positional,
+                        assigned_values_ref,
+                    )
+                }
+            },
+        )?;
 
         self.stack.push(multi_dim_stored(
             is_slice_assignment,
@@ -1498,6 +1508,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         var_name: &str,
+        target_slot: Option<u32>,
         itemize_undef_root: bool,
         f: impl FnOnce(&mut Self, &mut Value) -> Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
@@ -1510,7 +1521,7 @@ impl Interpreter {
         let container_cell = match self.env().get(var_name).map(Value::view) {
             Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),
             _ => self
-                .locals_get_by_name(code, var_name)
+                .resolved_local(code, target_slot, var_name)
                 .and_then(|v| match v.view() {
                     ValueView::ContainerRef(cell) => Some(cell.clone()),
                     _ => None,
@@ -1523,7 +1534,14 @@ impl Interpreter {
             let mut inner = cell.lock().unwrap();
             let mut contents = std::mem::replace(&mut *inner, Value::NIL);
             drop(inner);
+            let root_was_undef = itemize_undef_root
+                && matches!(contents.view(), ValueView::Nil | ValueView::Package(..))
+                && !var_name.starts_with(['@', '%']);
             let r = f(self, &mut contents);
+            // What a `$` variable holds is one item, a container made for it too.
+            if root_was_undef {
+                contents = contents.itemize_for_element_store();
+            }
             cell.store(contents);
             return r;
         }
@@ -1538,11 +1556,11 @@ impl Interpreter {
                 container = container.itemize_for_element_store();
             }
             self.env_mut().insert(var_name.to_string(), container);
-        } else if let Some(mut container) = self.locals_get_by_name(code, var_name) {
+        } else if let Some(mut container) = self.resolved_local(code, target_slot, var_name) {
             // The variable lives only in the locals slot (no env entry yet).
             // Without this arm the mutation would be dropped on the floor.
             f(self, &mut container)?;
-            self.update_local_if_exists(code, var_name, &container);
+            self.update_resolved_local(code, target_slot, var_name, &container);
             return Ok(());
         }
 
@@ -1552,7 +1570,7 @@ impl Interpreter {
         // array element writes like `@a[i;j] = v` can be silently lost
         // before a closure captures the env (e.g. `start { ... }`).
         if let Some(updated) = self.env().get(var_name).cloned() {
-            self.update_local_if_exists(code, var_name, &updated);
+            self.update_resolved_local(code, target_slot, var_name, &updated);
         }
 
         // Re-register container type metadata if Arc pointer changed. Hashes
@@ -1563,7 +1581,7 @@ impl Interpreter {
         {
             let tagged = self.tag_container_metadata(updated, info);
             self.env_mut().insert(var_name.to_string(), tagged.clone());
-            self.update_local_if_exists(code, var_name, &tagged);
+            self.update_resolved_local(code, target_slot, var_name, &tagged);
         }
 
         Ok(())
@@ -1576,7 +1594,7 @@ impl Interpreter {
     pub(super) fn exec_multi_dim_index_assign_nested_op(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
+        (name_idx, target_slot): (u32, Option<u32>),
         prefix_depth: u32,
         prefix_flags_idx: u32,
         ndims: u32,
@@ -1620,7 +1638,7 @@ impl Interpreter {
         // `$`-root itemization rule always applies (as it does for the
         // un-chained op's non-shaped branch).
         let assigned_values_ref = &mut assigned_values;
-        self.mutate_named_container(code, &var_name, true, move |slf, container| {
+        self.mutate_named_container(code, &var_name, target_slot, true, move |slf, container| {
             slf.multi_dim_assign_nested(
                 container,
                 &prefix,
@@ -2732,25 +2750,55 @@ fn hash_as_one_item(entries: usize, dims: &[Value]) -> Result<Vec<Value>, Runtim
     }
 }
 
-/// What `@a[7;1]` of a `my Array[Int] @a` reads where no row is: the element
-/// type of the rows. `None` when a dimension is a slice or a level has no
-/// such type.
-// Cost: O(d), d = dimensions, plus the length of the type's name.
-fn missing_typed_element(target: &Value, dims: &[Value]) -> Option<Value> {
+/// What `@a[7;1]` of a `my Array[Int] @a`, and `%h{"a";"b"}` of a
+/// `my Hash[Int] %h`, read where no row is: the element type of the rows.
+/// `None` when a level of the `levels` ones has no such type.
+// Cost: O(d), d = levels, plus the length of the type's name.
+fn missing_typed_element(target: &Value, levels: usize) -> Option<Value> {
     let plain = target.deref_container();
-    let ValueView::Array(items, _) = plain.descalarize().view() else {
-        return None;
+    let (of, row) = match plain.descalarize().view() {
+        ValueView::Array(items, _) => (items.value_type.clone()?, "Array["),
+        ValueView::Hash(map) => (map.value_type.clone()?, "Hash["),
+        _ => return None,
     };
-    let of = items.value_type.clone()?;
     let mut of = of.as_str();
-    for dim in &dims[1..] {
-        if !matches!(dim.view(), ValueView::Int(_)) {
-            return None;
-        }
-        of = of.strip_prefix("Array[")?.strip_suffix(']')?;
+    for _ in 1..levels {
+        of = of.strip_prefix(row)?.strip_suffix(']')?;
     }
-    (matches!(dims[0].view(), ValueView::Int(_)) && !of.contains(','))
-        .then(|| Value::package(crate::symbol::Symbol::intern(of)))
+    (!of.contains(',')).then(|| Value::package(crate::symbol::Symbol::intern(of)))
+}
+
+/// `result`, or its leaves where it `is_slice`, with `of` for what is not there:
+/// no element of a typed container is the type object `Any`.
+// Cost: O(1) for a leaf, O(n) for a slice of n leaves.
+fn fill_missing_leaves(result: Value, is_slice: bool, of: &Value) -> Value {
+    let missing = |leaf: &Value| {
+        leaf.is_nil()
+            || matches!(leaf.view(), ValueView::Package(name) if name == crate::sym!("Any"))
+    };
+    if missing(&result) {
+        return of.clone();
+    }
+    let filled: Option<Vec<Value>> = match result.view() {
+        ValueView::Array(items, kind)
+            if is_slice && !kind.is_itemized() && items.iter().any(missing) =>
+        {
+            Some(
+                items
+                    .iter()
+                    .map(|leaf| {
+                        if missing(leaf) {
+                            of.clone()
+                        } else {
+                            leaf.clone()
+                        }
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    };
+    filled.map_or(result, Value::array)
 }
 
 /// Read from a hash using one multi-dim dimension, recursing for the rest.

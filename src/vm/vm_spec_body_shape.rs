@@ -117,6 +117,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::ListRepeat { .. }
         | SOp::Divide(_)
         | SOp::NumCmp(_)
+        | SOp::Order(_)
         | SOp::StrCmp(_)
         | SOp::Index
         | SOp::Slice { .. }
@@ -138,6 +139,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::Nip => (2, 1),
         SOp::StrCmpRead { .. } => (0, 1),
         SOp::ReplaceBelow(n) => (usize::from(n) + 1, usize::from(n)),
+        SOp::DecontBelow(n) => (usize::from(n) + 1, usize::from(n) + 1),
         SOp::AccessorElemStore { .. } => (5, 1),
         SOp::VarTarget => (1, 1),
         SOp::SubscriptAdverb(lexchain) => (5 + usize::from(lexchain), 1),
@@ -152,7 +154,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::OwnElemStore(_) => (2, 1),
         SOp::ArrayRefill { keep, .. } | SOp::OwnPush { keep, .. } => (1, usize::from(keep)),
         SOp::RealArray(n) | SOp::CommaList(n) | SOp::Join(n) => (usize::from(n), 1),
-        SOp::VarCell { .. } | SOp::MetaSeed(_) => (1, 1),
+        SOp::VarCell { .. } | SOp::AttrCell(_) | SOp::MetaSeed(_) => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),
         SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
         SOp::NamedPair | SOp::PairOf { .. } => (2, 1),
@@ -329,7 +331,7 @@ pub(super) fn guard_op(
                 crate::opcode::RwArgCallee::Method { name_idx }
                     if !matches!(
                         crate::vm::vm_value_helpers::const_str(body, name_idx),
-                        "BIND-POS" | "BIND-KEY" | "int-bounds"
+                        "BIND-POS" | "BIND-KEY" | "int-bounds" | "set_value"
                     )
             ) =>
         {
@@ -368,7 +370,7 @@ pub(super) fn guard_op(
                     crate::opcode::RwArgCallee::Method { name_idx }
                         if !matches!(
                             crate::vm::vm_value_helpers::const_str(body, name_idx),
-                            "BIND-POS" | "BIND-KEY" | "int-bounds"
+                            "BIND-POS" | "BIND-KEY" | "int-bounds" | "set_value"
                         )
                         // `Pair.new($k, %h{$i})` keeps the element's container.
                         && !(m.mark.positional == 1

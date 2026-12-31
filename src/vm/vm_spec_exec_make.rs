@@ -172,7 +172,9 @@ impl Interpreter {
         let [left, right] = stack.top(2)? else {
             return None;
         };
-        if !matches!(left.view(), ValueView::Str(_)) || !plain_value(right) {
+        if !matches!(left.view(), ValueView::Str(_))
+            || !(right.is_container_ref() || plain_value(right))
+        {
             return None;
         }
         let right = stack.pop()?;

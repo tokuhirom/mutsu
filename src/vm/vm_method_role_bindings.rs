@@ -128,6 +128,65 @@ impl Interpreter {
         ))
     }
 
+    /// Whether a call of `def` (body `cc`, declared by `owner`, dispatched on
+    /// `receiver`) can observe none of its composition bindings, so that a
+    /// frame which installs none may run it. An answer kept in a plan is keyed
+    /// on `TypeState::registry_write_generation`, which moves with the bindings
+    /// and with the first code that reads a caller's names.
+    // Cost: O(b), b = the class's and the method's bindings.
+    pub(super) fn method_sees_no_role_binding(
+        &self,
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        owner: &str,
+        receiver: &str,
+    ) -> bool {
+        self.role_binding_names_of(def, owner, receiver)
+            .is_some_and(|names| {
+                crate::vm::vm_role_binding_observers::role_bindings_unobservable(def, cc, &names)
+            })
+    }
+
+    /// Whether no parameter or return type of `def` names a composition
+    /// binding, and no parameter carries an expression that could.
+    // Cost: O(b), b = the class's and the method's bindings.
+    pub(super) fn signature_sees_no_role_binding(
+        &self,
+        def: &crate::runtime::MethodDef,
+        owner: &str,
+        receiver: &str,
+    ) -> bool {
+        self.role_binding_names_of(def, owner, receiver)
+            .is_some_and(|names| {
+                crate::vm::vm_role_binding_observers::signature_names_none(def, &names)
+            })
+    }
+
+    /// The names a call of `def` has bound by role composition: its class's
+    /// and its own. `None` when its own were not interned.
+    // Cost: O(b), b = the class's and the method's bindings.
+    fn role_binding_names_of(
+        &self,
+        def: &crate::runtime::MethodDef,
+        owner: &str,
+        receiver: &str,
+    ) -> Option<Vec<Symbol>> {
+        let own = def.role_binding_syms();
+        if own.is_none() && def.role_param_bindings.is_some() {
+            return None;
+        }
+        let mut names: Vec<Symbol> = self
+            .types
+            .class_role_param_bindings(owner)
+            .or_else(|| self.types.class_role_param_bindings(receiver))
+            .unwrap_or_default()
+            .keys()
+            .map(|name| Symbol::intern(name))
+            .collect();
+        names.extend_from_slice(own.unwrap_or(&[]));
+        Some(names)
+    }
+
     /// The class-level bindings an ordinary (not `BUILD`/`TWEAK`) role method
     /// call installs: the owner's `class_role_param_bindings` entry, or the
     /// receiver's when the owner has none. A pure function of that table, so

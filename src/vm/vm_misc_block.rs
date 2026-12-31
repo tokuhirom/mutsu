@@ -270,11 +270,12 @@ impl Interpreter {
         // `temp %h.AT-KEY("k")` of a key the hash does not have, and `temp s`
         // of an `s` bound to one.
         let old_val = match old_val.view() {
-            ValueView::ContainerRef(cell) if cell.load().is_missing_element() => cell.load(),
+            ValueView::ContainerRef(cell) if cell.load().is_hash_entry_ref_value() => cell.load(),
             _ => old_val,
         };
         if old_val.is_hash_entry_ref_value() {
-            let held = old_val.deref_container();
+            let mut held = old_val.deref_container();
+            held.read_missing_element();
             self.control
                 .let_saves_push_elem(old_val, Value::NIL, held, is_temp);
             return Ok(());
@@ -288,6 +289,20 @@ impl Interpreter {
             } else {
                 "let"
             }));
+        }
+        // A variable a closure bound to another one (`{ $q := $x }()`) holds a
+        // binding cell: what is saved is the container it is bound to now.
+        // So does the temporary that `temp e` of a term is compiled with.
+        if !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+            && (Self::binding_cell_of(&old_val).is_some()
+                || name.starts_with("__mutsu_call_result_") && old_val.is_container_ref())
+        {
+            let bound = Self::bound_container(old_val);
+            let mut held = bound.deref_container();
+            held.read_missing_element();
+            self.control
+                .let_saves_push_elem(bound, Value::NIL, held, is_temp);
+            return Ok(());
         }
         // A boxed (shared-cell) scalar saves its INNER value, decoupled from the
         // cell: otherwise the snapshot would be the same Arc that the dynamic-scope
@@ -380,9 +395,19 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let mark = self.control.let_saves_len();
-        let body_start = *ip + 1;
+        let stack_base = self.stack.len();
         let end = body_end as usize;
-        match self.run_range(code, body_start, end, compiled_fns) {
+        // A suspended lazy-gather pull goes on where the body stopped, with
+        // what it had saved.
+        let start = match self.async_state.take_try_catch_gather_resume(code, *ip) {
+            Some(at) => {
+                self.resume_region_saves();
+                self.resume_body_stack();
+                at
+            }
+            None => *ip + 1,
+        };
+        match self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns)) {
             Ok(()) => {
                 // A value-position block left its value on the stack for the
                 // enclosing expression; peek it rather than reading the topic,
@@ -399,6 +424,11 @@ impl Interpreter {
                 // recorded each restored name precisely (`restore_let_value`); drain
                 // it so the frame's slots refresh.
                 self.apply_pending_rw_writeback(code);
+            }
+            // The block has not ended: its variables keep their values.
+            Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
+                let body_stack = self.suspended_body_stack(&e, code, stack_base);
+                return Err(self.park_saving_region(code, *ip..end, e, body_stack, mark));
             }
             Err(e) => {
                 loan_env!(self, restore_let_saves(mark));
@@ -448,6 +478,9 @@ pub(super) fn should_run_success_queue(
         Ok(()) => runtime::types::value_is_defined(
             &current_value.map_or(Value::NIL, |v| v.deref_container()),
         ),
+        // A `take` or `emit` that nothing collects: its value is not the
+        // block's.
+        Err(e) if e.is_take() || e.is_emit() => false,
         Err(e) if !is_exceptional_block_exit(e) => {
             runtime::types::value_is_defined(&e.return_value.clone().unwrap_or(Value::NIL))
         }

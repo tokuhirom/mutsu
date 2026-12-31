@@ -511,12 +511,14 @@ impl Interpreter {
                 .iter()
                 .map(|d| crate::runtime::resolution::token_def_identity(d.name.as_str(), token_name))
                 .collect();
-            for ancestor in self.types.mro_readonly(qual_pkg) {
+            let mro = self.types.rule_scopes(qual_pkg, Symbol::intern(token_name));
+            for ancestor in &mro {
                 if ancestor == qual_pkg {
                     continue;
                 }
-                self.types.collect_token_defs_for_scope_dedup(&ancestor, token_name, &mut out, &mut seen);
+                self.types.collect_token_defs_for_scope_dedup(ancestor, token_name, &mut out, &mut seen);
             }
+            self.types.settle_rule_defs(&mro, token_name, &mut out);
         }
         out
     }
@@ -739,8 +741,10 @@ impl Interpreter {
                     // A slurpy `*@x` is baked too: its bound array is read as
                     // `@x` (`param_read_at`, #18670). A slurpy hash is in the
                     // call's window (`slurpy_hash_binding`).
+                    // A sigilless one is a term of the call's window
+                    // (`sigilless_param_bindings`).
                     .filter(|pd| {
-                        !pd.name.is_empty() && !super::regex_rule_nameds::is_slurpy_hash(pd)
+                        !pd.name.is_empty() && !pd.sigilless && !super::regex_rule_nameds::is_slurpy_hash(pd)
                     })
                     .map(|pd| {
                         pd.name
@@ -903,6 +907,65 @@ pub(super) fn format_named_regex_arg_value(value: &Value) -> String {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// The first scope of `class`'s MRO behind its method `name` that declares
+    /// a rule of that name: what the method overrides. `method_owner` is where
+    /// the method is declared, when known.
+    // Cost: O(1) in a program without rules; else O(d), d = MRO depth.
+    pub(crate) fn rule_behind_method(
+        &self,
+        class: Symbol,
+        name: Symbol,
+        method_owner: Option<Symbol>,
+    ) -> Option<Symbol> {
+        if self.routines().token_defs.is_empty() {
+            return None;
+        }
+        let mro: Vec<Symbol> = self
+            .mro_readonly(class.as_str())
+            .iter()
+            .map(|scope| Symbol::intern(scope))
+            .collect();
+        let at = mro.iter().position(|&scope| match method_owner {
+            Some(owner) => scope == owner,
+            None => self.scope_has_public_method(scope, name, scope != class),
+        })?;
+        mro[at + 1..].iter().copied().find(|&scope| self.scope_has_rule(scope, name))
+    }
+
+    /// Whether the grammar or role `scope` itself declares a rule `name`, a
+    /// proto's candidates included.
+    // Cost: O(1) expected, plus the proto candidates' memoized listing.
+    pub(crate) fn scope_has_rule(&self, scope: Symbol, name: Symbol) -> bool {
+        let key = crate::qualified::qualified(scope, name);
+        self.routines().token_defs.contains_key(&key)
+            || !self.proto_variant_keys_sorted(key.as_str()).is_empty()
+    }
+
+    /// Whether the class or role `scope` itself declares a public method
+    /// `name`. A `token` is not one, nor is a stub: an inherited rule
+    /// satisfies what a role requires. For the grammar being matched itself
+    /// `is_ancestor` is false; a submethod of any other scope is not inherited.
+    // Cost: O(c), c = the scope's candidates of the name.
+    pub(crate) fn scope_has_public_method(&self, scope: Symbol, name: Symbol, is_ancestor: bool) -> bool {
+        self.registry().has_implemented_public_method(scope, name, is_ancestor)
+    }
+
+    /// The scopes of `class`'s MRO whose rules `name` a call sees: a method of
+    /// that name overrides the rules of the scopes behind it (#25591).
+    // Cost: O(s * c), s = the MRO's length, c = the candidates per scope.
+    pub(crate) fn rule_scopes(&self, class: &str, name: Symbol) -> Vec<String> {
+        let mut scopes = self.mro_readonly(class);
+        let method_at = scopes.iter().position(|scope| {
+            let is_ancestor = scope != class;
+            let scope = Symbol::intern(scope);
+            self.scope_has_public_method(scope, name, is_ancestor) && !self.scope_has_rule(scope, name)
+        });
+        if let Some(at) = method_at {
+            scopes.truncate(at + 1);
+        }
+        scopes
+    }
+
     fn resolve_unqualified_token_defs_in_pkg(
         &self,
         name: &str,
@@ -918,14 +981,16 @@ impl crate::runtime::type_state::TypeState {
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
             // Only the package's own lexical is in scope here; see
             // `resolve_unqualified_token_patterns_in_pkg`.
-            for scope in self.mro_readonly(pkg.as_str()) {
+            let mro = self.rule_scopes(pkg.as_str(), Symbol::intern(name));
+            for scope in &mro {
                 if scope.as_str() == pkg.as_str()
-                    && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
+                    && crate::runtime::lexical_tokens::lexical_is_packages_own(scope, name)
                 {
-                    self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
+                    self.collect_lexical_token_defs(scope, name, &mut out, &mut seen);
                 }
-                self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
+                self.collect_token_defs_for_scope_dedup(scope, name, &mut out, &mut seen);
             }
+            self.settle_rule_defs(&mro, name, &mut out);
             if !out.is_empty() {
                 return out;
             }

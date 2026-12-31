@@ -28,7 +28,7 @@ impl FirstMatcher for VmFirstMatcher<'_> {
                 })?
                 .truthy())
         } else {
-            self.0.try_match_element(item, pattern)
+            self.0.match_element_text(item, pattern)
         }
     }
 }

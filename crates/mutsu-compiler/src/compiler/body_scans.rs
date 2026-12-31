@@ -10,8 +10,9 @@
 use crate::ast::scope_scan::{
     is_code_object, is_scope_declaration, opens_own_scope, walk_control_header, walk_stmt_own_scope,
 };
-use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
+use crate::ast::{AssignOp, ControlFlowKind, Expr, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::lvalue_call::LvalueCallForm;
 use crate::opcode::OpCode;
 use crate::regex_tree::RegexNode;
 use crate::token_kind::TokenKind;
@@ -398,6 +399,44 @@ pub(super) fn declares_block_local(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// Collects the names of the `state` variables and the constants of the scanned
+/// body's own scope.
+#[derive(Default)]
+struct OwnLastingNames<'ast>(Vec<&'ast str>);
+
+impl<'ast> Visit<'ast> for OwnLastingNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::VarDecl {
+            name,
+            is_state,
+            constant,
+            ..
+        } = stmt
+            && (*is_state || constant.is_some())
+        {
+            self.0.push(name);
+        }
+        walk_stmt_own_scope(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !opens_own_scope(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// The names of the `state` variables and the constants of `stmts`' own scope.
+// Cost: O(n), n = size of the part of `stmts` in the body's own scope.
+pub(super) fn own_lasting_names(stmts: &[Stmt]) -> Vec<&str> {
+    let mut names = OwnLastingNames::default();
+    walk_stmts(&mut names, stmts);
+    names.0
+}
+
 /// Collects the names of the `our` variables declared in the scanned package
 /// body, at any block depth. A nested routine or type is a scope whose own
 /// compilation decides.
@@ -431,14 +470,22 @@ pub(super) fn collect_nested_our_names(
 }
 
 /// Collects the names of the variables declared in the scanned body's own
-/// scope, at statement level or inside an expression.
+/// scope, at statement level or inside an expression; then, by themselves,
+/// those of its sigilless terms.
 #[derive(Default)]
-struct OwnDeclNames<'ast>(std::collections::HashSet<&'ast str>);
+struct OwnDeclNames<'ast>(
+    std::collections::HashSet<&'ast str>,
+    std::collections::HashSet<&'ast str>,
+);
 
 impl<'ast> Visit<'ast> for OwnDeclNames<'ast> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::VarDecl { name, .. } = stmt {
+        if let Stmt::VarDecl { name, marks, .. } = stmt {
             self.0.insert(name);
+            // A list declaration (`my (\e, \f) = ...`) marks its terms so.
+            if marks.sigilless_decl || marks.term != crate::ast::var_marks::TermMark::No {
+                self.1.insert(name);
+            }
         }
         walk_stmt_own_scope(self, stmt);
     }
@@ -455,14 +502,23 @@ impl<'ast> Visit<'ast> for OwnDeclNames<'ast> {
 
 impl super::Compiler {
     /// Whether `body` declares, in its own scope, a variable called like one
-    /// that is visible around it.
+    /// that is visible around it. An EVAL does not list the names of the code
+    /// that ran it, so there any variable may hide one.
     // Cost: O(n), n = size of the body's own scope.
     pub(super) fn body_hides_enclosing_variable(&self, body: &[Stmt]) -> bool {
         let mut names = OwnDeclNames::default();
         walk_stmts(&mut names, body);
-        names.0.iter().any(|name| {
-            self.local_map.contains_key(*name) || self.enclosing_local_names.contains(name)
-        })
+        if self.in_eval_lineage && !names.0.is_empty() {
+            return true;
+        }
+        let visible = |name: &str| {
+            self.local_map.contains_key(name) || self.enclosing_scope_may_declare(name)
+        };
+        names.0.iter().any(|name| visible(name))
+            || names
+                .1
+                .iter()
+                .any(|term| visible(&crate::term_names::term_key(term)))
     }
 }
 
@@ -493,6 +549,9 @@ impl<'ast> Visit<'ast> for NameMention<'_, '_> {
 #[derive(Default)]
 struct TopicWriteScan {
     found: bool,
+    /// Look into the closures too: a block called without arguments has the
+    /// topic around it.
+    in_closures: bool,
 }
 
 impl<'ast> Visit<'ast> for TopicWriteScan {
@@ -508,7 +567,8 @@ impl<'ast> Visit<'ast> for TopicWriteScan {
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        let is_topic = |e: &Expr| matches!(e, Expr::Var(name) if name == "_");
+        let closures = self.in_closures;
+        let is_topic = |e: &Expr| matches!(e, Expr::Var(name) if name == "_" || closures && name == "OUTER::_");
         match expr {
             _ if self.found => {}
             Expr::AssignExpr { name, .. } if name == "_" => self.found = true,
@@ -522,18 +582,40 @@ impl<'ast> Visit<'ast> for TopicWriteScan {
                 expr,
                 ..
             } if is_topic(expr) => self.found = true,
+            // `($_, my $q) = 3, 4`
+            Expr::LvalueCall {
+                form: LvalueCallForm::AssignCallable,
+                args,
+                ..
+            } if matches!(args.first(), Some(Expr::ArrayLiteral(items))
+                    if items.iter().any(|item| is_topic(item.peel_parens()))) =>
+            {
+                self.found = true;
+            }
             Expr::TopicDotAssign(_)
             | Expr::Subst { .. }
             | Expr::Transliterate {
                 non_destructive: false,
                 ..
             } => self.found = true,
-            _ if is_code_object(expr) => {}
+            _ if !closures && is_code_object(expr) => {}
             _ => walk_expr(self, expr),
         }
     }
 
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// As [`writes_topic`], and also whether a closure in `stmts` writes a `$_`,
+/// which is the one of `stmts` when the closure is called without arguments.
+// Cost: O(n), n = size of `stmts`.
+pub(super) fn may_write_topic(stmts: &[Stmt]) -> bool {
+    let mut scan = TopicWriteScan {
+        in_closures: true,
+        ..TopicWriteScan::default()
+    };
+    walk_stmts(&mut scan, stmts);
+    scan.found
 }
 
 /// Whether the block body `stmts` writes the `$_` it was called with. Such a
@@ -1189,4 +1271,59 @@ impl super::Compiler {
             .map(|name| self.declare_local(name))
             .collect()
     }
+}
+
+/// Finds the loop exits without a label that leave the scanned body.
+#[derive(Default)]
+struct LoopExitScan {
+    next: bool,
+    last: bool,
+    redo: bool,
+}
+
+impl<'ast> Visit<'ast> for LoopExitScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::Next(None) => self.next = true,
+            Stmt::Last(None) => self.last = true,
+            Stmt::Redo(None) => self.redo = true,
+            // The body of a loop takes its own exits.
+            Stmt::While { .. } | Stmt::For { .. } | Stmt::Loop { .. } => {
+                walk_control_header(self, stmt)
+            }
+            s if is_scope_declaration(s) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::ControlFlow {
+                kind, label: None, ..
+            } => match kind {
+                ControlFlowKind::Next => self.next = true,
+                ControlFlowKind::Last => self.last = true,
+                ControlFlowKind::Redo => self.redo = true,
+            },
+            e if is_code_object(e) => {}
+            _ => walk_expr(self, expr),
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Whether `stmts` holds a loop exit of the kind `exit` that leaves it, and
+/// none of another kind.
+// Cost: O(n), n = size of `stmts` outside nested loops and code objects.
+pub(super) fn only_exits_by(stmts: &[Stmt], exit: &ControlFlowKind) -> bool {
+    let mut scan = LoopExitScan::default();
+    walk_stmts(&mut scan, stmts);
+    !scan.redo
+        && match exit {
+            ControlFlowKind::Next => scan.next && !scan.last,
+            ControlFlowKind::Last => scan.last && !scan.next,
+            _ => false,
+        }
 }

@@ -577,7 +577,9 @@ impl Compiler {
                 // declaration follows the use (CBOR::Simple's decoders). As a
                 // call it is recorded as a free `&decode`, so a closure
                 // captures the declaring frame's binding (#18248).
+                // `self` is no call of a `&self`: only `self()` is.
                 if !name.contains("::")
+                    && name != "self"
                     && !self.names_sigilless_binding(name)
                     && !self.names_term_constant(name)
                     && self.names_lexical_code_var(name)
@@ -624,7 +626,7 @@ impl Compiler {
                         let idx = self.code.add_constant(ty);
                         self.code.emit(OpCode::LoadConst(idx));
                     } else {
-                        let name_idx = self.code.add_written_type_word(name, &registered);
+                        let name_idx = self.add_written_word(name, &registered);
                         self.emit_bare_word(name_idx);
                     }
                     return;
@@ -792,7 +794,7 @@ impl Compiler {
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
                     let name_idx = match self.written_type_word(name) {
-                        Some(registered) => self.code.add_written_type_word(name, &registered),
+                        Some(registered) => self.add_written_word(name, &registered),
                         None => self.code.add_constant(Value::str(name.clone())),
                     };
                     self.emit_bare_word_over_scalar(name_idx);
@@ -840,7 +842,16 @@ impl Compiler {
             Expr::PseudoStash(name) => {
                 let rewritten = self.block_relative_caller_stash(name);
                 let name = rewritten.as_ref().unwrap_or(name);
-                if !self.emit_lexical_stash(name) {
+                if let Some(owner) = self.class_body_stash_type(name) {
+                    self.compile_expr(&Expr::MethodCall {
+                        target: Box::new(Expr::BareWord(owner.to_string())),
+                        name: Symbol::intern("WHO"),
+                        args: Vec::new(),
+                        modifier: None,
+                        quoted: false,
+                        sugar: false,
+                    });
+                } else if !self.emit_lexical_stash(name) {
                     let name_idx = self.stash_name_constant(name);
                     self.code.emit(OpCode::GetPseudoStash(name_idx));
                 }
@@ -983,7 +994,12 @@ impl Compiler {
                         if is_root_list && Self::is_nqp_loop_call(elem) {
                             c.with_stmt_root(|c| c.compile_expr(elem));
                         } else {
+                            // `for $x, my $ { ... }`: the item is the
+                            // anonymous variable, as a named one is.
+                            c.anon_scalar_as_cell = !c.suppress_list_var_alias
+                                && Self::is_untyped_anon_scalar_decl(elem);
                             c.compile_expr(elem);
+                            c.anon_scalar_as_cell = false;
                         }
                         c.scalar_bind_autovivify = saved_autoviv;
                         c.bind_terminal = saved_terminal;
@@ -1237,6 +1253,11 @@ impl Compiler {
                     listop: *listop,
                 });
             }
+            Expr::Call { name, args, .. }
+                if self.in_when_block && *name == crate::sym!("succeed") =>
+            {
+                self.compile_expr(&Self::succeed_of_when_block(args.clone()));
+            }
             // `list($a, $b)` is the List `($a, $b)`.
             Expr::Call { name, .. }
                 if *name == crate::sym!("list")
@@ -1488,6 +1509,16 @@ impl Compiler {
                     self.compile_expr_call(&Symbol::intern(form.name()), &args);
                     return;
                 }
+                // `$o.x = @a[0, 1]` keeps the elements' containers, as `$x = ...`.
+                if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
+                    && let Some(value) = args.get(crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX)
+                    && let Some(kept) = super::list_item_cells::stored_item(value)
+                {
+                    let mut args = args.clone();
+                    args[crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX] = kept;
+                    self.compile_expr_call(&Symbol::intern(form.name()), &args);
+                    return;
+                }
                 self.compile_expr_call(&Symbol::intern(form.name()), args);
             }
             // A contextualizer is the `.item` / `.list` / `.hash` call rakudo
@@ -1668,8 +1699,31 @@ impl Compiler {
                 sugar,
             } if matches!(
                 target.peel_parens(),
-                Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Ternary { .. }
+                Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Try { .. } | Expr::Ternary { .. }
             ) && let Some(target) = super::list_item_cells::answering_kept_slices(target) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(target),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                });
+            }
+            // `(do $r).push(3)`, `($c ?? $r !! $s)<k>.push(3)`: the container
+            // that answers gets an Array when it holds nothing.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if crate::compile_shared::vivifies_undefined_receiver(name.as_str())
+                && let Some(target) = self
+                    .hold_choice(target)
+                    .or_else(|| self.hold_choice_root(target)) =>
             {
                 self.compile_expr(&Expr::MethodCall {
                     target: Box::new(target),
@@ -2308,6 +2362,13 @@ impl Compiler {
                     self.compile_expr(&own);
                     return;
                 }
+                if let Some(member) =
+                    self.class_body_symbol(name, super::class_body_types::Written::Code)
+                {
+                    let name_idx = self.code.add_constant(Value::str(member));
+                    self.code.emit(OpCode::GetCodeVar(name_idx));
+                    return;
+                }
                 self.fold_lexical_sub_free_vars_for_code_var(name);
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
                 // A `&name` local in scope here is read through ITS slot: the
@@ -2598,6 +2659,8 @@ impl Compiler {
                 if !crate::ast::is_blockless_prefix(expr)
                     && self.emit_block_placeholder_die(body) => {}
             Expr::Try { body, catch } => {
+                let valued = super::sunk_tail::valued_loop(body);
+                let body = valued.as_ref().unwrap_or(body);
                 let top = self.enter_inner_block_if(true);
                 if !self.compile_try_statement_require(body, catch) {
                     let own_topic = super::body_scans::rebinds_topic(body);
@@ -2621,6 +2684,11 @@ impl Compiler {
                     c.compile_do_block_node(body, label, *origin)
                 });
                 self.routine_top_stmt = top;
+            }
+            Expr::DoStmt(stmt) if self.in_when_block && Self::catches_succeed(stmt) => {
+                self.in_when_block = false;
+                self.compile_expr(expr);
+                self.in_when_block = true;
             }
             Expr::DoStmt(stmt) if self.compile_typed_scalar_container(stmt, true) => {}
             Expr::DoStmt(stmt) => {
@@ -2685,25 +2753,9 @@ impl Compiler {
                 self.compile_expr(inner);
                 self.code.emit(OpCode::DeitemizeForBind);
             }
-            // `%h<k> := $c ?? my $ !! []`: each arm is the bound thing, so
-            // each is compiled as a bind value of its own and keeps its
-            // container (an anonymous `my $` stays a writable Scalar) instead
-            // of the ternary decontainerizing it (#18566).
-            Expr::IndexBindValue(rhs)
-                if let Expr::Ternary {
-                    cond,
-                    then_expr,
-                    else_expr,
-                } = rhs.as_ref() =>
-            {
-                self.compile_expr(cond);
-                let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
-                self.compile_expr(&Expr::IndexBindValue(then_expr.clone()));
-                let jump_end = self.code.emit(OpCode::Jump(0));
-                self.code.patch_jump(jump_else);
-                self.compile_expr(&Expr::IndexBindValue(else_expr.clone()));
-                self.code.patch_jump(jump_end);
-            }
+            // `%h<k> := $c ?? my $ !! []`, `%h<k> := Any // $y`: each arm is
+            // the bound thing and keeps its container (#18566).
+            Expr::IndexBindValue(rhs) if self.compile_element_bind_choice(rhs.peel_parens()) => {}
             Expr::IndexBindValue(rhs)
                 if let Some(source) = self
                     .symbolic_container_source(rhs)

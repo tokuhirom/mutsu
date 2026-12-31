@@ -270,7 +270,7 @@ fn grab_row(
 /// What a failure on an empty array names: `array[num]` for a native typed
 /// array, `Array[Int]` for an array with an element type, `Array` otherwise.
 // Cost: O(1).
-fn empty_what(interp: &Interpreter, name: Option<&str>) -> String {
+pub(crate) fn empty_what(interp: &Interpreter, name: Option<&str>) -> String {
     match name.and_then(|n| interp.var_type_constraint(n)) {
         Some(c)
             if crate::runtime::native_types::is_native_array_element_type(&c)
@@ -288,7 +288,7 @@ fn empty_what(interp: &Interpreter, name: Option<&str>) -> String {
 /// is the variable's, not the elements') the variable's declaration. Answers
 /// the values to store, which a coercion type converts.
 // Cost: O(v) type checks, v = values.
-pub(super) fn checked_elements(
+pub(crate) fn checked_elements(
     interp: &mut Interpreter,
     name: Option<&str>,
     target: &Value,

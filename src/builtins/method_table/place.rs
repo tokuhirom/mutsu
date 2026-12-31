@@ -35,6 +35,10 @@ pub(crate) enum ReceiverPlace<'a> {
         name: &'a str,
         value: &'a Value,
         code: Option<&'a CompiledCode>,
+        /// The local slot of `code` the call site resolved `name` to
+        /// ([`Self::in_slot`]). `None` finds the slot by name, which is the
+        /// outer one of two same-named variables.
+        local: Option<usize>,
         /// The caller's variable behind each positional argument (`Some("$x")`
         /// for `@a.BIND-POS(0, $x)`, `None` for a literal or an expression), as
         /// the call site wrote them. Only a row that binds an element to the
@@ -68,6 +72,7 @@ impl<'a> ReceiverPlace<'a> {
             name,
             value,
             code: None,
+            local: None,
             arg_sources: &[],
             held: None,
         }
@@ -81,6 +86,7 @@ impl<'a> ReceiverPlace<'a> {
             name,
             value,
             code: Some(code),
+            local: None,
             arg_sources: &[],
             held: None,
         }
@@ -96,17 +102,55 @@ impl<'a> ReceiverPlace<'a> {
             ReceiverPlace::Var {
                 name,
                 code,
+                local,
                 arg_sources,
                 ..
             } => Some(ReceiverPlace::Var {
                 name,
                 value,
                 code: *code,
+                local: *local,
                 arg_sources,
                 held: None,
             }),
             ReceiverPlace::Detached(_) | ReceiverPlace::Cell { .. } => None,
         }
+    }
+
+    /// The same place, whose binding lives in local slot `slot` of the chunk
+    /// (`{ my $e; $e.push(4) }` inside the scope of another `$e`).
+    // Cost: O(1).
+    pub(crate) fn in_slot(mut self, slot: Option<u32>) -> Self {
+        if let ReceiverPlace::Var { local, .. } = &mut self {
+            *local = slot.map(|slot| slot as usize);
+        }
+        self
+    }
+
+    /// Shows `value`, just stored under the binding's name, in the local slot
+    /// the call site resolved the name to.
+    // Cost: O(1).
+    pub(crate) fn show_in_slot(&self, interp: &mut Interpreter, value: &Value) {
+        if let ReceiverPlace::Var {
+            name,
+            code: Some(code),
+            local: Some(slot),
+            ..
+        } = self
+        {
+            interp.update_local_at_slot(code, *slot, name, value);
+        }
+    }
+
+    /// The local slot of `code` that mirrors the binding `name`.
+    // Cost: O(1) amortized (one probe of the chunk's name index without a
+    // `local`).
+    fn mirror_slot(code: &CompiledCode, local: Option<usize>, name: &str) -> Option<usize> {
+        local.filter(|slot| *slot < code.locals.len()).or_else(|| {
+            code.local_slots_named(name)
+                .first()
+                .map(|&slot| slot as usize)
+        })
     }
 
     /// The same place, carrying the call's argument sources (see
@@ -280,7 +324,10 @@ impl<'a> ReceiverPlace<'a> {
         match self {
             // A receiver with no name has nowhere to be written.
             ReceiverPlace::Var { name: "", .. } => {}
-            ReceiverPlace::Var { name, code, .. } => {
+            ReceiverPlace::Var {
+                name, code, local, ..
+            } => {
+                let mirror = code.and_then(|code| Self::mirror_slot(code, *local, name));
                 if *name == "self" {
                     if let Some(slot) = interp.frame_invocant_mut() {
                         *slot = new.clone();
@@ -296,17 +343,16 @@ impl<'a> ReceiverPlace<'a> {
                     // A named rw loop parameter can hold the source element's
                     // shared cell in its local slot. Replace the cell's value,
                     // leaving both the loop parameter and the element aliased.
-                    if let Some(code) = code
-                        && let Some(slot) = interp.locals_get_by_name(code, name)
-                        && let crate::value::ValueView::ContainerRef(cell) = slot.view()
+                    if let Some(held) = mirror.and_then(|slot| interp.locals.get(slot))
+                        && let crate::value::ValueView::ContainerRef(cell) = held.view()
                     {
                         Value::store_through_cell(&cell, &new);
                         return;
                     }
                     interp.env_mut().insert((*name).to_string(), new.clone());
                 }
-                if let Some(code) = code {
-                    interp.locals_set_by_name(code, name, new);
+                if let Some(held) = mirror.and_then(|slot| interp.locals.get_mut(slot)) {
+                    *held = new;
                 }
             }
             ReceiverPlace::Detached(slot) => **slot = new,
@@ -328,6 +374,7 @@ impl<'a> ReceiverPlace<'a> {
             name,
             value,
             code: Some(code),
+            local,
             ..
         } = self
         else {
@@ -345,6 +392,8 @@ impl<'a> ReceiverPlace<'a> {
                 .env_mut()
                 .insert((*name).to_string(), (*value).clone());
         }
-        interp.update_local_if_exists(code, name, value);
+        if let Some(slot) = Self::mirror_slot(code, *local, name) {
+            interp.update_local_at_slot(code, slot, name, value);
+        }
     }
 }

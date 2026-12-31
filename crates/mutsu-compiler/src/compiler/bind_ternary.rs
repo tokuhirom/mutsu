@@ -89,7 +89,13 @@ impl Compiler {
         true
     }
 
+    // Cost: O(n), n = nodes of the branch compiled.
     fn compile_bind_branch(&mut self, branch: &Expr, escaping: bool, suppress: bool) {
+        // The topic has no slot: its own container is what the target binds.
+        if matches!(branch.peel_parens(), Expr::Var(name) if name == "_") {
+            self.compile_return_rw_arg(branch);
+            return;
+        }
         self.bind_target_direct = true;
         self.suppress_multidim_bind_ref_arg = suppress;
         // A closure or a call in an arm that names no container is stored, as
@@ -207,6 +213,21 @@ impl Compiler {
         escaping: bool,
         suppress_multidim_bind_ref: bool,
     ) -> bool {
+        // A bind or an argument in the body of a `.map` block is not the value
+        // the block answers.
+        let elems_only = std::mem::take(&mut self.rw_tail_elems_only);
+        let compiled = self.bind_through_block(arg, escaping, suppress_multidim_bind_ref);
+        self.rw_tail_elems_only = elems_only;
+        compiled
+    }
+
+    // Cost: as `compile_bind_through_block`.
+    fn bind_through_block(
+        &mut self,
+        arg: &Expr,
+        escaping: bool,
+        suppress_multidim_bind_ref: bool,
+    ) -> bool {
         // `($x with 1)`: a statement whose value is a statement's.
         let mut arg = arg;
         while let Expr::DoStmt(stmt) = arg
@@ -235,6 +256,10 @@ impl Compiler {
             return true;
         }
         match arg {
+            Expr::Grouped(inner) if matches!(inner.peel_parens(), Expr::Var(n) if n == "_") => {
+                self.compile_return_rw_arg(inner);
+                true
+            }
             Expr::Grouped(inner) => {
                 self.bind_target_direct = true;
                 self.suppress_multidim_bind_ref_arg = suppress_multidim_bind_ref;

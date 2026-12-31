@@ -325,6 +325,9 @@ impl Interpreter {
         // Whether the registry lacks something the walk put in `class_def`: the
         // table is published again only then, not after every op.
         let mut unpublished = true;
+        // A constant of the body marks its name read-only until the body ends:
+        // the mark is by name, and `$z` after the class is another variable.
+        let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
         let walk_result: Result<(), RuntimeError> = (|| {
             for op in body_plan {
                 if cx.per_entry
@@ -519,6 +522,7 @@ impl Interpreter {
             self.restore_nested_type_short_names(&cx);
             Ok(())
         })();
+        drop(readonly_scope);
         // Unconditional cleanup (see the comment above `walk_result`): restore
         // the interpreter's runtime package no matter how the walk ended.
         self.lexicals.nested_capture_owners.pop();
@@ -745,6 +749,8 @@ impl Interpreter {
             return_type,
             body: proto_body,
             trait_args,
+            custom_traits,
+            is_hidden_from_backtrace,
             is_method: true,
             ..
         } = stmt
@@ -757,6 +763,15 @@ impl Interpreter {
             .iter()
             .map(|p| p.name.clone())
             .collect();
+        // A proto a slang's action worked on at parse time keeps that
+        // object's cell (ADR-19903, #19949).
+        let cell = crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
+            .unwrap_or_default();
+        cell.note_declared_traits(
+            custom_traits.iter().map(String::as_str),
+            *is_hidden_from_backtrace,
+            None,
+        );
         Some(FunctionDef {
             is_cached: false,
             package: Symbol::intern(lexical_package),
@@ -766,7 +781,6 @@ impl Interpreter {
             body: proto_body.clone(),
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
             is_rw: false,
             is_raw: false,
             declarator: crate::ast::RoutineDeclarator::Method,
@@ -780,17 +794,15 @@ impl Interpreter {
             source_line: None,
             decl_order: crate::runtime::resolution::next_decl_order(),
             scope_depth: 0,
+            is_multi_rule: false,
             parse_order: None,
             compiled: Default::default(),
             dispatchee_host: Default::default(),
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
-            // A proto a slang's action worked on at parse time keeps that
-            // object's cell (ADR-19903, #19949).
             composed_role: None,
-            routine_host: crate::value::routine_cell_slot(crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
-                .unwrap_or_default()),
+            routine_host: crate::value::routine_cell_slot(cell),
         })
     }
 

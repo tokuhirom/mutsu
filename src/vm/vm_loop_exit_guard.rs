@@ -38,6 +38,7 @@ impl Interpreter {
         let guard_ip = *ip;
         let body_end = body_end as usize;
         let stack_depth = self.stack.len();
+        let let_mark = self.control.let_saves_len();
         // A lazy-gather pull that suspended inside the body re-enters here:
         // continue where it stopped instead of replaying the body.
         let mut run_start = self
@@ -48,6 +49,7 @@ impl Interpreter {
                 .as_resumable_construct(|vm| vm.run_range(code, run_start, body_end, compiled_fns));
             let err = match run {
                 Ok(()) => {
+                    self.end_iteration_temps(code, let_mark);
                     *ip = end as usize;
                     return Ok(());
                 }
@@ -81,6 +83,7 @@ impl Interpreter {
                         // code (the throw site has unwound): the iteration
                         // completes, as a resumed `try` region does.
                         _ => {
+                            self.end_iteration_temps(code, let_mark);
                             *ip = end as usize;
                             return Ok(());
                         }
@@ -116,11 +119,23 @@ impl Interpreter {
                 return Err(err);
             };
         self.stack.truncate(stack_depth);
+        self.end_iteration_temps(code, let_mark);
         // A phaser that itself dies replaces the signal, as in rakudo.
         self.run_range(code, queue_start, end as usize, compiled_fns)?;
         if next_last {
             self.run_range(code, body_end, exit_start as usize, compiled_fns)?;
         }
         Err(err)
+    }
+
+    /// Take back what the ended iteration's `temp`s saved, above `mark`, ahead
+    /// of the exit phasers. With a `let` among them the iteration's value
+    /// decides, which the frame around the iteration sees.
+    // Cost: O(s), s = the saves.
+    fn end_iteration_temps(&mut self, code: &CompiledCode, mark: usize) {
+        if self.control.saves_only_temps_above(mark) {
+            loan_env!(self, restore_let_saves(mark));
+            self.apply_pending_rw_writeback(code);
+        }
     }
 }

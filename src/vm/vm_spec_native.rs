@@ -29,6 +29,9 @@ use std::sync::atomic::Ordering::Relaxed;
 /// to pay; at 32 runs, 1D-integrals lost 1% to bodies run a few hundred
 /// times.
 const NATIVE_AFTER_RUNS: u32 = 1500;
+/// [`NATIVE_AFTER_RUNS`] under `MUTSU_SPEC_EAGER=1`: the first runs fill the
+/// call memos that inlining reads, once the callee is compiled too.
+const NATIVE_AFTER_RUNS_EAGER: u32 = 3;
 
 /// Statuses of [`spec_native_step`] and of the native function. On
 /// `ST_NEXT` and `ST_JUMP` the pc to go on from is in `NativeCtx::jump`.
@@ -79,7 +82,7 @@ pub(super) struct StepEnv<'a, 'r> {
     pub(super) interp: &'a mut Interpreter,
     pub(super) run: &'a SpecRun<'r>,
     pub(super) stores: &'a mut SpecStores,
-    effected: &'a mut bool,
+    pub(super) effected: &'a mut bool,
     lr: &'a mut LoopRun,
     /// The op and step that ended the run.
     exit: Option<(usize, Option<Step>)>,
@@ -96,7 +99,8 @@ pub(super) enum NativeExit {
     Step(usize, Option<Step>),
 }
 
-/// The count a body is lowered at: `NATIVE_AFTER_RUNS`, or the count
+/// The count a body is lowered at: `NATIVE_AFTER_RUNS`
+/// (`NATIVE_AFTER_RUNS_EAGER` under `MUTSU_SPEC_EAGER=1`), or the count
 /// `MUTSU_SPEC_NATIVE=<n>` names; `None` when bodies are never lowered
 /// (`MUTSU_SPEC_NATIVE=off`, or the stress mode).
 // Cost: O(1) after the first call.
@@ -105,10 +109,17 @@ fn native_after_runs() -> Option<u32> {
     if super::vm_spec_tier::spec_stress() {
         return None;
     }
-    *AFTER.get_or_init(|| match std::env::var("MUTSU_SPEC_NATIVE") {
-        Ok(v) if v.eq_ignore_ascii_case("off") => None,
-        Ok(v) => Some(v.parse().unwrap_or(NATIVE_AFTER_RUNS)),
-        Err(_) => Some(NATIVE_AFTER_RUNS),
+    *AFTER.get_or_init(|| {
+        let default = if crate::opcode::spec_profile::eager() {
+            NATIVE_AFTER_RUNS_EAGER
+        } else {
+            NATIVE_AFTER_RUNS
+        };
+        match std::env::var("MUTSU_SPEC_NATIVE") {
+            Ok(v) if v.eq_ignore_ascii_case("off") => None,
+            Ok(v) => Some(v.parse().unwrap_or(default)),
+            Err(_) => Some(default),
+        }
     })
 }
 
@@ -126,7 +137,7 @@ impl SpecBody {
     /// the run that reaches the count. `None`: not yet, or it cannot be
     /// lowered (then never).
     // Cost: O(1), plus the compile once per body.
-    pub(super) fn native_entry(&self, body: &CompiledCode) -> Option<usize> {
+    pub(super) fn native_entry(&self, interp: &Interpreter, body: &CompiledCode) -> Option<usize> {
         if let Some(entry) = self.native.get() {
             return *entry;
         }
@@ -134,9 +145,10 @@ impl SpecBody {
         if self.native_runs.fetch_add(1, Relaxed).saturating_add(1) < after {
             return None;
         }
-        *self
-            .native
-            .get_or_init(|| super::vm_spec_native_build::lower(self, body))
+        *self.native.get_or_init(|| {
+            let sites = self.inlined.get_or_init(|| interp.inline_sites(self));
+            super::vm_spec_native_build::lower(self, body, sites)
+        })
     }
 }
 

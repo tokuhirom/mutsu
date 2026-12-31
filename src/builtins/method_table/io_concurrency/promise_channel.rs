@@ -198,7 +198,11 @@ fn promise_orelse(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) 
 // Cost: O(s), s = the resolution's subscribers.
 fn promise_keep(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     let shared = promise(t)?;
-    Some(i.promise_keep_or_break(&shared, true, args.first().cloned()))
+    let answer = i.promise_keep_or_break(&shared, true, args.first().cloned());
+    if answer.is_ok() {
+        shared.await_without_container();
+    }
+    Some(answer)
 }
 
 /// `Promise.break($reason?)`.
@@ -275,7 +279,11 @@ fn vow_resolve(i: &mut Interpreter, t: &Value, args: &[Value], kept: bool) -> An
     } else {
         break_reason(i, value)
     };
-    Some(i.promise_resolve_through_vow(&shared, kept, Some(value)))
+    let answer = i.promise_resolve_through_vow(&shared, kept, Some(value));
+    if kept && answer.is_ok() {
+        shared.await_without_container();
+    }
+    Some(answer)
 }
 
 /// `Channel.get-await-handle`.
@@ -333,14 +341,15 @@ fn channel_close(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> A
     Some(i.channel_close(&ch, None))
 }
 
-/// `Channel.fail($reason?)`.
+/// `Channel.fail($reason)`.
 // Cost: O(v * t), v = values still queued, t = the channel's taps.
 fn channel_fail(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     let ch = channel(t)?;
-    let reason = args
-        .first()
-        .cloned()
-        .unwrap_or_else(|| Value::str_from("Died"));
+    let Some(reason) = args.first().cloned() else {
+        return Some(Err(RuntimeError::new(
+            crate::runtime::types::arity_message::too_few_positionals(2, Some(2), 1),
+        )));
+    };
     // A closed channel stays as it is.
     if !ch.can_send() {
         return Some(Ok(Value::NIL));

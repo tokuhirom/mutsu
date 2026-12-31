@@ -82,10 +82,30 @@ impl Interpreter {
     pub(super) fn ctor_threadpoolscheduler(
         &mut self,
         c: &CtorCall<'_>,
-        _args: Vec<Value>,
+        args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let class_name = &c.class_name;
-            Ok(Value::make_instance(*class_name, HashMap::new()))
+        let mut attrs = HashMap::new();
+        let threads = |name: &str| {
+            crate::runtime::call_helpers::named_value(&args, name)
+                .filter(crate::runtime::types::value_is_defined)
+                // `*` and `Inf`: as many as it takes.
+                .map(|v| match crate::runtime::to_float_value(&v) {
+                    _ if matches!(v.view(), ValueView::Whatever) => f64::INFINITY,
+                    Some(number) => number,
+                    None => 0.0,
+                })
+        };
+        if let Some(most) = threads("max_threads") {
+            let initial = threads("initial_threads").unwrap_or(0.0);
+            if initial > most {
+                return Err(RuntimeError::new(format!(
+                    "Initial thread pool threads ({initial}) must be less than or equal to maximum threads ({most})"
+                )));
+            }
+            let most = if most.is_finite() { Value::int(most as i64) } else { Value::num(most) };
+            attrs.insert(MAX_THREADS.to_string(), most);
+        }
+        Ok(Value::make_instance(c.class_name, attrs))
     }
 
     /// `Tap.new(&on-close?)`: a Tap whose `.close` calls `&on-close`, as
@@ -100,8 +120,12 @@ impl Interpreter {
         if let Some(on_close) = args
             .iter()
             .find(|a| !matches!(a.view(), ValueView::Pair(..)))
-            .filter(|a| a.as_sub().is_some())
         {
+            if !self.type_matches_value("Callable", on_close) {
+                return Err(crate::runtime::methods_object_dispatch_new::constructor_positional_error(
+                    c.class_name.as_str(),
+                ));
+            }
             attrs.insert(TAP_ON_CLOSE.to_string(), on_close.clone());
         }
         Ok(Value::make_instance(c.class_name, attrs))
@@ -148,13 +172,18 @@ impl Interpreter {
                         "app_lifetime" => app_lifetime = v.truthy(),
                         _ => {}
                     },
-                    ValueView::Sub(..) | ValueView::WeakSub(..) => code = Some(arg.clone()),
-                    _ => {}
+                    _ => {
+                        return Err(
+                            crate::runtime::methods_object_dispatch_new::constructor_positional_error(
+                                class_name.as_str(),
+                            ),
+                        );
+                    }
                 }
             }
             let Some(code) = code else {
                 return Err(RuntimeError::new(
-                    "Required named parameter 'code' not passed to Thread.new",
+                    "Required named parameter 'code' not passed",
                 ));
             };
             Ok(Self::new_thread_object(
@@ -199,3 +228,6 @@ impl Interpreter {
 
 /// The attribute holding a `Tap.new` block, run by every `.close`.
 pub(crate) const TAP_ON_CLOSE: &str = "on_close";
+
+/// The attribute of a `ThreadPoolScheduler` made with `:max_threads`.
+pub(crate) const MAX_THREADS: &str = "max_threads";

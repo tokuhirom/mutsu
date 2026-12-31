@@ -21,6 +21,26 @@ impl Interpreter {
         }
         let scheduler = self.promise_scheduler_binding(crate::runtime::call_helpers::named_value(args, "scheduler"));
         let catch = crate::runtime::call_helpers::named_value(args, "catch");
+        if let Some(catch) = &catch
+            && let Err(e) = self.bind_callable_param("&catch", catch)
+        {
+            return Some(Err(e));
+        }
+        // What follows the block is for the block.
+        let rest: Vec<Value> = args
+            .iter()
+            .filter(|a| !matches!(a.view(), ValueView::Pair(..)))
+            .skip(1)
+            .cloned()
+            .collect();
+        let block = if rest.is_empty() {
+            block
+        } else {
+            match self.call_method_with_values(block, "assuming", rest) {
+                Ok(block) => block,
+                Err(e) => return Some(Err(e)),
+            }
+        };
         Some(self.start_callable_promise(block, Symbol::intern(&cls), scheduler, catch))
     }
 
@@ -56,7 +76,10 @@ impl Interpreter {
                 .iter()
                 .find(|a| !matches!(a.view(), ValueView::Pair(..)))
                 .cloned();
-            let secs = delay_arg.as_ref().map(|v| v.to_f64()).unwrap_or(0.0);
+            let secs = match delay_arg.as_ref().map_or(Ok(0.0), seconds_of) {
+                Ok(secs) => secs,
+                Err(e) => return Some(Err(e)),
+            };
             let promise =
                 self.new_bound_promise(Symbol::intern(&cls), crate::runtime::call_helpers::named_value(args, "scheduler"));
             // mutsu resolves this promise itself (the timer keeps it), so it
@@ -111,7 +134,10 @@ impl Interpreter {
                         .unwrap_or(0.0);
                     crate::builtins::methods_0arg::temporal::instant_to_posix(tai)
                 }
-                Some((v, _)) => v.to_f64(),
+                Some((v, _)) => match seconds_of(v) {
+                    Ok(secs) => secs,
+                    Err(e) => return Some(Err(e)),
+                },
                 None => 0.0,
             };
             let now = crate::value::current_time_secs_f64();
@@ -257,6 +283,23 @@ impl Interpreter {
         }
         None
     }
+}
+
+/// The number of seconds `value` gives `Promise.in` or `Promise.at`: a string
+/// has to be a number, and `NaN` is no time.
+// Cost: O(n), n = length of a string.
+fn seconds_of(value: &Value) -> Result<f64, RuntimeError> {
+    let bare = value.deref_container();
+    if let ValueView::Str(text) = bare.descalarize().view()
+        && crate::runtime::str_numeric::parse_raku_str_to_numeric(&text).is_none()
+    {
+        return Err(crate::builtins::methods_0arg::str_numeric_error(&text));
+    }
+    let secs = value.to_f64();
+    if secs.is_nan() {
+        return Err(super::native_methods::cue_nan_error());
+    }
+    Ok(secs)
 }
 
 /// Keep `promise` with True once `secs` have elapsed, via the shared

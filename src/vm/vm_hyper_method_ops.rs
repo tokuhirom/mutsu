@@ -1,12 +1,17 @@
 use super::vm_call_method_ops::MethodName;
-use super::vm_hyper_modified_call::{ModifiedCall, is_nested_iterable};
+use super::vm_hyper_modified_call::{
+    ModifiedCall, is_nested_iterable, is_nested_range, nested_range_list,
+};
 use super::vm_hyper_source::hyper_source_items;
 use super::*;
+use crate::opcode::HyperTargetVar;
 use crate::runtime::quanthash_map::{
     quanthash_hyper_kind, rebuild_quanthash_hyper, split_quanthash_items,
 };
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
+use crate::value::container_lock::ContainerStructGuard;
+use crate::value::container_read::{shared_snapshot, shared_snapshot_after};
 
 /// Rebuild a Hash after a hyper operation without dropping its object-hash or
 /// typed-container metadata. The stored map keys may be `.WHICH` strings, so
@@ -31,6 +36,7 @@ fn replaced_hash(source: &Value, mut map: ValueMap) -> Option<Value> {
     data.default = source_data.default.clone();
     data.descriptor_name = source_data.descriptor_name.clone();
     data.bare_values = source_data.bare_values;
+    settle_answered_entries(&mut data);
     Some(Value::hash_with_data(crate::gc::Gc::new(data)))
 }
 
@@ -56,28 +62,26 @@ impl Interpreter {
     }
 }
 
+/// Give the entries a hyper operation computed what assigning them would: the
+/// entries of a `Hash` are containers, those of a `Map` are the values.
+// Cost: O(n), n = entries.
+pub(crate) fn settle_answered_entries(data: &mut crate::value::HashData) {
+    if data.bare_values || data.declared_type.as_deref() == Some("Map") {
+        return;
+    }
+    for value in data.map.values_mut() {
+        if !value.is_container_ref() {
+            *value = std::mem::replace(value, Value::NIL).itemize_for_hash_element();
+        }
+    }
+}
+
 /// What an element of type `of` holds after `Nil` was stored in it.
 // Cost: O(k), k = length of the type's name.
 pub(crate) fn vacant_element(of: Option<&str>) -> Value {
     Value::package(Symbol::intern(
         of.filter(|of| !of.is_empty()).unwrap_or("Any"),
     ))
-}
-
-/// The results of a hyper over an array of `kind` as the elements of its
-/// answer: an `Array` has no element `Nil`, a `List` has.
-// Cost: O(n), n = results.
-fn answered_elements(
-    mut results: Vec<Value>,
-    kind: ArrayKind,
-    of: Option<&str>,
-) -> crate::gc::Gc<crate::value::ArrayData> {
-    if kind.is_real_array() && !kind.is_shaped() {
-        for result in results.iter_mut().filter(|result| result.is_nil()) {
-            *result = vacant_element(of);
-        }
-    }
-    crate::gc::Gc::new(crate::value::ArrayData::new(results))
 }
 
 /// The routine a hyper calls on each element (`@a>>.&f(1)`).
@@ -298,7 +302,7 @@ fn itemize_if_descended(source: &Value, result: Value) -> Value {
         matches!(
             source.view(),
             ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
-        )
+        ) || is_nested_range(source)
     });
     if !descended {
         return result;
@@ -331,12 +335,22 @@ impl Interpreter {
     /// a copy (`my @x = @a`) keeps its own backing and is not corrupted. This is
     /// the lvalue-precise alternative to the Arc-identity binding scan, which
     /// cannot tell a bound alias from a COW copy.
-    fn write_back_hyper_target_var(&mut self, code: &CompiledCode, var: &str, new_val: Value) {
+    fn write_back_hyper_target_var(
+        &mut self,
+        code: &CompiledCode,
+        var: &str,
+        slot: Option<u32>,
+        new_val: Value,
+    ) {
+        let slot = slot
+            .map(|slot| slot as usize)
+            .filter(|&slot| slot < self.locals.len())
+            .or_else(|| self.find_local_slot(code, var));
         if let Some(ValueView::ContainerRef(cell)) = self.env().get(var).map(Value::view) {
             cell.store(new_val);
             return;
         }
-        if let Some(slot) = self.find_local_slot(code, var)
+        if let Some(slot) = slot
             && let ValueView::ContainerRef(cell) = self.locals[slot].view()
         {
             cell.store(new_val);
@@ -349,9 +363,8 @@ impl Interpreter {
         // plus a block's own `my @r = (1,2,3)`) it wrote the OUTER slot and
         // `@r»++` answered `1 2 3`. Copying the result into the node the
         // binding already holds reaches every holder — the slot, a by-value
-        // capture, a `:=` alias — and needs no slot search at all. That is also
-        // why a compiler-baked `HyperMethodCall` target slot is unnecessary
-        // here.
+        // capture, a `:=` alias. The slot is the one the compiler resolved, for
+        // the same reason: the outer variable may be the bound one.
         //
         // Restricted to an `@`/`%` target on purpose. A scalar-held QuantHash
         // (`my $b := <a b>.BagHash; $b>>--`) must keep its node: the hyper
@@ -360,16 +373,17 @@ impl Interpreter {
         // "returns the original").
         if var.starts_with(['@', '%'])
             // A parameter that nothing captures is in its slot alone.
-            && let Some(current) = self.loop_source_aggregate(code, var).or_else(|| {
-                let slot = self.find_local_slot(code, var)?;
-                self.locals.get(slot).cloned()
-            })
+            && let Some(current) = self
+                .loop_source_aggregate(code, var)
+                .or_else(|| self.locals.get(slot?).cloned())
             && Self::container_rebuild_in_place(&current.into_deref(), &new_val).is_some()
         {
             return;
         }
         self.set_env_with_main_alias(var, new_val.clone());
-        self.locals_set_by_name(code, var, new_val);
+        if let Some(slot) = slot {
+            self.locals[slot] = new_val;
+        }
     }
 
     /// Cost: O(e) method calls, e = elements (leaves, for nested input) of the
@@ -382,7 +396,7 @@ impl Interpreter {
         arity: u32,
         modifier_idx: Option<u32>,
         quoted: bool,
-        target_name_idx: Option<u32>,
+        target: Option<HyperTargetVar>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         self.exec_hyper_method_call_named_op(
@@ -390,7 +404,7 @@ impl Interpreter {
             MethodName::from_const(code, name_idx, quoted),
             arity,
             modifier_idx,
-            target_name_idx,
+            target,
             arg_sources_idx,
         )
     }
@@ -437,7 +451,7 @@ impl Interpreter {
         name: MethodName<'_>,
         arity: u32,
         modifier_idx: Option<u32>,
-        target_name_idx: Option<u32>,
+        target: Option<HyperTargetVar>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         if let Some(at) = self.stack.len().checked_sub(arity as usize + 1)
@@ -451,6 +465,12 @@ impl Interpreter {
                 arg_sources_idx,
             );
         }
+        if let Some(at) = self.stack.len().checked_sub(arity as usize + 1) {
+            let array = self.stack[at].deref_container();
+            if crate::vm::has_lazy_tail(&array) {
+                self.reify_ending_lazy_array(&array)?;
+            }
+        }
         let of_slip = self.stack_operand_is_slip(arity as usize);
         let object = self.take_hyper_object(arity as usize);
         let nodal = object.is_some() && hyper_name_is_nodal(name);
@@ -460,7 +480,7 @@ impl Interpreter {
             arity,
             modifier_idx,
             // The object keeps its elements where the step wrote them.
-            target_name_idx.filter(|_| object.is_none()),
+            target.filter(|_| object.is_none()),
             arg_sources_idx,
         )?;
         self.answer_hyper_object(object, nodal);
@@ -533,7 +553,7 @@ impl Interpreter {
         name: MethodName<'_>,
         arity: u32,
         modifier_idx: Option<u32>,
-        target_name_idx: Option<u32>,
+        target: Option<HyperTargetVar>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         // Read before anything below can make another call.
@@ -545,8 +565,9 @@ impl Interpreter {
             None => (name.raw, false),
         };
         let quoted = name.quoted;
-        let target_var: Option<String> = target_name_idx
-            .map(|idx| crate::vm::vm_value_helpers::const_str(code, idx).to_string());
+        let target_slot = target.and_then(|var| var.slot);
+        let target_var: Option<String> = target
+            .map(|var| crate::vm::vm_value_helpers::const_str(code, var.name_idx).to_string());
         let modifier = modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         let arity = arity as usize;
         if self.stack.len() < arity + 1 {
@@ -653,12 +674,17 @@ impl Interpreter {
         }
         // Hyper method/postfix on a Hash applies to each *value*, preserving the
         // keys: `%h>>.uc` and `%h>>!` yield a Hash, not a list of pairs.
-        let hash_source = if matches!(target.view(), ValueView::Hash(..)) {
-            Some(target.clone())
+        // Another thread may restructure the container meanwhile: what this
+        // reads is a copy taken under its lock, and only stores reach the
+        // container itself (ADR-0068 §16).
+        let snapshot = shared_snapshot(&target);
+        let source = snapshot.as_ref().unwrap_or(&target);
+        let hash_source = if matches!(source.view(), ValueView::Hash(..)) {
+            Some(source.clone())
         } else {
             None
         };
-        let hash_keys: Option<Vec<String>> = if let ValueView::Hash(map) = target.view() {
+        let hash_keys: Option<Vec<String>> = if let ValueView::Hash(map) = source.view() {
             Some(map.keys().cloned().collect())
         } else {
             None
@@ -667,7 +693,7 @@ impl Interpreter {
         let mut items = if stream.is_some() {
             Vec::new()
         } else if let Some(keys) = &hash_keys {
-            if let ValueView::Hash(map) = target.view() {
+            if let ValueView::Hash(map) = source.view() {
                 keys.iter()
                     .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))
                     .collect()
@@ -705,7 +731,7 @@ impl Interpreter {
         } {
             elems
         } else {
-            hyper_source_items(&target)
+            hyper_source_items(source)
         };
         for item in items.iter_mut().filter(|item| item.is_container_ref()) {
             super::vm_hyper_source::unwrap_slice_entry(item);
@@ -717,6 +743,9 @@ impl Interpreter {
                     *item = self.vivify_element_array(item.clone())?;
                 }
             }
+        }
+        if !wants_cells && !matches!(method_raw, "postfix:<++>" | "postfix:<-->") {
+            super::vm_hyper_source::read_missing_elements(&mut items);
         }
         // A QuantHash target hypers over its *weights*, keeping the elements
         // aside to rebuild the same QuantHash type below (see `QuantHashHyper`).
@@ -805,14 +834,7 @@ impl Interpreter {
             }
             // A missing element (`@a»[2]»++`): the step creates it.
             if steps_container && item.is_hash_entry_ref_value() {
-                let old = Self::normalize_incdec_source(item.hash_entry_read());
-                let new = if method == "postfix:<++>" {
-                    self.increment_value_smart(&old)?
-                } else {
-                    self.decrement_value_smart(&old)?
-                };
-                self.write_missing_element(item, new)?;
-                results.push(old);
+                results.push(self.step_missing_element(item, &method)?);
                 continue;
             }
             // ADR-0058: an element that is itself a `.map` / `.grep` Seq
@@ -1265,18 +1287,20 @@ impl Interpreter {
                 *item = word;
             }
         }
-        if let ValueView::Array(existing, kind) = target.view() {
+        if let ValueView::Array(existing, kind) = target.view()
+            && let ValueView::Array(held, _) = source.view()
+        {
             // No element changed (a pure method such as `@a».WHICH`): the
             // target already holds exactly these elements, so a writeback
             // would only swap in an equal copy of the array.
-            let rows = crate::value::shaped_array::shaped_array_has_rows(&target);
+            let rows = crate::value::shaped_array::shaped_array_has_rows(source);
             // `uint8` elements wrap where they are stored.
-            Self::wrap_native_elements(existing.value_type.as_deref(), &mut items)?;
-            let untouched = !rows && same_elements(&items, existing.iter());
+            Self::wrap_native_elements(held.value_type.as_deref(), &mut items)?;
+            let untouched = !rows && same_elements(&items, held.iter());
             let refused = if untouched {
                 None
             } else {
-                self.check_rewritten_elements(&target, existing.iter(), &mut items)?
+                self.check_rewritten_elements(&target, held.iter(), &mut items)?
             };
             // The leaves of a shaped array go back into their rows.
             let shaped = crate::value::shaped_array::is_shaped_array(&target)
@@ -1295,13 +1319,14 @@ impl Interpreter {
                 // The array is the same one after it: it keeps its declared
                 // type and its default.
                 let new_arr = shaped.unwrap_or_else(|| {
-                    let mut data = (**existing).clone();
+                    let mut data = (**held).clone();
                     data.replace_items_raw(items.clone());
                     Value::array_with_kind(crate::gc::Gc::new(data), kind)
                 });
-                self.write_back_hyper_target_var(code, var, new_arr);
+                self.write_back_hyper_target_var(code, var, target_slot, new_arr);
             } else if let Some(shaped) = shaped {
                 if let ValueView::Array(new, _) = shaped.view() {
+                    let _guard = ContainerStructGuard::acquire_for(None, &target);
                     // SAFETY: as below.
                     unsafe {
                         crate::value::gc_contents_mut(&existing).replace_items_raw(new.to_vec());
@@ -1313,11 +1338,14 @@ impl Interpreter {
                 // mutation on a *nested* element reaches it (the read shares the
                 // inner Arc with the slot holding it), plus the by-identity scan
                 // for any top-level binding that COW-detached.
-                // SAFETY: aliased in-place mutation of a shared container; see
-                // `gc_contents_mut`. No borrow into this ArrayData is live
-                // across the write.
-                unsafe {
-                    crate::value::gc_contents_mut(&existing).replace_items_raw(items.clone());
+                {
+                    let _guard = ContainerStructGuard::acquire_for(None, &target);
+                    // SAFETY: aliased in-place mutation of a shared container;
+                    // see `gc_contents_mut`. No borrow into this ArrayData is
+                    // live across the write.
+                    unsafe {
+                        crate::value::gc_contents_mut(&existing).replace_items_raw(items.clone());
+                    }
                 }
                 loan_env!(
                     self,
@@ -1333,14 +1361,14 @@ impl Interpreter {
         // returned hash (built from `results` below) carries the method return
         // values, which for postfix `++`/`--` differ from the new stored values.
         if let ValueView::Hash(existing) = target.view()
+            && let ValueView::Hash(read) = source.view()
             && let Some(keys) = &hash_keys
             && !keys.iter().zip(items.iter()).all(|(key, new)| {
-                existing
-                    .get(key)
+                read.get(key)
                     .is_some_and(|old| old.nanbox_bits() == new.nanbox_bits())
             })
         {
-            let held = keys.iter().filter_map(|key| existing.get(key));
+            let held = keys.iter().filter_map(|key| read.get(key));
             let refused = self.check_rewritten_elements(&target, held, &mut items)?;
             let mut map = crate::value::user_key_map::with_capacity(keys.len());
             for (key, item) in keys.iter().zip(items.iter()) {
@@ -1353,13 +1381,13 @@ impl Interpreter {
             {
                 // Precise writeback to the named `%`-variable (see the Array
                 // arm); avoids corrupting a COW copy `my %g = %h`.
-                self.write_back_hyper_target_var(code, var, new_hash);
+                self.write_back_hyper_target_var(code, var, target_slot, new_hash);
             } else if target_was_itemized && let Some(var) = target_var.as_ref() {
                 // A scalar-held container (`my $q = %p.item; $q>>++`): the
                 // identity scan below only sees plain-Hash bindings, so it would
                 // miss the `Scalar`-wrapped one and the increment would be lost.
                 // Write it back by name, re-itemized — `$q` stays a `${...}`.
-                self.write_back_hyper_target_var(code, var, new_hash.item());
+                self.write_back_hyper_target_var(code, var, target_slot, new_hash.item());
             } else {
                 self.overwrite_hash_bindings_by_identity(&existing, new_hash);
             }
@@ -1460,11 +1488,28 @@ impl Interpreter {
             }
             return Ok((result, item.clone()));
         }
+        // An element of a nested list that is not there is read.
+        if item.is_hash_entry_ref_value() && !matches!(method, "postfix:<++>" | "postfix:<-->") {
+            let read = item.hash_entry_read();
+            let (result, _) =
+                self.hyper_method_apply_recursive(&read, method, method_sym, args, skip_native)?;
+            return Ok((result, item.clone()));
+        }
+        if let Some(list) = nested_range_list(item) {
+            let (result, _) =
+                self.hyper_method_apply_recursive(&list, method, method_sym, args, skip_native)?;
+            return Ok((result, item.clone()));
+        }
         match item.view() {
             ValueView::Array(elems, kind) => {
-                let mut results = Vec::with_capacity(elems.len());
-                let mut mutated = Vec::with_capacity(elems.len());
-                for sub in elems.iter() {
+                // Walked on a copy, as the outermost container is.
+                let snapshot = shared_snapshot(item);
+                let ValueView::Array(held, _) = snapshot.as_ref().unwrap_or(item).view() else {
+                    return Err(RuntimeError::new("Array hyper source disappeared"));
+                };
+                let mut results = Vec::with_capacity(held.len());
+                let mut mutated = Vec::with_capacity(held.len());
+                for sub in held.iter() {
                     let (r, m) = self.hyper_method_apply_recursive(
                         sub,
                         method,
@@ -1477,17 +1522,15 @@ impl Interpreter {
                 }
                 // The array keeps its node, which others may hold; elements
                 // the method changed are stored in it.
-                let unchanged = same_elements(&mutated, elems.iter());
+                let unchanged = same_elements(&mutated, held.iter());
                 let mutated = if unchanged {
                     item.clone()
                 } else {
                     let data = crate::gc::Gc::new(crate::value::ArrayData::new(mutated));
+                    let _guard = ContainerStructGuard::acquire_for(None, item);
                     Self::array_inplace_reassign_inheriting_meta(&elems, &data, kind)
                 };
-                Ok((
-                    Value::array_with_kind(answered_elements(results, kind, None), kind),
-                    mutated,
-                ))
+                Ok((self.hyper_nested_answer(item, results)?, mutated))
             }
             ValueView::Seq(elems) => {
                 let mut results = Vec::with_capacity(elems.len());
@@ -1539,7 +1582,12 @@ impl Interpreter {
                     ),
                 ))
             }
-            ValueView::Hash(map) => {
+            ValueView::Hash(_) => {
+                let snapshot = shared_snapshot(item);
+                let source = snapshot.as_ref().unwrap_or(item);
+                let ValueView::Hash(map) = source.view() else {
+                    return Err(RuntimeError::new("Hash hyper source disappeared"));
+                };
                 let keys: Vec<String> = map.keys().cloned().collect();
                 let mut res_map = crate::value::user_key_map::with_capacity(keys.len());
                 let mut mut_map = crate::value::user_key_map::with_capacity(keys.len());
@@ -1555,7 +1603,7 @@ impl Interpreter {
                     res_map.insert(k.clone(), itemize_if_descended(&v, r));
                     mut_map.insert(k, m);
                 }
-                let result_hash = self.hash_with_replaced_map(Some(item), res_map)?;
+                let result_hash = self.hash_with_replaced_map(Some(source), res_map)?;
                 // As for an array: the hash keeps its node.
                 if mut_map.iter().all(|(k, new)| {
                     map.get(k)
@@ -1563,7 +1611,8 @@ impl Interpreter {
                 }) {
                     return Ok((result_hash, item.clone()));
                 }
-                let mutated_hash = self.hash_with_replaced_map(Some(item), mut_map)?;
+                let mutated_hash = self.hash_with_replaced_map(Some(source), mut_map)?;
+                let _guard = ContainerStructGuard::acquire_for(None, item);
                 let kept = Self::container_rebuild_in_place(item, &mutated_hash);
                 Ok((result_hash, kept.unwrap_or(mutated_hash)))
             }
@@ -1641,6 +1690,20 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `++` / `--` on the element `item`, which is not there: the step creates
+    /// it. Answers the value before.
+    // Cost: O(p), p = the entry's path, plus the step.
+    fn step_missing_element(&mut self, item: &Value, method: &str) -> Result<Value, RuntimeError> {
+        let old = Self::normalize_incdec_source(item.hash_entry_read());
+        let new = if method == "postfix:<++>" {
+            self.increment_value_smart(&old)?
+        } else {
+            self.decrement_value_smart(&old)?
+        };
+        self.write_missing_element(item, new)?;
+        Ok(old)
+    }
+
     /// `>>++` / `>>--` below the top level: step the containers `item`'s
     /// elements live in and answer the old values. An element with no
     /// container is refused, as rakudo's `rw` candidates refuse it.
@@ -1667,8 +1730,12 @@ impl Interpreter {
         if item.is_container_ref()
             && let ValueView::ContainerRef(cell) = item.view()
         {
+            let inner = cell.load();
+            if inner.is_hash_entry_ref_value() {
+                return self.step_missing_element(&inner, method);
+            }
             // An Array that is shared with a variable is in a cell of its own.
-            let inner = cell.load().deref_container();
+            let inner = inner.deref_container();
             if steps_in_place(&inner) {
                 return self.hyper_step_nested(&inner, method, method_sym, skip_native);
             }
@@ -1677,13 +1744,16 @@ impl Interpreter {
             drop(updated);
             return Ok(old);
         }
-        let (elements, kind) = match item.view() {
-            ValueView::Array(elements, kind) => match Self::array_element_cells(item) {
-                Some(cells) => (cells, kind),
-                None => (elements.to_vec(), kind),
+        if item.is_hash_entry_ref_value() {
+            return self.step_missing_element(item, method);
+        }
+        let elements = match item.view() {
+            ValueView::Array(elements, _) => match Self::array_element_cells(item) {
+                Some(cells) => cells,
+                None => elements.to_vec(),
             },
-            ValueView::Seq(elements) => (elements.to_vec(), ArrayKind::List),
-            ValueView::Slip(elements) => (elements.to_vec(), ArrayKind::List),
+            ValueView::Seq(elements) => elements.to_vec(),
+            ValueView::Slip(elements) => elements.to_vec(),
             ValueView::Hash(map) => {
                 // The elements of a `Map` have no containers.
                 let cells = if item.is_immutable_map() {
@@ -1717,10 +1787,7 @@ impl Interpreter {
             self.settle_stepped_cell(item, of.as_deref(), element, &old)?;
             push_hyper_result(&mut results, itemize_if_descended(element, old));
         }
-        Ok(Value::array_with_kind(
-            answered_elements(results, kind, None),
-            kind,
-        ))
+        self.hyper_nested_answer(item, results)
     }
 
     /// Apply a *callable* (`>>.&sub` / `>>.&{block}`) that is not nodal to
@@ -1757,6 +1824,19 @@ impl Interpreter {
                 held.hash_element_cells(|_, _| ());
             }
         }
+    }
+
+    /// What a hyper call of a routine reads `held` from: a copy once other
+    /// threads may restructure it. With `writes`, its elements, and so those of
+    /// the copy, are given containers of their own first.
+    // Cost: O(n), n = elements; O(1) without `writes` and other threads.
+    pub(super) fn hyper_read_copy(held: Value, writes: bool) -> Value {
+        let copy = shared_snapshot_after(&held, || {
+            if writes {
+                Self::give_elements_containers(&held);
+            }
+        });
+        copy.unwrap_or(held)
     }
 
     /// Call the routine of `callee` with `item` as the first argument, under
@@ -1818,13 +1898,14 @@ impl Interpreter {
         }
         // An element a reference was taken of is a container around its value.
         let held = item.deref_container();
-        if writes {
-            Self::give_elements_containers(&held);
+        let held = Self::hyper_read_copy(held, writes);
+        if let Some(list) = nested_range_list(&held) {
+            return self.hyper_apply_leaves(&list, false, leaf);
         }
-        let (elems, kind): (Vec<Value>, ArrayKind) = match held.view() {
-            ValueView::Array(elems, kind) => (elems.iter().cloned().collect(), kind),
-            ValueView::Seq(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
-            ValueView::Slip(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
+        let elems: Vec<Value> = match held.view() {
+            ValueView::Array(elems, _) => elems.iter().cloned().collect(),
+            ValueView::Seq(elems) => elems.iter().cloned().collect(),
+            ValueView::Slip(elems) => elems.iter().cloned().collect(),
             ValueView::Hash(map) => {
                 let keys: Vec<String> = map.keys().cloned().collect();
                 let mut res_map = crate::value::user_key_map::with_capacity(keys.len());
@@ -1842,10 +1923,7 @@ impl Interpreter {
             let r = self.hyper_apply_leaves(sub, writes, leaf)?;
             push_hyper_result(&mut results, itemize_if_descended(sub, r));
         }
-        Ok(Value::array_with_kind(
-            answered_elements(results, kind, None),
-            kind,
-        ))
+        self.hyper_nested_answer(&held, results)
     }
 
     /// `OpCode::HyperMethodCallDynamic` (`@a>>."$name"()`, `@a>>.&f`). Owns
@@ -1995,6 +2073,10 @@ impl Interpreter {
             }
             _ => target,
         };
+        let writes =
+            crate::runtime::callback_containers::hyper_callback_takes_containers(&name_val);
+        // Read from a copy, as `hyper_method_call_on_items` does.
+        let target = Self::hyper_read_copy(target, writes);
         // Hyper on a Hash applies to each *value*, preserving the keys, and
         // yields a Hash (mirrors the non-dynamic `exec_hyper_method_call_op`).
         let hash_source = if matches!(target.view(), ValueView::Hash(..)) {
@@ -2007,11 +2089,6 @@ impl Interpreter {
         } else {
             None
         };
-        let writes =
-            crate::runtime::callback_containers::hyper_callback_takes_containers(&name_val);
-        if writes {
-            Self::give_elements_containers(&target);
-        }
         let mut items = if let (Some(keys), ValueView::Hash(map)) = (&hash_keys, target.view()) {
             keys.iter()
                 .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))
@@ -2023,6 +2100,9 @@ impl Interpreter {
         } else {
             hyper_source_items(&target)
         };
+        if !writes {
+            super::vm_hyper_source::read_missing_elements(&mut items);
+        }
         // A QuantHash target hypers over its *weights* (mirrors the non-dynamic
         // `exec_hyper_method_call_op`); see `QuantHashHyper`.
         let quant_kind = quanthash_hyper_kind(&target);
@@ -2187,6 +2267,23 @@ impl Interpreter {
             *item = Self::wrap_native_int_by_constraint(of, item.deref_container())?;
         }
         Ok(())
+    }
+
+    /// [`Self::hyper_array_answer`] for the list `source` below the operand. A
+    /// shaped array of several dimensions answers one list of its leaves.
+    // Cost: as `hyper_array_answer`.
+    pub(crate) fn hyper_nested_answer(
+        &mut self,
+        source: &Value,
+        mut results: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if crate::value::shaped_array::shaped_array_has_rows(source) {
+            results = results
+                .iter()
+                .flat_map(|row| row.as_list_items().unwrap_or_default().to_vec())
+                .collect();
+        }
+        self.hyper_array_answer(source, results, false)
     }
 
     /// The list of `results` a hyper over `target` answers: an Array for an
@@ -2354,7 +2451,8 @@ fn steps_in_place(item: &Value) -> bool {
         | ValueView::Hash(_) => true,
         ValueView::Instance { .. } => Interpreter::hyper_container_object(item).is_some(),
         ValueView::Array(..) => Interpreter::promotable_array_len(item).is_some(),
-        _ => false,
+        // Its elements are values, which the step refuses.
+        _ => is_nested_range(item),
     }
 }
 

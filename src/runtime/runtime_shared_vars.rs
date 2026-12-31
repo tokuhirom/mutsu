@@ -246,10 +246,15 @@ impl Interpreter {
     /// in a package/compunit static store, and a thread reaches it through
     /// that, under the container's ADR-0068 lock. The lane keeps only the names
     /// that are not such a lexical (attributes `@!x`, dynamics `@*x`,
-    /// `__mutsu_*` keys).
+    /// `__mutsu_*` keys). The variable a delegated call runs on
+    /// (`handles <push>`), and the one the function form (`push(@a[2], 1)`)
+    /// gives its first argument, are one frame's name for a container that has
+    /// a place of its own.
     // Cost: O(1), a prefix check.
     pub(crate) fn container_lane_applies(&self, key: &str) -> bool {
         !self.lexical_has_own_place(key)
+            && !key.ends_with("__mutsu_delegation_tmp__")
+            && !key.starts_with(crate::runtime::listop_functions::LISTOP_TARGET_PREFIX)
     }
 
     /// Whether `key` is a plain user `@`/`%` lexical that a thread reaches

@@ -63,6 +63,9 @@ pub(crate) fn light_method_site(
         None if target == crate::sym!("self") => {
             return Some(LightMethodSite::Framed { captured: None });
         }
+        None if names_type_term(cc, target) => {
+            return Some(LightMethodSite::Framed { captured: None });
+        }
         None => {
             return target
                 .with_str(captured_receiver_name)
@@ -86,6 +89,18 @@ pub(crate) fn light_method_site(
     } else {
         LightMethodSite::Framed { captured: None }
     })
+}
+
+/// Whether the receiver called `target` is the type object a bare word names
+/// (`{ Node.new(...) }`), and no variable around the closure: nothing is
+/// written back to it. The light call runs only while each bare word of the
+/// body answers a type object (`LightClosureShape::bare_words`).
+// Cost: O(n), n = ops.
+fn names_type_term(cc: &CompiledCode, target: Symbol) -> bool {
+    !cc.upvalue_syms.contains(&target)
+        && cc.ops.iter().any(
+            |op| matches!(op, OpCode::GetBareWord(name_idx, _) if cc.const_sym(*name_idx) == target),
+        )
 }
 
 /// Whether the name constant `name_idx` is an `@` or `%` variable around the

@@ -510,8 +510,8 @@ impl Interpreter {
             let immutable_map = matches!(
                 &source_binding_view,
                 Some(ValueView::Hash(d))
-                    if d.declared_type.as_deref() == Some("Map")
-                        || (d.bare_values && !d.holds_container())
+                    if (d.bare_values || d.declared_type.as_deref() == Some("Map"))
+                        && !d.holds_container()
             );
             // A *mutable* QuantHash (MixHash/BagHash/SetHash) source iterated via
             // `.values`/`.kv`/`.pairs` aliases its weights: `$_ = X for $b.values`,
@@ -948,6 +948,13 @@ impl Interpreter {
             topic_readonly,
             &quanthash_bind_params,
         );
+        // So does a topic that is each element's own cell.
+        let topic_bind = super::vm_for_loop_topic_bind::TopicElementBind::for_loop(
+            spec,
+            &element_alias,
+            container_binding.as_deref(),
+            !(topic_readonly || items_are_bare || source_value_buffer || items_are_values),
+        );
         // A slot-bound multi-parameter batch binds through `set_loop_item`;
         // its arity error is raised as the body's, as the bind prefix's was.
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
@@ -1017,13 +1024,20 @@ impl Interpreter {
                     }
                 }
             }
-            let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
-                Ok(Some(next)) => next,
-                Ok(None) => break,
-                Err(e) => {
-                    pull_error = Some(e);
-                    break;
-                }
+            let bound = topic_bind
+                .as_ref()
+                .and_then(|bind| self.bind_topic_element(bind, &mut loop_items, &mut array_topic));
+            let topic_bound = bound.is_some();
+            let (idx, item) = match bound {
+                Some(bound) => bound,
+                None => match self.next_for_loop_item(&mut loop_items, arity, spec) {
+                    Ok(Some(next)) => next,
+                    Ok(None) => break,
+                    Err(e) => {
+                        pull_error = Some(e);
+                        break;
+                    }
+                },
             };
             #[cfg(feature = "jit")]
             {
@@ -1032,7 +1046,11 @@ impl Interpreter {
             if has_source_vars {
                 source_item = Some(item.clone());
             }
-            let item = if let Some(bind) = &slot_only_bind {
+            let item = if topic_bound {
+                rw_writeback = false;
+                writes_back_loop_var = false;
+                item
+            } else if let Some(bind) = &slot_only_bind {
                 rw_writeback = false;
                 writes_back_loop_var = false;
                 self.bind_slot_only_param(bind, item)?
@@ -1177,24 +1195,8 @@ impl Interpreter {
                 {
                     item = unboxed;
                 }
-                if param_name.is_none()
-                    && !spec.multi_param_type_constraints.is_empty()
-                    && let ValueView::Array(chunk, ..) = item.view()
-                {
-                    for (i, tc) in spec.multi_param_type_constraints.iter().enumerate() {
-                        let Some(tc) = tc else { continue };
-                        let Some(v) = chunk.items().get(i) else {
-                            continue;
-                        };
-                        if !self.type_matches_value(tc, v) {
-                            let display = spec
-                                .multi_param_names
-                                .get(i)
-                                .map(|n| for_param_display_name(n))
-                                .unwrap_or_default();
-                            return Err(self.typecheck_binding_parameter_failure(&display, tc, v));
-                        }
-                    }
+                if param_name.is_none() {
+                    self.check_loop_chunk_types(spec, &item)?;
                 }
                 // ADR-0045 slice 5: an `is rw` / `<->` parameter binds the item the
                 // iterator YIELDS. When the source can only ever yield bare values
@@ -1549,13 +1551,7 @@ impl Interpreter {
                 // Temporarily clear readonly flags for multi-param names
                 // so the bind stmts (Stmt::Assign) at the start of the body can
                 // re-bind variables that may be readonly from an outer scope.
-                for mp_name in &spec.multi_param_names {
-                    // Clear regular readonly flag
-                    self.lexicals.unmark_readonly(mp_name);
-                    // Clear sigilless readonly flag
-                    let key = crate::runtime::sigilless_readonly_key(mp_name);
-                    self.env_mut().insert_sym_noting(key, Value::FALSE);
-                }
+                self.open_multi_params(spec);
                 item
             };
             'body_redo: loop {
@@ -1615,6 +1611,7 @@ impl Interpreter {
                 // write through a sigilless parameter lands in the slot, and the
                 // by-name writebacks below read the env's `_`.
                 if spec.topic_slot_alias
+                    && !topic_bound
                     && matches!(chunk_mode, LoopItemSink::Topic)
                     && let Some(slot) = topic_local
                 {
@@ -1806,6 +1803,7 @@ impl Interpreter {
                             // The iteration restarts from the top; anything the
                             // abandoned pass pushed is not part of the retry.
                             self.stack.truncate(stack_base);
+                            self.open_multi_params(spec);
                             if batched {
                                 self.bind_loop_slots(
                                     &mp_syms,
@@ -2033,6 +2031,7 @@ impl Interpreter {
                                 // Assigned by this very iteration (#23222).
                                 *array = detached;
                             }
+                            let mut lazy_rest = None;
                             let mut resume_items = match (live, &mut loop_items) {
                                 (Some(live_array), current) => {
                                     // A detached source (#22125) is what the
@@ -2041,7 +2040,14 @@ impl Interpreter {
                                         ForItemIter::Live { array, .. } => &*array,
                                         _ => live_array,
                                     };
+                                    // The rest of a lazy tail is still to be
+                                    // pulled: the loop goes on in the Array.
+                                    let lazy = has_lazy_tail(array);
+                                    lazy_rest = lazy.then(|| array.clone());
                                     match array.view() {
+                                        ValueView::Array(current, _) if lazy => {
+                                            current.iter().take(idx + 1).cloned().collect()
+                                        }
                                         ValueView::Array(current, _) => current.to_vec(),
                                         _ => Vec::new(),
                                     }
@@ -2067,7 +2073,7 @@ impl Interpreter {
                             self.async_state.gather_for_loop_resume =
                                 Some(crate::value::ForLoopResumeState::List {
                                     items: resume_items,
-                                    live: None,
+                                    live: lazy_rest,
                                     next_index: if nested.is_some() || resume_body_ip.is_some() {
                                         idx
                                     } else {
