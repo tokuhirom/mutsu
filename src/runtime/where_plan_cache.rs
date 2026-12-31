@@ -167,6 +167,8 @@ fn where_step_answer(def: &MethodDef, args: &[Value]) -> Option<bool> {
             || pd.code_signature.is_some()
             || pd.literal_value.is_some()
             || pd.type_capture.is_some()
+            // The clause sees the coerced value, not `arg`.
+            || pd.type_constraint.as_deref().is_some_and(|tc| tc.contains('('))
         {
             return None;
         }

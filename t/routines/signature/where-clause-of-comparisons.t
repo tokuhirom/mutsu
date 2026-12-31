@@ -2,7 +2,7 @@ use Test;
 
 # A clause of comparisons with literals is answered as its code would answer.
 
-plan 43;
+plan 47;
 
 sub answers($label, &call, @values, @accepted) {
     # Often enough for the call to be planned and its body compiled.
@@ -32,6 +32,8 @@ class C {
     # `&&` is not curried: the second closure alone is the clause.
     method last($x where * > 2 && * < 5) { $x }
     method minus($x where { !($_ > 3) }) { $x }
+    method coerced(Int() $x where { $_ eq '3' }) { $x }
+    method text(Str() $x where 'a' | '5') { $x }
     method zero($x where { $_ %% 0 }) { $x }
 }
 sub both($x where { $_ > 0 && $_ < 5 }) { $x }
@@ -59,6 +61,8 @@ answers 'group',  { $o.group($^v) },  @n, (4, 5, 6, 4e0, 10**20, <4>);
 answers 'last',   { $o.last($^v) },   @n, (-1, 0, 1, 2, 3, 4, 2.5, 4e0, '3', <4>);
 answers 'minus',  { $o.minus($^v) },  @n, (-1, 0, 1, 2, 3, 2.5, '3');
 answers 'zero',   { $o.zero($^v) },   (1, 2), ();
+answers 'the coerced value', { $o.coerced($^v) }, ('03', '3', 3, '4'), ('03', '3', 3);
+answers 'a coerced number',  { $o.text($^v) },    (5, 6, 'a'), (5, 'a');
 answers 'str',    { $o.str($^v) },    @s, ('a', 'b');
 answers 'other',  { $o.other($^v) },  @s, ('b', 'c', 'd', '', 'ab');
 answers 'junction', { $o.junction($^v) }, @s, ('a', 'b', 'c');
