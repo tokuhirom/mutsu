@@ -3,7 +3,7 @@ use super::*;
 mod sub_names;
 mod type_rollback;
 #[cfg(debug_assertions)]
-pub(super) use type_rollback::EvalTypeSnapshot;
+pub(crate) use type_rollback::EvalTypeSnapshot;
 
 impl Interpreter {
     /// `EVAL` of an already lowered RakuAST tree (`RakuAST::Node.EVAL`): the

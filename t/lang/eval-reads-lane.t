@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # An `EVAL` of a source that only reads (ADR-23291 amendment 1). Every answer
 # here is rakudo's; the lane and the full path must both give it.
 
-plan 46;
+plan 45;
 
 my $x = 5;
 my @a = 1, 2, 3;

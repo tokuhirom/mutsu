@@ -1335,7 +1335,9 @@ pub fn take_parse_warnings() -> Vec<(Option<String>, String)> {
 /// Put back what [`take_parse_warnings`] took, for the caller that reports it.
 // Cost: O(w), w = the warnings.
 pub fn put_back_parse_warnings(warnings: Vec<(Option<String>, String)>) {
-    PARSE_WARNINGS.with(|w| w.borrow_mut().splice(0..0, warnings));
+    PARSE_WARNINGS.with(|w| {
+        w.borrow_mut().splice(0..0, warnings);
+    });
 }
 
 /// Whether the worry `listed` is one rakudo's grammar notices as it reads the
