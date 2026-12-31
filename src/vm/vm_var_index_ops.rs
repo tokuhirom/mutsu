@@ -324,6 +324,7 @@ impl Interpreter {
         if !is_positional && self.take_hash_entry() {
             return Ok(());
         }
+        self.fetch_proxied_aggregate(1)?;
         if self.take_one_item_container(is_positional, true)? {
             return Ok(());
         }
@@ -449,6 +450,7 @@ impl Interpreter {
         {
             return Ok(());
         }
+        self.fetch_proxied_aggregate(1)?;
         self.seq_subscript_on_top()?;
         if is_positional
             && terminal
