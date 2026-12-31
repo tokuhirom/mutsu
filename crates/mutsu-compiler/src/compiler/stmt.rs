@@ -4006,7 +4006,6 @@ impl Compiler {
                 };
                 let takes_succeed = !ladder && Self::takes_succeed_calls(body);
                 let inline_given = topic_slot.is_some()
-                    && !takes_succeed
                     && (*is_statement_modifier || !self.branch_takes_names_back(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
                     && !Self::given_body_needs_phaser_scope(body)

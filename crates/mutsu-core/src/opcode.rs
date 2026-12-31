@@ -1557,6 +1557,9 @@ pub enum SucceedReach {
     Clause,
     /// Such a `succeed` too.
     Calls,
+    /// As `Calls`, for a body whose own op takes the end of a clause: without
+    /// a `succeed` in the program the barrier has nothing to stop.
+    CallsOnly,
     /// Such a `succeed`, for a body whose own caller or loop takes the end of
     /// a clause: it goes on as that.
     CallsOfBody,

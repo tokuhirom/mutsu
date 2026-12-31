@@ -568,6 +568,14 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         use crate::opcode::SucceedReach;
+        // No unit read so far can raise a `succeed` outside of a clause: the
+        // body runs in this dispatch loop, as if the op were not there.
+        if matches!(reach, SucceedReach::CallsOnly | SucceedReach::CallsOfBody)
+            && !crate::parser::succeed_latch::succeed_observed()
+        {
+            *ip += 1;
+            return Ok(());
+        }
         let barrier_ip = *ip;
         let body_end = body_end as usize;
         let stack_base = self.stack.len();
@@ -599,7 +607,9 @@ impl Interpreter {
                 });
             }
             Err(mut e)
-                if e.is_succeed() || (reach == SucceedReach::Calls && e.is_succeed_call()) =>
+                if e.is_succeed()
+                    || (matches!(reach, SucceedReach::Calls | SucceedReach::CallsOnly)
+                        && e.is_succeed_call()) =>
             {
                 // Drop whatever the aborted body had pushed; the clause's value
                 // takes its place where the block's value is wanted.
