@@ -292,7 +292,16 @@ impl Interpreter {
         }
         // A closure that a routine makes shares the variable with it.
         for (bare, value) in &mut package_lexicals {
-            let held = std::mem::replace(value, Value::NIL);
+            let mut held = std::mem::replace(value, Value::NIL);
+            // A method captured a constant in a plain cell. The record is what
+            // says that it is one.
+            let sym = Symbol::intern(bare);
+            if held.is_container_ref()
+                && is_constant(&sym)
+                && self.has_our_var(crate::qualified::qualified(name_sym, sym).as_str())
+            {
+                held = held.deref_container();
+            }
             *value = crate::runtime::registration_class_body_exit::share_body_static_scalar(
                 bare,
                 held,

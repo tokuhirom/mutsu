@@ -802,6 +802,12 @@ impl Interpreter {
         {
             return None;
         }
+        // Nor does the body answer for a variable of a block standing in it.
+        if self.running_code().is_some_and(|code| {
+            !code.body_block_free.is_empty() && code.body_block_free.contains(&Symbol::intern(name))
+        }) {
+            return None;
+        }
         // Nor does the body's constant answer for a `my` declared nearer.
         if self.running_code().is_some_and(|code| {
             !code.my_over_our.is_empty() && code.my_over_our.contains(&Symbol::intern(name))
