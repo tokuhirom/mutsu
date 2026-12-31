@@ -50,6 +50,31 @@ impl Interpreter {
             )
     }
 
+    /// Whether `arg` is an `@`/`%` variable that a bind made a name of an
+    /// immutable value (`my @v := 1..4`, `my %s is Set = ...`). A raw parameter
+    /// bound to it is bound to that value, as a term is: there is no container
+    /// to write into, and nothing to carry back by name.
+    // Cost: O(1).
+    pub(crate) fn is_aggregate_name_of_a_value(arg: &Value) -> bool {
+        let Some((name, held, None)) = arg.as_varref() else {
+            return false;
+        };
+        name.as_str().starts_with(['@', '%'])
+            && matches!(
+                held.deref_container().view(),
+                ValueView::Range(..)
+                    | ValueView::RangeExcl(..)
+                    | ValueView::RangeExclStart(..)
+                    | ValueView::RangeExclBoth(..)
+                    | ValueView::GenericRange { .. }
+                    | ValueView::Set(_, false)
+                    | ValueView::Bag(_, false)
+                    | ValueView::Mix(_, false)
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
+            )
+    }
+
     /// The value `Nil` resets to when assigned through a sigilless name bound
     /// to a shared Scalar cell (`for ($z,) -> \q { q = Nil }`): the cell's own
     /// `is default`, else its `of` type object, else `Any`. `None` when the
@@ -82,6 +107,18 @@ impl Interpreter {
             // call returns: an untyped container (#25198).
             _ => Some(Value::package(crate::symbol::wk::any())),
         })
+    }
+
+    /// Whether the sigilless `name` is an alias of a `%` variable.
+    // Cost: O(1).
+    fn names_hash_variable(&self, name: Symbol) -> bool {
+        self.lexicals.sigilless_alias_seen
+            && self
+                .env()
+                .get_sym(crate::runtime::sigilless_alias_key(name.as_str()))
+                .is_some_and(
+                    |v| matches!(v.view(), ValueView::Str(source) if source.starts_with('%')),
+                )
     }
 
     /// `OpCode::SigillessAggregateStore`: when the sigilless name (local
@@ -151,6 +188,22 @@ impl Interpreter {
         {
             self.stack.pop();
             self.stack.push(reset);
+            return Ok(());
+        }
+        // `sub f(\h) { h = "a" }` given a `my %s is SetHash`: `SetHash.STORE`
+        // takes the list, as it does for `%s = "a"`. In a Scalar the QuantHash
+        // is replaced instead.
+        if let Some(held) = bound.as_ref()
+            && matches!(
+                held.view(),
+                ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true)
+            )
+            && self.names_hash_variable(code.const_sym(name_idx))
+        {
+            let rhs = self.stack.pop().unwrap_or(Value::NIL);
+            let stored = crate::runtime::quanthash_store::quanthash_store(held, &[rhs])?;
+            self.stack
+                .push(held.store_quanthash_in_place(&stored).unwrap_or(stored));
             return Ok(());
         }
         let Some(aggregate) = bound.map(|v| v.deref_container()) else {

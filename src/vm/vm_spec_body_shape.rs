@@ -36,6 +36,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::KeyUpvalue { .. }
         | SOp::AttrIndex { .. }
         | SOp::LocalGet(_)
+        | SOp::TopicCell(_)
         | SOp::BareWord(_)
         | SOp::HashVar(_)
         | SOp::CArrayNew { .. }
@@ -54,6 +55,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::SlipArg
         | SOp::Unscalar
         | SOp::PlainList
+        | SOp::OwnElemStep { .. }
+        | SOp::AttrElemStep { .. }
         | SOp::IntRange { upto: true, .. } => (1, 1),
         SOp::IntRange { upto: false, .. } => (2, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),

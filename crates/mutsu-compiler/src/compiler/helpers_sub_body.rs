@@ -1827,10 +1827,9 @@ impl Compiler {
         // gets that from `BlockScope`; a block compiled as a callable has no such
         // boundary, so bracket the body with a routine-registry save/restore.
         // Emitted before the hoist below, whose `RegisterDecl` ops must fall
-        // inside the range. Routine bodies keep their declarations (a named sub
-        // registers into its enclosing package).
-        // A rule is lexical to a routine body as well.
-        let scopes_routines = if is_routine {
+        // inside the range. So does an anonymous routine's body. A method's call
+        // restores the registry itself, all but its rules.
+        let scopes_routines = if is_routine && frame_lexicals {
             body.iter()
                 .any(super::helpers_ast_utils::is_lexical_rule_decl)
         } else {
