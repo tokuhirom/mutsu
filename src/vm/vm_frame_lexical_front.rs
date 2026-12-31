@@ -31,7 +31,46 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
         let r = code.lexical_routine_at(name_idx)?;
-        let arity = arity as usize;
+        // `f()` carries the parser's callsite-line marker as its only
+        // argument. It is set aside, and put back when the front declines.
+        let line = (arity == 1)
+            .then(|| self.stack.last())
+            .flatten()
+            .filter(|v| v.is_any_pair_value())
+            .and_then(|v| Self::callsite_line_of_view(&v.view()));
+        let marker = if line.is_some() {
+            self.stack.pop()
+        } else {
+            None
+        };
+        let done = self.run_frame_lexical_front(
+            code,
+            r,
+            (arity as usize - usize::from(marker.is_some()), line),
+            arg_sources_idx,
+            static_arg_types,
+            compiled_fns,
+        );
+        if done.is_none()
+            && let Some(marker) = marker
+        {
+            self.stack.push(marker);
+        }
+        done
+    }
+
+    /// [`Self::try_frame_lexical_front`] for the routine `r` with `arity`
+    /// arguments on the stack, called from `line` when the site says so.
+    // Cost: as the caller's.
+    fn run_frame_lexical_front(
+        &mut self,
+        code: &CompiledCode,
+        r: crate::opcode::FrameLexicalRef,
+        (arity, line): (usize, Option<i64>),
+        arg_sources_idx: Option<u32>,
+        static_arg_types: StaticArgTypes,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<(), RuntimeError>> {
         if self.stack.len() < arity
             || static_arg_types.owed_arg_consumer()
             || static_arg_types.owed_arg_result()
@@ -71,6 +110,9 @@ impl Interpreter {
         }
         let name_sym = target.name;
         let cf = Arc::clone(&target.cf);
+        if line.is_some() {
+            self.set_pending_callsite_line(line);
+        }
         // The routine's body resolves its own nested subs from its own table.
         let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
         // The free variables of a frame-lexical routine are its declaring

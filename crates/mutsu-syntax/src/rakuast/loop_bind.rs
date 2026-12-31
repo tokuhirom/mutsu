@@ -1,12 +1,14 @@
 //! The pointy parameter of a `while` / `until` / `repeat` loop: the loop
 //! expansion `rakuast::lower` runs over a written `PointyBlock`.
 
-use crate::ast::closure_literals::creates_closure;
+use crate::ast::closure_literals::{creates_closure, needs_one_block};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 
-use super::pointy_bind::{is_fixed_param, pointy_param_bind_decl, simple_pointy_bind};
+use super::pointy_bind::{
+    is_fixed_param, is_plain_topic, pointy_param_bind_decl, simple_pointy_bind,
+};
 
 /// The one expansion of a written while/until clause (`rakuast` lowers the
 /// loop family through it).
@@ -54,6 +56,34 @@ fn pointy_clause(
         [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
         _ => true,
     });
+    // `while COND -> $_ { }` whose body only reads its topic: no call is
+    // needed, as for `given`.
+    if let Some([def]) = defs.as_deref()
+        && is_plain_topic(def)
+        && !has_loop_phaser(&body)
+        && !creates_closure(&body)
+        && !needs_one_block(&body)
+        && !writes_readonly_param(def, &body)
+    {
+        let tmp = while_arg();
+        let mut param = super::lower::positional_param(&tmp);
+        if is_until {
+            param.traits.push("rw".to_string());
+        }
+        let topical = Stmt::Given {
+            topic: Expr::Var(tmp),
+            body: super::pointy_bind::given_pointy_body(def.clone(), body, false),
+            is_statement_modifier: false,
+            with_kind: None,
+        };
+        return Ok(expand_loop(
+            cond,
+            Some(param),
+            vec![topical],
+            is_until,
+            label,
+        ));
+    }
     // `while COND -> $a, $b? { }`: the block is called with the condition
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
