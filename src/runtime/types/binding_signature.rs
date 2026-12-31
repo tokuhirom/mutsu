@@ -3563,7 +3563,7 @@ impl Interpreter {
                             .unwrap_varref()
                             .deref_container()
                             .is_scalar_leaf()
-                        && self.native_source_type(args, Some(positional_idx)).is_some();
+                        && self.is_native_variable_source(args, positional_idx);
                     let raw_readonly_source = is_raw
                         && (arg_is_native_variable
                             || arg_is_readonly_topic
@@ -4824,10 +4824,23 @@ impl Interpreter {
                         {
                             alias_writeback_source = None;
                         }
+                        // A parameter with no native type of its own that is bound
+                        // to a native variable's cell is a reference to it, not a
+                        // native variable: the cell checks its stores.
+                        let native_reference = source_type_constraint.is_some()
+                            && self
+                                .env
+                                .get(binding_name)
+                                .is_some_and(|bound| bound.native_container_type().is_some())
+                            && pd.type_constraint.as_deref().is_none_or(|ty| {
+                                crate::runtime::native_types::native_family(ty).is_none()
+                            });
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            bound_type_constraint.as_deref(),
+                            bound_type_constraint
+                                .as_deref()
+                                .filter(|_| !native_reference),
                         );
                     }
                     if let Some(source_name) = alias_writeback_source {

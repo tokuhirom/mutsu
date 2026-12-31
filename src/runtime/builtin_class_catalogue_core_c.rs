@@ -255,6 +255,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 // on-demand source — see `native_methods::supply_derive`.
                 native_methods: [
                     "__mutsu_derive_start",
+                    "__mutsu_interval_start",
                     "__mutsu_derive_emit",
                     "__mutsu_derive_done",
                     "__mutsu_derive_quit",

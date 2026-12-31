@@ -944,6 +944,7 @@ mod vm_react_blocks;
 mod vm_react_callback;
 mod vm_react_loop;
 mod vm_react_receiver;
+mod vm_react_scope;
 mod vm_react_subscriptions;
 mod vm_react_supply_helpers;
 mod vm_reduction_concat_single;
