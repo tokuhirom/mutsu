@@ -118,7 +118,11 @@ impl Interpreter {
     /// declares itself, closing over this activation; `None` when it declares
     /// none, or none that resolves here.
     // Cost: O(p + capture), p = `code`'s routine declarations.
-    fn declared_lexsub_binding(&mut self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+    pub(super) fn declared_lexsub_binding(
+        &mut self,
+        code: &CompiledCode,
+        name: Symbol,
+    ) -> Option<Value> {
         // The unit's own routine can still be deferred here (a cache-served
         // module's `token` that mentions it is declared first).
         if code.sub_decl_plans_named(name).next().is_some() {
@@ -318,6 +322,14 @@ impl Interpreter {
             return None;
         }
         let amp = crate::runtime::dispatch_key::amp_sym(name);
+        // An `our sub` of a block holds the block's routines as it holds its
+        // variables (`lexsub_alias_cell`).
+        if code.is_routine
+            && let Some(own) = amp.with_str(|n| self.lexsub_alias_slot_sym(n, Some(amp)))
+        {
+            let own = own.deref_container();
+            return matches!(own.view(), ValueView::Sub(_)).then_some(own);
+        }
         if self.lexsub_env_binding_is_callers(code, name) {
             return None;
         }

@@ -115,11 +115,21 @@ impl Compiler {
             let Some(cf) = self.compiled_functions.get(key) else {
                 continue;
             };
-            for sym in cf
-                .code
-                .free_var_syms
+            // The default of a parameter reads the block's variables too.
+            let in_signature = cf
+                .param_defs
                 .iter()
+                .filter_map(|pd| crate::param_code::ParamCode::chunks(&pd.code))
+                .flat_map(|chunks| {
+                    let shapes = chunks.shape_chunks.iter().flatten();
+                    let own = chunks.where_chunk.iter().chain(&chunks.default_chunk);
+                    own.chain(shapes)
+                })
+                .flat_map(|chunk| chunk.code.free_var_syms.iter());
+            let free = cf.code.free_var_syms.iter();
+            for sym in free
                 .chain(cf.code.free_var_writes.iter())
+                .chain(in_signature)
             {
                 if !vars.contains(sym) {
                     vars.push(*sym);
@@ -149,7 +159,18 @@ impl Compiler {
             // A single `for ... -> $i` parameter has no slot: the `ForLoop`
             // opcode binds it by name in this frame's env (mutsu#10512).
             let env_param = var_slot.is_none() && self.for_param_names.contains(&var_name);
-            if var_slot.is_none() && !env_param && !self.enclosing_local_names.contains(&var_name) {
+            // The binding of a routine of the block (`next_body_escapes_block`).
+            let routine = keys.iter().any(|key| {
+                self.compiled_functions.get(key).is_some_and(|cf| {
+                    let named = |r: &Symbol| crate::symbol::amp_sym(*r) == var;
+                    cf.code.lexsub_refs.iter().any(named)
+                })
+            });
+            if var_slot.is_none()
+                && !env_param
+                && !routine
+                && !self.enclosing_local_names.contains(&var_name)
+            {
                 continue;
             }
             let alias_name = format!("{LEXSUB_ALIAS_PREFIX}{tag:x}_{serial}_{name}_{var_name}");

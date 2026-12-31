@@ -306,6 +306,7 @@ impl Compiler {
         deprecated_info: Option<(String, String, String, String)>,
     ) -> Option<crate::symbol::Symbol> {
         let outer_args = std::mem::take(&mut self.next_body_outer_args);
+        let escapes_block = std::mem::take(&mut self.next_body_escapes_block);
         let candidate = match state_group {
             Some(group) => crate::ast::stable_hash::stable_hash(group),
             None => signature_identity(param_defs),
@@ -331,7 +332,11 @@ impl Compiler {
         sub_compiler.enter_fatal_scope(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
-        self.inherit_lexical_rules(&mut sub_compiler);
+        if escapes_block {
+            self.inherit_block_lexsubs(&mut sub_compiler);
+        } else {
+            self.inherit_lexical_rules(&mut sub_compiler);
+        }
         self.inherit_enclosing_scopes(&mut sub_compiler);
         Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);

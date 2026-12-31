@@ -390,6 +390,18 @@ impl Interpreter {
             self.env_mut().insert(name, boxed.clone());
             return Some(boxed);
         }
+        // A routine of the block: its code object closes over this activation.
+        if a.var_slot.is_none()
+            && let Some(routine) = name.strip_prefix('&').and_then(Symbol::lookup)
+            && code.sub_decl_plans_named(routine).next().is_some()
+        {
+            if hoisted_pass {
+                return None;
+            }
+            return self
+                .declared_lexsub_binding(code, routine)
+                .map(Value::into_container_ref);
+        }
         // A loop parameter bound by name in this frame's env: that binding is
         // the original, so box it in place like a slot. The next iteration
         // binds a fresh value, leaving this one's cell with the sub.

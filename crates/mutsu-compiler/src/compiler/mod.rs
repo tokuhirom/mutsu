@@ -2642,6 +2642,10 @@ pub struct Compiler {
     /// `RoutineSpans::outer_args` of the declaration whose body is compiled
     /// next.
     next_body_outer_args: crate::ast::parsed::OuterArgs,
+    /// The next sub body compiled is that of an `our` or exported sub in a
+    /// block of a package body: it runs after the block, where the block's own
+    /// routines are no longer registered, so it holds their bindings.
+    next_body_escapes_block: bool,
     /// [`Self::implicit_underscore`] of the nearest enclosing code that
     /// declares `@_`: a nested block's own `@_` read is then not that code's
     /// (#13990).
@@ -3247,6 +3251,7 @@ impl Compiler {
             enclosing_args_past_routine: false,
             outer_named_args: false,
             next_body_outer_args: Default::default(),
+            next_body_escapes_block: false,
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,
             for_param_names: Vec::new(),
