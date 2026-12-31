@@ -167,7 +167,7 @@ impl Interpreter {
         // `Parameter+{Query}` would answer `.named` with X::Method::NotFound,
         // because a built-in base contributes no *declared* attribute list.
         if !self.types.user_declared_classes.contains(base_class) {
-            crate::runtime::cow_table_mut(&mut self.types.user_declared_classes).remove(&name);
+            self.types.user_declared_classes.remove(&name);
         }
         // The object about to be reblessed may be reachable from other
         // threads, whose registries do not have this type (#11456).

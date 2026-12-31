@@ -401,7 +401,7 @@ pub(crate) struct TypeState {
     /// Signature, exception types, ...) are NOT here — their attributes live only
     /// in the stored map and are not collected — so the accessor fallback still
     /// reads them.
-    pub(crate) user_declared_classes: std::sync::Arc<rustc_hash::FxHashSet<String>>,
+    pub(crate) user_declared_classes: super::user_declared_classes::UserDeclaredClasses,
     /// Whether the program declared a subset under a name the core scalar
     /// type check answers by itself (`subset Int of Any where ...`): that
     /// check then must not short-cut past the subset's `where` (#19013). Never
@@ -631,7 +631,7 @@ impl TypeState {
             minted_type_misses: Default::default(),
             adopting_mixins: Vec::new(),
             sc: self.sc.fork_for_thread(),
-            user_declared_classes: self.user_declared_classes.clone(),
+            user_declared_classes: self.user_declared_classes.share(),
         }
     }
 }
