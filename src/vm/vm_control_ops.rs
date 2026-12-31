@@ -588,7 +588,7 @@ impl Interpreter {
         let result = {
             let _taker = (reach != SucceedReach::Clause)
                 .then(crate::runtime::when_clause_depth::SucceedTakerGuard::new);
-            self.run_range(code, body_start, body_end, compiled_fns)
+            self.as_resumable_construct(|vm| vm.run_range(code, body_start, body_end, compiled_fns))
         };
         match result {
             Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {

@@ -14,7 +14,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `succeed`, and what reads a unit after the program has started.
-const LATE_MENTIONS: [&str; 5] = ["succeed", "EVAL", "evalfile", "require", ".need"];
+const LATE_MENTIONS: [&str; 6] = ["succeed", "EVAL", "evalfile", "require", ".need", ".load"];
 
 // Process flag: the code that raises a `succeed` may be in any unit read later;
 // a clause body names no object that could tell.
