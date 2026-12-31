@@ -64,7 +64,7 @@ pub(crate) struct ModuleVisibility {
     /// `EVAL` parent chain (`eval_unit_parent`) from the executing unit
     /// consulting this table, exactly as `prelude_visible_here` does for
     /// prelude splices.
-    pub(crate) compunit_visible_packages: std::sync::Arc<HashMap<Symbol, HashSet<String>>>,
+    pub(crate) compunit_visible_packages: crate::runtime::joined_families::ImportedProtos,
     /// The package names one module's FIRST load granted to its importer
     /// (`compunit_visible_packages`), keyed by the module name — its own
     /// name, the `unit module`/`unit class` package it declares, every type
