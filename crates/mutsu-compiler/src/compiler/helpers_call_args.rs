@@ -192,8 +192,7 @@ impl Compiler {
                     self.emit_wrap_var_ref(&name);
                     self.code.emit(OpCode::CaptureVarCell);
                 } else if let Expr::Var(name) = arg.peel_parens()
-                    && name.starts_with('*')
-                    && !self.rw_tail_block
+                    && Self::is_dynamic_scalar(name)
                     && !self.rw_tail_elems_only
                 {
                     self.emit_dynamic_variable_cell(name);
@@ -204,6 +203,13 @@ impl Compiler {
             }
         }
         self.rw_return_operand = saved_rw;
+    }
+
+    /// Whether `name`, the name of an `Expr::Var`, is a dynamic variable's
+    /// (`$*q`).
+    // Cost: O(1).
+    pub(super) fn is_dynamic_scalar(name: &str) -> bool {
+        name.len() > 1 && name.starts_with('*')
     }
 
     /// The bare attribute name a `$!attr` rw-tail exposes (`v` for `$!v`).

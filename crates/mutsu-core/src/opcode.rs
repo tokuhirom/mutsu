@@ -1680,8 +1680,9 @@ pub enum OpCode {
     /// `CaptureVarCell` that end the body. The pass is over then and nothing
     /// else holds the variable, so its value goes into a container of its own
     /// and the two are skipped. For a slot that holds a container, an aggregate
-    /// or an object this is `GetLocal`, and the two run.
-    GetLocalAsPassValue(u32),
+    /// or an object this is `GetLocal`, and the two run. `name_idx` is the
+    /// variable's name with its sigil, for `.VAR.name`.
+    GetLocalAsPassValue { slot: u32, name_idx: u32 },
     /// Fused `GetLocal(slot); MetaAssignIdentity(identity)` (emit-time peephole,
     /// same shape as `SetLocalDecl`). `$i += 1` on a local is the single most
     /// common compound assignment, so the metaop's identity seed must not cost

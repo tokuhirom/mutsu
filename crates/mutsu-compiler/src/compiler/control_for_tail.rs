@@ -125,8 +125,8 @@ impl Compiler {
         if slot != *wrapped {
             return;
         }
-        let declared = body.iter().any(|stmt| {
-            matches!(stmt, Stmt::VarDecl {
+        let declared = body.iter().find_map(|stmt| match stmt {
+            Stmt::VarDecl {
                 name,
                 type_constraint: None,
                 is_state: false,
@@ -136,10 +136,16 @@ impl Compiler {
                 constant: None,
                 custom_traits,
                 ..
-            } if custom_traits.is_empty() && self.local_map.get(name.as_str()) == Some(&slot))
+            } if custom_traits.is_empty() && self.local_map.get(name.as_str()) == Some(&slot) => {
+                Some(name)
+            }
+            _ => None,
         });
-        if declared && super::for_topic_alias::copied_topic_unobservable(body) {
-            self.code.ops[end - 3] = OpCode::GetLocalAsPassValue(slot);
+        if let Some(name) = declared
+            && super::for_topic_alias::copied_topic_unobservable(body)
+        {
+            let name_idx = self.code.add_constant(Value::str(format!("${name}")));
+            self.code.ops[end - 3] = OpCode::GetLocalAsPassValue { slot, name_idx };
         }
     }
 
@@ -183,7 +189,7 @@ impl Compiler {
             ) => true,
             Some(Stmt::Assign { name, .. }) => declares_scalar(body, name),
             Some(Stmt::Expr(expr)) => match expr.peel_parens() {
-                Expr::Var(name) => declares_scalar(body, name),
+                Expr::Var(name) => Self::is_dynamic_scalar(name) || declares_scalar(body, name),
                 Expr::DoBlock { .. } => true,
                 // A method answers for itself whether it hands out a container.
                 Expr::BareWord(_) | Expr::MethodCall { .. } => false,

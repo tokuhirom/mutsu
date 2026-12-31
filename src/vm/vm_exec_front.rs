@@ -77,9 +77,9 @@ impl Interpreter {
             // Cost: O(1); at a borrowable call shape holding an instance,
             // O(a) plus the borrowed call's lane, a = operands (ADR-19599 D1).
             OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip),
-            OpCode::GetLocalAsPassValue(idx) => {
-                if !self.hand_out_pass_value(*idx, ip) {
-                    return self.exec_get_local_at(code, *idx, ip);
+            OpCode::GetLocalAsPassValue { slot, name_idx } => {
+                if !self.hand_out_pass_value(code, *slot, *name_idx, ip) {
+                    return self.exec_get_local_at(code, *slot, ip);
                 }
                 Ok(())
             }

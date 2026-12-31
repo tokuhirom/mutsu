@@ -305,6 +305,7 @@ impl Compiler {
                 if name == "_"
                     || Self::rw_tail_attribute_name(name).is_some()
                     || Self::is_dot_twigil_scalar(name))
+            || matches!(expr.peel_parens(), Expr::Var(name) if Self::is_dynamic_scalar(name))
             || Self::assigns_to_element(expr)
             || Self::assigns_to_container(expr)
             || Self::is_element_method_call(expr)

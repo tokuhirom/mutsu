@@ -527,7 +527,7 @@ impl Interpreter {
             | OpCode::GetLexFree { .. }
             | OpCode::GetLexFreeDeferred { .. }
             | OpCode::GetLocal(..)
-            | OpCode::GetLocalAsPassValue(..)
+            | OpCode::GetLocalAsPassValue { .. }
             | OpCode::GetUpvalueDeferred { .. }
             | OpCode::Jump(..)
             | OpCode::JumpIfFalse(..)

@@ -1065,6 +1065,10 @@ impl Compiler {
                         || Self::assigns_to_container(expr)
                         || Self::is_element_method_call(expr)
                         || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
+                        // `{ (my $q = 3) }`.
+                        || matches!(expr, Expr::DoStmt(stmt)
+                            if matches!(stmt.as_ref(), Stmt::VarDecl { name, .. }
+                                if Self::is_plain_lexical_name(name)))
                         || Self::answers_through_statement(expr)
                         || self.is_container_choice(expr)
                         || self.sigilless_local_container_name(expr).is_some()
@@ -1236,6 +1240,8 @@ impl Compiler {
         {
             self.emit_wrap_var_ref(name);
             self.code.emit(OpCode::CaptureVarCell);
+        } else if hands_out_container && Self::is_dynamic_scalar(name) {
+            self.emit_dynamic_variable_cell(name);
         }
     }
 

@@ -1285,7 +1285,13 @@ impl Interpreter {
     /// `WrapVarRef; CaptureVarCell` behind the op. `false`, with nothing
     /// touched, for any other value.
     // Cost: O(1).
-    pub(super) fn hand_out_pass_value(&mut self, slot: u32, ip: &mut usize) -> bool {
+    pub(super) fn hand_out_pass_value(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        name_idx: u32,
+        ip: &mut usize,
+    ) -> bool {
         let Some(value) = self
             .locals
             .get(slot as usize)
@@ -1296,6 +1302,7 @@ impl Interpreter {
         let cell = value.clone().into_container_ref();
         if let ValueView::ContainerRef(cell) = cell.view() {
             cell.mark_declared_untyped();
+            cell.name_once(code.const_sym(name_idx));
         }
         self.stack.push(cell);
         *ip += 3;

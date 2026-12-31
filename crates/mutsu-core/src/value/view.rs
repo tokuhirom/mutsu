@@ -1592,14 +1592,14 @@ impl Value {
     // Cost: O(e), e = elements (one tag test each when nothing changes).
     pub fn own_element_containers(mut self) -> Value {
         if let ValueView::Hash(data) = self.view() {
-            if !data.bare_values && !data.map.values().any(Value::is_container_ref) {
+            if !data.bare_values && !data.map.values().any(Value::names_container) {
                 return self;
             }
             self.with_hash_mut(|data| {
                 let data = Gc::make_mut(data);
                 for value in data.map.values_mut() {
                     *value = std::mem::replace(value, Value::NIL)
-                        .into_deref()
+                        .into_copied_element()
                         .itemize_for_hash_element();
                 }
                 data.bare_values = false;
@@ -1610,12 +1610,12 @@ impl Value {
         let holds_cells = matches!(
             self.view(),
             ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray)
-                if !items.has_native_backing() && items.iter().any(Value::is_container_ref)
+                if !items.has_native_backing() && items.iter().any(Value::names_container)
         );
         if holds_cells {
             self.with_array_mut(|items, _| {
                 for item in Gc::make_mut(items).live_mut() {
-                    *item = std::mem::replace(item, Value::NIL).into_deref();
+                    *item = std::mem::replace(item, Value::NIL).into_copied_element();
                 }
             });
             return crate::value::array_coerce::itemize_real_array_elements(self);
