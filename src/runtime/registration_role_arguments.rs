@@ -123,35 +123,62 @@ pub(super) fn insert_own_attribute(attrs: &mut Vec<ClassAttributeDef>, own: Clas
 }
 
 impl Interpreter {
-    /// Leave the arguments of the role around the class body `cx` is about to
-    /// run (`LexicalState::role_body_arguments`) without the names this body
-    /// declares itself, and answer what they were, to put back after it. A
-    /// class that is registered already gets them on its methods here: its body
-    /// runs again for the new composition, but registers nothing.
-    // Cost: O(1) outside a role's body; else O(b * v + m), b = arguments, v =
-    // variables of the class body, m = methods of a class registered already.
+    /// Leave the arguments of the role around a class body that is about to run
+    /// (`LexicalState::role_body_arguments`) without the names `body` declares
+    /// itself, and answer what they were, to put back after it.
+    // Cost: O(1) outside a role's body; else O(b * v), b = arguments, v =
+    // variables of the class body.
     pub(super) fn narrow_role_body_arguments(
         &mut self,
-        cx: &super::registration_class_body::ClassBodyCx<'_>,
+        body: &crate::opcode::ClassBodyNames,
     ) -> Option<RoleArguments> {
         let outer = self.lexicals.role_body_arguments.clone()?;
-        let hidden = |name: &str| cx.body_names.vars.iter().any(|var| var.as_str() == name);
-        let narrowed = if outer.iter().any(|(name, _)| hidden(name)) {
-            Arc::new(outer.iter().filter(|(name, _)| !hidden(name)).cloned().collect())
-        } else {
-            outer.clone()
+        let hidden = |name: &str| body.vars.iter().any(|var| var.as_str() == name);
+        if outer.iter().any(|(name, _)| hidden(name)) {
+            let narrowed = outer.iter().filter(|(name, _)| !hidden(name)).cloned();
+            self.lexicals.role_body_arguments = Some(Arc::new(narrowed.collect()));
+        }
+        Some(outer)
+    }
+
+    /// Let the subs in the body of `class` read the arguments of the role
+    /// around it, as they read the variables of that body.
+    // Cost: O(1) outside a role's body, else O(b), b = arguments.
+    pub(super) fn publish_role_body_arguments(&mut self, class: &str) {
+        let Some(arguments) = self.lexicals.role_body_arguments.clone() else {
+            return;
         };
-        if cx.per_entry {
+        self.lexicals.package_lexicals_write(|table| {
+            let store = table.entry(class.to_string()).or_default();
+            for (name, value) in arguments.iter() {
+                store.insert(name.clone(), value.clone());
+            }
+        });
+    }
+
+    /// Give the methods of `class`, which an earlier composition of the role
+    /// around it registered, the arguments of the composition that reaches its
+    /// declaration now.
+    // Cost: O(1) outside a role's body; else that of
+    // `narrow_role_body_arguments` and O(m), m = methods of the class.
+    pub(crate) fn renew_role_body_arguments(
+        &mut self,
+        class: &str,
+        body: &crate::opcode::ClassBodyNames,
+    ) {
+        let Some(outer) = self.narrow_role_body_arguments(body) else {
+            return;
+        };
+        self.publish_role_body_arguments(class);
+        if let Some(own) = self.lexicals.role_body_arguments.replace(outer) {
             self.types
                 .registry_mut()
-                .map_user_methods_in_place(Symbol::intern(cx.name), |def| {
+                .map_user_methods_in_place(Symbol::intern(class), |def| {
                     if def.declaring_role().is_none() {
-                        def.role_param_bindings = Some(narrowed.clone());
+                        def.role_param_bindings = Some(own.clone());
                     }
                 });
         }
-        self.lexicals.role_body_arguments = Some(narrowed);
-        Some(outer)
     }
 
     /// The type object the `is default(...)` argument `arg` of a role's

@@ -322,7 +322,8 @@ impl Interpreter {
         self.lexicals
             .nested_capture_owners
             .push(Symbol::intern(name));
-        let outer_role_arguments = self.narrow_role_body_arguments(&cx);
+        let outer_role_arguments = self.narrow_role_body_arguments(cx.body_names);
+        self.publish_role_body_arguments(name);
         // Whether the registry lacks something the walk put in `class_def`: the
         // table is published again only then, not after every op.
         let mut unpublished = true;

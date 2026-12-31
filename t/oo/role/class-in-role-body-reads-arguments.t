@@ -61,11 +61,11 @@ plan 24;
     is A.new.m, (1, 3), "the class's own variable and parameter hide the role's";
 }
 {
-    my role P[$n] {
+    my role Outer[$n] {
         my class K { my class L { method l { $n } }; method k { L.l } }
         method m { K.k }
     }
-    my class A does P[5] { }
+    my class A does Outer[5] { }
     is A.new.m, 5, 'a class in the class';
 }
 {
