@@ -496,6 +496,12 @@ impl Interpreter {
             ValueView::VarRef { name, value, .. } => (value.clone(), Some(name.resolve())),
             _ => (raw_val, None),
         };
+        // Other threads may restructure the source (ADR-0068).
+        let raw_val = if name.starts_with('@') && bind_source.is_none() {
+            crate::value::container_read::assigned_list(raw_val)
+        } else {
+            raw_val
+        };
         // Capture old hash Arc pointer for circular reference fixup, and the
         // backing `Gc` for the in-place whole-container reassignment below. A
         // celled `@`/`%` aggregate (a `state @foo` / captured boxed container)
