@@ -16,6 +16,11 @@
 //! the clone id of the registration, which every run of the declaration
 //! renews.
 //!
+//! A built-in operator that no routine of the program extends (`&[cmp]`,
+//! `&infix:<+>`) is a by-name reference with no code object behind it. Finding
+//! that out searches the whole table for candidates, so it is kept as well:
+//! a declaration of the operator changes the same facts.
+//!
 //! An entry must not keep a user's object alive after the program dropped it.
 //! The names a routine binds itself (`@_`, `$/`), another scope's variables
 //! under their reserved `OUTER::` names and the reading block are of no use to
@@ -101,9 +106,13 @@ impl Interpreter {
         let world_gen = self.plain_call_world_gen();
         if let Some(kept) = self.caches.routine_references.entries.get(generation, &key)
             && kept.world_gen == world_gen
-            && let ValueView::Sub(data) = kept.value.view()
-            && self.registration_clone_id(data.package.as_str(), data.name.as_str())
-                == Some(data.id)
+            && match kept.value.view() {
+                ValueView::Sub(data) => {
+                    self.registration_clone_id(data.package.as_str(), data.name.as_str())
+                        == Some(data.id)
+                }
+                _ => true,
+            }
         {
             let value = kept.value.clone();
             #[cfg(debug_assertions)]
@@ -143,7 +152,7 @@ impl Interpreter {
         name_sym: Symbol,
     ) -> bool {
         name.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && !name.contains(':')
+            && (!name.contains(':') || is_operator_name(name))
             && !self.name_caches_skipped(name_sym)
             && !code.may_declare_static_view_routine()
             && self.module.import_scope_stack.is_empty()
@@ -159,10 +168,23 @@ impl Interpreter {
     /// `value`, just built for `&name`, without what it captured of the frame
     /// that read it, when it is the code object of a declared routine that
     /// closes over nothing.
+    /// A built-in operator's by-name reference is itself.
     // Cost: O(s), s = names it captured.
     fn without_reading_frame(&self, value: &Value, name: Symbol) -> Option<Value> {
-        let ValueView::Sub(data) = value.view() else {
-            return None;
+        let data = match value.view() {
+            ValueView::Sub(data) => data,
+            ValueView::Routine {
+                package,
+                name: operator,
+                is_regex: false,
+                captured_regex: None,
+            } if operator == name
+                && package == crate::sym!("GLOBAL")
+                && is_operator_name(name.as_str()) =>
+            {
+                return Some(value.clone());
+            }
+            _ => return None,
         };
         if !self.routine_closes_over_nothing(&data, name) {
             return None;
@@ -201,6 +223,15 @@ impl Interpreter {
     }
 }
 
+/// Whether `name` is an operator's full name, `infix:<cmp>`.
+// Cost: O(n), n = length of the name.
+fn is_operator_name(name: &str) -> bool {
+    name.ends_with('>')
+        && ["infix:<", "prefix:<", "postfix:<"]
+            .iter()
+            .any(|category| name.starts_with(category))
+}
+
 /// A kept code object is the routine a fresh read builds.
 // Cost: O(1) (debug builds only).
 #[cfg(debug_assertions)]
@@ -214,6 +245,14 @@ fn debug_check_routine_reference(name: &str, fresh: &Value, kept: &Value) {
                     _ => false,
                 }
         }
+        (
+            ValueView::Routine {
+                package: fresh_package,
+                name: fresh_name,
+                ..
+            },
+            ValueView::Routine { package, name, .. },
+        ) => fresh_package == package && fresh_name == name,
         _ => false,
     };
     debug_assert!(
