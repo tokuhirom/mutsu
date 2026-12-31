@@ -109,8 +109,11 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             method_call(topic, "list")
         } else if pd.name.starts_with('%') {
             method_call(topic, "hash")
-        } else {
+        } else if pd.sigilless {
             topic
+        } else {
+            // One item, which a `$_` bound to the parameter shows too.
+            Expr::Itemize(Box::new(topic))
         };
         Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
@@ -494,7 +497,7 @@ fn is_plain_aggregate(pd: &ParamDef) -> bool {
 /// parameter whose declared type does not itself accept a Junction, so the call
 /// autothreads, or a slurpy one. Every other shape (untyped, `Mu`/`Junction`,
 /// sub-signatures,
-/// `is rw`/`is copy`/`is raw`, `@`/`%`/`&` sigils) keeps the inline bind.
+/// `is rw`/`is raw`, `@`/`%`/`&` sigils) keeps the inline bind.
 fn pointy_param_autothreads(pd: &crate::ast::ParamDef) -> bool {
     // Only the signature binder collects the topic into a slurpy, and refuses
     // it for a named parameter.
@@ -518,7 +521,7 @@ fn pointy_param_autothreads(pd: &crate::ast::ParamDef) -> bool {
         .trim_end_matches(":_");
     !matches!(base, "Mu" | "Junction")
         && pd.sub_signature.is_none()
-        && pd.traits.is_empty()
+        && pd.traits.iter().all(|t| t == "copy")
         && !pd.name.starts_with(['@', '%', '&'])
         && !pd.sigilless
         && !pd.named
