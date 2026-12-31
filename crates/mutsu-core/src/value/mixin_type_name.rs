@@ -58,9 +58,14 @@ impl MixinOverrides {
 /// (a composition node is shared across threads, see the module doc).
 ///
 /// Beside it stands the class a mixin type object calls its methods on, a
-/// function of the same markers ([`MixinOverrides::type_object_class_memo`]).
+/// function of the same markers ([`MixinOverrides::type_object_class_memo`]),
+/// and the composition's one plain role ([`MixinOverrides::sole_role_shape`]).
 #[derive(Debug, Default)]
-pub struct NameSuffixMemo(std::sync::Mutex<Option<RenderedSuffix>>, AtomicU64);
+pub struct NameSuffixMemo(
+    std::sync::Mutex<Option<RenderedSuffix>>,
+    AtomicU64,
+    AtomicU64,
+);
 
 /// The base name a suffix was rendered against, and the suffix (`None`: the
 /// composition adds no `+{...}` to that base).
@@ -72,6 +77,14 @@ impl NameSuffixMemo {
     pub(super) fn forget(&mut self) {
         *self.0.get_mut().unwrap_or_else(PoisonError::into_inner) = None;
         *self.1.get_mut() = 0;
+        *self.2.get_mut() = 0;
+    }
+
+    /// The memoized word of [`MixinOverrides::sole_role_shape`], zero when
+    /// there is none.
+    // Cost: O(1).
+    pub(super) fn sole_role(&self) -> &AtomicU64 {
+        &self.2
     }
 }
 

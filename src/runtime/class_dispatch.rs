@@ -481,14 +481,40 @@ impl Interpreter {
         args: Vec<Value>,
         invocant: Option<Value>,
     ) -> Result<(Value, AttrMap), RuntimeError> {
-        let owner_sym = crate::symbol::Symbol::intern(owner_class);
+        self.run_resolved_method_shared(
+            receiver_class_name,
+            (
+                crate::symbol::Symbol::intern(owner_class),
+                crate::symbol::Symbol::intern(method_name),
+            ),
+            &method_def,
+            attributes,
+            args,
+            invocant,
+        )
+    }
+
+    /// [`Self::run_resolved_method_compiled_or_treewalk`] on a candidate the
+    /// caller keeps: what the def memoizes (its frame plan, its interned
+    /// names) lasts from one call to the next.
+    // Cost: the method's own, plus O(a), a = attributes.
+    pub(crate) fn run_resolved_method_shared(
+        &mut self,
+        receiver_class_name: &str,
+        (owner_sym, method_sym): (crate::symbol::Symbol, crate::symbol::Symbol),
+        method_def: &MethodDef,
+        attributes: AttrMap,
+        args: Vec<Value>,
+        invocant: Option<Value>,
+    ) -> Result<(Value, AttrMap), RuntimeError> {
+        let owner_class = owner_sym.as_str();
         let cell = invocant.as_ref().and_then(|value| {
             let is_role = self.types.is_role(owner_class);
             let (attr_owner, _) = crate::vm::vm_method_body_package::attribute_owner(
                 value,
                 owner_sym,
                 is_role,
-                &method_def,
+                method_def,
             );
             self.method_attr_cell(value, attr_owner.as_str())
         });
@@ -502,8 +528,8 @@ impl Interpreter {
         let (v, reconciled) = self.run_resolved_method_celled(
             receiver_class_name,
             owner_sym,
-            crate::symbol::Symbol::intern(method_name),
-            &method_def,
+            method_sym,
+            method_def,
             &attributes,
             args,
             invocant,
