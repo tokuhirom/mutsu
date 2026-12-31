@@ -77,6 +77,12 @@ impl Interpreter {
             // Cost: O(1); at a borrowable call shape holding an instance,
             // O(a) plus the borrowed call's lane, a = operands (ADR-19599 D1).
             OpCode::GetLocal(idx) => self.exec_get_local_at(code, *idx, ip),
+            OpCode::GetLocalAsPassValue(idx) => {
+                if !self.hand_out_pass_value(*idx, ip) {
+                    return self.exec_get_local_at(code, *idx, ip);
+                }
+                Ok(())
+            }
             // Cost: O(1), plus O(b) for b inlined-block frames above the
             // routine's own (see `routine_result_value_only`).
             OpCode::ReadonlyParamCell => self.exec_readonly_param_cell_at(code, ip),

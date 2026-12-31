@@ -169,6 +169,7 @@ impl OpCode {
             | OpCode::IndirectSymbolBind(..) => FrameOpClass::NameWrite,
             OpCode::LoadRegexClosure { .. }
             | OpCode::CaptureVarCell
+            | OpCode::GetLocalAsPassValue(_)
             | OpCode::ListOfVariable { .. }
             | OpCode::MakeGather(..)
             | OpCode::MakeAnonSub(..)

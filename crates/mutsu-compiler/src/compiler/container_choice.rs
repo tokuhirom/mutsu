@@ -283,6 +283,23 @@ impl Compiler {
         false
     }
 
+    /// Whether `expr` chooses between operands of which one is `$_`.
+    // Cost: O(a), a = arms of the conditional.
+    pub(super) fn chooses_topic(expr: &Expr) -> bool {
+        let mut arms = match Choice::of(expr) {
+            Some(choice) => choice.arms().to_vec(),
+            None => return false,
+        };
+        while let Some(arm) = arms.pop() {
+            match Choice::of(arm) {
+                Some(choice) => arms.extend(choice.arms()),
+                None if matches!(arm.peel_parens(), Expr::Var(name) if name == "_") => return true,
+                None => {}
+            }
+        }
+        false
+    }
+
     /// Whether `arm`, no conditional itself, names a container.
     // Cost: O(1).
     fn names_container(&self, arm: &Expr) -> bool {

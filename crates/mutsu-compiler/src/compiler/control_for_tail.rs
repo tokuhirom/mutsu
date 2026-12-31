@@ -104,6 +104,63 @@ impl Compiler {
         }
     }
 
+    /// Let the end of a collecting loop's body take the value of the variable
+    /// it answers instead of the variable's container
+    /// ([`OpCode::GetLocalAsPassValue`]), when the pass declares that variable,
+    /// untyped, and nothing in the body can hold on to it.
+    // Cost: O(n), n = nodes of the body.
+    pub(super) fn fuse_pass_value(&mut self, body: &[Stmt]) {
+        let end = self.code.ops.len();
+        let Some(
+            [
+                OpCode::GetLocal(slot),
+                OpCode::WrapVarRef { slot: wrapped, .. },
+                OpCode::CaptureVarCell,
+            ],
+        ) = end.checked_sub(3).map(|at| &self.code.ops[at..])
+        else {
+            return;
+        };
+        let slot = *slot;
+        if slot != *wrapped {
+            return;
+        }
+        let declared = body.iter().any(|stmt| {
+            matches!(stmt, Stmt::VarDecl {
+                name,
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_dynamic: false,
+                bind: None,
+                constant: None,
+                custom_traits,
+                ..
+            } if custom_traits.is_empty() && self.local_map.get(name.as_str()) == Some(&slot))
+        });
+        if declared && super::for_topic_alias::copied_topic_unobservable(body) {
+            self.code.ops[end - 3] = OpCode::GetLocalAsPassValue(slot);
+        }
+    }
+
+    /// The declaration of a scalar that is all of the statement `tail`, in
+    /// parentheses.
+    // Cost: O(d), d = pairs of parentheses, plus the copy of the declaration.
+    pub(super) fn parenthesized_declaration(tail: Option<&Stmt>) -> Option<Stmt> {
+        let Some(Stmt::Expr(expr @ Expr::Grouped(_))) = tail else {
+            return None;
+        };
+        match expr.peel_parens() {
+            Expr::DoStmt(stmt)
+                if matches!(&**stmt, Stmt::VarDecl { name, .. }
+                    if !name.starts_with(['@', '%', '&'])) =>
+            {
+                Some((**stmt).clone())
+            }
+            _ => None,
+        }
+    }
+
     /// Whether the last statement of a value-collecting `for` body names a
     /// container that the list of the loop's values keeps: a variable of the
     /// body itself, which each pass makes anew, an element of a variable, or
