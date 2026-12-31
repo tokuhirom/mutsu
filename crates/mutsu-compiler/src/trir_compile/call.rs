@@ -72,6 +72,17 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("{name} works on its operand's container"));
             return None;
         }
+        // `abs` of a native integer is `abs_i`, which wraps: `native_abs_call`
+        // of the VM's compiler. The routine called here would get an `Int`.
+        if name == "abs"
+            && let [Expr::Var(operand)] = args
+            && self
+                .binding_of(operand)
+                .is_some_and(|binding| binding.kind == TrKind::Int)
+        {
+            self.note_decline(|| "abs of a native integer".to_string());
+            return None;
+        }
         if self.declines_returning_redispatch(name) {
             return None;
         }

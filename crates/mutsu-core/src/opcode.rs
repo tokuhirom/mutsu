@@ -4750,7 +4750,8 @@ pub enum OpCode {
     /// `local_map` knows which one a read names; a run-time by-name probe
     /// always found the first, so the inner read saw the OUTER binding. The
     /// slot is read first; when it is still `Nil` the read resolves exactly
-    /// as `GetCodeVar(name_idx)` does, minus the by-name slot probe.
+    /// as `GetCodeVar(name_idx)` does, minus the by-name slot probe
+    /// ([`Self::NO_CODE_SLOT`]: at once).
     GetCodeVarLocal { name_idx: u32, slot: u32 },
 
     // -- Postfix operators --
@@ -18823,6 +18824,9 @@ pub struct IndexArgRefMark {
 }
 
 impl OpCode {
+    /// The `slot` of a [`Self::GetCodeVarLocal`] whose name has a slot in the
+    /// frame, but none in scope.
+    pub const NO_CODE_SLOT: u32 = u32::MAX;
     /// What a regex literal holds of the scopes around it, and a substitution
     /// for its pattern: (name, slot or marker) pairs. Empty for other ops.
     // Cost: O(1).
