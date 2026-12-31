@@ -62,8 +62,37 @@ impl Interpreter {
         name: &str,
         name_sym: Symbol,
     ) -> Value {
+        self.kept_routine_reference(code, name, name_sym, |vm| {
+            vm.resolve_amp_var_for(code, name, name_sym)
+        })
+    }
+
+    /// [`Self::resolve_code_var_unshadowed`] for a `&name` read in the chunk
+    /// that declares `sub name`, kept as [`Self::routine_reference`] keeps it.
+    // Cost: as `routine_reference`.
+    pub(super) fn own_routine_reference(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        name_sym: Symbol,
+    ) -> Value {
+        self.kept_routine_reference(code, name, name_sym, |vm| {
+            vm.resolve_code_var_unshadowed(name)
+        })
+    }
+
+    /// The code object kept for `&name`, or what `resolve` answers.
+    // Cost: O(d) for a kept one, d = env depth (one probe per tier); else as
+    // `resolve`, plus O(s), s = names the code object captured.
+    fn kept_routine_reference(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        name_sym: Symbol,
+        resolve: impl Fn(&mut Self) -> Value,
+    ) -> Value {
         if !self.routine_reference_may_be_kept(code, name, name_sym) {
-            return self.resolve_amp_var_for(code, name, name_sym);
+            return resolve(self);
         }
         self.sync_world_wraps();
         self.sync_world_tokens();
@@ -78,10 +107,10 @@ impl Interpreter {
         {
             let value = kept.value.clone();
             #[cfg(debug_assertions)]
-            self.debug_check_routine_reference(code, name, name_sym, &value);
+            debug_check_routine_reference(name, &resolve(self), &value);
             return value;
         }
-        let value = self.resolve_amp_var_for(code, name, name_sym);
+        let value = resolve(self);
         if generation == self.caches.fn_resolve_gen
             && world_gen == self.plain_call_world_gen()
             && let Some(value) = self.without_reading_frame(&value, name_sym)
@@ -170,34 +199,27 @@ impl Interpreter {
             && self.registration_clone_id(data.package.as_str(), data.name.as_str())
                 == Some(data.id)
     }
+}
 
-    /// A kept code object is the routine a fresh read builds.
-    // Cost: as `resolve_amp_var_for` (debug builds only).
-    #[cfg(debug_assertions)]
-    fn debug_check_routine_reference(
-        &mut self,
-        code: &CompiledCode,
-        name: &str,
-        name_sym: Symbol,
-        kept: &Value,
-    ) {
-        let fresh = self.resolve_amp_var_for(code, name, name_sym);
-        let same = match (fresh.view(), kept.view()) {
-            (ValueView::Sub(fresh), ValueView::Sub(kept)) => {
-                fresh.id == kept.id
-                    && fresh.package == kept.package
-                    && match (&fresh.compiled_routine, &kept.compiled_routine) {
-                        (Some(fresh), Some(kept)) => Arc::ptr_eq(fresh, kept),
-                        _ => false,
-                    }
-            }
-            _ => false,
-        };
-        debug_assert!(
-            same,
-            "a kept `&{name}` is not the routine the name resolves to"
-        );
-    }
+/// A kept code object is the routine a fresh read builds.
+// Cost: O(1) (debug builds only).
+#[cfg(debug_assertions)]
+fn debug_check_routine_reference(name: &str, fresh: &Value, kept: &Value) {
+    let same = match (fresh.view(), kept.view()) {
+        (ValueView::Sub(fresh), ValueView::Sub(kept)) => {
+            fresh.id == kept.id
+                && fresh.package == kept.package
+                && match (&fresh.compiled_routine, &kept.compiled_routine) {
+                    (Some(fresh), Some(kept)) => Arc::ptr_eq(fresh, kept),
+                    _ => false,
+                }
+        }
+        _ => false,
+    };
+    debug_assert!(
+        same,
+        "a kept `&{name}` is not the routine the name resolves to"
+    );
 }
 
 /// Whether the env entry `key` is one a routine that names no outer variable
