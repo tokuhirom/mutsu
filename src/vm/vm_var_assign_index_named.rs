@@ -1088,7 +1088,7 @@ impl Interpreter {
         // one (`my $q := $n; $q<a b> = 5, 6`) take its new Hash through it.
         let names_places = match idx.view() {
             ValueView::Array(_, kind) => is_positional || !kind.is_itemized(),
-            ValueView::Whatever => is_positional,
+            ValueView::Whatever | ValueView::LazyList(_) => is_positional,
             _ => is_positional && idx.is_range(),
         };
         if names_places
@@ -1099,6 +1099,21 @@ impl Interpreter {
                     && held.deref_container().descalarize().is_any_type_object()
             })
             && let Some(places) = match idx.view() {
+                // `$n[0..*] = 5, 6`: a lazy index names only elements that
+                // exist, and the undefined value has none. `$n[0..*-1]` names
+                // none either.
+                ValueView::Array(places, _) if places.is_empty() => {
+                    self.stack.pop();
+                    self.stack.push(Value::array(Vec::new()));
+                    return Ok(());
+                }
+                _ if idx.is_lazy_list_value()
+                    || idx.is_range() && crate::builtins::is_infinite_range(&idx) =>
+                {
+                    self.stack.pop();
+                    self.stack.push(Value::array(Vec::new()));
+                    return Ok(());
+                }
                 ValueView::Whatever => Some(Value::array(vec![Value::int(0)])),
                 ValueView::Array(..) => Some(idx.clone()),
                 _ => finite_int_range_as_list(&idx),

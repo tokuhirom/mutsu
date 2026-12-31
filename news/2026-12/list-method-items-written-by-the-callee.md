@@ -14,3 +14,7 @@ say @a;     # [1 3 3]; was: Cannot resolve caller postfix:<++>(Int:D)
 
 `my $r; $r<a b> = 1, 2` now holds the new hash as one item, as `$r<a> = 1`
 did: `$r.raku` is `${:a(1), :b(2)}`.
+
+A slice that names no element (`$r[()] = 7, 8`), and an endless one
+(`$r[0..*] = 7, 8`), leave an undefined `$r` undefined. The value of
+`$r<a b> = Nil, 5` holds `Any` for the first element.

@@ -1197,7 +1197,9 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
 
 /// The argument `arg` of a routine that may write the items it gets, handing
 /// out containers: `f(@a.unique)`, `f(p => @a.rotate)`, `f(@a.values[0])`.
-/// `.reverse` and `.sort` of an Array hand them out by themselves.
+/// `.reverse` and `.sort` of an Array hand them out by themselves. A `.map` in
+/// the chain is left alone: its block mostly computes a value or picks one out
+/// of an item, for a routine that reads it.
 // Cost: O(n), n = AST nodes of `arg`.
 pub(super) fn argument_source(arg: &Expr) -> Option<Expr> {
     if let Expr::Binary {
@@ -1215,9 +1217,32 @@ pub(super) fn argument_source(arg: &Expr) -> Option<Expr> {
         });
     }
     element_of_containers(arg).or_else(|| match arg.peel_parens() {
-        Expr::MethodCall { .. } | Expr::Call { .. } => kept_source(arg),
+        list @ (Expr::MethodCall { .. } | Expr::Call { .. }) if !maps_items(list) => {
+            kept_source(arg)
+        }
         _ => None,
     })
+}
+
+/// Whether a method of the chain `list`, or the routine it calls, runs a block
+/// for the items it answers or puts them in an order of its own.
+// Cost: O(d), d = length of the chain.
+fn maps_items(list: &Expr) -> bool {
+    let answers_others =
+        |name: Symbol| matches!(name.as_str(), "map" | "flatmap" | "duckmap" | "sort");
+    let mut link = list.peel_parens();
+    loop {
+        match link {
+            Expr::MethodCall { target, name, .. } => {
+                if answers_others(*name) {
+                    return true;
+                }
+                link = target.peel_parens();
+            }
+            Expr::Call { name, .. } => return answers_others(*name),
+            _ => return false,
+        }
+    }
 }
 
 /// `Some` when every call of the chain `expr` keeps the items it gets, and its
