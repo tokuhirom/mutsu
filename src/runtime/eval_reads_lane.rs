@@ -34,6 +34,8 @@ fn may_only_read(src: &str) -> bool {
     !src.is_empty()
         && !src.bytes().any(|b| b"{};#`\\=!&:^".contains(&b))
         && !src.contains("EVAL")
+        // Perl's input operators, refused by name.
+        && !matches!(src.trim(), "<>" | "<STDIN>")
         && !crate::unit_source_text::source_may_read_compunit(src)
 }
 
@@ -53,7 +55,10 @@ fn wants_a_prelude(src: &str, stmts: &[Stmt]) -> bool {
     if src.bytes().any(|b| b.is_ascii_uppercase()) {
         return asked();
     }
-    debug_assert!(!asked(), "a prelude is asked for by a name with no capital: {src}");
+    debug_assert!(
+        !asked(),
+        "a prelude is asked for by a name with no capital: {src}"
+    );
     false
 }
 
@@ -69,6 +74,10 @@ impl Interpreter {
         {
             return LaneAnswer::Declined(None);
         }
+        let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(src);
+        // It imports nothing, so it has no import region of its own
+        // (`with_eval_import_scope`), nor its caller's.
+        let region = self.module.eval_unit_region.take();
         // From here to the run in the order of `isolated_eval_unit`.
         self.materialize_all_pending();
         let standalone_depth = self.module.standalone_eval_unit_depth.take();
@@ -83,7 +92,7 @@ impl Interpreter {
 
         let parse = self.parse_eval_unit(src);
         let answer = if self.lane_admits(src, &parse) {
-            LaneAnswer::Ran(self.run_reading_unit(parse))
+            LaneAnswer::Ran(self.run_compunit(|interp| interp.run_reading_unit(parse)))
         } else {
             LaneAnswer::Declined(Some(parse))
         };
@@ -95,6 +104,7 @@ impl Interpreter {
         self.show_after_lane_unit(hidden);
         self.leave_lane_scope(scope);
         self.module.standalone_eval_unit_depth = standalone_depth;
+        self.module.eval_unit_region = region;
         if matches!(answer, LaneAnswer::Declined(_)) {
             // The full path takes it.
             self.module.eval_through_caller = through_caller;
@@ -148,8 +158,7 @@ impl Interpreter {
     fn hide_from_lane_unit(&mut self) -> Option<HiddenLocals> {
         let routines = self.snapshot_routine_registry();
         let subsets = self.hide_dynamic_callers_local_subs();
-        let hid_routine =
-            !std::sync::Arc::ptr_eq(&routines.0, &self.types.routines().functions);
+        let hid_routine = !std::sync::Arc::ptr_eq(&routines.0, &self.types.routines().functions);
         (hid_routine || !subsets.is_empty()).then_some(HiddenLocals { routines, subsets })
     }
 

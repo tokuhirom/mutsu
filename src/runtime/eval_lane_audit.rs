@@ -49,8 +49,9 @@ impl Interpreter {
             .env
             .keys()
             .filter(|key| {
-                key.with_str(|name| name.starts_with('&') || name.starts_with("__mutsu_eval_role::"))
-                    && env.get_sym(**key).is_none()
+                key.with_str(|name| {
+                    name.starts_with('&') || name.starts_with("__mutsu_eval_role::")
+                }) && env.get_sym(**key).is_none()
             })
             .map(|key| key.resolve())
             .collect();

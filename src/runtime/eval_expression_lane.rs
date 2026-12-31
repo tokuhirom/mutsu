@@ -361,7 +361,7 @@ impl Interpreter {
     #[cfg(debug_assertions)]
     pub(super) fn assert_lane_tree_agrees(&self, stmts: &[Stmt], scope: crate::scope::NameScope) {
         let lowered = crate::rakuast::frontend::finish_eval_unit(stmts, scope)
-        .map(|lowered| format!("{lowered:?}"));
+            .map(|lowered| format!("{lowered:?}"));
         // A refused conversion (`None`) fails the comparison too.
         assert_eq!(
             Some(format!("{stmts:?}")),

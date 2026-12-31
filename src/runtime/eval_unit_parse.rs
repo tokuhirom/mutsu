@@ -61,8 +61,11 @@ impl Interpreter {
         // Parsing and static module probes can reset parser import tables.
         // Capture the calling unit's names before either step. The
         // registry's share one value between EVALs (ADR-22586 D2).
-        let mut scope_type_names =
-            if nameless { Vec::new() } else { self.eval_caller_scope_type_names() };
+        let mut scope_type_names = if nameless {
+            Vec::new()
+        } else {
+            self.eval_caller_scope_type_names()
+        };
         // A REPL session's unit does not know the main program's types
         // (`runtime::repl_session_scope`): `Out(...)` is a call there.
         // Nor a module's it has not merged (ADR-11136), which the parse of an
@@ -100,7 +103,8 @@ impl Interpreter {
             .iter()
             .any(|word| src.contains(word))
             && (self.frame_invocant().is_some() || !self.in_class_package());
-        let experimental = crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
+        let experimental =
+            crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
         // Only a name with a package asks for them.
         let packages = crate::qualified::is_qualified_str(src).then(|| self.eval_caller_packages());
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {

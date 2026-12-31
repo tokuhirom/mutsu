@@ -16,6 +16,19 @@ impl Interpreter {
     /// for the others (`eval_reads_lane`).
     // Cost: the parse and run of `code`.
     pub(super) fn eval_source_unit(&mut self, code: &str, plain: bool) -> Result<Value, RuntimeError> {
+        // Leading blank lines stay: a diagnosis's `.line` counts them, as in
+        // rakudo (#18870).
+        // The text after a `=finish` is `$=finish`, as written.
+        let source = if code.contains("=finish") {
+            code
+        } else {
+            code.trim_end()
+        };
+        let parsed = match plain.then(|| self.eval_reads_lane(source)) {
+            Some(super::eval_reads_lane::LaneAnswer::Ran(ran)) => return ran,
+            Some(super::eval_reads_lane::LaneAnswer::Declined(parsed)) => parsed,
+            None => None,
+        };
         // An EVAL is a compunit of its own: a top-level `use` in it attaches
         // its LEAVE phasers to the EVAL, not to the enclosing program
         // (`runtime::attach_target`).
@@ -24,12 +37,16 @@ impl Interpreter {
         // `runtime::eval_import_scope`). The scope is opened outside the
         // compunit, so a top-level `use` still sees no enclosing 'block'.
         self.with_eval_import_scope(|interp| {
-            interp.run_compunit(|interp| interp.eval_eval_string_unit(code, plain))
+            interp.run_compunit(|interp| interp.eval_eval_string_unit(source, parsed))
         })
     }
 
-    fn eval_eval_string_unit(&mut self, code: &str, plain: bool) -> Result<Value, RuntimeError> {
-        let trimmed = code.trim();
+    fn eval_eval_string_unit(
+        &mut self,
+        source: &str,
+        parsed: Option<super::eval_unit_parse::EvalParse>,
+    ) -> Result<Value, RuntimeError> {
+        let trimmed = source.trim();
         if trimmed == "<>" || trimmed == "<STDIN>" {
             return Err(RuntimeError::obsolete(
                 trimmed,
@@ -39,20 +56,7 @@ impl Interpreter {
         }
         // The EVAL is the unit `$*CU` names while its BEGIN prologue and CHECK
         // phase run.
-        // Leading blank lines stay: a diagnosis's `.line` counts them, as in
-        // rakudo (#18870).
-        // The text after a `=finish` is `$=finish`, as written.
-        let source = if code.contains("=finish") {
-            code
-        } else {
-            code.trim_end()
-        };
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
-        let parsed = match plain.then(|| self.eval_reads_lane(source)) {
-            Some(super::eval_reads_lane::LaneAnswer::Ran(ran)) => return ran,
-            Some(super::eval_reads_lane::LaneAnswer::Declined(parsed)) => parsed,
-            None => None,
-        };
         self.isolated_eval_unit(|interp| interp.eval_eval_source(source, parsed))
     }
 

@@ -260,7 +260,29 @@ failures (A1 and A4) one at a time and confirms that at least one check reports 
 `MUTSU_EVAL_LANE=off` stays available in released builds, so a user who suspects the lane can rule
 it out, like `MUTSU_SPEC_TIER=off`. It is read once per process.
 
-### A1.7 Alternatives considered
+### A1.7 Implementation notes (2026-12-31)
+
+- The lane starts inside `builtin_eval_in`, after the unit's name, package and frames are in place, so
+  it shares those with the full path. It leaves out `with_eval_import_scope` too: a unit
+  that only reads imports nothing.
+- It also declines a unit that asks for a prelude (`inject_unit_preludes`), which declares.
+- **Memory**, bytes the allocator holds at exit, debug build, every source evaluated once:
+
+  | `$x+N` | 100 `EVAL`s | 4,000 | 12,000 | per `EVAL` |
+  |---|---:|---:|---:|---:|
+  | full path | 1,800,952 | 2,562,664 | 4,006,808 | ~190 |
+  | lane | 1,799,912 | 2,117,640 | 2,900,928 | ~90 |
+
+  `idn(3)+N` gives ~190 and ~90 as well. A first version that kept the import scope held as much as the
+  full path, because each scope interns a name.
+- **The checks of A1.6.** The 4,763 files of `t/` and the 654 of the roast whitelist that use `EVAL` (or a
+  `Test` function that does) pass on a debug build with the lane and the audit on.
+- **Taking the three answers away.** Without A4 two tests fail. Parsing a declined source twice, and
+  admitting a nested `EVAL`, no longer change any result that a test sees: the prototype differed there because
+  it parsed and named the unit outside the frames of the full path. Both conditions stay, the first
+  because a second parse is wasted, the second because the nested unit is the one that may declare.
+
+### A1.8 Alternatives considered
 
 - **Leave it.** Reasonable if `EVAL` in a loop is not worth the risk above: one `EVAL` is already
   15 to 35 times faster than rakudo's here.
