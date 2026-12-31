@@ -1108,6 +1108,7 @@ mod vm_typedecl_ops;
 mod vm_undefined_index;
 pub(crate) mod vm_value_binding;
 mod vm_value_helpers;
+mod vm_var_assign_array_cell;
 mod vm_var_assign_bind_path;
 mod vm_var_assign_coerce;
 mod vm_var_assign_computed_attr;
