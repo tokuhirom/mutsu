@@ -1033,15 +1033,6 @@ impl Compiler {
         source_body: &[Stmt],
         is_statement_modifier: bool,
     ) {
-        // Read above its declaration, the name of a type of the body means the
-        // outer one on every iteration, so each iteration gives it back.
-        if !is_statement_modifier && super::body_scans::declares_lexical_type(stmts) {
-            let unsunk = self.stmt_unsunk;
-            self.stmt_unsunk &= !super::sunk_tail::ends_in_phaser(source_body);
-            self.compile_loop_body_block(stmts);
-            self.stmt_unsunk = unsunk;
-            return;
-        }
         let mark = self.loop_body_decl_reset_mark();
         // Each iteration is its own block entry, so a `use` in the body opens
         // (and closes) its import scope once per iteration.
@@ -1159,16 +1150,6 @@ impl Compiler {
                     value_on_stack: true,
                 })
             });
-        // As in `compile_scope_restored_loop_body`: each iteration gives back
-        // the names of the types it declares.
-        let type_scope = (!is_statement_modifier
-            && super::body_scans::declares_lexical_type(stmts))
-        .then(|| {
-            self.code.emit(OpCode::BlockLocalScope {
-                body_end: 0,
-                succeed_boundary: false,
-            })
-        });
         let saved = std::mem::replace(&mut self.in_real_loop_body, !is_statement_modifier);
         self.with_import_scope_region(stmts, |c| {
             c.in_scope_restored_body(|c| {
@@ -1181,9 +1162,6 @@ impl Compiler {
             })
         });
         self.in_real_loop_body = saved;
-        if let Some(idx) = type_scope {
-            self.code.patch_block_local_body_end(idx);
-        }
         if let Some(idx) = let_frame {
             self.code.patch_let_block_end(idx);
         }
