@@ -929,19 +929,25 @@ impl Compiler {
         // corresponding left cell and the mutated left container is written back
         // to the lvalue. The expression value is the Seq of per-op assignment
         // results (which, for `X`, differs from the mutated container).
-        // A right side that names the variable (`@a X+= @a`) reads what the
-        // pairs before stored, so each is stored at once, as below.
+        // A right side other than a literal may read what the pairs before
+        // stored (`@a X+= @a`, or another name of `@a` or of an element), so
+        // each pair is stored at once, as below.
         if let Some(target) = Self::meta_assign_writeback_target(op, left)
-            && !super::body_scans::expr_names_variable(right, &target)
+            && (op == "=" || lists_literals(right))
         {
+            // An array is assigned in place: its elements may be bound.
+            let through = matches!(left, Expr::ArrayVar(_));
             self.compile_expr(left);
             self.compile_expr(right);
             self.code.emit(OpCode::MetaOpAssign {
                 meta: meta_kind,
                 op: Symbol::intern(op),
                 right_outer: reversed,
-                through: false,
+                through,
             });
+            if through {
+                return true;
+            }
             // The MetaOpAssign pushes [result_seq, mutated_left]; store the
             // mutated container (top) back into the lvalue, leaving the Seq.
             self.emit_set_named_var(&target);
@@ -951,7 +957,13 @@ impl Compiler {
         // containers the operator assigns through (#23204).
         if op == "=" || crate::rakuast::function_meta::is_assignment_op(op) {
             self.compile_assign_targets(left, false);
-            self.compile_list_infix_operand(meta_kind, "", right);
+            if matches!(right.peel_parens(), Expr::BareWord(name) if self.bareword_denotes_variable(name))
+            {
+                // `my \e = @a[0]; @a X+= e`: the container `e` names.
+                self.compile_return_rw_arg(right.peel_parens());
+            } else {
+                self.compile_list_infix_operand(meta_kind, "", right);
+            }
             self.code.emit(OpCode::MetaOpAssign {
                 meta: meta_kind,
                 op: Symbol::intern(op),
@@ -1310,4 +1322,16 @@ fn reversed_assign_op(op: &str) -> Option<(&str, bool)> {
     let reversals = op.len() - base.len();
     (reversals > 0 && (base == "=" || crate::rakuast::function_meta::is_assignment_op(base)))
         .then_some((base, !reversals.is_multiple_of(2)))
+}
+
+/// Whether `expr` is a literal or a list of literals.
+// Cost: O(n), n = items of the list.
+fn lists_literals(expr: &Expr) -> bool {
+    match expr.peel_parens() {
+        Expr::Literal(_) => true,
+        Expr::ArrayLiteral(items) => items
+            .iter()
+            .all(|item| matches!(item.peel_parens(), Expr::Literal(_))),
+        _ => false,
+    }
 }

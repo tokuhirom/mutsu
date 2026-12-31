@@ -60,6 +60,20 @@ pub(crate) fn is_call_chain_term(name: &str) -> bool {
 }
 
 impl Interpreter {
+    /// The invocant a `self` term names in a block or routine nested in a
+    /// method (the method body itself reads its `self` slot): the one the
+    /// nested code closed over, held under the env's `self` key. It is the
+    /// innermost lexical `self`, which in Raku outranks a file- or
+    /// package-scope `constant self` exactly as any inner lexical does.
+    /// `None` without an invocant in scope: the ordinary resolution answers (a
+    /// `constant self`, or the undeclared error).
+    // Cost: O(1) expected.
+    #[inline]
+    pub(super) fn closed_over_invocant(&self) -> Option<Value> {
+        self.exported_sub_latest_self()
+            .or_else(|| self.frame_invocant())
+    }
+
     // Cost: O(1) on a memo hit (one lock, two `env` probes, one provenance
     // probe; a module-published name adds the O(d) merge check, d = EVAL
     // parent-chain depth; a package-relative answer adds the O(f)
@@ -72,6 +86,14 @@ impl Interpreter {
         name_idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        // No declaration comes before the invocant a `self` term names, so it
+        // asks none of the probes below.
+        if code.const_sym(name_idx) == crate::symbol::wk::self_()
+            && let Some(invocant) = self.closed_over_invocant()
+        {
+            self.stack.push(invocant);
+            return Ok(());
+        }
         if self.push_bare_word_memo_hit(code, name_idx) {
             return Ok(());
         }
