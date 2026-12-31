@@ -240,7 +240,7 @@ impl Interpreter {
         // not read them: an element that dies when read is an element.
         for operand in [&left, &right] {
             if Self::holds_elements(operand) {
-                let _ = self.reify_nested_map_grep_for_read(operand);
+                self.reify_dropping_errors(operand);
             }
         }
         if op.is_some_and(|op| adds_lists_whole(op, &left, &right)) {
