@@ -485,12 +485,15 @@ impl Interpreter {
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        // A routine's `done` ends the supply block the `whenever` is written in;
+        // the react goes on without it.
+        let block = Self::block_of_callback(callback);
         let mut last_topic: Option<Value> = None;
         if let Some(ValueView::Array(values, ..)) = attributes.get("values").map(Value::view) {
             for v in values.iter() {
                 match self.call_react_callback(&callback.clone(), vec![v.clone()]) {
                     Ok(_) => {}
-                    Err(e) if e.is_react_done() => return Ok(true),
+                    Err(e) if e.is_react_done() => return Ok(!self.ends_block(&e, block)),
                     Err(e) if e.is_next() => continue,
                     Err(e) if e.is_last() => {
                         last_topic = Some(v.clone());
@@ -511,7 +514,7 @@ impl Interpreter {
             }
             for cb in quit_callbacks {
                 match self.call_supply_quit_handler(cb.clone(), reason.clone()) {
-                    Err(e) if e.is_react_done() => return Ok(true),
+                    Err(e) if e.is_react_done() => return Ok(!self.ends_block(&e, block)),
                     other => {
                         other?;
                     }
@@ -525,7 +528,7 @@ impl Interpreter {
                 None => Vec::new(),
             };
             match self.call_react_callback(&cb.clone(), args) {
-                Err(e) if e.is_react_done() => return Ok(true),
+                Err(e) if e.is_react_done() => return Ok(!self.ends_block(&e, block)),
                 other => {
                     other?;
                 }

@@ -219,10 +219,7 @@ impl Interpreter {
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
         // A consumer written in no `supply` block belongs to the react itself.
-        let block = Self::whenever_tap_emitter(&cb)
-            .0
-            .as_ref()
-            .and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
+        let block = Self::block_of_callback(&cb);
         let of_react = Self::whenever_tap_emitter(&cb).0.is_none();
         // The body has a frame of its own: a `whenever` in it is not one of the
         // running source.
@@ -240,6 +237,12 @@ impl Interpreter {
         drop(_react_done_handler);
         self.hand_registrations_to_loop();
         match cb_result {
+            // A routine's `done` ends the block this `whenever` is written in,
+            // which closes its tap of the source.
+            Err(e) if self.ends_block(&e, block) => {
+                self.async_state.supply_stream_consumers[idx].ended = true;
+                Some(self.run_supply_close_callbacks(supplier_id))
+            }
             Err(e) if e.is_react_done() => {
                 self.async_state.supply_stream_consumers[idx].done = true;
                 for close_cb in
@@ -440,6 +443,14 @@ impl Interpreter {
             // The type object of a source has nothing to tap.
             ValueView::Package(name) if crate::value::supply_class::is_supply_class(name) => {
                 return Err(RuntimeError::attributes_of_type_object(name.as_str()));
+            }
+            ValueView::Package(name)
+                if crate::runtime::types::strip_type_smiley(name.as_str()).0 == "Channel" =>
+            {
+                return Err(RuntimeError::new(format!(
+                    "Invocant of method 'list' must be an object instance of type 'Channel',\n\
+                     not a type object of type '{name}'. Did you forget a '.new'?"
+                )));
             }
             ValueView::Instance { class_name, .. }
                 if class_name == crate::sym!("Supplier")
