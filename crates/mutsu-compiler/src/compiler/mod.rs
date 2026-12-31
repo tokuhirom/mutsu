@@ -1688,10 +1688,6 @@ pub struct Compiler {
     lexical_type_shells: Vec<(usize, Vec<Stmt>)>,
     /// Track type constraints for local variables (for compile-time literal checks).
     local_types: HashMap<String, String>,
-    /// The native integers declared around the routine this compiles, or
-    /// around the routine a block of it is in (`pass_native_int_types`).
-    /// `$n = $n + 1` on one stays a single atomic op.
-    outer_native_ints: std::rc::Rc<std::collections::HashSet<String>>,
     /// The typed parameters of this chunk whose name can be bound again
     /// (`Int $x is copy`): `$x := V` checks `V`, so it is no fused bind
     /// (`bind_local_scalar`), and its variables declared by a bind
@@ -1781,7 +1777,7 @@ pub struct Compiler {
     pub class_body_our_code_vars: HashSet<String>,
     /// The native type of each natively typed attribute of the type whose
     /// method is being compiled: `!x` for `$!x`, `@!x` (the element type).
-    native_attributes: std::sync::Arc<HashMap<String, String>>,
+    native_attributes: std::sync::Arc<HashMap<String, native_args::NativeAttribute>>,
     /// The aliases of native variables and elements, with their type: `$m` and
     /// `\m` of `:= $n`, the topic or raw parameter of a loop over
     /// `my int @n` (see `native_views.rs`).
@@ -3021,7 +3017,6 @@ impl Compiler {
             type_shells_after: 0,
             lexical_type_shells: Vec::new(),
             local_types: HashMap::new(),
-            outer_native_ints: Default::default(),
             rebindable_typed_params: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
             with_value_temps: HashSet::new(),

@@ -405,7 +405,6 @@ impl Compiler {
                 .unwrap_or_else(|| self.current_package.clone()),
         );
         sub_compiler.set_current_package(state_scope);
-        self.pass_native_int_types(&mut sub_compiler, params, param_defs);
         sub_compiler.seed_native_rw_params(param_defs);
         sub_compiler.seed_native_int_param_types(param_defs);
         sub_compiler.seed_param_decl_types(param_defs);
@@ -1753,7 +1752,6 @@ impl Compiler {
         // in scope; a plain block is lexically inside its enclosing routine, so
         // that routine's parameters stay visible and its set carries down.
         if is_routine {
-            self.pass_native_int_types(&mut sub_compiler, params, param_defs);
             sub_compiler.seed_native_rw_params(param_defs);
         } else {
             sub_compiler.native_rw_params = self.native_rw_params.clone();
@@ -1763,7 +1761,6 @@ impl Compiler {
             // `$x + 1` wraps and `nqp::iscont_i($x)` answers as outside
             // (#21343). The block's own parameters shadow those names.
             sub_compiler.local_types = self.local_types.clone();
-            sub_compiler.outer_native_ints = self.outer_native_ints.clone();
             if !sub_compiler.local_types.is_empty() {
                 for name in super::native_views::signature_names(params, param_defs) {
                     sub_compiler.local_types.remove(name);

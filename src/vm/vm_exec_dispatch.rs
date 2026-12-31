@@ -7029,11 +7029,14 @@ impl Interpreter {
                 op,
                 identity,
                 fatal,
+                native,
             } => {
-                // `$n = $n + 1` of native integers stays within 64 bits.
-                let wraps = !code.native_divisions.is_empty()
-                    && code.native_divisions.binary_search(&(*ip as u32)).is_ok();
-                self.exec_atomic_compound_var_op(code, *name_idx, (*op, *fatal, wraps), *identity)?;
+                let update = super::vm_var_assign_post_incdec::CompoundUpdate {
+                    op: *op,
+                    fatal: *fatal,
+                    native: *native,
+                };
+                self.exec_atomic_compound_var_op(code, *name_idx, update, *identity)?;
                 *ip += 1;
             }
 

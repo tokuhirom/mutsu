@@ -1133,8 +1133,9 @@ impl Compiler {
         NativeOperand::of(expr, &|leaf| self.native_variable_signedness(leaf))
     }
 
-    /// The signedness of a variable of a native integer type.
-    // Cost: O(1).
+    /// The signedness of a variable or an attribute of a native integer type.
+    // Cost: O(s), s = scopes around this point, for a name this frame does not
+    // declare with a type.
     fn native_variable_signedness(&self, expr: &Expr) -> Option<bool> {
         let Expr::Var(name) = expr else {
             return None;
@@ -1148,6 +1149,41 @@ impl Compiler {
                         .then(|| crate::native_types::is_signed_native(base))
                 })
             })
+            .or_else(|| {
+                let declared = match self.native_attributes.get(name) {
+                    Some(attribute) if attribute.is_alias => return None,
+                    Some(attribute) => attribute.ty.as_str(),
+                    None => self.type_in_scopes_around(name)?,
+                };
+                crate::native_types::is_native_int_type(declared)
+                    .then(|| crate::native_types::is_signed_native(declared))
+            })
+    }
+
+    /// The type that the declaration of the scalar `name` gives, when a scope
+    /// around this routine declares it (also further down than the routine,
+    /// which is compiled at the entry of its scope).
+    // Cost: O(s), s = scopes around this point.
+    pub(super) fn type_in_scopes_around(&self, name: &str) -> Option<&str> {
+        if self.local_types.contains_key(name)
+            || self
+                .local_scopes
+                .iter()
+                .any(|scope| scope.contains_key(name))
+            // A parameter, in an expression of its signature.
+            || self.detached_from_scopes && self.routine_scoped_names.contains(name)
+        {
+            return None;
+        }
+        let scope = self
+            .enclosing_scopes
+            .iter()
+            .rev()
+            .chain(self.declaring_scopes.iter().rev())
+            .find(|scope| scope.declares(name))?;
+        scope
+            .scalar_type(name)
+            .unwrap_or_else(|| scope.predeclared_type(name))
     }
 
     /// Select the native machine operation for the small set of arithmetic

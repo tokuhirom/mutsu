@@ -38,7 +38,7 @@ impl Compiler {
     pub(super) fn declared_or_viewed_type(&self, name: &str) -> Option<&String> {
         self.local_types
             .get(name)
-            .or_else(|| self.native_attributes.get(name))
+            .or_else(|| self.native_attribute_type(name))
             .or_else(|| self.native_views.get(name))
     }
 
@@ -222,43 +222,6 @@ impl Compiler {
         let mut natives: Vec<_> = declared.chain(viewed).collect();
         natives.sort_by_key(|(name, _, declared)| (name.as_str(), !declared));
         callee.code.visible_natives = natives;
-    }
-
-    /// Tell the routine `callee` compiles which variables declared before
-    /// it are native integers: `$v + 1` wraps there too (#25837). Of other
-    /// types it knows nothing, since a routine may run before the declaration
-    /// of the variable does.
-    // Cost: O(v + p), v = typed variables in scope, p = parameters.
-    pub(super) fn pass_native_int_types(
-        &self,
-        callee: &mut Compiler,
-        params: &[String],
-        param_defs: &[crate::ast::ParamDef],
-    ) {
-        if self.local_types.is_empty() {
-            return;
-        }
-        let own = signature_names(params, param_defs);
-        let natives: Vec<_> = self
-            .local_types
-            .iter()
-            .filter(|(name, constraint)| {
-                let base = crate::type_smiley::strip_type_smiley(constraint);
-                crate::native_types::is_native_int_type(base) && !own.contains(&name.as_str())
-            })
-            .map(|(name, constraint)| (name.clone(), constraint.clone()))
-            .collect();
-        for (name, constraint) in &natives {
-            let note = (Symbol::intern(name), Symbol::intern(constraint), true);
-            callee.code.visible_natives.push(note);
-        }
-        callee
-            .code
-            .visible_natives
-            .sort_by_key(|(name, ..)| name.as_str());
-        callee.outer_native_ints =
-            std::rc::Rc::new(natives.iter().map(|(name, _)| name.clone()).collect());
-        callee.local_types.extend(natives);
     }
 
     /// Compile a body that was compiled as `origin` before, on its own.

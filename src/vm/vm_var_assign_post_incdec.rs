@@ -14,6 +14,15 @@ fn is_quanthash_name(name: &str) -> bool {
     )
 }
 
+/// The operator of a fused `$x OP= rhs` ([`OpCode::AtomicCompoundVar`]).
+#[derive(Clone, Copy)]
+pub(super) struct CompoundUpdate {
+    pub(super) op: crate::opcode::CompoundBaseOp,
+    pub(super) fatal: bool,
+    /// The machine operation, which wraps; `Some(true)` for the unsigned one.
+    pub(super) native: Option<bool>,
+}
+
 impl Interpreter {
     /// Apply a fused compound-assignment base operator to `left OP right` by
     /// reusing the exact `exec_*_op` the plain `Binary` path runs (so operator
@@ -76,15 +85,20 @@ impl Interpreter {
     // Cost: O(1) plus the operator.
     fn compound_result(
         &mut self,
-        (op, fatal, wraps): (crate::opcode::CompoundBaseOp, bool, bool),
+        update: CompoundUpdate,
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        let mut result = self.apply_compound_base_op(op, left, right)?;
-        if wraps {
-            super::vm_arith_ops::keep_64_bits(&mut result);
+        if let Some(unsigned) = update.native {
+            self.stack.push(left);
+            self.stack.push(right);
+            self.exec_native_int_arithmetic_op(update.op, unsigned)?;
+            return Ok(self.stack.pop().unwrap_or(Value::NIL));
         }
-        if fatal && let Some(mut err) = self.failure_to_runtime_error(&result, true) {
+        let result = self.apply_compound_base_op(update.op, left, right)?;
+        if update.fatal
+            && let Some(mut err) = self.failure_to_runtime_error(&result, true)
+        {
             self.attach_backtrace_to_error(&mut err);
             return Err(err);
         }
@@ -126,9 +140,10 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
-        (op, fatal, wraps): (crate::opcode::CompoundBaseOp, bool, bool),
+        update: CompoundUpdate,
         identity: Option<crate::token_kind::MetaAssignIdentity>,
     ) -> Result<(), RuntimeError> {
+        let op = update.op;
         let rhs = self.stack.pop().unwrap();
         self.resolve_pending_alias_binds(code);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
@@ -174,7 +189,7 @@ impl Interpreter {
             // A cell around the token of a missing element (`for %h<b>`).
             if held.is_hash_entry_ref_value() {
                 let old = seed_meta_assign_identity(held.hash_entry_read(), identity)?;
-                let new_val = self.compound_result((op, fatal, wraps), old, rhs)?;
+                let new_val = self.compound_result(update, old, rhs)?;
                 let new_val = self.write_missing_element(&held, new_val)?;
                 self.stack.push(new_val);
                 return Ok(());
@@ -219,7 +234,18 @@ impl Interpreter {
             let mut attempt = 0;
             let new_val = loop {
                 let old = seed_meta_assign_identity(current.clone(), identity)?;
-                let new_val = self.compound_result((op, fatal, wraps), old, rhs.clone())?;
+                let new_val = self.compound_result(update, old, rhs.clone())?;
+                // An `Int` that a native variable has no room for is refused;
+                // only the native operation wraps.
+                let new_val = if new_val.is_big_int()
+                    && update.native.is_none()
+                    && let Some(declared) = crate::value::lookup_cell_constraint(&arc)
+                    && let Some(stored) = self.types.native_store_value(&declared.ty, &new_val)
+                {
+                    stored?
+                } else {
+                    new_val
+                };
                 // The compound result is still a write through the declared
                 // variable's cell.  User infix dispatch can take this fused path
                 // instead of the ordinary typed assignment path, so enforce the
@@ -246,7 +272,7 @@ impl Interpreter {
             && let Some(terminal) = self.entry_terminal(&raw_val)?
         {
             let old = seed_meta_assign_identity(raw_val.hash_entry_read(), identity)?;
-            let new_val = self.compound_result((op, fatal, wraps), old, rhs)?;
+            let new_val = self.compound_result(update, old, rhs)?;
             if !self.materialize_entry_in_captured_cell(
                 name,
                 name_sym,
@@ -268,13 +294,21 @@ impl Interpreter {
         // Plain env scalar: compute old OP rhs, store via the shared `++` tail so
         // METHOD captured-outer propagation is identical to `++` by construction.
         let raw_val = seed_meta_assign_identity(raw_val, identity)?;
-        let mut new_val = self.compound_result((op, fatal, wraps), raw_val, rhs)?;
+        let mut new_val = self.compound_result(update, raw_val, rhs)?;
         // `$v ~= "1"` of a `my Int() $v` stores a number.
         if let (Some(constraint), _) = self.by_name_store_scalar_constraint(name, name_sym, true)
             && constraint.ends_with(')')
             && self.declared_type_accepts(&constraint, &new_val)?
         {
             new_val = self.coerced_item(&constraint, new_val)?;
+        }
+        if new_val.is_big_int()
+            && update.native.is_none()
+            && let (Some(constraint), _) =
+                self.by_name_store_scalar_constraint(name, name_sym, true)
+            && let Some(stored) = self.types.native_store_value(&constraint, &new_val)
+        {
+            new_val = stored?;
         }
         // `AtomicCompoundVar` is only emitted for a NON-local target (the compiler
         // skips it when `local_map` has the name), so there is no baked slot here.

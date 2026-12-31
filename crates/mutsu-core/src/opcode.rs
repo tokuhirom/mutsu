@@ -4921,6 +4921,9 @@ pub enum OpCode {
         /// Under `use fatal` or in a `try`: a Failure that the operator answers
         /// is thrown before the store.
         fatal: bool,
+        /// The operation on native integers (`unsigned` or not) that computes
+        /// it, as in `NativeIntArithmetic`.
+        native: Option<bool>,
     },
     /// Nested index assignment: `var[outer][inner] = value` (sigil included in name).
     /// `outer_positional` is true if the outer subscript was `[...]` (positional),
@@ -10494,9 +10497,7 @@ pub struct CompiledCode {
     /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
     /// two native integers, by op index, sorted: one by zero dies at once
     /// ("Division by zero"), where that of `Int`s answers a Failure. Also the
-    /// `Negate` of one native integer and the `AtomicCompoundVar` `+`, `-`, `*`
-    /// of two `int`s, which stay within 64 bits. Read only
-    /// when an op made a Failure or a number past 64 bits.
+    /// `Negate` of one native integer, which stays within 64 bits. Read only when an op made a Failure or a number past 64 bits.
     pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
