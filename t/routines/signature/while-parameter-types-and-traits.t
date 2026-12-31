@@ -24,9 +24,9 @@ throws-like { my $n = 3; while $n -> $x where 1..2 { flunk 'the body runs'; last
     is f(), 2, 'return from such a loop';
     my $n = 3;
     my @seen;
-    OUTER: while $n -> Int $x {
+    ROW: while $n -> Int $x {
         $n--;
-        while $n -> Int $y { next OUTER if $y == 1; @seen.push("$x $y"); $n-- }
+        while $n -> Int $y { next ROW if $y == 1; @seen.push("$x $y"); $n-- }
     }
     is @seen, '3 2', 'next of an outer loop';
 }
