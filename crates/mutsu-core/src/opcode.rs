@@ -7965,6 +7965,8 @@ pub struct ClassBodyNames {
     pub vars: Vec<Symbol>,
     /// The body's `our` variables.
     pub ours: Vec<Symbol>,
+    /// The body's constants, `my` and `our`.
+    pub constants: Vec<Symbol>,
     /// The keys of the body's `my enum`s, as written.
     pub enum_keys: Vec<Symbol>,
     pub subs: Vec<Symbol>,
@@ -7983,6 +7985,14 @@ impl ClassBodyNames {
             } = stmt
             {
                 names.ours.push(Symbol::intern(name));
+            }
+            if let Stmt::VarDecl {
+                name,
+                constant: Some(_),
+                ..
+            } = stmt
+            {
+                names.constants.push(Symbol::intern(name));
             }
             names.vars.extend(deferred_body_op_declared_vars(stmt));
             names
@@ -20213,7 +20223,7 @@ impl CompiledFunction {
             }
             if !pd.named {
                 positional_count += 1;
-                let slot = slot_of(&pd.name);
+                let slot = slot_of(&pd.storage_name());
                 params.push(LightParamBind::Positional(PositionalParamBind {
                     slot,
                     needs_env: needs_env_of(slot),

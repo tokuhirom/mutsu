@@ -324,7 +324,7 @@ fn light_slurpy_args_admitted(pd: &crate::ast::ParamDef, surplus: &[Value]) -> b
 /// out-of-band `named_spec` positions and the callsite-line marker are
 /// skipped as its bind loop skips them. The surplus a plain `*@r` takes must
 /// flatten without running code, as for [`light_slurpy_args_admitted`].
-// Cost: O(1) for a routine without an `@`/`%` positional or `*@r`, else
+// Cost: O(1) for a routine without an `@`/`%`/`\x` positional or `*@r`, else
 // `named_aggregate_args_walk`.
 #[inline]
 pub(super) fn named_light_aggregate_args_admitted(
@@ -333,6 +333,7 @@ pub(super) fn named_light_aggregate_args_admitted(
     named_spec: Option<&crate::opcode::NamedArgsSpec>,
 ) -> bool {
     (cf.aggregate_positional_params == 0
+        && !cf.has_raw_positional_param
         && cf
             .named_call_plan
             .as_deref()
@@ -382,6 +383,13 @@ fn named_aggregate_args_walk(
             });
         }
         let arg = positionals.next();
+        if pd.sigilless {
+            if !arg.is_none_or(|(_, arg)| super::vm_call_light_sigilless::light_term_value_arg(arg))
+            {
+                return false;
+            }
+            continue;
+        }
         if i >= 64 || cf.aggregate_positional_params & (1u64 << i) == 0 {
             continue;
         }

@@ -1270,7 +1270,7 @@ fn postfix_expr_loop_from<'a>(
                 left: Box::new(expr),
                 op: crate::token_kind::TokenKind::StarStar,
                 right: Box::new(Expr::Literal(exp)),
-                form: Default::default(),
+                form: crate::ast::BinaryForm::Superscript,
             };
             continue;
         }
@@ -3491,7 +3491,7 @@ fn postfix_expr_loop_from<'a>(
                     left: Box::new(expr),
                     op: crate::token_kind::TokenKind::StarStar,
                     right: Box::new(Expr::Literal(exp)),
-                    form: Default::default(),
+                    form: crate::ast::BinaryForm::Superscript,
                 },
                 || crate::ast::spelled::Spelling::SuperscriptPower,
             );

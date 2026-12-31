@@ -528,6 +528,9 @@ impl Interpreter {
         {
             return Some(Err(e));
         }
+        if let Err(e) = name_sym.with_str(|name| self.reify_args_read_as_text(name, args)) {
+            return Some(Err(e));
+        }
         if let Some(result) = self.try_native_attribute_trait(name_sym.as_str(), args) {
             return Some(result);
         }

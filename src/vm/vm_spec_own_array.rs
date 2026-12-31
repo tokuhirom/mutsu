@@ -68,7 +68,7 @@ impl Interpreter {
             return None;
         }
         // Declared after `items`, so it is released first.
-        let items = array_node(array)?;
+        let items = plain_array_node(array)?;
         let guard = LaneGuard::node(container_node_addr(array)?)?;
         if !is_plain_node(&items) {
             return None;
@@ -106,7 +106,7 @@ impl Interpreter {
             return None;
         }
         // Declared after `items`, so it is released first.
-        let items = array_node(array)?;
+        let items = plain_array_node(array)?;
         let guard = LaneGuard::node(node)?;
         let opens_gap = i > items.len() && i - items.len() <= MAX_LEAN_GAP;
         if !is_plain_node(&items) || !(opens_gap || element_slot_takes_plain_store(&items, i)) {
@@ -130,7 +130,7 @@ impl Interpreter {
 
 /// The node of an ordinary (not itemized) Array.
 // Cost: O(1).
-fn array_node(array: &Value) -> Option<crate::gc::Gc<crate::value::ArrayData>> {
+pub(super) fn plain_array_node(array: &Value) -> Option<crate::gc::Gc<crate::value::ArrayData>> {
     match array.view() {
         ValueView::Array(items, ArrayKind::Array) => Some(items.clone()),
         _ => None,
@@ -140,7 +140,7 @@ fn array_node(array: &Value) -> Option<crate::gc::Gc<crate::value::ArrayData>> {
 /// Whether a store into the node is a plain one: no element type, default,
 /// shape or role, and all its elements there.
 // Cost: O(1).
-fn is_plain_node(items: &crate::value::ArrayData) -> bool {
+pub(super) fn is_plain_node(items: &crate::value::ArrayData) -> bool {
     !(items.composition.is_composed()
         || items.has_type_meta()
         || items.has_native_backing()

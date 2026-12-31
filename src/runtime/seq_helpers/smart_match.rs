@@ -365,6 +365,9 @@ impl Interpreter {
         right: &Value,
         err: &mut Option<RuntimeError>,
     ) -> bool {
+        if !self.reify_match_operands(left, right, err) {
+            return false;
+        }
         if regex_is_part_of_match(left, right) {
             return self.match_aside(|interp| interp.smart_match_as_part(left, right, err));
         }

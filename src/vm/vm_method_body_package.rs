@@ -78,10 +78,25 @@ impl Interpreter {
         // one registration, in the role's package. The method runs there, so
         // that what its calls resolve to is remembered for the role's package
         // and not for the unit's.
-        method_def
-            .declaring_role()
-            .filter(|role| *role != owner_class && self.has_class_scoped_subs(role))
-            .map(Symbol::intern)
+        let role = method_def.declaring_role();
+        if let Some(role) = role
+            && role != owner_class
+            && self.has_class_scoped_subs(role)
+        {
+            return Some(Symbol::intern(role));
+        }
+        // The body reads the role's parameters by name, and the `my` of a
+        // caller's class body answers a name before they do when its package
+        // is still the current one (`class C { my $k; method m { D.new.h } }`,
+        // `D` composing `role R[$k] { method h { $k } }`).
+        let binds = method_def.role_param_bindings.is_some()
+            || (role.is_some()
+                && self
+                    .types
+                    .registry()
+                    .class_role_param_bindings
+                    .contains_key(owner_class));
+        binds.then(crate::symbol::wk::global_package)
     }
 }
 
@@ -143,6 +158,23 @@ impl crate::runtime::type_state::TypeState {
             return None;
         }
         self.role_body_scope(owner, Symbol::intern(role))
+    }
+
+    /// [`Self::role_method_scope`] for a candidate looked up on `receiver`,
+    /// whose owner is the class of its MRO that composes the role.
+    // Cost: O(1) when no role body has a scope of its own; else O(m), m = MRO.
+    pub(crate) fn composed_role_scope(
+        &self,
+        receiver: &str,
+        method_def: &crate::runtime::MethodDef,
+    ) -> Option<Symbol> {
+        if self.registry().role_composition_scopes.is_empty() {
+            return None;
+        }
+        method_def.declaring_role()?;
+        let mro = self.class_mro(receiver);
+        mro.iter()
+            .find_map(|owner| self.role_method_scope(*owner, method_def))
     }
 
     /// The package the code of rule `def` runs in: the composition scope of

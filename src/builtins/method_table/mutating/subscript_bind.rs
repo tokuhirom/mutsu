@@ -98,6 +98,9 @@ pub(super) fn hash_bind_key(
         }
         place.reseat(interp);
     }
+    if let Err(error) = interp.settle_self_bound_element(&args[1]) {
+        return Some(Err(error));
+    }
     Some(Ok(value))
 }
 
@@ -233,5 +236,8 @@ fn array_bind_pos(
         place.install_source_cell(interp, &name, cell);
     }
     place.reseat(interp);
+    if let Err(error) = interp.settle_self_bound_element(&args[1]) {
+        return Some(Err(error));
+    }
     Some(Ok(bound_answer(cell, value)))
 }

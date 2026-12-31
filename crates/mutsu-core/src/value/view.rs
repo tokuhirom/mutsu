@@ -392,6 +392,10 @@ impl Value {
         ) {
             return value;
         }
+        // An element that does not exist yet is a place to store to.
+        if value.is_hash_entry_ref_value() {
+            return Value::container_ref(Gc::new(crate::value::ContainerCell::new(value)));
+        }
         // A plain (not itemized) holder: the element has no Scalar, so an
         // aggregate reads and iterates as itself (`%h<a> := [1, 2]` is
         // `[1, 2]`, not `$[1, 2]`, #18566).
@@ -551,13 +555,10 @@ impl Value {
     /// value without the container `LHS` reads it from (Rakudo's `nqp::decont`).
     ///
     /// A `.map` / `.grep` nothing has read yet becomes a List that runs it when
-    /// it is read, once for all repetitions.
+    /// it is read, once for all repetitions and for whoever else holds the Seq.
     // Cost: as [`Self::listify_repeat_operand`].
     pub fn into_repetition(self) -> Self {
-        if let ValueView::Seq(body) = self.view() {
-            if let Some(list) = body.take_map_grep_as_list() {
-                return Value::seq_body(list);
-            }
+        if self.is_seq_value() {
             return self.deitemize_element().listify_repeat_operand();
         }
         if let ValueView::LazyList(list) = self.view()
@@ -1180,25 +1181,45 @@ impl Value {
     /// holding one at any depth.
     // Cost: O(1) for a non-list, else O(n), n = nested elements.
     pub fn holds_unread_list(&self) -> bool {
+        self.holds_in_lists(&Self::is_unread_list)
+    }
+
+    /// Whether this is a `Seq` or a List with elements that nothing has read
+    /// yet, or a list holding one at any depth. A lazy one is not reported.
+    // Cost: O(1) for a non-list, else O(n), n = nested elements.
+    pub fn awaits_reading(&self) -> bool {
+        self.holds_in_lists(&|value| {
+            value.is_seq_value()
+                && matches!(value.view(), ValueView::Seq(body)
+                    if body.needs_touch() && !body.is_lazy())
+        })
+    }
+
+    /// Whether `found` holds of this value or of an element of it at any depth.
+    // Cost: O(1) for a non-list, else O(n) calls, n = nested elements.
+    fn holds_in_lists(&self, found: &dyn Fn(&Value) -> bool) -> bool {
         /// Lists nested deeper than this are remembered: a list may hold
         /// itself.
         const UNTRACKED_DEPTH: usize = 4;
         fn search(
             value: &Value,
+            found: &dyn Fn(&Value) -> bool,
             depth: usize,
             seen: &mut std::collections::HashSet<*const Value>,
         ) -> bool {
             if value.is_container_ref() {
-                return search(&value.deref_container(), depth, seen);
+                return search(&value.deref_container(), found, depth, seen);
             }
             let value = value.descalarize();
-            value.is_unread_list()
+            found(value)
                 || value.as_list_items().is_some_and(|items| {
                     (depth < UNTRACKED_DEPTH || seen.insert(items.as_ptr()))
-                        && items.iter().any(|item| search(item, depth + 1, seen))
+                        && items
+                            .iter()
+                            .any(|item| search(item, found, depth + 1, seen))
                 })
         }
-        search(self, 0, &mut std::collections::HashSet::new())
+        search(self, found, 0, &mut std::collections::HashSet::new())
     }
 
     /// Whether this is a read-only cell: an element bound to a bare value

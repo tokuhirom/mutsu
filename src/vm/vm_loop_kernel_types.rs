@@ -801,7 +801,8 @@ fn scan_region(
                 | OpCode::NativeIntArithmetic {
                     op: crate::opcode::CompoundBaseOp::Add
                         | crate::opcode::CompoundBaseOp::Sub
-                        | crate::opcode::CompoundBaseOp::Mul,
+                        | crate::opcode::CompoundBaseOp::Mul
+                        | crate::opcode::CompoundBaseOp::Pow,
                     unsigned: false,
                 }
                 | OpCode::IntDiv

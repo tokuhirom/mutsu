@@ -496,6 +496,10 @@ impl Interpreter {
         if let Some(order) = self.cmp_lazy_lists(&left, &right)? {
             return Ok(order);
         }
+        if left.is_str_value() || right.is_str_value() {
+            self.reify_for_pure_text(&left)?;
+            self.reify_for_pure_text(&right)?;
+        }
         if let Some(order) = crate::value::compare::compare_as_text(&left, &right) {
             return Ok(runtime::make_order(order));
         }
@@ -769,8 +773,8 @@ impl Interpreter {
         }
         let (left, right) = (left.into_deref(), right.into_deref());
         self.refuse_unordered_strings("coll", &left, &right)?;
-        self.reify_map_grep_seq(&left)?;
-        self.reify_map_grep_seq(&right)?;
+        self.reify_for_pure_text(&left)?;
+        self.reify_for_pure_text(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
@@ -793,8 +797,8 @@ impl Interpreter {
         }
         let (left, right) = (left.into_deref(), right.into_deref());
         self.refuse_unordered_strings("unicmp", &left, &right)?;
-        self.reify_map_grep_seq(&left)?;
-        self.reify_map_grep_seq(&right)?;
+        self.reify_for_pure_text(&left)?;
+        self.reify_for_pure_text(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 

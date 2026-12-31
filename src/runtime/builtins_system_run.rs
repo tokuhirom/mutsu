@@ -51,7 +51,7 @@ impl Interpreter {
     }
 
 
-    fn run_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    fn run_proc(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // Collect positional string args and named options
         let mut positional: Vec<String> = Vec::new();
         let mut first_arg_io_path = false;
@@ -98,7 +98,7 @@ impl Interpreter {
     /// `:err` and `:merge` the same way.
     // Cost: O(a + o), a = argv length, o = captured output bytes.
     fn spawn_proc(
-        &self,
+        &mut self,
         positional: &[String],
         command_val: Value,
         opts: ProcOptions,
@@ -129,7 +129,7 @@ impl Interpreter {
         let opts_env: Option<HashMap<String, String>> = if opts.env_explicit {
             Some(opts.env.clone())
         } else {
-            match self.process_env_hash().as_ref().map(Value::view) {
+            match self.child_env_hash()?.as_ref().map(Value::view) {
                 Some(ValueView::Hash(map)) => Some(
                     map.iter()
                         .map(|(k, v)| (k.clone(), v.to_string_value()))
@@ -472,7 +472,7 @@ impl Interpreter {
         Ok(tag_proc_nl(proc, opts))
     }
 
-    fn shell_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    fn shell_proc(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let command_str = args
             .first()
             .map(|v| v.to_string_value())

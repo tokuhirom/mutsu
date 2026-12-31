@@ -1059,6 +1059,7 @@ impl Interpreter {
                 is_grammar,
             };
             let deferred_traits = if reuse_site {
+                self.renew_role_body_arguments(&storage_name, body_names);
                 // A kept type whose body has per-entry statements runs them
                 // (#18070); a purely declarative body has nothing to run.
                 if body_runs || !code.class_decl_plans[idx as usize].reentry_is_static() {

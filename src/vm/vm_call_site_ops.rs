@@ -504,6 +504,18 @@ impl Interpreter {
                 arg_sources_idx,
                 ..
             } => {
+                // `$proxy.VAR` / `self.VAR` is the Proxy itself, whatever the
+                // variable: nothing in front of that answer looks at a Proxy.
+                if *arity == 0
+                    && modifier_idx.is_none()
+                    && code.const_sym(*name_idx) == crate::sym!("VAR")
+                    && self.stack.last().is_some_and(Value::is_proxy_value)
+                    && let Some(proxy) = self.stack.pop()
+                {
+                    self.stack
+                        .push(Value::proxy_var_object(proxy, String::new()));
+                    return Ok(());
+                }
                 let publication = if *arity == 0
                     && crate::vm::vm_value_helpers::const_str(code, *name_idx) == "VAR"
                 {

@@ -1232,6 +1232,7 @@ mod mixin_rhs;
 mod module_unit_sets;
 mod module_variable;
 mod native_args;
+pub(crate) mod native_operand;
 mod native_store_coercion;
 mod native_views;
 mod nqp_atomic_forms;
@@ -5822,8 +5823,18 @@ impl Compiler {
         std::borrow::Cow::Borrowed(name)
     }
 
+    /// Whether the bareword `name` of an EVAL unit is a sigilless term of the
+    /// code around the `EVAL`, which this unit has no slot for.
+    // Cost: O(1).
+    fn reads_eval_callers_term(&self, name: &str) -> bool {
+        self.in_eval_unit
+            && self.eval_outer_term_names.contains(name)
+            && !self.class_names_current_scope.contains(name)
+            && !self.lexical_types_in_scope.contains(name)
+    }
+
     fn positional_arg_source_name(&self, expr: &Expr) -> Option<String> {
-        let expr = Self::peel_assign_parens(expr);
+        let expr = Self::peel_variable_parens(Self::peel_assign_parens(expr));
         match expr {
             // A sigilless binding is stored under its term key (ADR-12441).
             Expr::BareWord(name) if self.names_sigilless_binding(name) => {
@@ -5832,12 +5843,7 @@ impl Compiler {
             // An EVAL unit has no slot map for its caller. Its by-name
             // bareword read can still resolve a caller's sigilless term, so
             // the argument source must name the same term-namespace binding.
-            Expr::BareWord(name)
-                if self.in_eval_unit
-                    && self.eval_outer_term_names.contains(name.as_str())
-                    && !self.class_names_current_scope.contains(name.as_str())
-                    && !self.lexical_types_in_scope.contains(name.as_str()) =>
-            {
+            Expr::BareWord(name) if self.reads_eval_callers_term(name) => {
                 Some(crate::term_names::term_key(name))
             }
             // A core type name is a type reference, not a variable: `A(Any)` /

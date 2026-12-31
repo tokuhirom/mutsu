@@ -65,7 +65,14 @@ impl Interpreter {
         install: &mut Option<(String, Value)>,
     ) -> crate::gc::Gc<crate::value::ContainerCell> {
         if let Some(var_name) = source_var {
-            if let Some(cell) = self.bind_source_container(var_name) {
+            // The name can lead to a variable that the source hides (#25828).
+            if let Some(cell) = self.bind_source_container(var_name)
+                && (value.names_container() || {
+                    let held = Value::container_ref(cell.clone());
+                    held.names_missing_element()
+                        || crate::value::identity::values_identical(&held, value)
+                })
+            {
                 return cell;
             }
             if !self.name_is_readonly_binding(var_name) {
@@ -76,6 +83,10 @@ impl Interpreter {
         }
         if let ValueView::ContainerRef(cell) = value.view() {
             return cell.clone();
+        }
+        // An element that does not exist stays a place to store to.
+        if value.names_missing_element() {
+            return crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
         }
         crate::gc::Gc::new(crate::value::ContainerCell::new_readonly(value.clone()))
     }

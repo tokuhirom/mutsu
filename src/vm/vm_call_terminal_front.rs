@@ -66,6 +66,9 @@ impl Interpreter {
         {
             return Some(Err(e));
         }
+        if let Err(e) = self.reify_args_read_as_text(name, &args) {
+            return Some(Err(e));
+        }
         Some(self.dispatch_interpreter_terminal(code, name, args, arg_sources.take(), site))
     }
 }
