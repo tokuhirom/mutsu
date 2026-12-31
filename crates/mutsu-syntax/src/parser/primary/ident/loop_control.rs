@@ -79,7 +79,7 @@ pub(in crate::parser) fn loop_control_listop_arg_start(input: &str, after_ws: &s
     after_ws.len() < input.len()
         // `last [9]` (v6.e): an array composer after the space is the value;
         // glued (`last[9]`) it would be a subscript and never reaches here.
-        && (after_ws.starts_with(['$', '@', '%', '[', '(', '{', '*'])
+        && (after_ws.starts_with(['$', '@', '%', '[', '(', '{', '*', '\\', '«'])
             || after_ws.starts_with('/') && !after_ws.starts_with("//")
             || after_ws.starts_with("->")
             || after_ws.starts_with("sub ")
@@ -112,10 +112,84 @@ fn starts_with_call_term(input: &str) -> bool {
 // Cost: O(n), n = length of the word.
 fn starts_with_word_value(input: &str) -> bool {
     use super::predicates::{is_stmt_modifier_ahead, next_word_is_listop_bareword_arg};
-    if !next_word_is_listop_bareword_arg(input) || is_stmt_modifier_ahead(input) {
+    if is_stmt_modifier_ahead(input) {
+        return false;
+    }
+    if starts_with_term_keyword(input) {
+        return true;
+    }
+    if !next_word_is_listop_bareword_arg(input) {
         return false;
     }
     crate::parser::stmt::ident_pub(input).is_ok_and(|(_, word)| !is_loop_control_label(&word))
+}
+
+/// `last do { 5 }`, `next my $x = 5`, `last die "x"`: a declarator, a prefix, a
+/// phaser or a listop that is a keyword to the parser opens a term, as it does
+/// after any listop.
+// Cost: O(n), n = length of the word.
+fn starts_with_term_keyword(input: &str) -> bool {
+    crate::parser::stmt::ident_pub(input).is_ok_and(|(rest, word)| {
+        // `last fail => 1` is a pair, `last do(5)` a call.
+        rest.starts_with(|c: char| c.is_whitespace() || c == ';' || c == '}')
+            && !ws(rest).is_ok_and(|(rest, _)| rest.starts_with("=>"))
+            && matches!(
+                word.as_str(),
+                "my" | "our"
+                    | "state"
+                    | "constant"
+                    | "anon"
+                    | "temp"
+                    | "let"
+                    | "do"
+                    | "try"
+                    | "gather"
+                    | "start"
+                    | "supply"
+                    | "react"
+                    | "quietly"
+                    | "eager"
+                    | "lazy"
+                    | "hyper"
+                    | "race"
+                    | "sink"
+                    | "once"
+                    | "not"
+                    | "so"
+                    | "return"
+                    | "die"
+                    | "fail"
+                    | "last"
+                    | "next"
+                    | "redo"
+                    | "take"
+                    | "emit"
+                    | "make"
+                    | "sub"
+                    | "method"
+                    | "submethod"
+                    | "regex"
+                    | "token"
+                    | "rule"
+                    | "class"
+                    | "role"
+                    | "grammar"
+                    | "enum"
+                    | "subset"
+                    | "BEGIN"
+                    | "CHECK"
+                    | "INIT"
+                    | "END"
+                    | "say"
+                    | "print"
+                    | "put"
+                    | "note"
+                    | "list"
+                    | "cache"
+                    | "module"
+                    | "package"
+            )
+    })
 }
 
 /// `last OUTER, 5`: a list whose first element is a label is no labelled form.

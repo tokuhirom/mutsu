@@ -8,6 +8,11 @@ impl Interpreter {
             (Some(code), Some(fns)) => {
                 let let_mark = self.control.let_saves_len();
                 let run = self.run_compiled_block_raw(code, fns);
+                // A clause of the body's own ends it.
+                let run = match run {
+                    Err(e) if e.is_succeed() => Ok(()),
+                    run => run,
+                };
                 self.settle_gather_let_saves(code, let_mark, run.is_ok(), None);
                 run
             }

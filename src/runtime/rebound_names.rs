@@ -103,11 +103,14 @@ impl Interpreter {
             code.local_slots_of(name)
                 .iter()
                 .rev()
-                .find_map(|&slot| self.locals.get(slot as usize))
+                .filter_map(|&slot| self.locals.get(slot as usize))
+                .find(|held| !held.is_nil())
         });
+        // A slot that holds a bare value is bound to nothing; the name can
+        // still find what a block that has ended bound.
         match slot {
-            Some(held) if held.is_container_ref() => Some(held.clone()),
-            _ => self.env().get_sym(name).cloned(),
+            Some(held) => Some(held.clone()),
+            None => self.env().get_sym(name).cloned(),
         }
     }
 }

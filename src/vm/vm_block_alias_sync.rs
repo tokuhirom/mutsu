@@ -80,6 +80,13 @@ impl Interpreter {
             {
                 continue;
             }
+            // A `state` variable shares the container it is bound to with the
+            // target, so a store through it needs no copy. Its slot can also
+            // hold something else: what an earlier call left, before its
+            // declaration runs, or what a block that has ended bound it to.
+            if self.locals[idx].is_container_ref() && code.state_key_for_slot(idx).is_some() {
+                continue;
+            }
             let Some(alias_key) = code.alias_sym(idx) else {
                 continue;
             };
