@@ -712,6 +712,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         }
     }
 
+    // `self` is a term of the grammar: a routine of the name is reached with
+    // parentheses only.
+    if name == "self" && !rest.starts_with('(') {
+        return Ok((rest, Expr::BareWord(name)));
+    }
+
     // `do-1` subtracts from a routine `do`.
     if super::lone_keyword::is_minuend(&name, rest) {
         return Ok((rest, Expr::BareWord(name)));
