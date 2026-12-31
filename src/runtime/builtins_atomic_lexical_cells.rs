@@ -208,7 +208,19 @@ impl Interpreter {
         if legacy.is_some() {
             self.reset_atomic_var_key(name);
         }
+        // What the missing element of a typed container takes.
+        let element_type = match &legacy {
+            None if self.locals[slot].is_hash_entry_ref_value() => self.locals[slot]
+                .hash_entry_locate()
+                .and_then(|terminal| terminal.element_constraint()),
+            _ => None,
+        };
         let container = cur.into_container_ref();
+        if let (Some((ty, owner)), ValueView::ContainerRef(cell)) =
+            (element_type, container.view())
+        {
+            crate::value::register_element_constraint(&cell, &ty, &owner);
+        }
         self.locals[slot] = container.clone();
         self.env.insert(bare.to_string(), container.clone());
         // A stale plain snapshot left in the cross-thread store would

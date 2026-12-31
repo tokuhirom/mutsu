@@ -154,7 +154,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::OwnElemStore(_) => (2, 1),
         SOp::ArrayRefill { keep, .. } | SOp::OwnPush { keep, .. } => (1, usize::from(keep)),
         SOp::RealArray(n) | SOp::CommaList(n) | SOp::Join(n) => (usize::from(n), 1),
-        SOp::VarCell { .. } | SOp::MetaSeed(_) => (1, 1),
+        SOp::VarCell { .. } | SOp::AttrCell(_) | SOp::MetaSeed(_) => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),
         SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
         SOp::NamedPair | SOp::PairOf { .. } => (2, 1),

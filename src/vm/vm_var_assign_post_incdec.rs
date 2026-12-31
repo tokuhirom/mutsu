@@ -1,5 +1,6 @@
 use super::*;
 use crate::opcode::compound_store_sites::CompoundStore;
+use crate::runtime::builtins_atomic::swap_if_unchanged;
 use crate::value::ValueMap;
 use crate::vm::vm_arith_ops::seed_meta_assign_identity;
 
@@ -165,10 +166,6 @@ impl Interpreter {
                     kind, &held,
                 ));
             }
-            // Hold the cell lock across the whole read-modify-write so concurrent
-            // threads can't interleave and lose updates. `rhs` was already popped
-            // (a concrete value), and the base op operates only on `old`/`rhs`, so
-            // it never re-enters this cell — no deadlock.
             let mut guard = arc.lock().unwrap();
             // `$captured ~= "str"`: append in place. Cloning the old value out
             // of the cell (below) leaves the string held twice, so the
@@ -193,15 +190,25 @@ impl Interpreter {
                 self.stack.push(new_val);
                 return Ok(());
             }
-            let old = seed_meta_assign_identity(guard.clone(), identity)?;
-            let new_val = self.apply_compound_base_op(op, old, rhs)?;
-            // The compound result is still a write through the declared
-            // variable's cell.  User infix dispatch can take this fused path
-            // instead of the ordinary typed assignment path, so enforce the
-            // cell-carried constraint before publishing the new value.
-            let new_val = self.coerce_container_cell_store(&arc, new_val)?;
-            *guard = new_val.clone();
+            let mut current = guard.clone();
             drop(guard);
+            // The operator and the `where` of the declared type can be the
+            // program's own and read this variable, so both run outside the
+            // cell's lock. The store starts over when another thread changed
+            // the value in between, so that no update is lost.
+            let new_val = loop {
+                let old = seed_meta_assign_identity(current.clone(), identity)?;
+                let new_val = self.apply_compound_base_op(op, old, rhs.clone())?;
+                // The compound result is still a write through the declared
+                // variable's cell.  User infix dispatch can take this fused path
+                // instead of the ordinary typed assignment path, so enforce the
+                // cell-carried constraint before publishing the new value.
+                let new_val = self.coerce_container_cell_store(&arc, new_val)?;
+                match swap_if_unchanged(&arc, &current, &new_val) {
+                    Ok(()) => break new_val,
+                    Err(seen) => current = seen,
+                }
+            };
             if name == "_" {
                 self.note_rw_map_topic(&new_val);
                 self.write_topic_to_source_var(code, &new_val);
