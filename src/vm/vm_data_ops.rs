@@ -645,6 +645,21 @@ impl Interpreter {
         cell
     }
 
+    /// The container of the variable `name` as a Pair or a List that is built
+    /// from it holds it: with the variable's own type and default.
+    // Cost: O(l), l = locals of the frame, plus the type lookups by name.
+    pub(super) fn held_variable_cell(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        inner: Value,
+        slot_hint: Option<u32>,
+    ) -> Value {
+        let cell = self.capture_rw_arg_cell(code, name, inner, slot_hint);
+        self.type_variable_cell(&cell, name);
+        cell
+    }
+
     /// The element `\($name)` captures: the variable's container
     /// ([`Self::capture_rw_arg_cell`]), carrying the variable's own type and
     /// default, which a store through the Capture obeys (#23222).
