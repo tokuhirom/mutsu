@@ -121,6 +121,52 @@ impl Interpreter {
         }
     }
 
+    /// The call of the built-in routine value `&name` (a `Routine` of the
+    /// setting) where the calling scope has a routine or a `&name` variable
+    /// of its own: the value is the built-in one wherever it is called
+    /// (#25866). `None` when nothing there takes the name, or for a value
+    /// that is no routine of the setting.
+    // Cost: O(1) hashed probes beyond the built-in's own cost.
+    pub(crate) fn call_shadowed_core_routine(
+        &mut self,
+        package: Symbol,
+        name: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !crate::qualified::is_global_package(package) {
+            return None;
+        }
+        let text = name.as_str();
+        let operator = |kind: &str| {
+            text.strip_prefix(kind)
+                .and_then(|s| s.strip_prefix(":<"))
+                .and_then(|s| s.strip_suffix('>'))
+        };
+        let is_operator = text.contains("fix:<");
+        let built_in = if is_operator {
+            crate::runtime::lexical_imports::extends_builtin_operator(text)
+        } else {
+            Self::is_builtin_routine_name(text)
+        };
+        if !built_in
+            || self.env().get_sym(crate::runtime::dispatch_key::amp_sym(name)).is_none()
+                && !self.has_declared_function_cached(text)
+                && !self.has_multi_candidates(text)
+        {
+            return None;
+        }
+        if let (Some(op), [arg]) = (operator("prefix"), args) {
+            return self.core_prefix_op(op, arg);
+        }
+        if let (Some(op), [arg]) = (operator("postfix"), args) {
+            return self.core_postfix_op(op, arg);
+        }
+        if is_operator && operator("infix").is_none() {
+            return None;
+        }
+        Some(self.call_core_routine(text, args.to_vec()))
+    }
+
     // `core_only` skips the user candidates, the `&infix:<op>` env callable
     // and the expression-evaluation fallback (which would resolve the
     // operator by name again).
