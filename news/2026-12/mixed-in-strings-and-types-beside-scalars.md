@@ -14,8 +14,6 @@ The methods by which a number answers itself keep what was mixed in:
 
 A type and a scalar of one name no longer get in each other's way:
 
-- `my $A = 1; EVAL 'my $A = 5'; say $A` says 1. The variable of the `EVAL`
-  replaced the caller's one when its name began with a capital letter.
 - After an `EVAL` that declares `my class Kind`, `Kind` is the program's class
   and not its variable `$Kind`.
 - `my $Kind = 1; { my class Kind { }; $Kind = 5 }` keeps the 5.
