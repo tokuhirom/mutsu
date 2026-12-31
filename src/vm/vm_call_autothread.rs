@@ -1150,6 +1150,14 @@ pub(super) fn arg_is_junction(arg: &Value) -> bool {
     }
 }
 
+/// Whether `arg` is a Junction, or a `Proxy`, whose FETCH may answer one: a
+/// call with such an argument is threaded by the slow dispatch, which reads the
+/// `Proxy` first.
+// Cost: O(1).
+pub(super) fn arg_may_thread(arg: &Value) -> bool {
+    arg_is_junction(arg) || super::vm_call_helpers::bound_proxy(arg).is_some()
+}
+
 /// Whether a candidate with parameters `pds` accepts `n` positional
 /// arguments (its invocant aside): at least its required positionals, and
 /// at most its positionals unless a slurpy or capture takes the rest.

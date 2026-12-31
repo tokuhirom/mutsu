@@ -679,6 +679,18 @@ impl Interpreter {
             let v = crate::vm::vm_call_light::arg_binding_value(v)
                 .into_owned()
                 .into_deref();
+            let copied = cf.param_defs[i].traits.iter().any(|t| t == "copy");
+            let read = match copied {
+                true => self.read_copy(v),
+                false => self.fetched_copy(v),
+            };
+            let v = match read {
+                Ok(fetched) => fetched,
+                Err(e) => {
+                    bind_err = Some(e);
+                    break 'bind;
+                }
+            };
             // An untyped named parameter is implicitly `Any` too (#10878).
             if matches!(
                 cf.param_fast_types.get(i),

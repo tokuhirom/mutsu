@@ -84,7 +84,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // STORE receives the attribute's own Proxy: a Proxy subclass keeps its
         // type and attributes (AttrX::Mooish's `$proxy.VAR.is-set`).
-        let proxy_val = proxy.clone();
+        let proxy_val = proxy.proxy_object();
         let ValueView::Proxy { storer, .. } = proxy.view() else {
             return Ok(new_value);
         };

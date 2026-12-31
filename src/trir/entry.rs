@@ -659,6 +659,8 @@ impl Interpreter {
             ),
         );
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
+        // A value parameter binds what a `Proxy` reads, which can be a junction.
+        let args = self.auto_fetch_proxy_args_for_callee(&name, args)?;
         // A variable that holds a junction threads the call, as `CallFunc` does.
         if args.iter().any(Value::passes_junction)
             && let Some(threaded) = self.maybe_autothread_func_call(
