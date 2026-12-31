@@ -220,7 +220,7 @@ impl Interpreter {
             captured_env,
             capture_cell: None,
             source_file: sub_data.source_file.map(|file| file.resolve()),
-            role_param_bindings: None,
+            role_param_bindings: self.carried_role_bindings(sub_data),
             nested_capture_index: None,
             captured_readonly: None,
             // A method object a lookup handed out (re-added by a metaclass's
@@ -233,5 +233,32 @@ impl Interpreter {
             },
             augment_epoch: 0,
         }
+    }
+
+    /// The role arguments of the method `sub_data` was looked up as: `None` for
+    /// one that is written in no role's body, an empty list for one whose role
+    /// binds nothing of its own. A metaclass that adds a composed method back
+    /// (OO::Monitors wraps every one) still adds a role's method, which sees
+    /// the role's parameters.
+    // Cost: O(c), c = the candidates of the method.
+    fn carried_role_bindings(
+        &self,
+        sub_data: &SubData,
+    ) -> Option<super::registration_role_arguments::RoleArguments> {
+        let carried = |key: &str| sub_data.env.get(key).map(Value::to_string_value);
+        let class = carried("__mutsu_lookup_class")?;
+        let method = carried("__mutsu_lookup_method")?;
+        let candidate = match sub_data.env.get("__mutsu_lookup_candidate_idx").map(Value::view) {
+            Some(ValueView::Int(idx)) => usize::try_from(idx).ok()?,
+            _ => 0,
+        };
+        let defs = self
+            .types
+            .registry()
+            .get_method_overloads_with_role_fallback(&class, &method)?;
+        let def = defs.get(candidate)?;
+        def.role_param_bindings.clone().or_else(|| {
+            (def.role_origin.is_some() || def.original_role.is_some()).then(Default::default)
+        })
     }
 }

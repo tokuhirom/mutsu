@@ -965,7 +965,17 @@ impl Interpreter {
                         .or_default();
                 }
                 for name in names {
-                    let Some(cur) = self.env().get(&name).cloned() else {
+                    // The declaring slot, where this code declares the variable:
+                    // the env may show the one around it.
+                    let declared = free_var_decl_slots
+                        .iter()
+                        .find(|(sym, _)| sym.as_str() == name)
+                        .map(|(_, slot)| *slot as usize)
+                        .filter(|slot| code.locals.get(*slot).is_some_and(|n| *n == name))
+                        .and_then(|slot| self.locals.get(slot))
+                        .filter(|held| held.is_container_ref())
+                        .cloned();
+                    let Some(cur) = declared.or_else(|| self.env().get(&name).cloned()) else {
                         continue;
                     };
                     let cell = if cur.is_container_ref() {
@@ -1343,11 +1353,6 @@ impl Interpreter {
                             }
                         }
                     };
-                    if Self::binding_cell_of(&self.locals[slot_idx]).is_none()
-                        && self.type_constrained_unboxable_at(code, slot_idx, &name)
-                    {
-                        continue;
-                    }
                     // The hoisted pass runs before a declaration in the sub's
                     // own scope has: seed the cell that declaration adopts, so
                     // a call made before the in-sequence registration (even

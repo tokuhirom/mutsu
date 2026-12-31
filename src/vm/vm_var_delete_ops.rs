@@ -216,7 +216,23 @@ impl Interpreter {
         // base-tier hash; publish it like an element store (#16559).
         let process_env =
             self.process_hash_store_begin(crate::vm::vm_value_helpers::const_str(code, name_idx));
-        let result = self.exec_delete_index_named_op_unpublished(code, name_idx, slot, kind);
+        let sym = code.const_sym(name_idx);
+        let hidden = slot
+            .is_none()
+            .then(|| self.hidden_package_scalar_cell(sym.as_str()))
+            .flatten();
+        let result = if let Some(cell) = hidden {
+            // The name shows a caller's variable; the delete looks it up often.
+            let shown = self.env().get_sym(sym).cloned();
+            self.env_mut().insert_sym(sym, cell);
+            let result = self.exec_delete_index_named_op_unpublished(code, name_idx, slot, kind);
+            if let Some(shown) = shown {
+                self.env_mut().insert_sym(sym, shown);
+            }
+            result
+        } else {
+            self.exec_delete_index_named_op_unpublished(code, name_idx, slot, kind)
+        };
         if process_env && result.is_ok() {
             self.publish_process_hash_store();
         }
