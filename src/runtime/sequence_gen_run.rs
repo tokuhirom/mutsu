@@ -336,12 +336,14 @@ impl Interpreter {
                                 should_break = true;
                                 continue;
                             }
+                            // `.succ` of a `Rat+{R}` is one too.
+                            let number = crate::runtime::seq_helpers::allomorph_number(&item);
                             // The end test is `~~`, so an endpoint whose
                             // class overrides `WHICH` matches by value (#22966).
                             let reached = if matches!(ep.view(), ValueView::Instance { .. }) {
                                 self.object_endpoint_accepts(&item, ep)?
                             } else {
-                                Self::seq_values_equal(&item, ep)
+                                Self::seq_values_equal(&number, ep)
                             };
                             if reached {
                                 if !g.exclusive {
@@ -419,7 +421,7 @@ impl Interpreter {
                             }
                             // Check if we went past the endpoint (numeric)
                             if let (Some(nf), Some(ef)) =
-                                (Self::seq_value_to_f64(&item), Self::seq_value_to_f64(ep))
+                                (Self::seq_value_to_f64(&number), Self::seq_value_to_f64(ep))
                             {
                                 match &g.mode {
                                     SeqMode::Arithmetic(step) => {
