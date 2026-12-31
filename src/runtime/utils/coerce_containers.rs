@@ -401,6 +401,7 @@ where
         .map(crate::builtins::map_hash_coerce::into_contained_pair)
         .map(|v| crate::builtins::map_hash_coerce::stash_symbols(&v).unwrap_or(v));
     while let Some(mut item) = iter.next() {
+        item.read_missing_element();
         // A Pair the list alone held gives its value away.
         let moved = item.take_sole_pair_value();
         match item.view() {

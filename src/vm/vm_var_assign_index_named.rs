@@ -2328,9 +2328,7 @@ impl Interpreter {
                 let vals = if bind_mode {
                     vals
                 } else {
-                    vals.into_iter()
-                        .map(Value::into_copied_element)
-                        .collect()
+                    vals.into_iter().map(Value::into_copied_element).collect()
                 };
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above

@@ -1329,7 +1329,7 @@ impl Interpreter {
                 // a method return, most visibly `.value` on a Pair carrying an
                 // element container (ADR-0036). Storing that cell would make
                 // every later write to the source rewrite this element.
-                let old = old.into_deref();
+                let old = old.into_copied_element();
                 // `$seq[0] = 1, 2` with an Array in `$seq[0]` is a list
                 // assignment: `try_seq_element_cell_assign` decides.
                 let deals_out = is_positional

@@ -748,11 +748,7 @@ impl Interpreter {
         // A subscript whose results are written makes it; any other method is
         // called on what a read of it answers (`».defined`).
         let keeps_missing = matches!(method_raw, "postfix:<++>" | "postfix:<-->")
-            || wants_cells
-                && matches!(
-                    method_raw,
-                    "postcircumfix:<[ ]>" | "postcircumfix:<{ }>"
-                );
+            || wants_cells && matches!(method_raw, "postcircumfix:<[ ]>" | "postcircumfix:<{ }>");
         if !keeps_missing {
             super::vm_hyper_source::read_missing_elements(&mut items);
         }
