@@ -1238,9 +1238,10 @@ impl Interpreter {
         ip: usize,
         name_idx: u32,
         slot: u32,
+        upvalue: u32,
     ) -> bool {
         if slot == u32::MAX {
-            return self.hand_out_captured_tail_scalar(code, name_idx);
+            return self.hand_out_captured_tail_scalar(code, name_idx, upvalue);
         }
         let slot = slot as usize;
         let sym = code.const_sym(name_idx);

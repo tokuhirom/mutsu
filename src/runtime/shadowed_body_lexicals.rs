@@ -57,7 +57,7 @@ impl Interpreter {
     /// mark its own variable of the name read-only (`for 5 -> $q { f() }`).
     // Cost: O(1), one cell allocation for an unboxed scalar.
     fn share_shadowed_lexical(&self, bare: &str, value: Value) -> Value {
-        let shared = share_body_static_scalar(bare, value);
+        let shared = share_body_static_scalar(bare, value, None);
         if let ValueView::ContainerRef(cell) = shared.view()
             && cell.binding_decision().is_none()
         {

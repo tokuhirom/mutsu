@@ -1427,14 +1427,17 @@ impl Interpreter {
             return Ok(());
         }
         // `$?ROLE` in the body's own statements is the role (#19926).
-        self.with_role_body_role_var(type_owner, |this| {
+        let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        let result = self.with_role_body_role_var(type_owner, |this| {
             this.run_role_body_ops_for_composition(
                 type_owner,
                 regex_owner,
                 ops,
                 decl_file,
             )
-        })
+        });
+        drop(readonly_scope);
+        result
     }
 
     // Cost: O(o), o = the body's deferred ops, plus running them.

@@ -60,6 +60,9 @@ impl Interpreter {
         {
             return utils::short_repr_of_raku(&text);
         }
+        // Another thread may be writing to the array that is shown.
+        let copy = crate::value::container_tree::rendered_copy(val, false);
+        let val = copy.as_ref().unwrap_or(val);
         // `Array[Str].new("a")`: the element type is the interpreter's to tell.
         if let Some(Ok(text)) = self.typed_container_raku(val) {
             return utils::short_repr_of_raku(&text.to_string_value());

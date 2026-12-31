@@ -196,13 +196,21 @@ impl Interpreter {
             self.stack.push(val);
         }
         let wrap_slot = if lex_free { u32::MAX } else { source };
-        self.exec_wrap_var_ref_op_fetching(
-            code,
-            (name_idx, wrap_slot, u32::MAX),
-            false,
-            false,
-            false,
-        )?;
+        if let Some(cell) = lex_free
+            .then(|| self.outer_store_bind_source(code, name_idx))
+            .flatten()
+        {
+            self.stack.pop();
+            self.stack.push(cell);
+        } else {
+            self.exec_wrap_var_ref_op_fetching(
+                code,
+                (name_idx, wrap_slot, u32::MAX),
+                false,
+                false,
+                false,
+            )?;
+        }
         self.exec_set_local_op(code, target)?;
         self.publish_state_local(code, target);
         Ok(())

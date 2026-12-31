@@ -45,6 +45,8 @@ impl ElementSlot<'_> {
         match self {
             ElementSlot::Array(live, index) => {
                 let array = live.array_or(&Value::NIL);
+                let _structure =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, &array);
                 let ValueView::Array(data, _) = array.view() else {
                     return None;
                 };

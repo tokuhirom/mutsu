@@ -554,6 +554,25 @@ impl LexicalState {
         }
     }
 
+    /// The body of `package` that declared `name` is left: its `our` subs mean
+    /// that variable. They were registered ahead of the declaration, when the
+    /// name showed `outer`, the variable of the code around the body.
+    // Cost: O(r), r = the recorded `our` subs.
+    pub(crate) fn drop_captures_of_outer_name(
+        &mut self,
+        package: &str,
+        name: &str,
+        outer: &Value,
+    ) {
+        for ((owner, _), cells) in &mut self.escaped_our_lexical_cells {
+            if owner.as_str() == package
+                && cells.get(name).is_some_and(|cell| cell.same_binding(outer))
+            {
+                cells.remove(name);
+            }
+        }
+    }
+
     /// The state a spawned thread starts with: the program-wide tables
     /// (package/unit lexicals, escaping-`our` cells, lexical-sub aliases,
     /// frame-lexical routines, ...) carried over, mostly as `Arc` shares, and

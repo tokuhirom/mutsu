@@ -33,10 +33,18 @@ struct TreeCopy {
 /// exists, and for a value that holds no container.
 // Cost: O(1) until a second mutator thread exists; then O(t), t = nodes of the
 // tree, each container once, which the rendering walks anyway.
+#[inline]
 pub fn rendered_copy(value: &Value, gist: bool) -> Option<Value> {
-    if !multi_mutator_threads_live() {
+    if !multi_mutator_threads_live() || value.is_str_value() {
         return None;
     }
+    copy_tree(value, gist)
+}
+
+/// [`rendered_copy`] once another thread may write to what `value` holds.
+// Cost: as `rendered_copy`.
+#[inline(never)]
+fn copy_tree(value: &Value, gist: bool) -> Option<Value> {
     let mut tree = TreeCopy {
         gist,
         copies: FxHashMap::default(),

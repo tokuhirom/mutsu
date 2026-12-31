@@ -24,13 +24,30 @@ fn takes_str_keys(target: &Value) -> bool {
 
 /// [`Interpreter::key_runs_str`] for a key of a slice, which may be a list of
 /// words itself.
-// Cost: O(n), n = keys in `key`.
+// Cost: O(n), n = keys in `key`, times the depth of the lists in it.
 fn element_runs_str(key: &Value) -> bool {
-    let key = key.deref_container();
-    match key.descalarize().view() {
-        ValueView::Array(keys, _) => keys.iter().any(element_runs_str),
-        _ => Interpreter::key_runs_str(&key),
+    /// The lists that are being read, innermost first: an array may hold
+    /// itself.
+    struct Around<'a>(usize, Option<&'a Around<'a>>);
+    fn runs(key: &Value, around: Option<&Around<'_>>) -> bool {
+        let key = key.deref_container();
+        match key.descalarize().view() {
+            ValueView::Array(keys, _) => {
+                let id = crate::gc::Gc::as_ptr(&keys) as usize;
+                let mut outer = around;
+                while let Some(Around(list, next)) = outer {
+                    if *list == id {
+                        return false;
+                    }
+                    outer = *next;
+                }
+                let here = Around(id, around);
+                keys.iter().any(|key| runs(key, Some(&here)))
+            }
+            _ => Interpreter::key_runs_str(&key),
+        }
     }
+    runs(key, None)
 }
 
 impl Interpreter {

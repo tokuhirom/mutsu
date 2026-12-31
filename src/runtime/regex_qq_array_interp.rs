@@ -250,7 +250,7 @@ impl Interpreter {
                 };
                 let own = declared.contains(&crate::symbol::Symbol::intern(&name));
                 let val = if own && !val.is_container_ref() {
-                    let shared = share_body_static_scalar(&name, val.clone());
+                    let shared = share_body_static_scalar(&name, val.clone(), None);
                     if shared.is_container_ref() {
                         self.env.insert(name.clone(), shared.clone());
                     }

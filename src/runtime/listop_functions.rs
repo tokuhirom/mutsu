@@ -23,6 +23,10 @@ use super::*;
 use crate::value::ValueView;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The name of an Array that a mutator in function form runs on, but for its
+/// number.
+pub(crate) const LISTOP_TARGET_PREFIX: &str = "@__mutsu_listop_fn_target_";
+
 static LISTOP_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl Interpreter {
@@ -100,13 +104,13 @@ impl Interpreter {
                 // it reaches the ordinary method-dispatch error path
                 // ("fails loudly", the accepted D3 consequence) instead of
                 // silently doing nothing.
-                let sigil = if matches!(target.view(), ValueView::Array(..)) {
-                    "@"
+                let prefix = if matches!(target.view(), ValueView::Array(..)) {
+                    LISTOP_TARGET_PREFIX
                 } else {
-                    ""
+                    &LISTOP_TARGET_PREFIX[1..]
                 };
                 let id = LISTOP_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-                (format!("{sigil}__mutsu_listop_fn_target_{id}"), true)
+                (format!("{prefix}{id}"), true)
             }
         };
         if used_temp {
