@@ -294,6 +294,37 @@ pub fn autoviv_routine_compound_lhs(lhs: Expr, op: &str) -> Expr {
     }
 }
 
+/// [`autoviv_compound_lhs`] for `$x [Rop]= $y`: a reversed operator has the
+/// zero-argument value of the operator it reverses. `$x [mod]= $y` is
+/// `$x mod= $y`.
+// Cost: O(n), n = length of the operator.
+pub fn autoviv_reversed_lhs(lhs: Expr, meta: &str, op: &str) -> Expr {
+    if matches!(lhs, Expr::ArrayVar(_) | Expr::HashVar(_)) {
+        return lhs;
+    }
+    if meta == "reduce" {
+        return autoviv_routine_compound_lhs(lhs, op);
+    }
+    if meta != "R" {
+        return lhs;
+    }
+    let mut base = op;
+    loop {
+        // The zero-argument value of `%%` is a failure, which `$x %%= 3`
+        // raises. The reversed operator divides by it and answers its own.
+        if base == "%%" {
+            return lhs;
+        }
+        if let Some(op) = CompoundAssignOp::from_op_name(base) {
+            return autoviv_compound_lhs(lhs, op);
+        }
+        match base.strip_prefix('R') {
+            Some(inner) if !inner.is_empty() => base = inner,
+            _ => return autoviv_routine_compound_lhs(lhs, base),
+        }
+    }
+}
+
 /// [`autoviv_compound_lhs`] for the set operators, which the parser carries as
 /// a raw `TokenKind` rather than a `CompoundAssignOp`: an undefined `$s` in
 /// `$s ∪= x` is replaced by the operator's zero-argument value (`set()` /

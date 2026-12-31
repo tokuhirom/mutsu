@@ -12,6 +12,7 @@
 //! it once per chunk and checks the per-call guards (argument kinds, routine
 //! names still built-in) itself.
 
+use crate::opcode::CompoundBaseOp;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 
@@ -29,6 +30,11 @@ pub enum LeafOp {
     Mul,
     Div,
     Pow,
+    /// An operator of `my int`s, which wraps.
+    NativeInt {
+        op: CompoundBaseOp,
+        unsigned: bool,
+    },
     /// Pop one operand, push its negation.
     Negate,
     /// Pop one operand, push the built-in routine named by constant
