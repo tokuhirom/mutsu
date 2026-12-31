@@ -111,8 +111,8 @@ fn comparison(mut e: &Expr, topic: Topic<'_>, arg: Arg<'_>) -> Option<bool> {
                     return None;
                 };
                 break match name.as_str() {
-                    "eq" => have == &want[..],
-                    "ne" => have != &want[..],
+                    "eq" => have == want,
+                    "ne" => have != want,
                     _ => return None,
                 };
             }
@@ -133,6 +133,8 @@ fn comparison(mut e: &Expr, topic: Topic<'_>, arg: Arg<'_>) -> Option<bool> {
 }
 
 /// Comparisons joined by one kind of connective: `a && b && c`, `a or b`.
+// ast-walkers: allow -- follows the left spine of one connective; every other
+// node declines the clause.
 // Cost: O(n), n = the clause's nodes.
 fn joined(mut e: &Expr, topic: Topic<'_>, arg: Arg<'_>) -> Option<bool> {
     let connective = |e: &Expr| match e {
@@ -181,7 +183,7 @@ fn literal_match(mut e: &Expr, arg: Arg<'_>) -> Option<bool> {
     let is = |e: &Expr| match (e, arg) {
         (Expr::Literal(v), arg) => match (v.view(), arg) {
             (LitView::Int(want), Arg::Int(have)) => Some(want == have),
-            (LitView::Str(want), Arg::Str(have)) => Some(&want[..] == have),
+            (LitView::Str(want), Arg::Str(have)) => Some(want == have),
             _ => None,
         },
         _ => None,
@@ -203,6 +205,8 @@ fn literal_match(mut e: &Expr, arg: Arg<'_>) -> Option<bool> {
 /// Whether `arg` satisfies `where_expr`, the clause of the parameter `param`,
 /// when the clause is made of comparisons with literals and `arg` is an `Int`
 /// or a `Str`; `None` leaves the clause to the general check.
+// ast-walkers: allow -- evaluates a closed set of shapes along one path; every
+// other node declines the clause.
 // Cost: O(n + s), n = the clause's nodes, s = the length of a compared string.
 pub(crate) fn answer(where_expr: &Expr, param: &str, arg: &Value) -> Option<bool> {
     let view = arg.view();
