@@ -15,6 +15,20 @@ impl Compiler {
             .is_some_and(|attr| !attr.is_empty() && !attr.starts_with(['@', '%', '&']))
     }
 
+    /// Whether `expr` is what `name mod= v` or `name [R-]= v` stores: the
+    /// operator over the current value of `name`, which the parser marks.
+    // Cost: O(1).
+    fn is_operator_update(name: &str, expr: &Expr) -> bool {
+        let (Expr::InfixFunc { left, .. } | Expr::MetaOp { left, .. }) = expr else {
+            return false;
+        };
+        matches!(left.as_ref(), Expr::Unary {
+            op: crate::token_kind::TokenKind::MetaAssignIdentity(_),
+            expr: current,
+                ..
+        } if matches!(current.as_ref(), Expr::Var(read) if read == name))
+    }
+
     /// Mark the next store to `name` as a `:=` rebind in expression context.
     ///
     /// A container rebind (`isa-ok (%qh := $t.new), $t`) replaces the whole
@@ -50,7 +64,8 @@ impl Compiler {
         // Consume the `$.attr OP= v` marker the `Expr::CompoundAssign` arm set for
         // exactly this assignment. Taken (not read) so a nested assignment inside
         // the right-hand side compiles as an ordinary one.
-        let dot_twigil_rmw = std::mem::take(&mut self.dot_twigil_rmw_assign);
+        let dot_twigil_rmw = std::mem::take(&mut self.dot_twigil_rmw_assign)
+            || Self::is_dot_twigil_scalar(name) && Self::is_operator_update(name, expr);
         let modifies = std::mem::take(&mut self.compound_assign_target);
         let value_only = std::mem::take(&mut self.assign_value_only);
         // Statement assignment has a dedicated marker too, because plain

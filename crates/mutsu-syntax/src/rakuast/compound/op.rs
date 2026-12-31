@@ -295,10 +295,17 @@ pub fn autoviv_routine_compound_lhs(lhs: Expr, op: &str) -> Expr {
 }
 
 /// [`autoviv_compound_lhs`] for `$x [Rop]= $y`: a reversed operator has the
-/// zero-argument value of the operator it reverses.
+/// zero-argument value of the operator it reverses. `$x [mod]= $y` is
+/// `$x mod= $y`.
 // Cost: O(n), n = length of the operator.
 pub fn autoviv_reversed_lhs(lhs: Expr, meta: &str, op: &str) -> Expr {
-    if meta != "R" || matches!(lhs, Expr::ArrayVar(_) | Expr::HashVar(_)) {
+    if matches!(lhs, Expr::ArrayVar(_) | Expr::HashVar(_)) {
+        return lhs;
+    }
+    if meta == "reduce" {
+        return autoviv_routine_compound_lhs(lhs, op);
+    }
+    if meta != "R" {
         return lhs;
     }
     let mut base = op;
