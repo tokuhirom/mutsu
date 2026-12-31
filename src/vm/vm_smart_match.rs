@@ -828,6 +828,9 @@ impl Interpreter {
         if is_capture_matcher_refusal(left, right) {
             return false;
         }
+        if !self.reify_match_operands(left, right, err) {
+            return false;
+        }
         // A native type object (`int`, `uint8`, `num64`, `str`) accepts only
         // itself: a value reaching here has no native container, so `when
         // uint8`, `uint8.ACCEPTS(5)` and `.grep(int)` answer False for it as

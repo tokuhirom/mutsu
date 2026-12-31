@@ -66,6 +66,11 @@ impl Interpreter {
         {
             return Some(Err(e));
         }
+        if Self::reads_lists_as_text(name)
+            && let Err(e) = self.reify_elements_of_args(&args)
+        {
+            return Some(Err(e));
+        }
         Some(self.dispatch_interpreter_terminal(code, name, args, arg_sources.take(), site))
     }
 }

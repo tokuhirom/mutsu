@@ -528,6 +528,11 @@ impl Interpreter {
         {
             return Some(Err(e));
         }
+        if name_sym.with_str(Self::reads_lists_as_text)
+            && let Err(e) = self.reify_elements_of_args(args)
+        {
+            return Some(Err(e));
+        }
         if let Some(result) = self.try_native_attribute_trait(name_sym.as_str(), args) {
             return Some(result);
         }
