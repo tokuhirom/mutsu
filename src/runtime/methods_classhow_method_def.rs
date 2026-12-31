@@ -10,7 +10,8 @@ impl Interpreter {
     /// `Metamodel::*HOW` method-adding call: the invocant parameter (an
     /// implicit one for a `method`, the first positional for a block or
     /// `sub`), the declared routine's bytecode, and the closure's captures.
-    /// `multi` marks a candidate of a multi family (`^add_multi_method`).
+    /// `multi` marks a candidate of a multi family (`^add_multi_method`), and
+    /// `target` is the type the method is added to.
     // Cost: O(p + b), p = the code's parameters, b = its body statements
     // (cloned only when a binding is prepended).
     pub(super) fn method_def_from_code(
@@ -18,6 +19,7 @@ impl Interpreter {
         sub_data: &SubData,
         private: bool,
         multi: bool,
+        target: &str,
     ) -> MethodDef {
         // A plain block -- or a `sub`, anonymous or DECLARED
         // (`&named-sub`) -- passed to `^add_method` receives the
@@ -190,7 +192,7 @@ impl Interpreter {
             crate::env::bind_lexical_types_by_bare_name(&mut env);
             Some(env)
         };
-        MethodDef {
+        let mut def = MethodDef {
             value_prototype: None,
             syms: Default::default(),
             lexical_package: sub_data.package,
@@ -220,7 +222,7 @@ impl Interpreter {
             captured_env,
             capture_cell: None,
             source_file: sub_data.source_file.map(|file| file.resolve()),
-            role_param_bindings: self.carried_role_bindings(sub_data),
+            role_param_bindings: None,
             nested_capture_index: None,
             captured_readonly: None,
             // A method object a lookup handed out (re-added by a metaclass's
@@ -232,19 +234,21 @@ impl Interpreter {
                 Default::default()
             },
             augment_epoch: 0,
-        }
+        };
+        self.carry_role(&mut def, sub_data, target);
+        def
     }
 
-    /// The role arguments of the method `sub_data` was looked up as: `None` for
-    /// one that is written in no role's body, an empty list for one whose role
-    /// binds nothing of its own. A metaclass that adds a composed method back
-    /// (OO::Monitors wraps every one) still adds a role's method, which sees
-    /// the role's parameters.
+    /// Give `def`, made from `sub_data` and added to `target`, what the method
+    /// that `sub_data` was looked up as has from its role: its arguments, or an
+    /// empty list when the role binds nothing of its own, and, when it is added
+    /// back to the class it is of, the role itself, whose body may have a scope
+    /// of its own there. A metaclass that adds a composed method back
+    /// (OO::Monitors wraps every one) still adds a role's method, which sees the
+    /// role's parameters. A method that is written in no role's body is left as
+    /// it is.
     // Cost: O(c), c = the candidates of the method.
-    fn carried_role_bindings(
-        &self,
-        sub_data: &SubData,
-    ) -> Option<super::registration_role_arguments::RoleArguments> {
+    fn carry_role(&self, def: &mut MethodDef, sub_data: &SubData, target: &str) -> Option<()> {
         let carried = |key: &str| sub_data.env.get(key).map(Value::to_string_value);
         let class = carried("__mutsu_lookup_class")?;
         let method = carried("__mutsu_lookup_method")?;
@@ -256,9 +260,16 @@ impl Interpreter {
             .types
             .registry()
             .get_method_overloads_with_role_fallback(&class, &method)?;
-        let def = defs.get(candidate)?;
-        def.role_param_bindings.clone().or_else(|| {
-            (def.role_origin.is_some() || def.original_role.is_some()).then(Default::default)
-        })
+        let found = defs.get(candidate)?;
+        let of_role = found.role_origin.is_some() || found.original_role.is_some();
+        def.role_param_bindings = found
+            .role_param_bindings
+            .clone()
+            .or_else(|| of_role.then(Default::default));
+        if class == target {
+            def.role_origin.clone_from(&found.role_origin);
+            def.original_role.clone_from(&found.original_role);
+        }
+        Some(())
     }
 }
