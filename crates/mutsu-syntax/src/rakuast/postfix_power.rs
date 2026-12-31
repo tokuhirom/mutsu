@@ -88,7 +88,7 @@ pub(super) fn lower_power(postfix: &RakuAstNode, operand: Expr) -> Result<Expr, 
         left: Box::new(operand),
         op: TokenKind::StarStar,
         right: Box::new(Expr::Literal(crate::ast::Literal::from(power))),
-        form: Default::default(),
+        form: crate::ast::BinaryForm::Superscript,
     })
 }
 

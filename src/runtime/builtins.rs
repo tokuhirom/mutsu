@@ -267,6 +267,9 @@ impl Interpreter {
             || name == "Map"
         {
             self.reify_map_grep_seq_args(&args)?;
+            if Self::reads_lists_as_text(name) {
+                self.reify_elements_of_args(&args)?;
+            }
         }
         crate::trace::trace_log!("call", "call_function: {} ({} args)", name, args.len());
         // The `nqp::` namespace is reserved: no user routine can ever be

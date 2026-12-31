@@ -41,6 +41,7 @@ fn stack_effect(op: &OpCode) -> Option<(usize, usize)> {
         | OpCode::Div
         | OpCode::Mod
         | OpCode::Pow
+        | OpCode::NativeIntArithmetic { .. }
         | OpCode::IntDiv
         | OpCode::IntMod
         | OpCode::Concat

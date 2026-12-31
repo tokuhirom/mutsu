@@ -236,6 +236,12 @@ impl Interpreter {
         }
         let left = self.walk_set_operand(left)?;
         let right = self.walk_set_operand(right)?;
+        // The set holds the elements, and shows them.
+        for operand in [&left, &right] {
+            if Self::holds_elements(operand) {
+                self.reify_nested_map_grep_for_read(operand)?;
+            }
+        }
         if op.is_some_and(|op| adds_lists_whole(op, &left, &right)) {
             return Ok((left, right));
         }

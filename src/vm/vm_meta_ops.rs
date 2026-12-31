@@ -656,9 +656,22 @@ impl Interpreter {
                 }
             }
             // `a R| b R| c` is `c | b | a`, and `a RZ~ b RZ~ c` is `c Z~ b Z~ a`.
+            // Of an operator that is `assoc<chain>` it is no chain:
+            // `c op (b op a)`.
             MetaKind::Reverse => {
-                operands.reverse();
                 let spelled = op_sym.as_str();
+                let routine = crate::compiled_operator::infix_names(spelled).infix;
+                if self.infix_associativity(routine.as_str()).as_deref() == Some("chain") {
+                    let combine = self.captured_row_combine(meta_row_combine(op_sym, false));
+                    let mut operands = operands.into_iter();
+                    let mut answer = operands.next().unwrap_or(Value::NIL);
+                    for operand in operands {
+                        answer = self.combine_row(&combine, vec![operand, answer])?;
+                    }
+                    self.stack.push(answer);
+                    return Ok(());
+                }
+                operands.reverse();
                 let kind = match spelled {
                     "|" => Some((crate::value::JunctionKind::Any, "infix:<|>")),
                     "&" => Some((crate::value::JunctionKind::All, "infix:<&>")),

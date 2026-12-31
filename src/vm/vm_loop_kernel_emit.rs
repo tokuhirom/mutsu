@@ -132,6 +132,28 @@ impl Em<'_, '_> {
         }
     }
 
+    /// `x ** k` of `int`s: [`Self::int_pow_const`] with multiplications that
+    /// wrap, as `nqp_native::pow_i` computes it.
+    // Cost: O(log k) instructions.
+    pub(super) fn int_pow_wrapping(&mut self, x: ClValue, k: u32) -> ClValue {
+        let mut acc = None;
+        let mut base = x;
+        let mut e = k;
+        while e > 0 {
+            if e & 1 == 1 {
+                acc = Some(match acc {
+                    None => base,
+                    Some(a) => self.b.ins().imul(a, base),
+                });
+            }
+            e >>= 1;
+            if e > 0 {
+                base = self.b.ins().imul(base, base);
+            }
+        }
+        acc.unwrap_or_else(|| self.b.ins().iconst(types::I64, 1))
+    }
+
     /// `x ** k` for a constant `k` (at most `MAX_INT_POW`): the
     /// square-and-multiply chain `i64::checked_pow` computes, each
     /// multiplication guarded, so an overflow bails.
@@ -624,6 +646,10 @@ impl Em<'_, '_> {
                         crate::opcode::CompoundBaseOp::Add => self.b.ins().iadd(x, y),
                         crate::opcode::CompoundBaseOp::Sub => self.b.ins().isub(x, y),
                         crate::opcode::CompoundBaseOp::Mul => self.b.ins().imul(x, y),
+                        crate::opcode::CompoundBaseOp::Pow => {
+                            let k = super::vm_loop_kernel_types::pow_const_exponent(self.code, i)?;
+                            self.int_pow_wrapping(x, k)
+                        }
                         _ => return None,
                     };
                     stack.push((r, K::Int));

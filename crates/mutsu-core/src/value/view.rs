@@ -555,13 +555,10 @@ impl Value {
     /// value without the container `LHS` reads it from (Rakudo's `nqp::decont`).
     ///
     /// A `.map` / `.grep` nothing has read yet becomes a List that runs it when
-    /// it is read, once for all repetitions.
+    /// it is read, once for all repetitions and for whoever else holds the Seq.
     // Cost: as [`Self::listify_repeat_operand`].
     pub fn into_repetition(self) -> Self {
-        if let ValueView::Seq(body) = self.view() {
-            if let Some(list) = body.take_map_grep_as_list() {
-                return Value::seq_body(list);
-            }
+        if self.is_seq_value() {
             return self.deitemize_element().listify_repeat_operand();
         }
         if let ValueView::LazyList(list) = self.view()

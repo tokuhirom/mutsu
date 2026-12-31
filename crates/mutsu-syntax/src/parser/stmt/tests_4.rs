@@ -21,7 +21,16 @@ fn assign_expr_parses_reverse_bracket_metaop_assign() {
                 } => {
                     assert_eq!(meta, "R");
                     assert_eq!(op, "/");
-                    assert!(matches!(*left, Expr::Var(ref n) if n == "y"));
+                    // An undefined `$y` is read as the operator's zero-argument value.
+                    let Expr::Unary {
+                        op: crate::token_kind::TokenKind::MetaAssignIdentity(_),
+                        expr: read,
+                        ..
+                    } = *left
+                    else {
+                        panic!("expected the identity of the operator, got {left:?}");
+                    };
+                    assert!(matches!(*read, Expr::Var(ref n) if n == "y"));
                     assert!(
                         matches!(&*right, Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Int(1)))
                     );
