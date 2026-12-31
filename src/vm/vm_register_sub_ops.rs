@@ -980,12 +980,25 @@ impl Interpreter {
                     // loses a variable: a name without a cell is no capture of
                     // this sub, but another sub's of the same variable name,
                     // and is read as usual.
-                    self.lexicals
+                    let held = self
+                        .lexicals
                         .escaped_our_lexical_cells
                         .entry(routine)
                         .or_default();
+                    // The registration ahead of the body can have taken the
+                    // variable around the package.
+                    if !held.is_empty()
+                        && let Some(compiled) = primary_compiled
+                    {
+                        for (name, _) in &compiled.get().code.package_homes {
+                            held.remove(name.as_str());
+                        }
+                    }
                 }
                 for name in names {
+                    if self.package_declares_later(code, free_var_decl_slots, &name) {
+                        continue;
+                    }
                     // The declaring slot, where this code declares the variable:
                     // the env may show the one around it.
                     let declared = free_var_decl_slots
@@ -1022,6 +1035,16 @@ impl Interpreter {
                         self.env_mut().insert(name.clone(), boxed.clone());
                         boxed
                     } else {
+                        // The registration ahead of the body can have taken the
+                        // variable around the type whose body declares this one.
+                        if !free_var_decl_slots
+                            .iter()
+                            .any(|(sym, _)| sym.as_str() == name)
+                            && let Some(held) =
+                                self.lexicals.escaped_our_lexical_cells.get_mut(&routine)
+                        {
+                            held.remove(&name);
+                        }
                         continue;
                     };
                     // A name this sub rebinds with `:=` needs a binding cell, as

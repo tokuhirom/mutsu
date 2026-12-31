@@ -432,9 +432,13 @@ impl Interpreter {
         // The variable of the package body that the running routine is declared
         // in, where the env shows the caller's of the name.
         if let Some(cc) = &body_code {
-            for sym in &cc.free_var_syms {
-                if code.local_slots_of(*sym).is_empty()
-                    && let Some(own) = self.package_body_routine_read(code, sym.as_str())
+            for (i, sym) in cc.free_var_syms.iter().enumerate() {
+                if (code.local_slots_of(*sym).is_empty()
+                    || (matches!(cc.free_var_parent_slots.get(i), Some(None))
+                        && !cc.captures_own_declaration.contains(sym)))
+                    && let Some(own) = self
+                        .package_body_routine_read(code, sym.as_str())
+                        .or_else(|| self.package_routine_our(code, *sym))
                 {
                     env.insert_sym(*sym, own);
                 }
@@ -1988,9 +1992,26 @@ impl Interpreter {
                 // The variable of the package body that the creating routine is
                 // declared in, as the routine itself reads it: the env may show
                 // the caller's of the name.
+                // The variable of the running package body, declared further
+                // down: the closure finds it in the package's store by then,
+                // and what this frame has under the name is one around it.
+                if cc.package_home(*sym) == Some(self.current_package_sym())
+                    && !self
+                        .lexicals
+                        .package_lexicals
+                        .read()
+                        .get(self.current_package_sym().as_str())
+                        .is_some_and(|names| names.contains_key(sym.as_str()))
+                {
+                    return None;
+                }
+                // A slot of the name that the closure does not see belongs to a
+                // later block.
+                let slotless = code.local_slots_of(*sym).is_empty()
+                    || (matches!(cc.upvalue_parent_slots.get(i), Some(None))
+                        && !cc.captures_own_declaration.contains(sym));
                 let package_body = || {
-                    code.local_slots_of(*sym)
-                        .is_empty()
+                    slotless
                         .then(|| {
                             // Declared in an inner block of the body, it is
                             // nearer than the body's.

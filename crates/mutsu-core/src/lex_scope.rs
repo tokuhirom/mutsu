@@ -47,6 +47,9 @@ pub struct ScopeFrame {
     /// Those of `predeclared` that are `our` declarations. Compile-time only,
     /// like `scalar_types`.
     our_names: std::collections::HashSet<String>,
+    /// Those of `predeclared` that are constants, `our` or `my`. Compile-time
+    /// only, like `scalar_types`.
+    constants: std::collections::HashSet<String>,
     /// Sigilless declarations later in this scope's source. A closure compiled
     /// before one must retain the type that was visible at its definition.
     future_sigilless: std::collections::HashSet<String>,
@@ -341,6 +344,19 @@ impl ScopeFrame {
             })
     }
 
+    /// Note that `name`, which this scope's statement list declares, is a
+    /// constant.
+    // Cost: O(|name|).
+    pub fn note_constant(&mut self, name: &str) {
+        self.constants.insert(name.to_string());
+    }
+
+    /// Whether this scope's statement list declares the constant `name`.
+    // Cost: O(|name|).
+    pub fn declares_constant(&self, name: &str) -> bool {
+        self.constants.contains(name)
+    }
+
     /// Whether this scope's statement list declares `name` with `our`.
     // Cost: O(|name|).
     pub fn declares_our(&self, name: &str) -> bool {
@@ -398,6 +414,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             slots: iter.into_iter().collect(),
             scalar_types: HashMap::new(),
             our_names: Default::default(),
+            constants: Default::default(),
             predeclared: std::collections::HashSet::new(),
             predeclared_types: HashMap::new(),
             future_sigilless: std::collections::HashSet::new(),

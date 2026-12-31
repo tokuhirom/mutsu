@@ -2608,14 +2608,17 @@ impl Interpreter {
                     && !is_rebind
                     && !fresh_binding_decl
                     && bind_source.is_none()
-                    && self.our_package_scalar_write(&name, &val)
+                    && (self.our_package_scalar_write(&name, &val)
+                        || self.our_container_write_over_my(code, &name, name_sym, &val))
                 {
                     *ip += 1;
                     return Ok(());
                 }
                 // (A constant that a routine or its pattern code declares is not
                 // the mainline variable of the name, #25706.)
+                // Nor is the variable of a package body.
                 if !constant_decl
+                    && code.package_home(name_sym).is_none()
                     && self.unit_scope_lexical_checked_write(
                         &name,
                         name_sym,

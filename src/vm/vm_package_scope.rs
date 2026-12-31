@@ -41,6 +41,10 @@ impl Interpreter {
             None => self.locals.to_vec(),
         };
         self.set_current_package(name.clone());
+        if lexicals_idx == crate::opcode::NO_PACKAGE_LEXICALS {
+            let site = (std::ptr::from_ref(code) as usize, *ip);
+            self.lexicals.forget_previous_package_run(name_sym, site);
+        }
         let lexicals = (lexicals_idx != crate::opcode::NO_PACKAGE_LEXICALS)
             .then(|| crate::vm::vm_value_helpers::const_str(code, lexicals_idx));
         let class_scope =

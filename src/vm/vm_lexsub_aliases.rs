@@ -328,6 +328,11 @@ impl Interpreter {
             self.env_mut().insert_sym(a.var, boxed.clone());
             return Some(boxed);
         }
+        // A variable of the package bodies around this routine is in the
+        // package's store; the env can show another one of the name.
+        if let Some(cell) = self.enclosing_package_cell(code, a.var, &name) {
+            return Some(cell);
+        }
         // A variable of an enclosing frame reaches this one as a captured
         // binding; only a shared cell tracks the original.
         let found = self
@@ -344,6 +349,24 @@ impl Interpreter {
         // its caller had (#18248 shape D).
         self.lexsub_alias_is_readonly_snapshot(a.var, found)
             .then(|| found.clone())
+    }
+
+    /// The cell of the free variable `var` (its text `name`) of the running
+    /// routine `code` when a package body around the routine declares it.
+    // Cost: O(1) without package variables; else as
+    // `package_scope_lexical_in`.
+    fn enclosing_package_cell(
+        &self,
+        code: &CompiledCode,
+        var: Symbol,
+        name: &str,
+    ) -> Option<Value> {
+        if !code.is_routine {
+            return None;
+        }
+        self.package_routine_our(code, var)
+            .or_else(|| self.package_scope_lexical_in(code, name))
+            .filter(Value::is_container_ref)
     }
 
     /// Whether the running routine-nested sub reads its free variable `var`

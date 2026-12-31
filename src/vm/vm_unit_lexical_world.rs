@@ -57,7 +57,9 @@ impl Interpreter {
             return None;
         }
         // An enclosing routine's own binding shadows the file-scope one.
-        if self.running_code_routine_scoped(name, name_sym) {
+        if self.running_code_routine_scoped(name, name_sym)
+            || self.package_lexical_home(name).is_some()
+        {
             return None;
         }
         // A variable the running frame binds itself shadows the compunit's

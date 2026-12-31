@@ -2834,6 +2834,10 @@ pub struct NestedTypeShell {
     /// declaration may name, each with the number of `packages` that spell its
     /// body's own one.
     pub homes: Vec<(String, u32)>,
+    /// The package variables of the declaration and of those packages that
+    /// such code means, whatever the declaration's surroundings have under the
+    /// name.
+    pub ours: Vec<String>,
     /// The class or role declaration, as written, or a `Stmt::Package` holding
     /// the `our` routines of such a class.
     pub decl: Stmt,

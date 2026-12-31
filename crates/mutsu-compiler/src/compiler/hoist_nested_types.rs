@@ -29,6 +29,7 @@
 
 use super::Compiler;
 use super::lexical_type_shells::TypeShell;
+use super::signature_code::stmt_with_own_signature_code;
 use crate::ast::{Expr, NestedTypeShell, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use std::collections::HashSet;
@@ -57,6 +58,8 @@ struct NestedTypeDecls {
     homes: Vec<(String, u32)>,
     /// The names declared so far that are no such variable, nearer than one.
     nearer: HashSet<String>,
+    /// Whether the statement visited now stands in a package body itself.
+    in_body: bool,
     /// The variable of a package body whose declaration is visited now.
     body_variable: Option<String>,
     found: Vec<NestedTypeShell>,
@@ -67,16 +70,28 @@ impl NestedTypeDecls {
     /// package, in declaration (not code) context.
     // Cost: O(n), n = size of the declaration's subtree.
     fn walk_package(&mut self, name: &str, stmt: &Stmt) {
+        let saved = std::mem::replace(&mut self.in_code, false);
+        self.walk_body(name, stmt);
+        self.in_code = saved;
+    }
+
+    /// Walk the body of the package or type `stmt` with `name` as the enclosing
+    /// package: its own variables are nearer than any declared around it.
+    // Cost: O(n), n = size of the declaration's subtree.
+    fn walk_body(&mut self, name: &str, stmt: &Stmt) {
         self.packages.push(name.to_string());
         let known = self.homes.len();
         let depth = self.packages.len() as u32;
-        self.homes.extend(
-            body_variables(stmt)
-                .map(|(own, ours)| (own.to_string(), if ours { NOT_STORED } else { depth })),
-        );
-        let saved = std::mem::replace(&mut self.in_code, false);
+        let mut hidden = Vec::new();
+        for (own, ours) in body_variables(stmt) {
+            hidden.extend(self.nearer.take(own));
+            let depth = if ours { NOT_STORED } else { depth };
+            self.homes.push((own.to_string(), depth));
+        }
+        let saved = std::mem::replace(&mut self.in_body, true);
         walk_stmt(self, stmt);
-        self.in_code = saved;
+        self.in_body = saved;
+        self.nearer.extend(hidden);
         self.homes.truncate(known);
         self.packages.pop();
     }
@@ -119,11 +134,20 @@ impl NestedTypeDecls {
                 homes.push((name.clone(), *depth));
             }
         }
-        homes.retain(|(_, depth)| *depth != NOT_STORED);
+        let own = body_variables(decl).filter(|(_, ours)| *ours);
+        let mut ours: Vec<String> = own.map(|(name, _)| name.to_string()).collect();
+        homes.retain(|(name, depth)| {
+            let stored = *depth != NOT_STORED;
+            if !stored {
+                ours.push(name.clone());
+            }
+            stored
+        });
         self.found.push(NestedTypeShell {
             packages: self.packages.clone(),
             homes,
-            decl: stmt.clone(),
+            ours,
+            decl: stmt_with_own_signature_code(stmt),
         });
     }
 }
@@ -185,9 +209,7 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                 if let Some(subs) = our_subs_of(stmt) {
                     self.record(&subs, stmt);
                 }
-                self.packages.push(name.resolve().to_string());
-                walk_stmt(self, stmt);
-                self.packages.pop();
+                self.walk_body(&name.resolve(), stmt);
             }
             Stmt::Package { name, .. } => self.walk_package(name.as_str(), stmt),
             Stmt::EnumDecl {
@@ -231,6 +253,7 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                     self.found.push(NestedTypeShell {
                         packages: self.packages.clone(),
                         homes: Vec::new(),
+                        ours: Vec::new(),
                         decl: shell,
                     });
                 }
@@ -239,13 +262,16 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
             Stmt::SetLine(..) | crate::ast::sequence!(_) => walk_stmt(self, stmt),
             _ => {
                 if let Stmt::VarDecl { name, .. } = stmt
-                    && !self.in_code
+                    && self.in_body
                 {
                     self.body_variable = Some(name.clone());
                 }
-                let saved = std::mem::replace(&mut self.in_code, true);
+                let saved = (
+                    std::mem::replace(&mut self.in_code, true),
+                    std::mem::replace(&mut self.in_body, false),
+                );
                 walk_stmt(self, stmt);
-                self.in_code = saved;
+                (self.in_code, self.in_body) = saved;
             }
         }
     }
@@ -310,6 +336,7 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
         code_types: HashSet::new(),
         homes: Vec::new(),
         nearer: HashSet::new(),
+        in_body: false,
         body_variable: None,
         found: Vec::new(),
     };
@@ -411,6 +438,8 @@ impl Compiler {
             }
         }
         let around = (!homes.is_empty()).then(|| self.enter_shell_homes(homes));
+        let ours = (self.local_scopes.len(), shell.ours.clone());
+        let ours = std::mem::replace(&mut self.shell_ours, ours);
         if let Some(package) = package {
             self.current_package = package;
             self.in_unit_package = true;
@@ -434,6 +463,7 @@ impl Compiler {
             self.emit_type_decl_shell(&shell.decl, TypeShell::Nested);
         }
         (self.current_package, self.in_unit_package) = saved;
+        self.shell_ours = ours;
         if let Some(around) = around {
             self.leave_package_homes(around);
         }

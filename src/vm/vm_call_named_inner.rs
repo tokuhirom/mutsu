@@ -263,7 +263,7 @@ impl Interpreter {
             // finds the block's.
             for &name in block {
                 if let Some(cell) = self.body_block_cell(&cf.code, name) {
-                    shadowed_by_statics.push((name, self.env().get_sym(name).cloned()));
+                    shadowed_by_statics.push((name, self.env().overlay_get_sym(name).cloned()));
                     self.env_mut().insert_sym(name, cell);
                 }
             }

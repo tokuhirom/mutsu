@@ -95,13 +95,28 @@ impl Interpreter {
         }
     }
 
+    /// Whether the running code means the variable `name` of a block that
+    /// stands in the package body (`CompiledCode::means_block_in_package_body`)
+    /// or a package variable, and not the body's `my` of the name.
+    // Cost: O(1) for most code; else O(n), n = such names of the code.
+    fn running_code_means_block_of_body(&self, name: &str) -> bool {
+        self.running_code().is_some_and(|code| {
+            !(code.body_block_free.is_empty() && code.our_over_my.is_empty()) && {
+                let sym = Symbol::intern(name);
+                code.means_block_in_package_body(sym)
+                    || (code.our_over_my.contains(&sym)
+                        && !self.records_constant_of(code, sym, name))
+            }
+        })
+    }
+
     /// The error a plain assignment to the current package's block lexical
     /// `name` raises when its store holds a readonly binding cell; `None`
     /// for a writable one, and for a name the store does not hold.
     // Cost: O(1) (one probe of the package store; none while it is empty).
     pub(super) fn package_scope_lexical_readonly_error(&self, name: &str) -> Option<RuntimeError> {
         let table = self.lexicals.package_lexicals.read();
-        if table.is_empty() {
+        if table.is_empty() || self.running_code_means_block_of_body(name) {
             return None;
         }
         let package = self.package_lexical_home(name);
@@ -130,7 +145,9 @@ impl Interpreter {
         val: &Value,
         source_kind: Option<crate::ast::ReadonlyKind>,
     ) -> bool {
-        if self.lexicals.package_lexicals.read().is_empty() {
+        if self.lexicals.package_lexicals.read().is_empty()
+            || self.running_code_means_block_of_body(name)
+        {
             return false;
         }
         let package = self.package_lexical_home(name);
@@ -399,7 +416,7 @@ impl Interpreter {
             // A block of the body has its own, in the cell the sub took along.
             if code.means_block_in_package_body(name) {
                 if let Some(own) = self.escaping_our_write_cell(code, name.as_str()) {
-                    saved.push((name, self.env().get_sym(name).cloned()));
+                    saved.push((name, self.env().overlay_get_sym(name).cloned()));
                     self.env_mut().insert_sym_noting(name, own);
                 }
                 continue;
@@ -422,7 +439,7 @@ impl Interpreter {
                 continue;
             };
             drop(table);
-            saved.push((name, Some(shown.clone())));
+            saved.push((name, self.env().overlay_get_sym(name).cloned()));
             self.env_mut().insert_sym_noting(name, own);
         }
     }

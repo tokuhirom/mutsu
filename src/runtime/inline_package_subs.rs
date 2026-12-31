@@ -9,6 +9,9 @@
 
 use super::*;
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::compiler::signature_code::{
+    body_with_own_signature_code, params_with_own_signature_code,
+};
 use crate::meta_ns::MetaNs;
 
 /// Whether any `InlinePackageSub` pre-registration marker was ever written in
@@ -207,13 +210,14 @@ impl Interpreter {
             // The unit's own compile knows the scopes around the declaration,
             // which its signature's defaults and `where`s read: this one must
             // not leave its code for them in the shared parameters.
-            let mut own_defs = param_defs.clone();
-            drop_signature_code(&mut own_defs);
+            let own_defs = params_with_own_signature_code(&param_defs);
+            // Nor in those of a routine declared in the body.
+            let own_body = body_with_own_signature_code(&body);
             let compiled = self.compile_forward_declared_sub(
                 name,
                 &params,
                 &own_defs,
-                &body,
+                own_body.as_deref().unwrap_or(&body),
                 is_rw,
                 is_raw,
                 &unit_import_sets,
@@ -297,7 +301,7 @@ impl Interpreter {
                             name,
                             alt_params,
                             alt_param_defs,
-                            &body,
+                            own_body.as_deref().unwrap_or(&body),
                             is_rw,
                             is_raw,
                             &unit_import_sets,
@@ -823,21 +827,6 @@ impl<'ast> Visit<'ast> for InlinePackageSubCollector {
                 self.walk_nested(stmt);
             }
             _ => self.walk_nested(stmt),
-        }
-    }
-}
-
-/// Give `param_defs`, a copy of a routine's parameters, compiled code of their
-/// own instead of the slots shared with the original.
-// Cost: O(p), p = parameters, nested ones included.
-fn drop_signature_code(param_defs: &mut [crate::ast::ParamDef]) {
-    for pd in param_defs {
-        pd.code = Default::default();
-        if let Some(nested) = pd.sub_signature.as_mut() {
-            drop_signature_code(nested);
-        }
-        if let Some((nested, _)) = pd.code_signature.as_mut() {
-            drop_signature_code(nested);
         }
     }
 }

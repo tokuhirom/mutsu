@@ -200,6 +200,41 @@ impl Compiler {
         around
     }
 
+    /// Hand the compiler of a routine or closure written here the variables of
+    /// [`Self::declared_below_in_package`]. (The body of a class written here
+    /// can declare one of them itself.)
+    // Cost: as `declared_below_in_package`.
+    pub(super) fn add_homes_declared_below(&self, sub: &mut Compiler) {
+        for name in self.declared_below_in_package() {
+            let homes = sub.package_homes.get_or_insert_default();
+            Rc::make_mut(homes).insert(name.to_string(), Symbol::intern(&self.current_package));
+        }
+    }
+
+    /// The variables that the body of the current package declares below this
+    /// point. A routine written here means them, and what it finds under such
+    /// a name when it is registered can be the variable of a scope around the
+    /// package (`{ my $z; module M { our sub f { $z }; my $z } }`).
+    // Cost: O(1) outside a package body; else O(d), d = the variables its
+    // body declares.
+    fn declared_below_in_package(&self) -> Vec<&str> {
+        let Some(body) = self.package_body_frames() else {
+            return Vec::new();
+        };
+        let nearer = self.local_scopes.get(body.end..).unwrap_or_default();
+        let frames = self.local_scopes.get(body).unwrap_or_default();
+        frames
+            .iter()
+            .flat_map(|frame| {
+                let later = frame.declared_later().map(|(name, _)| name);
+                // An `our` variable is in a store of its own, a constant in
+                // this one too.
+                later.filter(|name| !frame.declares_our(name) || frame.declares_constant(name))
+            })
+            .filter(|name| !nearer.iter().any(|frame| frame.declares(name)))
+            .collect()
+    }
+
     /// Hand a nested body's compiler the variables of enclosing package bodies
     /// that no scope of this chunk declares again.
     // Cost: O(1) outside a nested package; else O(d), d = variables this chunk

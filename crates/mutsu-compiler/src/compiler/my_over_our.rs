@@ -87,7 +87,7 @@ impl ClassBodyNames {
 
 /// `names` interned, in the order of their text.
 // Cost: O(m log m), m = `names`; no allocation for none.
-fn sorted_symbols(names: &HashSet<String>) -> Vec<Symbol> {
+pub(super) fn sorted_symbols(names: &HashSet<String>) -> Vec<Symbol> {
     let mut names: Vec<&String> = names.iter().collect();
     names.sort_unstable();
     names.into_iter().map(|n| Symbol::intern(n)).collect()
@@ -141,6 +141,42 @@ impl Compiler {
             .clone_from(&self.types_beside_scalars);
         self.inherit_package_homes(sub);
         sub.class_body_types.clone_from(&self.class_body_types);
+        self.inherit_our_beside_my(sub);
+    }
+
+    /// This is the unit `body` of an `EVAL` called by `caller`: a name that
+    /// means a package variable there although a `my` is around, or the other
+    /// way round, does here too. A method (`in_method`) that stands in a block
+    /// of its class does not know the block's `our`, so only the former counts.
+    // Cost: O(1) when the caller has no such name; else O(m + n), m = those
+    // names, n = size of the unit's AST.
+    pub fn seed_eval_our_beside_my(
+        &mut self,
+        caller: &crate::opcode::CompiledCode,
+        in_method: bool,
+        body: &[Stmt],
+    ) {
+        let my_over_our: &[Symbol] = if in_method { &[] } else { &caller.my_over_our };
+        if caller.our_over_my.is_empty() && my_over_our.is_empty() {
+            return;
+        }
+        self.eval_our_beside_my = true;
+        let names = |known: &[Symbol]| -> HashSet<String> {
+            known.iter().map(|name| name.as_str().to_string()).collect()
+        };
+        self.our_over_my = names(&caller.our_over_my);
+        self.my_over_our = names(my_over_our);
+        let (mut ours, constants) = unit_our_names(body);
+        ours.extend(self.our_over_my.iter().cloned());
+        ours.extend(self.my_over_our.iter().cloned());
+        self.unit_our_names = Some(Arc::new(ours));
+        self.unit_constants = Arc::new(constants);
+    }
+
+    /// Hand the compiler of code written here the names that mean an `our`
+    /// variable although a `my` is around, and those the other way round.
+    // Cost: O(o * s), o = names the unit declares `our`, s = open scopes.
+    pub(super) fn inherit_our_beside_my(&self, sub: &mut Compiler) {
         let Some(names) = self.unit_our_names.as_ref().filter(|n| !n.is_empty()) else {
             return;
         };
@@ -188,9 +224,24 @@ impl Compiler {
                 return true;
             }
         }
-        match scopes.iter().rev().find(|frame| frame.declares(name)) {
-            Some(frame) => !frame.declares_our(name),
+        let nearest = scopes.iter().rposition(|frame| frame.declares(name));
+        let (around_shell, shell_ours) = &self.shell_ours;
+        if nearest.is_none_or(|at| at < *around_shell) && shell_ours.iter().any(|n| n == name) {
+            return false;
+        }
+        match nearest {
+            Some(at) => !scopes[at].declares_our(name),
             None => self.my_over_our.contains(name),
+        }
+    }
+
+    /// Whether a scope open here, or one around this code that has a `my` of
+    /// the name further out, declares `name` nearest, and as an `our`.
+    // Cost: O(s), s = open scopes.
+    pub(super) fn nearest_is_our(&self, name: &str) -> bool {
+        match self.local_scopes.iter().rev().find(|f| f.declares(name)) {
+            Some(frame) => frame.declares_our(name),
+            None => self.our_over_my.contains(name),
         }
     }
 

@@ -1289,6 +1289,7 @@ mod regex_qq_thunks;
 mod repeated_constants;
 mod retry_scan;
 mod role_value_params;
+pub mod signature_code;
 mod static_call_args;
 mod stmt;
 mod stmt_nested_decl;
@@ -2021,6 +2022,15 @@ pub struct Compiler {
     my_over_our: std::collections::HashSet<String>,
     /// Those that mean the `our` while a `my` further out has the name too.
     our_over_my: std::collections::HashSet<String>,
+    /// The number of scopes open around the type shell compiled now, and the
+    /// package variables its code means ([`NestedTypeShell::ours`]): the shell
+    /// does not have their declarations.
+    ///
+    /// [`NestedTypeShell::ours`]: crate::ast::NestedTypeShell::ours
+    shell_ours: (usize, Vec<String>),
+    /// Whether this is an `EVAL` unit that means variables as the code of its
+    /// call does ([`Compiler::seed_eval_our_beside_my`]).
+    eval_our_beside_my: bool,
     /// The variables of the package bodies around the current package's
     /// (`package_homes.rs`).
     package_homes: package_homes::PackageHomes,
@@ -3113,6 +3123,8 @@ impl Compiler {
             unit_constants: Default::default(),
             my_over_our: Default::default(),
             our_over_my: Default::default(),
+            shell_ours: Default::default(),
+            eval_our_beside_my: false,
             package_homes: None,
             around_body: None,
             package_body_frame: None,
@@ -4430,6 +4442,7 @@ impl Compiler {
         sub.enclosing_scopes = self.full_scope_chain();
         sub.declaring_scopes = self.declaring_scopes.clone();
         self.inherit_my_over_our(sub);
+        self.add_homes_declared_below(sub);
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
@@ -7871,6 +7884,9 @@ impl Compiler {
         self.code.written_packages = self.written_packages(&self.code);
         // The statement after this one is another chunk: it reads the body's
         // variable from the env.
+        if self.eval_our_beside_my {
+            self.record_my_over_our();
+        }
         if self.body_statement_unit {
             self.record_my_over_our();
             for (slot, name) in self.code.locals.iter().enumerate() {
