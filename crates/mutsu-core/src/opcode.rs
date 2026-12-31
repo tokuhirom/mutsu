@@ -12974,6 +12974,25 @@ impl CompiledCode {
         self.binding_descs.get(idx).is_some_and(|d| d.declared_here)
     }
 
+    /// Whether `sym` names several variables of this chunk, one of them a
+    /// `constant $x`: the package holds the value of the last one that ran.
+    /// Constants of blocks beside each other share a slot.
+    // Cost: O(l), l = the chunk's locals, plus O(n), n = its ops.
+    fn is_one_constant_of_several(&self, sym: Symbol) -> bool {
+        use crate::ast::ReadonlyKind::{Immutable, ImmutableValue};
+        let named = |local: &String| sym.with_str(|name| local == name);
+        let constants = self
+            .ops
+            .iter()
+            .filter(|op| {
+                matches!(op, OpCode::MarkVarReadonly(_, Immutable | ImmutableValue, Some(slot))
+                    if self.locals.get(*slot as usize).is_some_and(named))
+            })
+            .count();
+        constants > 1
+            || constants == 1 && self.locals.iter().filter(|local| named(local)).count() > 1
+    }
+
     /// Whether slot `idx` is a variable that this routine (or a chunk written
     /// in one) declares: no variable around it is meant by the slot.
     // Cost: O(1).
@@ -16280,7 +16299,7 @@ impl CompiledCode {
                         .position(|l| l == s)
                         .is_some_and(|slot| our_slots.contains(&slot))
                 });
-                if is_our_local {
+                if is_our_local && !self.is_one_constant_of_several(*sym) {
                     continue;
                 }
                 if sym.with_str(|s| own.contains(s)) {

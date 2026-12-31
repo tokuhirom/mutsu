@@ -259,11 +259,16 @@ impl Interpreter {
             && code.locals.get(slot).is_some_and(|n| *n == name)
         {
             // `state`/`our` storage lives in its own stores; a cell here would
-            // detach the slot from them.
-            if code.state_locals.iter().any(|(s, _)| *s == slot)
-                || code.our_locals.iter().any(|(s, _)| *s == slot)
-            {
+            // detach the slot from them. The value of a `constant` does not
+            // change.
+            if code.state_locals.iter().any(|(s, _)| *s == slot) {
                 return None;
+            }
+            if code.our_locals.iter().any(|(s, _)| *s == slot) {
+                if hoisted_pass || self.locals.get(slot).is_none_or(Value::is_nil) {
+                    return None;
+                }
+                return self.constant_slot_cell(slot, &name);
             }
             let cur = self.locals.get(slot)?.clone();
             // A readonly signature parameter (no `is copy`/`rw`/`raw`) keeps

@@ -630,6 +630,27 @@ impl Interpreter {
         captured
     }
 
+    /// A cell with the value of the `constant` in `slot`: its storage is the
+    /// package's, and the capture says that the name is read-only, which the
+    /// registry's mark, of whichever `$c` the calling frame binds, does not.
+    /// `None` for an `our` variable that is no constant.
+    // Cost: O(1).
+    pub(super) fn constant_slot_cell(&self, slot: usize, name: &str) -> Option<Value> {
+        let kind = self
+            .lexicals
+            .readonly_kind(name)
+            .filter(|kind| {
+                use crate::ast::ReadonlyKind::{Immutable, ImmutableValue};
+                matches!(kind, Immutable | ImmutableValue)
+            })?;
+        let held = self.locals.get(slot)?.clone().into_deref();
+        let constant = held.into_container_ref();
+        if let ValueView::ContainerRef(cell) = constant.view() {
+            cell.set_binding_decision(Some(kind));
+        }
+        Some(constant)
+    }
+
     /// The shared cell behind local `slot` (`name`) of the running frame,
     /// boxing the local in place when it holds a plain value. `None` for a
     /// local whose storage is elsewhere (`state`, `our`), one not yet
@@ -644,19 +665,7 @@ impl Interpreter {
             return None;
         }
         if code.our_locals.iter().any(|(s, _)| *s == slot) {
-            // A `constant $c` keeps its value in the package: the capture says
-            // that the name is read-only, which the registry's mark, of
-            // whichever `$c` the calling frame binds, does not.
-            let kind = self
-                .lexicals
-                .readonly_kind(name)
-                .filter(|kind| *kind == crate::ast::ReadonlyKind::Immutable)?;
-            let held = self.locals.get(slot)?.clone().into_deref();
-            let constant = held.into_container_ref();
-            if let ValueView::ContainerRef(cell) = constant.view() {
-                cell.set_binding_decision(Some(kind));
-            }
-            return Some(constant);
+            return self.constant_slot_cell(slot, name);
         }
         let cur = self.locals.get(slot)?.clone();
         // A loop parameter or a nested block's variable of the name may be

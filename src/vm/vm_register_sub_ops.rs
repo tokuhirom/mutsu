@@ -960,7 +960,17 @@ impl Interpreter {
                     let Some(cur) = self.env().get(&name).cloned() else {
                         continue;
                     };
-                    let cell = if cur.is_container_ref() {
+                    let constant = free_var_decl_slots
+                        .iter()
+                        .find(|(s, _)| s.as_str() == name)
+                        .map(|(_, slot)| *slot as usize)
+                        .filter(|slot| {
+                            !is_hoisted_pass && code.our_locals.iter().any(|(s, _)| s == slot)
+                        })
+                        .and_then(|slot| self.constant_slot_cell(slot, &name));
+                    let cell = if let Some(constant) = constant {
+                        constant
+                    } else if cur.is_container_ref() {
                         cur
                     } else if self.lexicals.escaping_our_env_param_names.contains(&name)
                         && !cur.is_nil()
