@@ -236,6 +236,8 @@ impl Interpreter {
         let mut positional_idx = 0usize;
         // The `\x` parameters bound to a container.
         let mut writable_terms = 0u64;
+        // The parameters bound to a typed aggregate, with the variable's name.
+        let mut aliased_terms: Vec<(usize, Symbol)> = Vec::new();
         let mut bind_err: Option<RuntimeError> = None;
         // Unsupplied named parameters whose defaults the prologue evaluates
         // (`NamedParamBind::deferred`), in parameter order.
@@ -496,6 +498,12 @@ impl Interpreter {
                             writable_terms |= 1 << i;
                             given.clone()
                         } else {
+                            if cf.param_defs[i].sigilless
+                                && let Some(source) =
+                                    super::vm_call_light_sigilless::typed_term_source(given)
+                            {
+                                aliased_terms.push((i, source));
+                            }
                             self.bind_itemize_param(cf, i, val)
                         };
                         bind_value!(ppb.slot, ppb.needs_env, val);
@@ -671,6 +679,18 @@ impl Interpreter {
             let v = crate::vm::vm_call_light::arg_binding_value(v)
                 .into_owned()
                 .into_deref();
+            let copied = cf.param_defs[i].traits.iter().any(|t| t == "copy");
+            let read = match copied {
+                true => self.read_copy(v),
+                false => self.fetched_copy(v),
+            };
+            let v = match read {
+                Ok(fetched) => fetched,
+                Err(e) => {
+                    bind_err = Some(e);
+                    break 'bind;
+                }
+            };
             // An untyped named parameter is implicitly `Any` too (#10878).
             if matches!(
                 cf.param_fast_types.get(i),
@@ -924,6 +944,10 @@ impl Interpreter {
                     Some(&sym) => sym,
                     None => Symbol::intern(&pd.storage_name()),
                 };
+                if let Some(&(_, source)) = aliased_terms.iter().find(|(at, _)| *at == i) {
+                    self.alias_light_term(sym, source);
+                    continue;
+                }
                 if !write_all_params
                     && let Some(crate::opcode::LightParamBind::Positional(ppb)) = plan.params.get(i)
                     && !ppb.needs_env

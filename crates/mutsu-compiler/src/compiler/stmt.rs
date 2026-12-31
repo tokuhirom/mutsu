@@ -5566,7 +5566,12 @@ impl Compiler {
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
-                    self.code.my_declared_sym.insert(sym);
+                    // Bound under a key of its own: `$v` beside the key `v`
+                    // is another symbol, maybe a variable further out.
+                    self.code.my_declared_sym.insert(Symbol::intern(&format!(
+                        "{}{variant}",
+                        crate::meta_ns::ENUM_BARE_PREFIX
+                    )));
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
                     self.record_block_enum_key_decl(variant);

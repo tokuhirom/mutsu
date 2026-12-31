@@ -10,7 +10,7 @@ impl Interpreter {
     /// is left alone (#9434). `vivified` is the second half of a save whose
     /// container did not exist yet: the temporizing assignment just created
     /// the element, so it is saved as holding what a new one does.
-    // Cost: O(1).
+    // Cost: O(1), plus the FETCH of a `Proxy` in the element.
     pub(super) fn exec_let_save_elem_op(
         &mut self,
         is_temp: bool,
@@ -19,7 +19,14 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let key = self.stack.pop().unwrap_or(Value::NIL);
         let raw_container = self.stack.pop().unwrap_or(Value::NIL);
-        let container = raw_container.deref_container().descalarize().clone();
+        let mut container = raw_container.deref_container().into_descalarized();
+        // `temp $p<a>` of a `$p` bound to a Proxy: an element of what it holds.
+        if container.is_proxy_value() {
+            container = self
+                .auto_fetch_proxy(&container)?
+                .deref_container()
+                .into_descalarized();
+        }
         // The elements of an `is Hash` / `is Array` object are its storage's.
         // The save keeps the object, not the storage: a store detaches a
         // storage that something else holds, so the restore looks it up again.
@@ -55,7 +62,7 @@ impl Interpreter {
                     "let"
                 }));
             }
-            let old = item.deref_container();
+            let old = self.auto_fetch_proxy(&item.deref_container())?;
             self.control
                 .let_saves_push_elem(item, Value::NIL, old, is_temp);
             if !vivified {
@@ -70,6 +77,19 @@ impl Interpreter {
         let by_value = self.element_reference(&container, &key, positional);
         let is_container = by_value.is_some()
             || matches!(container.view(), ValueView::Array(..) | ValueView::Hash(_));
+        // A Set, a Bag or a Mix has no containers and never gets one.
+        if !is_container
+            && matches!(
+                container.view(),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+        {
+            return Err(RuntimeError::localizer_no_container(if is_temp {
+                "temp"
+            } else {
+                "let"
+            }));
+        }
         if !is_container {
             // Nothing to address yet: ask the compiled code to save the element
             // again once the assignment has vivified the path. The vivified
@@ -87,10 +107,20 @@ impl Interpreter {
             }
             return Ok(());
         }
+        // An element bound to a Proxy: the store goes through it, so what it
+        // fetches is saved, and stored back the same way.
+        if !vivified {
+            let held = element_value_for_save(&container, &key);
+            if held.is_proxy_value() {
+                self.save_referenced_elements(&held, is_temp)?;
+                self.stack.push(Value::FALSE);
+                return Ok(());
+            }
+        }
         // The container of an element is what is saved, so that a store of
         // another one in its place (`@a = 5, 6`, `@a.shift`) is kept.
         if !vivified && let Some(cell) = existing_element_cell(&container, &key) {
-            let old = cell.deref_container();
+            let old = self.auto_fetch_proxy(&cell.deref_container())?;
             self.control
                 .let_saves_push_elem(cell, Value::NIL, old, is_temp);
             self.stack.push(Value::FALSE);
@@ -99,7 +129,8 @@ impl Interpreter {
         let old = if vivified {
             missing_element_value(&container)
         } else {
-            element_value_for_save(&container, &key)
+            // A `Proxy` in the element is saved as what it reads.
+            self.auto_fetch_proxy(&element_value_for_save(&container, &key))?
         };
         self.control
             .let_saves_push_elem(saved_in.clone(), key, old, is_temp);

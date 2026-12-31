@@ -312,29 +312,18 @@ impl Interpreter {
     /// read through its container, and a `Proxy` (the result of an `is rw`
     /// method call) is fetched, so a `where` clause on the slurpy and the body
     /// see the value and not the Proxy.
+    /// The Proxy object itself (`$p.VAR`) is stored as it is.
     // Cost: O(1) plus the FETCH of a Proxy.
-    pub(crate) fn slurpy_item(&mut self, value: Value) -> Value {
-        let value = if value.is_hash_entry_ref_value() {
-            value.hash_entry_read()
-        } else {
-            value.into_deref()
-        };
-        if value.is_proxy_value() {
-            return self.auto_fetch_proxy(&value).unwrap_or(value);
-        }
-        value
+    pub(crate) fn slurpy_item(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        self.fetched_copy(read_slurpy_item(value))
     }
 
     /// [`Self::slurpy_item`] for a `+@a` or `**@a`, whose elements are assigned
     /// like those of an `[...]`: a `Nil` argument becomes `Any`, and a list is
     /// one item (`@a[0].raku` is `$(1, 2)`). A `*@a` keeps its `Nil`.
     // Cost: as `slurpy_item`.
-    pub(crate) fn assigned_slurpy_item(&mut self, value: Value) -> Value {
-        let value = self.slurpy_item(value);
-        if value.is_nil() {
-            return Value::package(crate::sym!("Any"));
-        }
-        value.itemize_for_element_store()
+    pub(crate) fn assigned_slurpy_item(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        Ok(assigned_item(self.slurpy_item(value)?))
     }
 
     /// Evaluate a positional parameter's `where` post-constraint against the
@@ -653,7 +642,14 @@ impl Interpreter {
         // `Mu` accepts the Proxy as it is, so its FETCH has nothing to decide
         // (and AttrX::Mooish's builder re-entering its own FETCH would hang).
         // A `@`/`%` parameter carries an implicit `Positional`/`Associative` check.
+        // So does an untyped `$x` or `:$x`, which binds the value read here.
         if pd.type_constraint.as_deref().is_some_and(|tc| tc != "Mu")
+            || pd.type_constraint.is_none()
+                && !value.is_proxy_object()
+                && !pd.binds_caller_container()
+                && !pd.is_variadic()
+                && !pd.is_invocant
+                && !pd.is_does_target()
             || (pd.name.starts_with(['@', '%']) && !pd.slurpy)
         {
             if value.is_proxy_value() {
@@ -1971,7 +1967,7 @@ impl Interpreter {
                         items
                             .into_iter()
                             .map(|v| self.assigned_slurpy_item(v))
-                            .collect(),
+                            .collect::<Result<_, _>>()?,
                     )
                 };
                 // `Int() +x` coerces the collected list as one value: `f("a", 4)`
@@ -2279,14 +2275,8 @@ impl Interpreter {
                             Value::real_array(
                                 items
                                     .into_iter()
-                                    .map(|v| {
-                                        if v.is_nil() {
-                                            Value::package(crate::sym!("Any"))
-                                        } else {
-                                            v.itemize_for_element_store()
-                                        }
-                                    })
-                                    .collect(),
+                                    .map(|v| self.fetched_copy(v).map(assigned_item))
+                                    .collect::<Result<_, _>>()?,
                             )
                         };
                         let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
@@ -2660,11 +2650,16 @@ impl Interpreter {
                         Value::real_array(
                             items
                                 .into_iter()
-                                .map(|v| Value::bound_element(self.slurpy_item(v)))
-                                .collect(),
+                                .map(|v| self.slurpy_item(v).map(Value::bound_element))
+                                .collect::<Result<_, _>>()?,
                         )
                     } else {
-                        Value::real_array(items.into_iter().map(|v| self.slurpy_item(v)).collect())
+                        Value::real_array(
+                            items
+                                .into_iter()
+                                .map(|v| self.slurpy_item(v))
+                                .collect::<Result<_, _>>()?,
+                        )
                     };
                     if !pd.name.is_empty() {
                         let key = array_key(&pd.name);
@@ -2952,6 +2947,8 @@ impl Interpreter {
                         {
                             bound_value = self.param_container_copy(&pd.name, bound_value)?;
                             bound_value.stamp_descriptor_name("element");
+                        } else if pd.traits.iter().any(|t| t == "copy") {
+                            bound_value = self.read_copy(bound_value)?;
                         }
                         if self.named_scalar_container_share_eligible(pd)
                             && !pd.type_constraint.as_deref().is_some_and(is_coercion_constraint)
@@ -3251,6 +3248,8 @@ impl Interpreter {
                     {
                         value = self.param_container_copy(&pd.name, value)?;
                         value.stamp_descriptor_name("element");
+                    } else if pd.traits.iter().any(|t| t == "copy") {
+                        value = self.read_copy(value)?;
                     }
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
                         && !code_signature_matches_value(self, sig_params, sig_ret, &value)
@@ -4253,6 +4252,7 @@ impl Interpreter {
                         if value.is_container_ref() {
                             value = value.deref_container();
                         }
+                        value = self.read_copy(value)?;
                         // A `@`-sigil copy is a fresh, mutable, untyped Array
                         // whatever the argument was (`param_container_copy`).
                         // A `$` copy gets a fresh Scalar around the SAME Array or
@@ -5345,4 +5345,30 @@ fn array_key(name: &str) -> String {
     } else {
         format!("@{name}")
     }
+}
+
+/// [`Interpreter::slurpy_item`] of an argument that holds no `Proxy`.
+// Cost: O(1).
+pub(crate) fn read_slurpy_item(value: Value) -> Value {
+    if value.is_hash_entry_ref_value() {
+        value.hash_entry_read()
+    } else {
+        value.into_deref()
+    }
+}
+
+/// `value` as the element of a `+@a` or `**@a`
+/// ([`Interpreter::assigned_slurpy_item`]).
+// Cost: O(1).
+fn assigned_item(value: Value) -> Value {
+    if value.is_nil() {
+        return Value::package(crate::sym!("Any"));
+    }
+    value.itemize_for_element_store()
+}
+
+/// [`Interpreter::assigned_slurpy_item`] of an argument that holds no `Proxy`.
+// Cost: O(1).
+pub(crate) fn read_assigned_slurpy_item(value: Value) -> Value {
+    assigned_item(read_slurpy_item(value))
 }

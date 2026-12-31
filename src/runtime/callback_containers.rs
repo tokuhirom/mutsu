@@ -139,6 +139,7 @@ pub(crate) fn all_bare_scalars(args: &[Value]) -> bool {
     !args.iter().any(|arg| {
         arg.is_container_ref()
             || arg.is_varref()
+            || arg.is_proxy_value()
             || crate::vm::vm_item_arg_container::is_iterable_item(arg)
     })
 }

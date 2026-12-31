@@ -88,10 +88,12 @@ pub struct BlockRangeFacts {
     pub bound_slots: rustc_hash::FxHashSet<usize>,
     /// The slots of the range's `state` declarations (`StateVarInit`).
     pub state_slots: rustc_hash::FxHashSet<usize>,
-    /// Whether the range binds a topic of its own anywhere: an opcode that can
-    /// leave `$_` pointing at something the block chose, or a `$_ := ...`
-    /// rebinding (`MarkRebindContext`). A plain `$_ = ...`
-    /// assignment is not one.
+    /// Whether the range binds a topic of its own: an opcode that can leave
+    /// `$_` pointing at something the block chose, or a `$_ := ...` rebinding
+    /// (`MarkRebindContext`). A plain `$_ = ...` assignment is not one, and
+    /// neither is a `for` or a `given` in the range: it gives the topic back
+    /// when it ends, so what its body does to its own topic says nothing about
+    /// the block's.
     pub binds_own_topic: bool,
     /// Whether the range registers a declaration (`RegisterDecl`: a `sub`,
     /// `proto`, class, role or token). A branch scope that does must take the
@@ -129,7 +131,9 @@ impl BlockRangeFacts {
     pub fn scan(code: &CompiledCode, start: usize, end: usize) -> Self {
         let ops = &code.ops[start..end.min(code.ops.len()).max(start)];
         let mut facts = Self::default();
-        for op in ops {
+        // Where the innermost construct with a topic of its own ends.
+        let mut own_topic_until = 0;
+        for (ip, op) in (start..).zip(ops) {
             match op {
                 OpCode::SetVarDynamic {
                     name_idx,
@@ -156,11 +160,15 @@ impl BlockRangeFacts {
                 | OpCode::RestoreTopic
                 | OpCode::EnterPointyTopic
                 | OpCode::ExitPointyTopic
-                | OpCode::ForLoop(_)
-                | OpCode::Given { .. }
-                | OpCode::DoGivenExpr { .. }
-                | OpCode::When { .. }
-                | OpCode::MarkRebindContext { topic: true } => facts.binds_own_topic = true,
+                | OpCode::MarkRebindContext { topic: true } => {
+                    facts.binds_own_topic |= ip >= own_topic_until;
+                }
+                OpCode::ForLoop(spec) => {
+                    own_topic_until = own_topic_until.max(spec.body_end as usize);
+                }
+                OpCode::Given { body_end, .. } | OpCode::DoGivenExpr { body_end, .. } => {
+                    own_topic_until = own_topic_until.max(*body_end as usize);
+                }
                 OpCode::RegisterDecl(_) => facts.declares_routines = true,
                 _ => {}
             }
