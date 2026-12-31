@@ -80,7 +80,10 @@ impl Compiler {
             | Expr::HashVar(_)
             | Expr::BracketArray(..)
             | Expr::Hash(..) => MethodNamedValue::Plain,
-            Expr::Binary { op, .. } if !matches!(op, TokenKind::FatArrow) => {
+            // `k => %h<a> // 3` names a container, which the Pair keeps.
+            Expr::Binary { op, .. }
+                if !matches!(op, TokenKind::FatArrow) && !self.is_container_choice(right) =>
+            {
                 MethodNamedValue::Plain
             }
             Expr::Var(_) if self.is_readonly_param_operand(right) => MethodNamedValue::Readonly,
@@ -157,6 +160,21 @@ impl Compiler {
         self.code.ops.pop();
         self.code.op_lines.pop();
         wrap
+    }
+
+    /// Compile the value of a named argument that travels beside the call's
+    /// other arguments. No fat-arrow expression is built for it, so an element
+    /// is compiled as its container here, as an in-band Pair compiles it; so is
+    /// one that a conditional chooses (`k => %h<a> // 3`).
+    // Cost: O(n), n = nodes of `value`.
+    pub(super) fn compile_named_value(&mut self, value: &Expr, escaping: bool) {
+        if matches!(value.peel_parens(), Expr::Index { .. }) {
+            self.compile_rw_chain_index_arg(value.peel_parens());
+        } else if !self.compile_container_choice(value, |c, arm| {
+            c.compile_named_value(arm, escaping);
+        }) {
+            self.compile_call_arg_with_escape(&super::Compiler::positional_arm(value), escaping);
+        }
     }
 
     /// `$x` for a scalar in parentheses, `($x)`, and `a` for the term `(a)`;

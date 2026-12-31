@@ -1,0 +1,84 @@
+use Test;
+
+plan 44;
+
+# `k => %h<a> // 3` hands on the element that the operator chooses.
+
+sub store(*%h) { %h<k> = 9; %h<k> }
+sub incr(*%h)  { %h<k>++; %h<k> }
+sub temped(*%h) { temp %h<k> = 9; %h<k> }
+
+for 1..2 -> $round {
+    my %g = a => 5; my @a = 5;
+    is store(k => %g<a> // 3), 9, "`//` over an element ($round)";
+    is %g<a>, 9, 'which is written';
+    is store(k => @a[0] // 3), 9, 'an element of an array';
+    is @a[0], 9, 'which is written';
+    is incr(k => %g<a> || 3), 10, '`||`';
+    is %g<a>, 10, 'writes the element';
+    is incr(k => (%g<z> // %g<a>)), 11, 'the right operand, in parentheses';
+    is %g<a>, 11, 'is written';
+    is temped(k => %g<a> // 3), 9, '`temp` of the entry';
+    is %g<a>, 11, 'is undone';
+    is incr(k => True ?? %g<a> !! 3), 12, '`?? !!`';
+    is %g<a>, 12, 'writes the element';
+    nok %g<z>:exists, 'the test makes no element';
+    dies-ok { store(k => %g<z> // 3) }, 'a value chosen refuses the write';
+}
+
+{
+    my %g = a => { b => 5 }; my $calls = 0;
+    sub key { $calls++; 'a' }
+    is store(k => %g{key()}<b> // 3), 9, 'a nested element';
+    is %g<a><b>, 9, 'is written';
+    is $calls, 1, 'and its subscript runs once';
+}
+
+{
+    my class C {
+        method explicit(*%h) { %h<k>++; %h<k> }
+        method implicit      { %_<k>++; %_<k> }
+    }
+    my %g = a => 5; my $x = 5;
+    C.explicit(k => %g<a> // 3);
+    C.implicit(k => %g<a> // 3);
+    is %g<a>, 7, 'an argument of a method';
+    C.explicit(k => $x // 3);
+    C.implicit(k => item($x));
+    is $x, 7, 'a variable, also behind `item`';
+    store(k => item($x));
+    is $x, 9, 'and for a sub';
+}
+
+{
+    my %g = a => 5; my $x = 5;
+    store(k => do { %g<a> // 3 });
+    is %g<a>, 9, 'the operand a block answers';
+    sub raw(\p) { p = 8 }
+    raw(do { $x // 3 });
+    is $x, 8, 'as a positional argument';
+    my $y := do { %g<z> || %g<a> };
+    $y = 4;
+    is %g<a>, 4, 'and as the source of a bind';
+}
+
+{
+    throws-like { temped(k => 1) }, X::Localizer::NoContainer, '`temp` of an entry that is a value';
+    sub let-it(*%h) { let %h<k> = 9 }
+    throws-like { let-it(k => 1) }, X::Localizer::NoContainer, '`let` too';
+    my $m = Map.new((k => 1));
+    throws-like { temp $m<k> = 2 }, X::Localizer::NoContainer, 'and of an entry of a Map';
+    my $x = 3;
+    my $n = Map.new((k => $x));
+    { temp $n<k> = 4; is $x, 4, 'an entry of a Map that is a container' }
+    is $x, 3, 'is put back';
+    my %h; %h<k> := 5;
+    throws-like { temp %h<k> = 2 }, X::Localizer::NoContainer, 'an entry bound to a value';
+}
+{
+    # The body names `%h` in the `temp` alone.
+    sub only-let(*%h) { let %h<k> = 9; Nil }
+    my $x = 5;
+    only-let(k => $x);
+    is $x, 5, '`let` puts the variable back';
+}
