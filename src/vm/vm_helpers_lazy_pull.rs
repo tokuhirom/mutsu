@@ -393,7 +393,9 @@ impl Interpreter {
         while ip < cc.ops.len() {
             match self.exec_one_ladder_polled(&cc, &mut ip, run_fns, polls, given_base) {
                 Ok(()) => {}
-                Err(e) if e.is_last() && e.label.is_none() => {
+                Err(e) if e.is_last() && e.label.is_none() || e.is_succeed() => {
+                    // Also where a clause of the body's own ends it.
+                    self.topic_state.set_when_matched(false);
                     ip = cc.ops.len();
                     break;
                 }

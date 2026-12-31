@@ -4634,6 +4634,10 @@ pub enum OpCode {
     /// Clear a pending `TagElementSource` when a `with`/`without` condition
     /// takes its false branch without entering the topicalizing `given`.
     ClearElementSource,
+    /// Empty the slot of a scalar whose block has ended and that a `:=` may
+    /// have bound to another container, so that a reader by name does not take
+    /// it for the variable of the same name around the block (#25692).
+    ForgetSlot(u32),
 
     /// Clear an aggregate variable (@/%) in-place so references see the change.
     UndefineAggregate(u32),
@@ -6106,8 +6110,12 @@ pub enum OpCode {
     ///
     /// The operand indexes `CompiledCode::stmt_pool` (a `Stmt::EnumDecl`), which
     /// is handed to the runtime `register_enum_decl`. A `my enum`'s name and
-    /// values are added to the enclosing block's declared names.
-    RegisterEnum(u32),
+    /// values are added to the enclosing block's declared names. `scope` tells
+    /// the lexical scopes of one code object apart: only two enums of one scope
+    /// poison a key that both declare. `package` indexes the constant that names
+    /// the package a `my enum` is written in (`u32::MAX`: the running one): a
+    /// method runs in the package of its caller.
+    RegisterEnum { idx: u32, scope: u32, package: u32 },
     /// Install an `our` enum declared inside code in its package, as the
     /// compile-time half of the declaration. Stack: `[] → []`.
     ///
@@ -17228,7 +17236,7 @@ impl CompiledCode {
                     | OpCode::BlockScope { .. }
                     | OpCode::BlockLocalScope { .. }
                     | OpCode::RegisterDecl(_)
-                    | OpCode::RegisterEnum(_)
+                    | OpCode::RegisterEnum { .. }
                     | OpCode::RegisterEnumShell { .. }
                     | OpCode::RegisterPackage { .. }
                     | OpCode::RegisterPackageMy { .. }

@@ -4,7 +4,7 @@ use Test;
 # The introspection a state copier does per object: the attribute objects of a
 # class, their values as containers, and empty collections.
 
-plan 35;
+plan 42;
 
 class P { has $.x = 1; has $!y = 2; has @.l; has %.h; has Int $.n is rw = 5; method y { $!y } }
 class Q is P { has Str $.s = 'q'; has $.code = { 3 }; has P $.p; }
@@ -124,4 +124,31 @@ is Array.new.raku, '[]', 'Array.new';
     is $t.WHAT.new(b => 2).raku, '{:b(2)}', 'new with an argument';
     my class Hash { method new { 'local' } }
     is Hash.new, 'local', 'a class named Hash';
+}
+
+# A variable bound to a value has no container, also when it is bound again.
+{
+    my $x := 5;
+    my &f = { $x := 6 };
+    is nqp::iscont($x), 0, 'bound to a value, a block binds it again';
+    f();
+    is nqp::iscont($x), 0, 'after that';
+    my $y = 1;
+    my &g = { $y := 6 };
+    is nqp::iscont($y), 1, 'a plain variable a block may bind';
+    g();
+    is nqp::iscont($y), 0, 'bound to a value there';
+    my $z := [1, 2];
+    my @seen;
+    for ^3 { @seen.push(nqp::iscont($z)); $z := $_ }
+    is @seen.join, '000', 'bound again in a loop';
+    my ($p, $q) = 1, 2;
+    my $r := $p;
+    @seen = ();
+    for ^2 { @seen.push(nqp::iscont($r)); $r := $q }
+    is @seen.join, '11', 'bound to variables';
+}
+{
+    constant $c = 3;
+    for $c -> $c is raw { is nqp::iscont($c), 0, 'a constant through a raw parameter' }
 }

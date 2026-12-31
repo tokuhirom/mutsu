@@ -948,6 +948,13 @@ impl Interpreter {
             topic_readonly,
             &quanthash_bind_params,
         );
+        // So does a topic that is each element's own cell.
+        let topic_bind = super::vm_for_loop_topic_bind::TopicElementBind::for_loop(
+            spec,
+            &element_alias,
+            container_binding.as_deref(),
+            !(topic_readonly || items_are_bare || source_value_buffer || items_are_values),
+        );
         // A slot-bound multi-parameter batch binds through `set_loop_item`;
         // its arity error is raised as the body's, as the bind prefix's was.
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
@@ -1017,13 +1024,20 @@ impl Interpreter {
                     }
                 }
             }
-            let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
-                Ok(Some(next)) => next,
-                Ok(None) => break,
-                Err(e) => {
-                    pull_error = Some(e);
-                    break;
-                }
+            let bound = topic_bind
+                .as_ref()
+                .and_then(|bind| self.bind_topic_element(bind, &mut loop_items, &mut array_topic));
+            let topic_bound = bound.is_some();
+            let (idx, item) = match bound {
+                Some(bound) => bound,
+                None => match self.next_for_loop_item(&mut loop_items, arity, spec) {
+                    Ok(Some(next)) => next,
+                    Ok(None) => break,
+                    Err(e) => {
+                        pull_error = Some(e);
+                        break;
+                    }
+                },
             };
             #[cfg(feature = "jit")]
             {
@@ -1032,7 +1046,11 @@ impl Interpreter {
             if has_source_vars {
                 source_item = Some(item.clone());
             }
-            let item = if let Some(bind) = &slot_only_bind {
+            let item = if topic_bound {
+                rw_writeback = false;
+                writes_back_loop_var = false;
+                item
+            } else if let Some(bind) = &slot_only_bind {
                 rw_writeback = false;
                 writes_back_loop_var = false;
                 self.bind_slot_only_param(bind, item)?
@@ -1593,6 +1611,7 @@ impl Interpreter {
                 // write through a sigilless parameter lands in the slot, and the
                 // by-name writebacks below read the env's `_`.
                 if spec.topic_slot_alias
+                    && !topic_bound
                     && matches!(chunk_mode, LoopItemSink::Topic)
                     && let Some(slot) = topic_local
                 {
