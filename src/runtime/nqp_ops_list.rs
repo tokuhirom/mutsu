@@ -661,7 +661,7 @@ pub(crate) fn nqp_splice_elems(
 fn coerce_like(op: &str, elem: Option<Value>) -> Value {
     match op.rsplit_once('_').map(|(_, t)| t) {
         Some("s") => match elem {
-            Some(v) if v.is_str_value() => v,
+            Some(v) if v.is_str_value() || super::box_native::is_null_string("a str", &v) => v,
             elem => Value::str(elem.map(|v| v.to_string_value()).unwrap_or_default()),
         },
         Some("i") => Value::int(elem.as_ref().map(crate::runtime::to_int).unwrap_or(0)),

@@ -189,7 +189,8 @@ fn native_element(
 // Cost: O(1); O(d) for a BigInt, d = its digits.
 pub(super) fn plain_native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
     let v = v.deref_container();
-    if crate::value::native_store_refuses(&v) {
+    let null_string = native == "str" && super::box_native::is_null_string("a str", &v);
+    if !null_string && crate::value::native_store_refuses(&v) {
         return Err(NativeNilStore {
             native_type: native.to_string(),
             got: v,

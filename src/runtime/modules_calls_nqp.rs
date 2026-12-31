@@ -99,6 +99,7 @@ mod nqp_ops_process;
 mod nqp_ops_str;
 mod nqp_ops_string;
 pub(crate) mod nqp_ops_sys;
+mod nqp_null_string;
 pub(crate) mod nqp_ops_text;
 mod nqp_ops_thread;
 pub(crate) mod nqp_ops_unicode;
