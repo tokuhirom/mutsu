@@ -379,6 +379,7 @@ pub(crate) mod vm_phase_step_lean;
 pub(crate) mod vm_protocol_verdicts;
 mod vm_push_s_lexfree;
 mod vm_range_subscript;
+mod vm_ready_seq_lane;
 mod vm_receiver_classify;
 mod vm_redeclare_our_container;
 mod vm_region_registry;
