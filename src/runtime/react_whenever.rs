@@ -584,14 +584,8 @@ impl Interpreter {
             // stages run where the source emits, the body on the react
             // thread, and the react's end closes the instance.
             let supply_val = match supply_val.view() {
-                ValueView::Instance { attributes, .. }
-                    if attributes.as_map().contains_key(Self::LIVE_RECIPE_KEY)
-                        && Self::wrap_proc_derived_stages(
-                            &attributes.as_map(),
-                            Value::NIL,
-                            Vec::new(),
-                        )
-                        .is_none()
+                ValueView::Instance { .. }
+                    if Self::is_live_recipe_for_react(&supply_val)
                         && self
                             .async_state
                             .supply_emit_buffer
@@ -702,7 +696,7 @@ impl Interpreter {
                 }
             }
 
-            return Ok(result_tap(new_whenever_tap(whenever_id)));
+            return Ok(result_tap(new_whenever_tap_in(whenever_id, own_block)));
         }
 
         // Not in react mode: original behavior.
@@ -816,7 +810,8 @@ impl Interpreter {
             // already kept by the time this runs reserves its place right
             // here, on this thread, so it queues behind the bodies created
             // before it instead of running inline ahead of them (#7831).
-            shared.on_resolve_in_supply_group(
+            self.subscribe_to_promise(
+                &shared,
                 Box::new(move |status, result, _output, _stderr| {
                     if status == "Kept" {
                         let ran = thread_interp.call_supply_tap(callback, vec![result]);
@@ -852,7 +847,7 @@ impl Interpreter {
                     }
                 }),
                 emitter_supplier_id,
-            );
+            )?;
         } else if let Some(marker) = group_marker {
             // No subscription was registered for this source kind; undo the
             // group join so the enclosing supply's done is not held hostage.
@@ -872,9 +867,20 @@ pub(crate) fn value_array_items(value: &Value) -> Option<Vec<Value>> {
     }
 }
 
+// Cost: O(1).
 fn new_whenever_tap(whenever_id: u64) -> Value {
+    new_whenever_tap_in(whenever_id, None)
+}
+
+/// The Tap of a `whenever` of the supply block whose emitter is `emitter_id`:
+/// closing it closes the source that block opened for it.
+// Cost: O(1).
+fn new_whenever_tap_in(whenever_id: u64, emitter_id: Option<u64>) -> Value {
     let mut attributes = HashMap::new();
     attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
+    if let Some(emitter_id) = emitter_id {
+        attributes.insert("whenever_emitter_id".to_string(), Value::int(emitter_id as i64));
+    }
     Value::make_instance(crate::sym!("Tap"), attributes)
 }
 

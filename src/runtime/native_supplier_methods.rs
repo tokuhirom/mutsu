@@ -49,16 +49,29 @@ impl Interpreter {
                 // the scheduler holds calls this; the value emitted is the
                 // number of ticks so far, so the stream is 0, 1, 2, ... exactly
                 // as a timer-driven interval produces.
-                if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
+                //
+                // A scheduler may run two ticks at once. One of them emits for
+                // both, so the values come in order and no worker waits for
+                // another.
+                let Some(supplier_id) = supplier_id_from_attrs(attributes) else {
+                    return Ok(Value::NIL);
+                };
+                let Some(mut turn) = crate::runtime::supply_interval::TickTurn::take(supplier_id) else {
+                    return Ok(Value::NIL);
+                };
+                loop {
                     let (emitted_count, done, _) = supplier_status(supplier_id);
-                    if done {
+                    if done || crate::runtime::native_methods::supplier_block_is_closed(supplier_id) {
                         return Ok(Value::NIL);
                     }
                     let value = Value::int(emitted_count as i64);
                     let actions = supplier_emit_collect(supplier_id, &value);
                     let _ = self.drive_supplier_emit_actions(supplier_id, actions);
+                    match turn.again() {
+                        Some(next) => turn = next,
+                        None => return Ok(Value::NIL),
+                    }
                 }
-                Ok(Value::NIL)
             }
             "__mutsu_register_close_phaser" => {
                 // A CLOSE phaser in a supply block registers its body here, on

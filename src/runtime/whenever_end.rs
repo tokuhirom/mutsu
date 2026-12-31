@@ -257,7 +257,22 @@ impl Interpreter {
     /// Close the tap on the source and run its `.on-close` callbacks.
     // Cost: O(c) plus the callbacks, c = callbacks.
     fn close_whenever_source(&mut self, end: &WheneverEnd) -> Result<(), RuntimeError> {
-        for closer in end.take_closers() {
+        match end.emitter_id {
+            Some(id) => self.close_source_of_whenever(id, end.id),
+            None => Ok(()),
+        }
+    }
+
+    /// Close the tap the `whenever` `whenever_id` of the block whose emitter is
+    /// `emitter_id` has on its source, and run the source's `.on-close`
+    /// callbacks. They run once, whichever way the `whenever` ends.
+    // Cost: O(c) plus the callbacks, c = `.on-close` callbacks of the block's sources.
+    pub(crate) fn close_source_of_whenever(
+        &mut self,
+        emitter_id: u64,
+        whenever_id: u64,
+    ) -> Result<(), RuntimeError> {
+        for closer in take_whenever_closers(emitter_id, whenever_id) {
             match closer.view() {
                 ValueView::Instance { attributes, .. } => {
                     let attrs = attributes.as_map().clone();
