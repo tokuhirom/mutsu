@@ -1,6 +1,6 @@
 use Test;
 
-plan 44;
+plan 52;
 
 # A lazy list as a subscript is read one index at a time, up to the first one
 # that names no element.
@@ -123,4 +123,24 @@ for ^3 -> $n {
     my $i = 0..1;
     @l[$i.list] = 9, 9;
     is-deeply @l[^2], (9, 9), 'and the list of one';
+}
+
+# A sequence that is not read yet produces what the subscript asks for.
+{
+    my $n = 0;
+    is-deeply ({ $n++ } ... 4)[lazy ^3], (0, 1, 2), 'a sequence, by its first elements';
+    is $n, 3, 'which makes no more of them';
+    is-deeply ({ 2 } ... 2)[lazy ^100], (2,), 'a sequence that ends';
+    is-deeply (gather { take 1; take 2 })[lazy ^30], (1, 2), 'a gather';
+    is-deeply (1..3).map(* + 1)[lazy ^30], (2, 3, 4), 'a map';
+}
+
+# A bind reads all of a lazy list that is the subscript.
+{
+    my @a = 1, 2;
+    is-deeply (@a[lazy 1, 3] := (7, 8)), (7, 8), 'a bind answers the values';
+    is-deeply @a.elems, 4, 'and grows the array';
+    @a = 1, 2;
+    @a[0, (lazy 1, 3)] := (7, (8, 9));
+    is-deeply @a.elems, 2, 'not through one among other indices';
 }

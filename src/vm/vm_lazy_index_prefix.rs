@@ -29,7 +29,10 @@ pub(crate) fn is_unread_index(index: &Value) -> bool {
 fn is_lazy_list_index(index: &Value) -> bool {
     match index.view() {
         ValueView::Array(items, _) => {
-            !items.is_lazy() && items.iter().all(|i| !is_unread_index(i) || is_lazy_list_index(i))
+            !items.is_lazy()
+                && items
+                    .iter()
+                    .all(|i| !is_unread_index(i) || is_lazy_list_index(i))
         }
         ValueView::LazyList(_) => true,
         _ => false,
@@ -71,7 +74,7 @@ impl Interpreter {
             // among other indices: `@a[1, (lazy 3, 4, 5)] := ...`.
             let whole = whole && !matches!(target.view(), ValueView::Array(..));
             let mut read = Vec::with_capacity(items.len());
-            for item in items.to_vec() {
+            for item in items.iter().cloned() {
                 read.push(if is_unread_index(&item) {
                     self.lazy_index_within(item, target, whole)?
                 } else {
@@ -142,9 +145,17 @@ impl Interpreter {
                 Ok(at < items.len() && !(kind.is_real_array() && items.hole_at(at)))
             }
             ValueView::Nil | ValueView::Package(_) => Ok(false),
-            ValueView::Seq(_) | ValueView::Slip(_) => {
-                Ok(target.as_list_items().is_some_and(|items| at < items.len()))
+            // One that is not read yet produces what the index asks for.
+            ValueView::Seq(_) => {
+                self.reify_map_grep_seq(target)?;
+                let ValueView::Seq(body) = target.view() else {
+                    return Ok(false);
+                };
+                let body = std::sync::Arc::clone(&body);
+                self.reify_seq_body_prefix(&body, at.saturating_add(1))?;
+                Ok(body.get(at).is_some())
             }
+            ValueView::Slip(_) => Ok(target.as_list_items().is_some_and(|items| at < items.len())),
             _ if target.is_range() => match target.as_list_items() {
                 _ if crate::builtins::is_infinite_range(target) => Ok(true),
                 Some(items) => Ok(at < items.len()),
@@ -153,14 +164,11 @@ impl Interpreter {
             ValueView::LazyList(list) => {
                 Ok(!self.lazy_source_window(&list, at, at + 1)?.is_empty())
             }
-            _ => {
-                let there = self.call_method_with_values(
-                    target.clone(),
-                    "EXISTS-POS",
-                    vec![Value::int(at as i64)],
-                )?;
-                Ok(there.truthy())
-            }
+            _ => self.call_exists_pos(
+                target,
+                Value::int(at as i64),
+                crate::opcode::SubscriptKind::Positional,
+            ),
         }
     }
 
