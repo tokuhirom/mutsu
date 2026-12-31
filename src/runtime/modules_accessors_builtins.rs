@@ -36,7 +36,7 @@ mod builtins_atomic_attr;
 mod builtins_atomic_cas;
 mod builtins_atomic_cas_attr;
 mod builtins_atomic_cas_code;
-mod builtins_atomic_target;
+pub(in crate::runtime) mod builtins_atomic_target;
 mod builtins_atomic_elem;
 mod builtins_atomic_index;
 mod builtins_atomic_elem_cell;

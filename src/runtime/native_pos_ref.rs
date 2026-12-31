@@ -70,6 +70,17 @@ impl NativeRefKind {
         }
     }
 
+    /// `Num` in the name of the reference, `NumPosRef`.
+    // Cost: O(1).
+    fn type_prefix(self) -> &'static str {
+        match self {
+            Self::Int => "Int",
+            Self::UInt => "UInt",
+            Self::Num => "Num",
+            Self::Str => "Str",
+        }
+    }
+
     /// The error rakudo raises for storing `v` where this kind of native
     /// integer is wanted, `None` for a value that is one (or for a `num`).
     // Cost: O(1); O(d) for a BigInt, d = its digits.
@@ -319,6 +330,30 @@ pub(crate) fn element_cell(v: &Value) -> Option<crate::gc::Gc<crate::value::Cont
         ValueView::ContainerRef(cell) => Some(cell.clone()),
         _ => None,
     }
+}
+
+/// The refusal of the atomic operation `what` (`"an atomic load"`) on the
+/// native reference `v`: only an element of an `int` array has them. `None`
+/// for such an element and for any other value.
+// Cost: O(1).
+pub(crate) fn atomic_refusal(v: &Value, what: &str) -> Option<RuntimeError> {
+    let (target, _, kind) = parts(v).ok()?;
+    if kind != NativeRefKind::Int {
+        return Some(RuntimeError::new(format!(
+            "A {}PosRef container does not know how to do {what}",
+            kind.type_prefix()
+        )));
+    }
+    let (data, _) = target.as_array()?;
+    let ty = data.value_type.as_deref()?;
+    super::builtins_atomic_target::is_narrow_declared_type(ty)
+        .then(|| super::builtins_atomic_target::narrow_atomic_refusal("@"))
+}
+
+/// Whether `v` refers to an element of an `int` array.
+// Cost: O(1).
+pub(crate) fn is_int_ref(v: &Value) -> bool {
+    parts(v).is_ok_and(|(_, _, kind)| kind == NativeRefKind::Int)
 }
 
 /// The storage holder, index and kind a native reference addresses.

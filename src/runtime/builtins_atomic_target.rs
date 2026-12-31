@@ -249,19 +249,35 @@ impl Interpreter {
         if let Some(ty) = self.var_type_constraint(name) {
             return verdict_for_type(&ty);
         }
+        if let Some(held) = self.native_element_of(name, None) {
+            return match crate::runtime::native_pos_ref::atomic_refusal(&held, "") {
+                None => Verdict::Native,
+                Some(_) if crate::runtime::native_pos_ref::is_int_ref(&held) => Verdict::Narrow,
+                Some(_) => Verdict::Boxed,
+            };
+        }
         let Some(cell) = self.scalar_cell_target(name) else {
             return Verdict::Unknown;
         };
         // A rebound variable's cell is a binding cell in front of the
         // container it is bound to; that container is the one that answers.
         let value_cell = Self::value_cell_of(&cell);
-        [cell, value_cell]
-            .iter()
+        [&cell, &value_cell]
+            .into_iter()
             .find_map(|cell| match crate::value::lookup_container_constraint(cell) {
                 Some(ty) => Some(verdict_for_type(&ty)),
                 None => cell.is_declared_untyped().then_some(Verdict::Boxed),
             })
-            .unwrap_or(Verdict::Unknown)
+            .unwrap_or_else(|| {
+                // A native integer holds nothing but integers.
+                let held = value_cell.load();
+                let defined = !matches!(held.view(), ValueView::Nil | ValueView::Package(_));
+                if defined && !matches!(held.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+                    Verdict::Boxed
+                } else {
+                    Verdict::Unknown
+                }
+            })
     }
 
     /// The error Rakudo raises for an integer atomic on a non-native target.
@@ -315,6 +331,8 @@ impl Interpreter {
             ValueView::ContainerRef(cell) => cell.load(),
             _ => v.clone(),
         });
+        // An element of a native array is named by what it holds.
+        let value = value.map(|v| crate::runtime::native_pos_ref::fetch_native_pos_ref(&v).unwrap_or(v));
         value.map_or_else(|| "Any:U".to_string(), |v| typed_arg_label(&v))
     }
 }
