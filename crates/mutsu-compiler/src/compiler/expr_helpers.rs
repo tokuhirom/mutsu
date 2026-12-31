@@ -1173,6 +1173,7 @@ impl Compiler {
                 slot: self.local_map.get("_").copied(),
                 // Synthesized topic: this is a bare `/regex/`, not `$_ ~~ /regex/`.
                 implicit_topic: bare,
+                match_term: true,
                 boxed_native: false,
                 native_declared: None,
             })),
@@ -1227,6 +1228,7 @@ impl Compiler {
                 slot: self.local_map.get("_").copied(),
                 // An explicit `m:p(...)/.../` match, not a bare regex.
                 implicit_topic: false,
+                match_term: true,
                 boxed_native: false,
                 native_declared: None,
             })),
