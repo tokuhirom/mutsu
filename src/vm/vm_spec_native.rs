@@ -29,6 +29,9 @@ use std::sync::atomic::Ordering::Relaxed;
 /// to pay; at 32 runs, 1D-integrals lost 1% to bodies run a few hundred
 /// times.
 const NATIVE_AFTER_RUNS: u32 = 1500;
+/// [`NATIVE_AFTER_RUNS`] under `MUTSU_SPEC_EAGER=1`: the first runs fill the
+/// call memos that inlining reads, once the callee is compiled too.
+const NATIVE_AFTER_RUNS_EAGER: u32 = 3;
 
 /// Statuses of [`spec_native_step`] and of the native function. On
 /// `ST_NEXT` and `ST_JUMP` the pc to go on from is in `NativeCtx::jump`.
@@ -96,7 +99,8 @@ pub(super) enum NativeExit {
     Step(usize, Option<Step>),
 }
 
-/// The count a body is lowered at: `NATIVE_AFTER_RUNS`, or the count
+/// The count a body is lowered at: `NATIVE_AFTER_RUNS`
+/// (`NATIVE_AFTER_RUNS_EAGER` under `MUTSU_SPEC_EAGER=1`), or the count
 /// `MUTSU_SPEC_NATIVE=<n>` names; `None` when bodies are never lowered
 /// (`MUTSU_SPEC_NATIVE=off`, or the stress mode).
 // Cost: O(1) after the first call.
@@ -105,10 +109,17 @@ fn native_after_runs() -> Option<u32> {
     if super::vm_spec_tier::spec_stress() {
         return None;
     }
-    *AFTER.get_or_init(|| match std::env::var("MUTSU_SPEC_NATIVE") {
-        Ok(v) if v.eq_ignore_ascii_case("off") => None,
-        Ok(v) => Some(v.parse().unwrap_or(NATIVE_AFTER_RUNS)),
-        Err(_) => Some(NATIVE_AFTER_RUNS),
+    *AFTER.get_or_init(|| {
+        let default = if crate::opcode::spec_profile::eager() {
+            NATIVE_AFTER_RUNS_EAGER
+        } else {
+            NATIVE_AFTER_RUNS
+        };
+        match std::env::var("MUTSU_SPEC_NATIVE") {
+            Ok(v) if v.eq_ignore_ascii_case("off") => None,
+            Ok(v) => Some(v.parse().unwrap_or(default)),
+            Err(_) => Some(default),
+        }
     })
 }
 

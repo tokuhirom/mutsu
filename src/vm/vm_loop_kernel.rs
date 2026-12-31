@@ -18,6 +18,17 @@ use crate::opcode::kernel_slot::{LoopKernelInfo, LoopSite, SlotKind};
 /// Loop entries before a site that is not already known hot is compiled.
 const LOOP_ENTRY_THRESHOLD: u32 = 16;
 
+/// The iterations after which a running loop is hot.
+// Cost: O(1).
+#[cfg(feature = "jit")]
+pub(super) fn hot_iterations() -> u32 {
+    if crate::opcode::spec_profile::eager() {
+        1
+    } else {
+        256
+    }
+}
+
 /// The most slots a loop kernel carries in and out.
 const MAX_CARRIED: usize = 24;
 
@@ -224,7 +235,11 @@ impl Interpreter {
                 site.skip -= 1;
                 return Ok(LoopOutcome::Declined);
             }
-            if !hot && site.entries < LOOP_ENTRY_THRESHOLD && site.variants.is_empty() {
+            if !hot
+                && site.entries < LOOP_ENTRY_THRESHOLD
+                && site.variants.is_empty()
+                && !crate::opcode::spec_profile::eager()
+            {
                 return Ok(LoopOutcome::Declined);
             }
             (
@@ -663,31 +678,41 @@ impl Interpreter {
             }
             return Ok(LoopOutcome::Bailed(buf[0] as i64, loop_wait(code, ip)));
         }
-        if iterations > 0 {
-            // The body's declarations as the last iteration left them.
-            let mut at = at;
-            for &(decl_ip, slot, kind) in info.decls.iter() {
-                let w = buf[at];
-                let w1 = if kind == SlotKind::Rat {
-                    buf[at + 1]
-                } else {
-                    0
-                };
-                at += super::vm_loop_kernel_compile::words(kind);
-                self.exec_set_var_dynamic_op(code, &code.ops[decl_ip as usize]);
-                // A declaration is an `Int`, a `Num` or a `Rat`
-                // (`SetLocalDecl`'s value kind), never an append-only `Str`.
-                self.stack.push(match kind {
-                    SlotKind::Num => Value::num(f64::from_bits(w)),
-                    SlotKind::Rat => crate::value::make_rat(w as i64, w1 as i64),
-                    _ => Value::int(w as i64),
-                });
-                self.explicit_initializer_context().set(true);
-                self.vardecl_context().set(true);
-                self.decl_typechecked_context().set(false);
-                self.exec_set_local_op(code, slot)?;
-                self.publish_state_local(code, slot);
+        // The declarations as the last iteration left them; a condition that
+        // failed at once made its own all the same.
+        for &(decl_ip, slot, kind) in info.decls.iter() {
+            let w = buf[at];
+            let w1 = if kind == SlotKind::Rat {
+                buf[at + 1]
+            } else {
+                0
+            };
+            at += super::vm_loop_kernel_compile::words(kind);
+            let in_condition = shape.in_condition(decl_ip as usize);
+            if iterations == 0 && !in_condition {
+                continue;
             }
+            // The condition's variables are the enclosing scope's: the loop's
+            // exit does not take them back (`loop_cond_active`).
+            let was_condition =
+                std::mem::replace(&mut self.topic_state.loop_cond_active, in_condition);
+            let declared = self.kernel_declare(code, decl_ip as usize);
+            self.topic_state.loop_cond_active = was_condition;
+            declared?;
+            // A declaration is an `Int`, a `Num` or a `Rat`
+            // (`SetLocalDecl`'s value kind), never an append-only `Str`.
+            self.stack.push(match kind {
+                SlotKind::Num => Value::num(f64::from_bits(w)),
+                SlotKind::Rat => crate::value::make_rat(w as i64, w1 as i64),
+                _ => Value::int(w as i64),
+            });
+            self.explicit_initializer_context().set(true);
+            self.vardecl_context().set(true);
+            self.decl_typechecked_context().set(false);
+            self.exec_set_local_op(code, slot)?;
+            self.publish_state_local(code, slot);
+        }
+        if iterations > 0 {
             // Each scalar-replaced object, built once from its lanes.
             self.loop_virt_writeback(code, &info, &ctor_memos, &buf[at..])?;
             self.nqp_virt_writeback(code, &info, &buf[at..])?;

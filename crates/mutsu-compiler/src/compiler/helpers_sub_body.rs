@@ -888,7 +888,10 @@ impl Compiler {
                     .then(|| cf.package_sym()),
                     written_return_type: cf.code.return_written_type.as_deref(),
                 },
-            );
+            )
+            // A role body's variables are found in the composition's scope,
+            // which a TRIR call does not enter.
+            .filter(|chunk| !cf.code.declared_in_role || chunk.outers.is_empty());
             if cf.is_hidden_from_backtrace
                 && let Some(chunk) = &mut chunk
             {
