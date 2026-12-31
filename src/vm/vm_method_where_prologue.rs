@@ -48,7 +48,8 @@ pub(super) fn where_values(
     def: &crate::runtime::MethodDef,
     bound: &ParamValues<'_>,
 ) -> Vec<(usize, Value)> {
-    def.where_prologue()
+    let values: Vec<(usize, Value)> = def
+        .where_prologue()
         .iter()
         .filter_map(|&idx| {
             let idx = idx as usize;
@@ -59,7 +60,11 @@ pub(super) fn where_values(
             };
             Some((idx, bound[at].2.clone().into_deref()))
         })
-        .collect()
+        .collect();
+    // Only a required parameter is listed, so the binder bound each one: a
+    // clause left out here would never be asked.
+    debug_assert_eq!(values.len(), def.where_prologue().len());
+    values
 }
 
 impl Interpreter {
