@@ -26,7 +26,7 @@ impl Interpreter {
         };
         let parsed = match plain.then(|| self.eval_reads_lane(source)) {
             Some(super::eval_reads_lane::LaneAnswer::Ran(ran)) => return ran,
-            Some(super::eval_reads_lane::LaneAnswer::Declined(parsed)) => parsed,
+            Some(super::eval_reads_lane::LaneAnswer::Declined(parsed)) => parsed.map(|parse| *parse),
             None => None,
         };
         // An EVAL is a compunit of its own: a top-level `use` in it attaches

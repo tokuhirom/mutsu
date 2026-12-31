@@ -22,7 +22,7 @@ pub(super) enum LaneAnswer {
     /// The unit ran.
     Ran(Result<Value, RuntimeError>),
     /// The full path runs it, with the parse if the lane made one.
-    Declined(Option<EvalParse>),
+    Declined(Option<Box<EvalParse>>),
 }
 
 /// Whether `src` may be a unit that only reads, before it is parsed. Refused:
@@ -94,7 +94,7 @@ impl Interpreter {
         let answer = if self.lane_admits(src, &parse) {
             LaneAnswer::Ran(self.run_compunit(|interp| interp.run_reading_unit(parse)))
         } else {
-            LaneAnswer::Declined(Some(parse))
+            LaneAnswer::Declined(Some(Box::new(parse)))
         };
 
         self.pop_eval_caller_frames(through_caller);
