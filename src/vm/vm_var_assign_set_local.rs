@@ -3009,7 +3009,11 @@ impl Interpreter {
                     || val.is_nil()
                     || binding && val.is_proxy_value())
                 {
-                    val = loan_env!(self, try_coerce_value_for_constraint(constraint, val))?;
+                    val = if binding || name.starts_with(['@', '%']) {
+                        loan_env!(self, try_coerce_value_for_constraint(constraint, val))?
+                    } else {
+                        self.coerced_item(constraint, val)?
+                    };
                 }
                 // Wrap native integer values on assignment (overflow wrapping).
                 // A vouched-for declaration is never native: `TypeCheck`'s
@@ -4757,9 +4761,10 @@ impl Interpreter {
         }
         // Before this loop-body-local declaration overwrites the env entry for
         // `name`, record the outer value it shadows so the enclosing same-named
-        // binding can be restored when the loop exits. Conditions are excluded
-        // (`loop_cond_active`): a `my` in a `while`/`until`/`loop` condition is
-        // enclosing-scoped and often read after the loop. Only record names that
+        // binding can be restored when the loop exits. A `my` in a
+        // `while`/`until`/`loop` condition (`loop_cond_active`) is
+        // enclosing-scoped and often read after the loop: the scope around the
+        // loop records it, if there is one. Only record names that
         // already had a binding (a genuine shadow — there is nothing to clobber
         // otherwise), and only the first time in this loop scope so the saved
         // value is the pre-loop one. See Interpreter::loop_local_saved_env.
@@ -4777,12 +4782,14 @@ impl Interpreter {
         // second iteration on it is true for every body-local `my`, which makes
         // `has_coherent_slot` false regardless — so the env read and the O(locals)
         // coherence scan below are pure waste on all but the first iteration.
-        let already_loop_local = self
-            .topic_state
-            .loop_local_vars
-            .last()
-            .is_some_and(|s| s.contains(&name_sym));
-        let prev_env_value = if self.topic_state.loop_cond_active || already_loop_local {
+        let in_condition = self.topic_state.loop_cond_active;
+        let declared = &self.topic_state.loop_local_vars;
+        let already_loop_local = declared.last().is_some_and(|s| s.contains(&name_sym))
+            || in_condition
+                && declared
+                    .declaring(true)
+                    .is_some_and(|s| s.contains(&name_sym));
+        let prev_env_value = if already_loop_local {
             None
         } else {
             // A hoisted sub of this scope may have put this variable's own
@@ -4793,7 +4800,7 @@ impl Interpreter {
                 None => current.cloned(),
             }
         };
-        if !self.topic_state.loop_cond_active && !already_loop_local && prev_env_value.is_none() {
+        if !already_loop_local && prev_env_value.is_none() {
             // The name did not exist before this body-local declaration, so there
             // is nothing to *restore* — but the entry this `my` is about to create
             // must not outlive the block either. Record a removal marker.
@@ -4813,16 +4820,16 @@ impl Interpreter {
             let is_body_local =
                 !code.local_slots_of(name_sym).is_empty() && !code.is_state_name(name);
             if is_body_local
-                && let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
+                && let Some(saved) = self
+                    .topic_state
+                    .loop_local_saved_env
+                    .declaring_mut(in_condition)
                 && !saved.contains_key(&name_sym)
             {
                 saved.insert(name_sym, None);
             }
         }
-        if !self.topic_state.loop_cond_active
-            && !already_loop_local
-            && let Some(prev) = prev_env_value
-        {
+        if !already_loop_local && let Some(prev) = prev_env_value {
             // Only record a *genuine, live* enclosing binding for restoration.
             // The restore writes back both env and the local slot, so the value
             // being shadowed must be a real outer binding that is backed by a
@@ -4866,21 +4873,35 @@ impl Interpreter {
                 } else {
                     None
                 };
-            if has_coherent_slot || shadows_by_name || hidden_cell.is_some() {
+            // A variable that a `:=` rebinds puts its container in env under its
+            // name. In a closure the entry there may be of a variable of the
+            // enclosing routine, which has no slot in this chunk.
+            let hides_outer_routines = local_slot.is_some_and(|slot| {
+                code.shadowed_slot(slot).is_none() && code.rebound_slots.contains(&slot)
+            });
+            if has_coherent_slot || shadows_by_name || hidden_cell.is_some() || hides_outer_routines
+            {
                 // The shadowed variable's type record goes back with it: this
                 // declaration rewrites (`my Int $x`) or removes (an untyped
                 // `my $x`) `__mutsu_type::x` for the body only (#21717).
                 let record = shadowed_record;
-                if let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
+                if let Some(saved) = self
+                    .topic_state
+                    .loop_local_saved_env
+                    .declaring_mut(in_condition)
                     && !saved.contains_key(&name_sym)
                 {
                     let (hidden_slot, prev) = match hidden_cell {
                         Some((slot, cell)) => (Some(slot), cell),
+                        None if hides_outer_routines => {
+                            (Some(crate::runtime::topic_state::LoopLocals::NO_SLOT), prev)
+                        }
                         None => (local_slot.and_then(|slot| code.shadowed_slot(slot)), prev),
                     };
                     saved.insert(name_sym, Some(prev));
                     if let Some(shadowed) = hidden_slot
-                        && let Some(declared) = self.topic_state.loop_local_vars.last_mut()
+                        && let Some(declared) =
+                            self.topic_state.loop_local_vars.declaring_mut(in_condition)
                     {
                         declared.shadowed_slots.push((name_sym, shadowed));
                     }
@@ -4987,6 +5008,9 @@ impl Interpreter {
             set.insert(name_sym);
             // A trait of the declaration may still mark the name.
             set.note_prior_mark(name_sym, None);
+        }
+        if in_condition && let Some(set) = self.topic_state.loop_local_vars.declaring_mut(true) {
+            set.insert(name_sym);
         }
     }
 

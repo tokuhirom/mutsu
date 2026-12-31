@@ -457,9 +457,20 @@ impl Interpreter {
         right_outer: bool,
     ) -> Result<(), RuntimeError> {
         let targets = self.stack[self.stack.len() - 2].clone();
+        // `@a X+= 1` hands over the array itself: elements in cells may be
+        // bound to each other (`@a[1] := @a[0]`).
+        let bound = match targets.view() {
+            ValueView::Array(items, kind)
+                if kind.is_real_array() && items.iter().any(Value::is_container_ref) =>
+            {
+                Self::array_element_cells(&targets)
+            }
+            _ => None,
+        };
         let cells = match targets.view() {
+            _ if let Some(cells) = bound => cells,
             ValueView::Array(items, kind) if !kind.is_real_array() => items.to_vec(),
-            // An array without element containers (shaped, native).
+            // An array without element containers.
             _ => {
                 self.exec_meta_op_assign(meta, op, right_outer)?;
                 let mutated = self.stack.pop().unwrap_or(Value::NIL);
@@ -488,16 +499,14 @@ impl Interpreter {
         };
         // An element that is not there yet is a container of its own for each
         // target that names it (`%h<a a> X+= 2` stores 2 twice).
-        let mut unmade: Vec<Option<Value>> = cells
-            .iter()
-            .map(|cell| {
-                cell.names_missing_element().then(|| {
-                    let mut value = cell.clone();
-                    value.read_missing_element();
-                    value
-                })
+        let read_missing = |cell: &Value| {
+            cell.names_missing_element().then(|| {
+                let mut value = cell.clone();
+                value.read_missing_element();
+                value
             })
-            .collect();
+        };
+        let mut unmade: Vec<Option<Value>> = cells.iter().map(read_missing).collect();
         let mut results = Vec::with_capacity(pairs);
         for n in 0..pairs {
             let (l, r) = match (meta, right_outer) {
@@ -509,7 +518,7 @@ impl Interpreter {
                 items[r].deref_container()
             } else {
                 // `||` answers one of its operands, a container.
-                let held = unmade[l].take();
+                let held = unmade[l].take().or_else(|| read_missing(&cells[l]));
                 let left = held.as_ref().unwrap_or(&cells[l]);
                 self.eval_infix_shape(shape.as_ref(), left, &items[r])?
                     .deref_container()

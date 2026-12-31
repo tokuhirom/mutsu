@@ -820,6 +820,13 @@ pub(crate) struct ResolutionCaches {
         crate::runtime::MixinWinnerKey,
         Option<(Symbol, crate::runtime::MethodDef)>,
     >,
+    /// What a method call answers on a value with one plain role mixed in, by
+    /// the composition's shape and the method, tagged with the registry write
+    /// generation it was decided under (`Interpreter::try_value_mixin_site`).
+    pub(crate) mixin_answers: rustc_hash::FxHashMap<
+        (Symbol, Symbol),
+        (u64, crate::vm::vm_method_site_ic_value_mixin::MixinAnswer),
+    >,
     /// The straight-line role method a call on a mixin resolved to, by the
     /// composition node's identity, the method, the receiver's definedness
     /// and the arguments' type keys, valid while the registry has not been

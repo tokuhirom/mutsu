@@ -83,8 +83,15 @@ impl Interpreter {
     // Cost: O(e), e = elements slipped, plus producing those of a lazy list.
     pub(super) fn exec_make_argument_slip_op(&mut self) -> Result<(), RuntimeError> {
         self.fetch_proxy_on_stack(0)?;
-        if let Some(operand) = self.stack.last().cloned() {
-            self.reify_ending_lazy_array(&operand.into_deref().into_descalarized())?;
+        if let Some(operand) = self.stack.pop() {
+            let operand = operand.into_deref().into_descalarized();
+            if let Some(slip) = Self::plain_array_slip(&operand) {
+                self.stack.push(slip);
+                return Ok(());
+            }
+            // The general slip reads through the same containers.
+            self.stack.push(operand.clone());
+            self.reify_ending_lazy_array(&operand)?;
         }
         self.exec_make_slip_op()?;
         if self.stack.last().is_some_and(Value::is_lazy_tail_slip)
@@ -205,6 +212,12 @@ impl Interpreter {
         slip: &crate::opcode::SlipArgMark,
     ) -> Result<(), RuntimeError> {
         let at = self.stack.len() - 1 - slip.depth as usize;
+        // Most callees bind no container: an array then stays as it is.
+        let is_array =
+            self.stack[at].with_deref(|operand| matches!(operand.view(), ValueView::Array(..)));
+        if is_array && !self.rw_arg_callee_binds_container(code, &slip.mark) {
+            return Ok(());
+        }
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         // The elements of a native array are in no Scalar.
         let holds_natives = matches!(operand.view(), ValueView::Array(data, _)
@@ -232,7 +245,7 @@ impl Interpreter {
             }
             return Ok(());
         }
-        if !self.rw_arg_callee_binds_container(code, &slip.mark) {
+        if !is_array && !self.rw_arg_callee_binds_container(code, &slip.mark) {
             return Ok(());
         }
         self.reify_ending_lazy_array(&operand)?;

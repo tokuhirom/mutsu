@@ -16,6 +16,9 @@ impl Interpreter {
             constraint_base,
             "Array" | "Hash" | "List" | "Seq" | "Positional" | "Associative"
         );
+        // Another thread may change the array while its elements are checked.
+        let snapshot = crate::value::container_read::shared_snapshot(value);
+        let value = snapshot.as_ref().unwrap_or(value);
         match value.view() {
             ValueView::Array(items, kind) => {
                 // A shaped array's unset cell seed (the Any type object from

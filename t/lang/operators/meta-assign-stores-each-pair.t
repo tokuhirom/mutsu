@@ -1,6 +1,6 @@
 use Test;
 
-plan 26;
+plan 36;
 
 # `X OP=` and `Z OP=` store each pair before the next one is computed.
 {
@@ -102,4 +102,45 @@ plan 26;
     my %g;
     %g<a a> X+= 2;
     is-deeply %g, {a => 2}, 'so in a slice';
+}
+
+# An operator that keeps a defined left side reads what the pair before stored.
+{
+    my %h;
+    %h<x y> X//= (1, 2);
+    is-deeply %h, {x => 1, y => 1}, 'X//= over missing keys';
+    my %g;
+    %g<x y> X||= (1, 2);
+    is-deeply %g, {x => 1, y => 1}, 'X||= over missing keys';
+    my @b;
+    @b[0, 1] X//= 3, 4;
+    is-deeply @b, [3, 3], 'X//= over missing elements';
+}
+
+# The right side, or an element, is another name of what is stored.
+{
+    my @a = 1, 2;
+    my $r := @a;
+    @a X+= $r;
+    is-deeply @a, [4, 12], 'the array under another name';
+    my @b = 1, 2;
+    sub same { @b }
+    @b X+= same;
+    is-deeply @b, [4, 12], 'the array a routine answers';
+    my @c = 1, 2;
+    my \e = @c[0];
+    @c X+= e;
+    is-deeply @c, [2, 4], 'an element under another name';
+    my @d = 1, 2;
+    @d[1] := @d[0];
+    @d X+= 1;
+    is-deeply @d, [3, 3], 'elements bound to each other';
+    @d Z+= 1;
+    is-deeply @d, [4, 4], 'which stay bound';
+    my $x = 1;
+    my $y := $x;
+    $x X+= ($y, $y);
+    is $x, 4, 'a scalar under another name';
+    my Int @e = 1, 2;
+    throws-like { sink @e X~= 'x' }, X::TypeCheck::Assignment, 'a typed array checks its elements';
 }
