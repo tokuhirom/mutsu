@@ -3,20 +3,26 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::*;
 
+/// `TopicState::container_ref_var`: the name, the slot and the code of a tagged
+/// loop source.
+type ContainerTag = Option<(Symbol, Option<u32>, usize)>;
+
 impl Interpreter {
     /// Run the rest of a list loop from iteration `next_index` of `items`.
     /// With a `live` Array (a compiled body's loop over it, left mid-way),
     /// `items` ends with that iteration's item, and the loop then goes on
-    /// after it over the Array read in place, as the frame's own loop reads it.
+    /// after it over the Array read in place, as the frame's own loop reads it,
+    /// under the tag of the variable that holds it (`TagContainerRef`).
     // Cost: O(1) beyond the iterations and the item list.
     pub(super) fn exec_resumed_list_loop(
         &mut self,
         code: &CompiledCode,
         spec: &ForLoopSpec,
-        (items, live, next_index): (&[Value], Option<Value>, usize),
+        (items, live, next_index): (&[Value], Option<(Value, ContainerTag)>, usize),
         (body_start, loop_end): (usize, usize),
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        let (live, tag) = live.unzip();
         // A wholesale assignment to the Array while its iteration finishes
         // leaves the loop the elements it started with (#22125).
         let registration = live
@@ -63,6 +69,7 @@ impl Interpreter {
         {
             self.restore_saved_for_param(entry);
         }
+        self.topic_state.container_ref_var = tag.flatten();
         self.exec_for_loop_body(
             code,
             spec,
