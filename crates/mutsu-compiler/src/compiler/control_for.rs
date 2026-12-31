@@ -708,8 +708,17 @@ impl Compiler {
                 .symbolic_container_source(iterable)
                 .or_else(|| self.assigned_element_source(iterable))
         {
-            // `for $::($n) { $_ = 5 }`: the variable the name spells.
-            self.compile_choice_operand(&source, true);
+            match &source {
+                // `for ($o.a = 4, 5) { $_++ }`: an `@` attribute has no Scalar,
+                // so the loop takes its elements.
+                Expr::Var(name) if crate::ast::call_result::is_call_result_name(name) => {
+                    self.compile_expr(&source);
+                    self.emit_wrap_var_ref(name);
+                    self.code.emit(OpCode::ForElementSource(None));
+                }
+                // `for $::($n) { $_ = 5 }`: the variable the name spells.
+                _ => self.compile_choice_operand(&source, true),
+            }
         } else if self.is_element_loop_source(&normalized_iterable)
             || (param.is_none() && params.is_empty() || has_rw && !has_copy)
                 && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }

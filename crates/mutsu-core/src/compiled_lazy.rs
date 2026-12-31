@@ -32,6 +32,9 @@ pub struct LazyFn {
     /// Recorded beside the encoded body. `None` for a routine that was never
     /// encoded: its answers are read off the body.
     facts: Option<BodyFacts>,
+    /// Compiled ahead of the unit, by a compiler that knew none of the scopes
+    /// the routine is written in ([`RoutineBody::settle`]).
+    apart: bool,
 }
 
 /// What registration asks of a routine body, recorded beside its encoding so
@@ -73,6 +76,7 @@ impl LazyFn {
             cell,
             raw: None,
             facts: None,
+            apart: false,
         }
     }
 
@@ -80,6 +84,15 @@ impl LazyFn {
     // Cost: O(1).
     pub fn owned(cf: Arc<CompiledFunction>) -> Arc<Self> {
         Arc::new(Self::ready(cf))
+    }
+
+    /// [`Self::owned`] for a body compiled apart from the scopes around it.
+    // Cost: O(1).
+    pub fn compiled_apart(cf: Arc<CompiledFunction>) -> Arc<Self> {
+        Arc::new(Self {
+            apart: true,
+            ..Self::ready(cf)
+        })
     }
 
     /// A slot that decodes `bytes` (written by `encode_nested`) on first use.
@@ -96,6 +109,7 @@ impl LazyFn {
                 symbols,
             }),
             facts: Some(facts),
+            apart: false,
         }
     }
 
@@ -290,6 +304,14 @@ impl RoutineBody {
             adapted: OnceLock::new(),
             in_place: OnceLock::new(),
         }));
+    }
+
+    /// [`Self::settle`], for a body that was compiled apart from its scopes.
+    // Cost: as `settle`.
+    pub fn settle_if_apart(&self, source: &Arc<LazyFn>) {
+        if self.source.apart {
+            self.settle(source);
+        }
     }
 
     /// The compiled routine this body adapts: one per declaration, shared by

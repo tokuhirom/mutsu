@@ -759,7 +759,16 @@ impl Interpreter {
                     return;
                 }
                 let key = std::sync::Arc::as_ptr(method_code) as usize;
-                if let Some(env) = captures_pop(&captures, key) {
+                if let Some(mut env) = captures_pop(&captures, key) {
+                    // What the block captured is nearer than the class: a
+                    // variable around the class has no say in it.
+                    if let Some(block) = &def.captured_env {
+                        for &name in &method_code.body_block_free {
+                            if let Some(own) = block.get_sym(name) {
+                                env.insert_sym(name, own.clone());
+                            }
+                        }
+                    }
                     // A method hoisted out of a nested block also takes that
                     // block's capture into `captured_env` later
                     // (`exec_capture_nested_method_env_op`), so it keeps the

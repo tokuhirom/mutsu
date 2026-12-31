@@ -1854,7 +1854,7 @@ impl Compiler {
                     {
                         self.compile_call_arg(source);
                         self.code.emit(OpCode::ItemizeContainer);
-                    } else if !self.compile_accessor_assign_container(expr) {
+                    } else {
                         self.compile_call_arg(expr);
                         if item_source.is_some() {
                             self.code.emit(OpCode::ItemizeContainer);
@@ -1910,11 +1910,9 @@ impl Compiler {
                     self.scalar_bind_autovivify = true;
                     self.bind_terminal = true;
                     self.bind_target_direct = true;
-                    if !self.compile_accessor_assign_container(expr) {
-                        self.compile_call_arg(expr);
-                        if item_source.is_some() {
-                            self.code.emit(OpCode::ItemizeContainer);
-                        }
+                    self.compile_call_arg(expr);
+                    if item_source.is_some() {
+                        self.code.emit(OpCode::ItemizeContainer);
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
