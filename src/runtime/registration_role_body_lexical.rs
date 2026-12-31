@@ -300,6 +300,8 @@ impl Interpreter {
         // The keys of the body's enums are its own: another role of the same
         // block may declare the same ones.
         self.types.push_enum_scope();
+        // The types of the body that wait for composition so far.
+        let mut waiting: Vec<String> = Vec::new();
         for op in deferred_body_ops {
             if !wanted(&op.raw) {
                 continue;
@@ -318,7 +320,9 @@ impl Interpreter {
                 | Stmt::RoleDecl { .. }
                 | Stmt::TokenDecl { .. }
                 | Stmt::SubsetDecl { .. } => {
-                    !parameterized || !stmt_mentions_role_params(&op.raw, type_params)
+                    !parameterized
+                        || !(stmt_mentions_role_params(&op.raw, type_params)
+                            || derives_from_any(&op.raw, &waiting))
                 }
                 Stmt::VarDecl { constant, .. } if is_constant_decl(*constant) => {
                     (run_constants || initializer_is_self_contained(&op.raw))
@@ -348,6 +352,7 @@ impl Interpreter {
                 _ => false,
             };
             if !eager {
+                waiting.extend(declared_type_name(&op.raw));
                 continue;
             }
             // A non-parametric role's lexical `my constant` is initialised
@@ -563,6 +568,52 @@ fn stmt_mentions_role_params(stmt: &Stmt, params: &[String]) -> bool {
     };
     m.visit_stmt(stmt);
     m.found
+}
+
+/// The name of the type `stmt` declares.
+// Cost: O(n), n = bytes of the name.
+fn declared_type_name(stmt: &Stmt) -> Option<String> {
+    match stmt {
+        Stmt::ClassDecl { name, .. }
+        | Stmt::RoleDecl { name, .. }
+        | Stmt::SubsetDecl { name, .. } => Some(name.resolve()),
+        _ => None,
+    }
+}
+
+/// Whether the type `stmt` declares is built on one of `types`: a parent or a
+/// role of it, or the base of a subset. It cannot be declared before them.
+// Cost: O(t * (p + s)), t = types, p = its parents, s = the statements of
+// its body.
+fn derives_from_any(stmt: &Stmt, types: &[String]) -> bool {
+    use crate::ast_visit::contains_word;
+
+    if types.is_empty() {
+        return false;
+    }
+    let is_one = |name: &str| types.iter().any(|ty| contains_word(name, ty));
+    let does_one = |body: &[Stmt]| {
+        crate::ast::scope_members(body)
+            .any(|stmt| matches!(stmt, Stmt::DoesDecl { name, .. } if is_one(name.as_str())))
+    };
+    match stmt {
+        Stmt::ClassDecl {
+            parents,
+            hidden_parents,
+            does_parents,
+            body,
+            ..
+        } => {
+            does_one(body)
+                || [parents, hidden_parents, does_parents]
+                    .into_iter()
+                    .flatten()
+                    .any(|parent| is_one(parent))
+        }
+        Stmt::RoleDecl { body, .. } => does_one(body),
+        Stmt::SubsetDecl { base, .. } => is_one(base),
+        _ => false,
+    }
 }
 
 /// Whether a declaration's initializer reads nothing from its surroundings

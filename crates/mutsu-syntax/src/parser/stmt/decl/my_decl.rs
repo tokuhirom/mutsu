@@ -529,6 +529,16 @@ fn my_decl_hoisting<'a>(
     // A bare sigil consumes exactly one byte; a source name always consumes
     // more, even when it is spelled like an anonymous binding's placeholder.
     let anonymous = declaration_name_input.len() - rest.len() == 1;
+    let name = if anonymous && !is_code {
+        if is_our {
+            return Err(PError::fatal(
+                "Cannot declare an anonymous 'our' scoped variable".to_string(),
+            ));
+        }
+        format!("{prefix}{}", crate::ast::anon_state::fresh_declared_name())
+    } else {
+        name
+    };
     let declared_at = declared_site(declaration_name_input, rest);
     let name_end = rest;
     let written_colonpairs = crate::parser::written_name_colonpairs(

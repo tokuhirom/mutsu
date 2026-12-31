@@ -674,7 +674,7 @@ impl Interpreter {
                     // caller's variable holds was bound to that variable's node
                     // (ADR-19693 D1): every write through it already landed
                     // there, so there is nothing to carry back by name.
-                    if self.sigilless_param_shares_callers_aggregate(&storage, &final_val) {
+                    if self.sigilless_param_shares_callers_aggregate(&storage, &final_val, &args) {
                         continue;
                     }
                     // Collect every alias-chain hop before propagating, so the

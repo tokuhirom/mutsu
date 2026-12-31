@@ -162,7 +162,7 @@ impl Interpreter {
         if dynamic.is_none()
             && let Some(cell) = self.caller_slot_cell(&source, origin.slot)
         {
-            return cell;
+            return Self::bound_container(cell);
         }
         // A caller local the call-frame record names is promoted to a cell in
         // place, and the capture element is that cell: nothing is installed

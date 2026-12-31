@@ -14,3 +14,6 @@ $q.value = 9;    # changed $s; now "Cannot modify an immutable Int"
 
 The value of such a Pair is the element itself. The same goes for a loop over a
 slice of a List (`for @list[0, 1] { $_ = 9 }`).
+
+An element that `temp` created and the block deleted stays deleted, and a refused
+`temp $list[5] = 4` no longer lengthens the List.

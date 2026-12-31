@@ -735,19 +735,9 @@ impl Compiler {
         }
     }
 
-    /// Compile the value of the call argument `arg`; a declaration written as
-    /// the argument itself is noted in [`Compiler::anon_scalar_arg`].
+    /// Compile the value of the call argument `arg`.
     // Cost: O(n), n = nodes of `arg`.
     pub(super) fn compile_arg_expr(&mut self, arg: &Expr) {
-        let is_item = std::mem::take(&mut self.anon_scalar_arg_is_item);
-        let declared = match arg {
-            Expr::DoStmt(stmt) if !is_item => match stmt.as_ref() {
-                Stmt::VarDecl { expr, .. } => std::ptr::from_ref(expr) as usize,
-                _ => 0,
-            },
-            _ => 0,
-        };
-        let outer = std::mem::replace(&mut self.anon_scalar_arg, declared);
         self.note_slip_argument(arg);
         // `f(do { $x })`: the callee gets the container the last statement
         // answers, as from a routine that returns one.
@@ -757,7 +747,6 @@ impl Compiler {
             self.compile_expr(arg);
             self.keep_passed_slice(arg);
         }
-        self.anon_scalar_arg = outer;
     }
 
     /// Check if an expression produces an array value that needs decontainerization
@@ -996,9 +985,6 @@ impl Compiler {
         // does not inherit the suppression.
         let suppress_multidim_bind_ref = self.suppress_multidim_bind_ref_arg;
         self.suppress_multidim_bind_ref_arg = false;
-        if is_bind_target && self.compile_bind_to_anon_scalar(arg) {
-            return;
-        }
         if is_bind_target
             && self.compile_bind_through_ternary(arg, escaping, suppress_multidim_bind_ref)
         {
