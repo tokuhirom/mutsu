@@ -1195,6 +1195,31 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
     })
 }
 
+/// The argument `arg` of a routine that may write the items it gets, handing
+/// out containers: `f(@a.unique)`, `f(p => @a.rotate)`, `f(@a.values[0])`.
+/// `.reverse` and `.sort` of an Array hand them out by themselves.
+// Cost: O(n), n = AST nodes of `arg`.
+pub(super) fn argument_source(arg: &Expr) -> Option<Expr> {
+    if let Expr::Binary {
+        left,
+        op: TokenKind::FatArrow,
+        right,
+        form,
+    } = arg
+    {
+        return Some(Expr::Binary {
+            left: left.clone(),
+            op: TokenKind::FatArrow,
+            right: Box::new(argument_source(right)?),
+            form: *form,
+        });
+    }
+    element_of_containers(arg).or_else(|| match arg.peel_parens() {
+        Expr::MethodCall { .. } | Expr::Call { .. } => kept_source(arg),
+        _ => None,
+    })
+}
+
 /// `Some` when every call of the chain `expr` keeps the items it gets, and its
 /// bottom holds containers: an Array, a hash, whose Pairs carry them, or a list
 /// literal, which holds those of its variables.

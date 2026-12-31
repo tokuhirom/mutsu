@@ -2831,7 +2831,7 @@ impl Interpreter {
                     && !crate::runtime::types::value_is_defined(&cell.load())
                 {
                     let fresh =
-                        self.element_store_through_cell(cell, Value::hash(ValueMap::default()))?;
+                        self.element_store_through_cell(cell, Self::fresh_hash_for(&var_name))?;
                     Value::store_through_cell(cell, &fresh);
                 }
                 let celled_hash = held_cell
@@ -2842,7 +2842,7 @@ impl Interpreter {
                         Some(ValueView::Hash(_))
                     )
                 {
-                    self.place_env_insert(place, &var_name, Value::hash(ValueMap::default()));
+                    self.place_env_insert(place, &var_name, Self::fresh_hash_for(&var_name));
                 }
                 let mut celled_inner = celled_hash
                     .as_ref()
@@ -6114,6 +6114,18 @@ impl Interpreter {
     pub(super) fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
         ty.and_then(|ty| Self::fresh_typed_element(ty, positional))
             .unwrap_or_else(|| Self::fresh_autoviv_container(positional))
+    }
+
+    /// The Hash a slice store puts into the undefined variable `name`: what a
+    /// `$` variable holds is one item (`$r<a b> = 1, 2; $r.raku` is `${...}`).
+    // Cost: O(1).
+    fn fresh_hash_for(name: &str) -> Value {
+        let fresh = Value::hash(ValueMap::default());
+        if name.starts_with('%') {
+            fresh
+        } else {
+            fresh.itemize_for_element_store()
+        }
     }
 
     pub(crate) fn fresh_autoviv_container(positional: bool) -> Value {

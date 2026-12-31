@@ -542,6 +542,12 @@ fn last_part(name: &str) -> &str {
 }
 
 impl UnitWrites {
+    /// Whether the unit declares a method `name`.
+    // Cost: O(l), l = length of the name.
+    pub(super) fn declares_method(&self, name: &str) -> bool {
+        self.methods.contains(name)
+    }
+
     /// Whether every attribute `name` the unit declares is read-only, and no
     /// method has the name.
     // Cost: O(l), l = length of the name.
