@@ -1410,6 +1410,12 @@ impl Interpreter {
             } else {
                 value.deref_container()
             };
+            // A `Proxy` holds what it fetches, which is no container.
+            let held = if held.is_proxy_value() {
+                self.auto_fetch_proxy(&held)?.deref_container()
+            } else {
+                held
+            };
             let held = self.checked_default_param_value(pd, held)?;
             let coerces = pd
                 .type_constraint
