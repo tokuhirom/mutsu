@@ -3,7 +3,7 @@ use Test;
 # Atomic operations on attributes and array elements, with integers from
 # literals and from other containers.
 
-plan 44;
+plan 50;
 
 class Plain {
     has $.u = 5;
@@ -46,6 +46,28 @@ for ^2 {
         'the other atomic operations on it';
     is $o.after, 41, 'the method reads what its cas stored';
     is $o.a, 40, 'and so does everyone else';
+}
+
+# In blocks of a method, also on other threads.
+{
+    class Blocks {
+        has atomicint $.a = 0;
+        has Int $.i = 0;
+        method threads($t, $n) { await start { for ^$n { loop { my int $o = $!a; last if cas($!a, $o, $o + 1) == $o } } } xx $t; $!a }
+        method block { my &c = { $!a⚛++; cas($!i, 0, 7); $!i }; c() }
+        method hand-out { -> { ++⚛$!a } }
+        method typed { my &c = { cas($!i, $!i, 'x') }; c() }
+        method both($other) { my &c = { $!a⚛++ }; $other.run(&c); $!a }
+    }
+    class Runner { has atomicint $.a = 50; method run(&c) { $!a⚛++; c(); $!a⚛++ } }
+    my $o = Blocks.new;
+    is $o.threads(4, 200), 800, 'cas in blocks of a method on four threads';
+    is $o.block, 7, 'a block that a method calls';
+    is $o.hand-out.(), 802, 'a block called after its method returned';
+    my $r = Runner.new;
+    is ($o.both($r), $r.a), (803, 52), "a block that another class's method calls";
+    throws-like { $o.typed }, X::TypeCheck, 'an Int attribute takes no string there';
+    is ($o.a, $o.i), (803, 7), 'and all of it is seen outside';
 }
 
 # A parent's private attribute with the name of the child's.

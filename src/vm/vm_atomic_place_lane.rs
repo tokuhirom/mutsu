@@ -31,22 +31,21 @@ impl Interpreter {
         if self.lexicals.readonly_kind_sym(name).is_some() || Self::attr_where_constraint_seen() {
             return None;
         }
-        // The running method's own record, and a method of the object's class.
-        if self.routine_stack().last()?.fixtures == 0 {
-            return None;
-        }
-        let invocant = self.frame_fixtures()?.invocant.as_ref()?;
+        // A method of the object's class, or a block that took `self` along and
+        // runs under no method (a `start`), as `self_attr_cell_target` has it.
+        let invocant = self.frame_invocant()?;
         let object = invocant.as_instance()?;
-        let owner = self.types.method_class_stack.last()?.name;
-        if owner != object.class_name {
+        let owner = self.types.method_class_stack.last().map(|class| class.name);
+        if owner.is_some_and(|owner| owner != object.class_name) {
             return None;
         }
-        if let Some(ty) = self.self_attr_type_constraint_of(invocant, name.as_str(), name)
+        if let Some(ty) = self.self_attr_type_constraint_of(&invocant, name.as_str(), name)
             && !matches!(ty.as_str(), "atomicint" | "int" | "Int")
         {
             return None;
         }
-        let keys = [crate::qualified::qualified_attr_key(owner, bare), bare];
+        let declared = owner.map(|owner| crate::qualified::qualified_attr_key(owner, bare));
+        let keys = [declared.unwrap_or(bare), bare];
         let (answer, now) = match op {
             AtomicOp::Cas => {
                 let (seen, new) = (args[1].as_int()?, args[2].as_int()?);
