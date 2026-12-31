@@ -462,9 +462,7 @@ impl Compiler {
                 .strip_prefix(crate::term_names::TERM_PREFIX)
                 .unwrap_or(param)
                 == name
-        }) || self
-            .class_body_types
-            .contains_key(&super::class_body_types::enum_key_entry(name))
+        }) || self.class_body_names_enum_key(name)
     }
 
     /// Whether the bareword `name` reads a sigil-less constant declared in an
