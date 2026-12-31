@@ -298,7 +298,6 @@ impl Interpreter {
                         args,
                         named_spec,
                         pd.elems_exposed,
-                        site.static_args.bare_args.named,
                     );
                     let sym = match cf.param_name_syms.get(i) {
                         Some(&sym) => sym,

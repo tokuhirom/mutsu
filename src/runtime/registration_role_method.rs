@@ -248,7 +248,7 @@ impl Interpreter {
         // at registration; role methods must too, so a role-composed
         // method absorbs stray named args the same way a class-declared
         // one does.
-        let effective_param_defs =
+        let mut effective_param_defs =
             crate::method_signature_shared::effective_method_param_defs(&decl.param_defs, false);
         let effective_params: Vec<String> = effective_param_defs
             .iter()
@@ -285,6 +285,13 @@ impl Interpreter {
         let installed_compiled_code =
             matched_compiled_fn.map(|cf| cf.code.clone());
         let installed_compiled_fns = matched_compiled_fn.and_then(|cf| cf.compiled_fns.clone());
+            crate::ast::slurpy_elems::mark_implicit_named(
+            &mut effective_param_defs,
+            &decl.body,
+            installed_compiled_code
+                .as_ref()
+                .is_none_or(|code| code.may_observe_named_slurpy),
+        );
         // A role method is lexically inside the ROLE, and that is the only
         // anchor a lookup from its body can use: composition rewrites
         // `owner_class` to the COMPOSING class, and `current_package` while a
