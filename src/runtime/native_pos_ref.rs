@@ -299,6 +299,28 @@ pub(crate) fn buf_element_refusal(class: &str, value: &Value) -> Option<RuntimeE
     NativeRefKind::of_buf_class(class).unbox_error(value.descalarize())
 }
 
+/// The cell of the array element that `v` refers to, promoted in place, for an
+/// operation that needs a lock on the element: the reads and stores of the
+/// reference go through it from then on. `None` for any other value, for the
+/// storage of a buffer, and past the end.
+// Cost: O(1).
+pub(crate) fn element_cell(v: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    if !is_native_pos_ref(v) {
+        return None;
+    }
+    let (target, idx, _) = parts(v).ok()?;
+    let idx = usize::try_from(idx).ok()?;
+    let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, &target);
+    let (data, _) = target.as_array()?;
+    if idx >= data.len() || data.native_storage_node().is_some() {
+        return None;
+    }
+    match target.array_slot_ref(idx, true)?.view() {
+        ValueView::ContainerRef(cell) => Some(cell.clone()),
+        _ => None,
+    }
+}
+
 /// The storage holder, index and kind a native reference addresses.
 // Cost: O(1).
 fn parts(proxy: &Value) -> Result<(Value, i64, NativeRefKind), RuntimeError> {

@@ -198,6 +198,17 @@ impl Interpreter {
             }
             _ => None,
         };
+        // The topic is a `Proxy` (an element of a native array among them): in
+        // its cell, what the RHS writes stores through it; else the text the
+        // RHS leaves is stored below, and the `Proxy` stays the topic.
+        let topic_proxy_in_cell = topic_cell.as_ref().is_some_and(|cell| {
+            Value::container_ref(cell.clone())
+                .into_deref()
+                .is_proxy_value()
+        });
+        let topic_proxy = saved_topic
+            .clone()
+            .filter(|held| held.is_proxy_value() && lhs_var.is_some_and(|name| name == "_"));
         // A BARE `$_` RHS reads the ENCLOSING topic, and installing `left` here
         // would make `"ab" ~~ $_` evaluate `"ab" ~~ "ab"` -- a string-vs-string
         // match that is correctly `True`, but which never runs the regex the
@@ -386,16 +397,21 @@ impl Interpreter {
                 // structural one, which compares a Str by its text).
                 && !(topic_after.same_binding(&left)
                     || crate::runtime::utils::values_identical(&topic_after, &left)));
-        if let Some(var_name) = lhs_var.filter(|_| topic_modified)
-            && let Err(err) = self.smartmatch_lhs_writeback(
+        let written = match (lhs_var.filter(|_| topic_modified), &topic_proxy) {
+            (Some(_), Some(proxy)) => self
+                .store_proxy_lvalue(proxy, topic_after.clone())
+                .map(|_| ()),
+            (Some(var_name), None) if !topic_proxy_in_cell => self.smartmatch_lhs_writeback(
                 code,
                 var_name,
                 lhs_slot,
                 topic_cell,
                 topic_after.clone(),
                 lhs_is_topic,
-            )
-        {
+            ),
+            _ => Ok(()),
+        };
+        if let Err(err) = written {
             if let Some(v) = saved_topic {
                 self.env_mut().insert_sym(topic, v);
             } else {
@@ -444,7 +460,7 @@ impl Interpreter {
                 return Err(e);
             }
         }
-        if !lhs_is_topic {
+        if !lhs_is_topic || topic_proxy.is_some() {
             if let Some(v) = saved_topic {
                 self.env_mut().insert_sym(topic, v);
             } else {

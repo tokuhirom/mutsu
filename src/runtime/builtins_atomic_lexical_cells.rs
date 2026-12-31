@@ -69,7 +69,18 @@ impl Interpreter {
         name: &str,
         slot: Option<u32>,
     ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
-        if let Some(slot) = slot.and_then(|slot| self.own_local_slot(name, slot)) {
+        let own = slot.and_then(|slot| self.own_local_slot(name, slot));
+        // The variable refers to an element of a native array.
+        let held = match own {
+            Some(slot) => self.locals.get(slot).cloned(),
+            None => self.env.get(name.trim_start_matches('$')).cloned(),
+        };
+        if let Some(held) = held.map(Value::into_deref).filter(Value::is_proxy_value)
+            && let Some(cell) = crate::runtime::native_pos_ref::element_cell(&held)
+        {
+            return Some(cell);
+        }
+        if let Some(slot) = own {
             return self.atomic_local_slot_cell(name, slot, true);
         }
         if let Some(cell) = self.scalar_cell_target(name) {
