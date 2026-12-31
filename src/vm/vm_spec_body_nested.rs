@@ -182,12 +182,16 @@ pub(super) fn handed_out_variable(body: &CompiledCode, at: usize) -> Option<(u32
 
 /// The compiled form of body op `at` when it stores into a container of the
 /// declaring routine that it has read before (`frees`), or builds a small
-/// list.
+/// list or a Pair.
 // Cost: O(f), f = the variables of `frees`.
 pub(super) fn nested_op(body: &CompiledCode, at: usize, frees: &[SpecFree]) -> Option<SOp> {
     Some(match body.ops.get(at)? {
         OpCode::MakeRealArray(n) if *n > 0 => SOp::RealArray(u8::try_from(*n).ok()?),
         OpCode::MakeArray(n) => SOp::CommaList(u8::try_from(*n).ok()?),
+        OpCode::MakePair => SOp::PairOf {
+            chain: u32::MAX,
+            name: 0,
+        },
         // `%h{$k} = v`
         OpCode::IndexAssignExprNamed {
             name_idx,
