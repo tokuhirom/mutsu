@@ -742,6 +742,13 @@ impl Interpreter {
         // The subscript is a value: a `Proxy` key (`%h{$p} = v`) addresses
         // the element its FETCH answers, as the read side already does.
         self.fetch_proxy_on_top()?;
+        let whole = !is_positional
+            || self.stack.len() >= 2
+                && Self::is_bind_index_value(&self.stack[self.stack.len() - 2]);
+        if self.lazy_index_on_top(|vm| vm.store_root(code, name_idx, target_slot), whole)? {
+            self.finish_store_of_nothing(2);
+            return Ok(());
+        }
         self.seq_subscript_on_top()?;
         if self.stack.len() >= 2
             && Self::is_bind_index_value(&self.stack[self.stack.len() - 2])

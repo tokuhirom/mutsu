@@ -616,7 +616,7 @@ mod vm_kernel_strv;
 mod vm_kernel_strv_cmp;
 #[cfg(feature = "jit")]
 mod vm_kernel_upvalue;
-mod vm_lazy_index_prefix;
+pub(crate) mod vm_lazy_index_prefix;
 mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;

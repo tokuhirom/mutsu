@@ -103,7 +103,7 @@ impl Interpreter {
     /// allows (the same dispatch as `force_lazy_list_for_index`).
     // Cost: O(needed - from) for the copy, plus what producing them costs; a
     // source with no incremental pull is forced whole.
-    fn lazy_source_window(
+    pub(super) fn lazy_source_window(
         &mut self,
         list: &LazyList,
         from: usize,

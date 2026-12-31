@@ -581,6 +581,9 @@ impl Interpreter {
                 idx = Value::array(crate::runtime::utils::value_to_list(&idx));
             }
             if kind != SubscriptKind::Positional {
+                if super::vm_lazy_index_prefix::is_unread_index(&idx) {
+                    idx = self.lazy_index_within(idx, &target, true)?;
+                }
                 idx = self.prepare_hash_subscript_index(&target, idx)?;
             }
             // A value with no keys answers `False` for each key, as an empty
