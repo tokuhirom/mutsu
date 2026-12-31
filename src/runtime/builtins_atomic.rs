@@ -52,7 +52,7 @@ impl Interpreter {
             "__mutsu_atomic_store_var" => self.builtin_atomic_store_var(args),
             "__mutsu_atomic_int_target" => self.builtin_atomic_int_target(args),
             "__mutsu_atomic_narrow_target" => self.builtin_atomic_narrow_target(args),
-            "__mutsu_atomic_add_var" => self.builtin_atomic_add_var(args),
+            "__mutsu_atomic_add_var" => self.builtin_atomic_sum_var(args, atomic_sum),
             // `cas($x, * + n)`: an add that, unlike `⚛+=`, takes any scalar.
             "__mutsu_cas_add_var" => self.builtin_atomic_add_var(args),
             "__mutsu_atomic_fetch_add_var" => self.builtin_atomic_fetch_add_var(args),
@@ -372,7 +372,19 @@ impl Interpreter {
         Ok(value)
     }
 
+    /// `cas $x, * + n`, which takes any scalar and widens as an addition does.
+    // Cost: as `builtin_atomic_sum_var`.
     pub(super) fn builtin_atomic_add_var(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        self.builtin_atomic_sum_var(args, crate::builtins::arith_add)
+    }
+
+    /// `⚛+=`, with `sum` adding the operand to what the variable holds.
+    // Cost: as `atomic_scalar_cell`, plus `sum`.
+    pub(super) fn builtin_atomic_sum_var(
+        &mut self,
+        args: &[Value],
+        sum: fn(Value, Value) -> Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
         if args.len() < 2 {
             return Err(RuntimeError::new(
                 "atomic add requires variable name and increment value",
@@ -388,7 +400,7 @@ impl Interpreter {
                     ValueView::Nil | ValueView::Package(_) => Value::int(0),
                     _ => cur.clone(),
                 };
-                crate::builtins::arith_add(base, delta.clone())
+                sum(base, delta.clone())
             })?;
             self.env.insert(name, next.clone());
             return Ok(next);
@@ -398,7 +410,7 @@ impl Interpreter {
                 return Err(super::builtins_atomic_cas::proxy_load_refusal());
             }
             let (_, next) = atomic_cell_update(&cell, |cur| {
-                crate::builtins::arith_add(cur, delta.clone())
+                sum(cur, delta.clone())
             })?;
             return Ok(next);
         }
@@ -410,7 +422,7 @@ impl Interpreter {
         if current.is_proxy_value() {
             return Err(super::builtins_atomic_cas::proxy_load_refusal());
         }
-        let next = crate::builtins::arith_add(current, delta)?;
+        let next = sum(current, delta)?;
         self.env.insert(name.clone(), next.clone());
         shared.insert(value_key.clone(), next.clone());
         drop(shared);
@@ -441,14 +453,14 @@ impl Interpreter {
                     ValueView::Nil | ValueView::Package(_) => Value::int(0),
                     _ => cur.clone(),
                 };
-                crate::builtins::arith_add(base, delta.clone())
+                atomic_sum(base, delta.clone())
             })?;
             self.env.insert(name, next);
             return Ok(old);
         }
         if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
             let (old, _) = atomic_cell_update(&cell, |cur| {
-                crate::builtins::arith_add(cur, delta.clone())
+                atomic_sum(cur, delta.clone())
             })?;
             return Ok(old);
         }
@@ -457,7 +469,7 @@ impl Interpreter {
         let atomic_root = self.threads.shared_vars.root_store();
         let mut shared = atomic_root.own_map().write().unwrap();
         let current = self.atomic_current_value(&shared, &name, &value_key);
-        let next = crate::builtins::arith_add(current.clone(), delta)?;
+        let next = atomic_sum(current.clone(), delta)?;
         self.env.insert(name.clone(), next.clone());
         shared.insert(value_key.clone(), next);
         drop(shared);
@@ -486,7 +498,7 @@ impl Interpreter {
                         ValueView::Nil | ValueView::Package(_) => Value::int(0),
                         _ => cur.clone(),
                     };
-                    crate::builtins::arith_add(base, Value::int(delta))
+                    atomic_sum(base, Value::int(delta))
                 })?;
                 let old = if matches!(old.view(), ValueView::Nil | ValueView::Package(_)) {
                     Value::int(0)
@@ -498,13 +510,13 @@ impl Interpreter {
             }
             // Fallback for non-instance context: use env directly
             let current = self.env.get(&name).cloned().unwrap_or(Value::int(0));
-            let next = crate::builtins::arith_add(current.clone(), Value::int(delta))?;
+            let next = atomic_sum(current.clone(), Value::int(delta))?;
             self.env.insert(name, next.clone());
             return if return_old { Ok(current) } else { Ok(next) };
         }
         if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
             let (current, next) = atomic_cell_update(&cell, |cur| {
-                crate::builtins::arith_add(cur, Value::int(delta))
+                atomic_sum(cur, Value::int(delta))
             })?;
             return if return_old { Ok(current) } else { Ok(next) };
         }
@@ -513,7 +525,7 @@ impl Interpreter {
         let atomic_root = self.threads.shared_vars.root_store();
         let mut shared = atomic_root.own_map().write().unwrap();
         let current = self.atomic_current_value(&shared, &name, &value_key);
-        let next = crate::builtins::arith_add(current.clone(), Value::int(delta))?;
+        let next = atomic_sum(current.clone(), Value::int(delta))?;
         self.env.insert(name.clone(), next.clone());
         shared.insert(value_key.clone(), next.clone());
         drop(shared);
@@ -615,13 +627,28 @@ pub(crate) fn finish_update(
     Err(guard.clone())
 }
 
-pub(super) fn cas_retry_matches(expected_seen: &Value, latest_seen: &Value) -> bool {
+/// The sum an integer atomic stores: its targets are native integers, which
+/// wrap around.
+// Cost: O(1) for two machine integers, else as an addition.
+pub(super) fn atomic_sum(current: Value, delta: Value) -> Result<Value, RuntimeError> {
+    match (current.as_int(), delta.as_int()) {
+        (Some(current), Some(delta)) => Ok(Value::int(current.wrapping_add(delta))),
+        _ => crate::builtins::arith_add(current, delta),
+    }
+}
+
+/// Whether a variable that holds `latest_seen` still holds `expected_seen`, as
+/// a `cas` asks: the same object, or an equal value of the same kind.
+// Cost: O(1), plus the comparison of two strings or big numbers.
+pub(crate) fn cas_retry_matches(expected_seen: &Value, latest_seen: &Value) -> bool {
     match (expected_seen.view(), latest_seen.view()) {
         (ValueView::Instance { id: a, .. }, ValueView::Instance { id: b, .. }) => a == b,
         (ValueView::Array(a, ..), ValueView::Array(b, ..)) => crate::gc::Gc::ptr_eq(&a, &b),
         (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
         (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
         (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
+        // `5e0 == 5`, but the one is not the other.
+        _ if expected_seen.as_int().is_some() != latest_seen.as_int().is_some() => false,
         _ => expected_seen == latest_seen,
     }
 }
