@@ -100,14 +100,14 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("{name} writes through a variable of the frame"));
             return None;
         }
-        // `($a, @$r) = LIST`: which target takes what is worked out by the
-        // compiler of the VM (`list_assign_slices`), not by the builtin.
+        // `($a, $b) = LIST`: which target takes what is worked out by the
+        // compiler of the VM (`list_assign_slices`). The builtin would be
+        // handed the values of the targets, not the variables.
         if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name, args)
-            && let Expr::ArrayLiteral(targets) = call.callable
-            && !targets.iter().all(|target| matches!(target, Expr::Var(_)))
+            && matches!(call.callable, Expr::ArrayLiteral(_))
         {
-            self.note_decline(|| "a list assignment to more than scalars".to_string());
+            self.note_decline(|| "a list assignment".to_string());
             return None;
         }
         let operands: Vec<&Expr> = args.iter().collect();
