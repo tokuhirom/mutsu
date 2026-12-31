@@ -254,6 +254,7 @@ mod vm_attr_global_site;
 use vm_attr_global_site::GlobalAttrSite;
 mod vm_array_reassign_lane;
 mod vm_attr_array_store_lane;
+mod vm_attr_bind_lane;
 pub(crate) mod vm_attr_param_slots;
 mod vm_attr_site;
 mod vm_attr_store_lane;

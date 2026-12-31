@@ -863,6 +863,11 @@ impl Interpreter {
         if self.exec_set_local_attr_fast(code, idx) {
             return Ok(());
         }
+        // The bind of one to a value or an element (`$!x := $param`), see
+        // `vm_attr_bind_lane`.
+        if self.exec_set_local_attr_bind_fast(code, idx) {
+            return Ok(());
+        }
         // A list stored to an untyped private array attribute (`@!x = ...`),
         // see `vm_attr_array_store_lane`.
         if self.exec_set_local_attr_array_fast(code, idx)? {
