@@ -2253,6 +2253,7 @@ impl Interpreter {
             written_call: true,
         };
         let (mut args, mut arg_sources) = (args, arg_sources);
+        self.tag_captured_arguments_of_family(code, &target, &mut args, arg_sources.as_deref());
         self.pass_containers_to_method_value(code, &target, &mut args, &mut arg_sources);
         self.dispatch.set_pending_call_arg_sources(arg_sources);
         if !natives.is_empty() {
@@ -2307,6 +2308,7 @@ impl Interpreter {
             if self.family_dispatcher_is_current(code, name_idx, index))
             || (!is_import && self.lexsub_binding_is_the_named_routine(code, name_idx, &binding))
         {
+            self.tag_captured_stack_arguments(code, arity as usize, arg_sources_idx);
             let static_arg_types = call
                 .static_arg_types
                 .with_bare_args(self.dispatch.call_site_bare_args);
@@ -2544,6 +2546,12 @@ impl Interpreter {
             } else {
                 false
             };
+            self.tag_captured_arguments_of_family(
+                code,
+                &target,
+                &mut args,
+                arg_sources.as_deref().map(|sources| sources.as_slice()),
+            );
             self.pass_containers_to_method_object(code, &target, &mut args, &mut arg_sources);
             let site = super::vm_closure_dispatch::TopicArgSite {
                 bare: call.bare_args,
@@ -3789,7 +3797,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         proto: &crate::ast::FunctionDef,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
@@ -3837,6 +3845,15 @@ impl Interpreter {
         // — it is the dispatcher, not a candidate; the candidate's own
         // `nextsame` frame is set up by the proto-dispatch handler when `{*}`
         // runs.
+        // The candidate that `{*}` runs takes the same containers as the body,
+        // and would look a captured variable up by name from inside it (#25885).
+        {
+            let sources: Option<&[Option<String>]> = match &site.arg_sources {
+                Some(sources) => sources.as_ref().map(|sources| sources.as_slice()),
+                None => self.dispatch.pending_call_arg_sources().map(Vec::as_slice),
+            };
+            self.seat_captured_arguments(&proto.param_defs, &mut args, sources);
+        }
         self.dispatch.push_proto_dispatch_frame(
             name.to_string(),
             args.clone(),

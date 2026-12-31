@@ -298,6 +298,78 @@ impl Interpreter {
             .is_some_and(|code| code.local_slots_of(sym).is_empty())
     }
 
+    /// `arg` tagged with the container of the captured scalar `source`, as the
+    /// site of a call by name does. The site of a call of a code value leaves
+    /// that to [`Self::seat_captured_arguments`], which a multi does not reach.
+    // Cost: O(1), plus an env probe for a captured variable the site did not tag.
+    fn tagged_captured_argument(
+        &self,
+        code: &CompiledCode,
+        arg: &Value,
+        source: Option<&str>,
+    ) -> Option<Value> {
+        if arg.is_varref() {
+            return None;
+        }
+        let name = Symbol::lookup(source?).filter(|sym| code.local_slots_of(*sym).is_empty())?;
+        let cell = self.captured_argument_cell(name, arg)?;
+        let declared = crate::value::VarRefDeclared::default();
+        Some(Value::varref_resolved(name, cell, Some(u32::MAX), declared))
+    }
+
+    /// [`Self::tagged_captured_argument`] for the arguments on top of the stack.
+    // Cost: O(a), a = arguments, plus an env probe for each captured variable
+    // among them that the site did not tag.
+    pub(super) fn tag_captured_stack_arguments(
+        &mut self,
+        code: &CompiledCode,
+        arity: usize,
+        arg_sources_idx: Option<u32>,
+    ) {
+        let Some(start) = self.stack.len().checked_sub(arity) else {
+            return;
+        };
+        let Some(idx) =
+            arg_sources_idx.filter(|_| !self.stack[start..].iter().all(Value::is_varref))
+        else {
+            return;
+        };
+        let Some(decode) = super::vm_call_helpers::decoded_arg_sources(code, idx) else {
+            return;
+        };
+        for (at, source) in decode.names.iter().enumerate().take(arity) {
+            let arg = &self.stack[start + at];
+            if let Some(tagged) = self.tagged_captured_argument(code, arg, source.as_deref()) {
+                self.stack[start + at] = tagged;
+            }
+        }
+    }
+
+    /// [`Self::tagged_captured_argument`] for the call of the code value
+    /// `callee` that stands for a multi's candidates.
+    // Cost: O(1) for another callee: one env probe; else O(a), a = arguments,
+    // plus an env probe for each captured variable among them.
+    pub(super) fn tag_captured_arguments_of_family(
+        &self,
+        code: &CompiledCode,
+        callee: &Value,
+        args: &mut [Value],
+        sources: Option<&[Option<String>]>,
+    ) {
+        let (Some(sources), ValueView::Sub(data)) = (sources, callee.view()) else {
+            return;
+        };
+        let candidates = crate::symbol::wk::multi_dispatch_candidates();
+        if data.env.get_sym(candidates).is_none() {
+            return;
+        }
+        for (arg, source) in args.iter_mut().zip(sources) {
+            if let Some(tagged) = self.tagged_captured_argument(code, arg, source.as_deref()) {
+                *arg = tagged;
+            }
+        }
+    }
+
     /// `arg` with the captured scalar's container in place of its value. A
     /// call that passes the value alone names the variable in `source`.
     // Cost: as `captured_argument_cell`.
