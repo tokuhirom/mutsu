@@ -396,6 +396,8 @@ impl Interpreter {
                         (Err(e), Some(before)) if e.is_own_next() || e.is_own_redo() => before,
                         (mapped, _) => mapped?,
                     };
+                    // What it holds is taken as the text of a key.
+                    self.reify_for_pure_text(&mapped)?;
                     previous = Some(mapped.clone());
                     mapped
                 }
