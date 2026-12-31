@@ -42,16 +42,16 @@ pub(crate) fn with_set_mutability(result: Value, mutable: bool) -> Value {
 
 /// Multi-arg symmetric difference: for each key, result = max_weight - second_max_weight.
 /// This is NOT a left-fold; it operates on all inputs simultaneously.
-pub(crate) fn set_sym_diff_multi(args: &[Value]) -> Value {
+pub(crate) fn set_sym_diff_multi(args: &[Value]) -> Result<Value, RuntimeError> {
     let level = args.iter().map(set_level).max().unwrap_or(SetLevel::Set);
     let mut originals: ValueMap = ValueMap::default();
-    match level {
+    Ok(match level {
         SetLevel::Mix => {
             // Mix-level: collect all weight vectors per key, then max - second_max
             let maps: Vec<HashMap<String, MixWeight>> = args
                 .iter()
                 .map(|a| operand_mix_weights(a, &mut originals))
-                .collect();
+                .collect::<Result<_, _>>()?;
             let mut all_keys: HashSet<String> = HashSet::new();
             for m in &maps {
                 all_keys.extend(m.keys().cloned());
@@ -78,7 +78,7 @@ pub(crate) fn set_sym_diff_multi(args: &[Value]) -> Value {
             let maps: Vec<HashMap<String, BigInt>> = args
                 .iter()
                 .map(|a| operand_bag_counts(a, &mut originals))
-                .collect();
+                .collect::<Result<_, _>>()?;
             let mut all_keys: HashSet<String> = HashSet::new();
             for m in &maps {
                 all_keys.extend(m.keys().cloned());
@@ -119,5 +119,5 @@ pub(crate) fn set_sym_diff_multi(args: &[Value]) -> Value {
                 originals,
             )
         }
-    }
+    })
 }

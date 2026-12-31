@@ -109,12 +109,19 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
                     add_item(elems, original_keys, inner_item, true);
                 }
             }
+            // An endless one is one element.
+            _ if flatten && item.is_range() && !crate::value::flat::is_infinite_range(item) => {
+                for inner_item in value_to_list(item) {
+                    add_item(elems, original_keys, &inner_item, true);
+                }
+            }
             // A Capture passed with the `\(...)` slurpy syntax contributes
             // its positional arguments to the surrounding list context. Its
-            // named arguments are call metadata, not Set elements.
+            // named arguments are call metadata, not Set elements. An argument
+            // that is a list or a Range is one element.
             ValueView::Capture { positional, .. } if flatten => {
                 for inner_item in positional.iter() {
-                    add_item(elems, original_keys, inner_item, true);
+                    add_item(elems, original_keys, inner_item, false);
                 }
             }
             _ => {
@@ -227,6 +234,17 @@ fn elems_weight(v: &Value) -> Option<usize> {
     }
 }
 
+/// A set, a bag or a mix as a weight is its total.
+// Cost: O(e), e = its elements; O(1) for any other value.
+fn quanthash_weight(v: &Value) -> Option<Value> {
+    match v.view() {
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            crate::builtins::method_table::collections::quanthash::total(v, &[])?.ok()
+        }
+        _ => None,
+    }
+}
+
 /// The refusal of a Pair as a weight: it has no `method` (`Int`, `Real`).
 // Cost: O(c), c = candidates the message lists.
 fn pair_as_weight(method: &str) -> RuntimeError {
@@ -242,7 +260,7 @@ fn pair_as_weight(method: &str) -> RuntimeError {
 /// Bag weight of a pair value: a non-positive weight drops the key, a fractional
 /// or string weight is coerced to an `Int`. `what` only affects which lazy error
 /// is raised by the caller.
-fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
+pub(crate) fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
     // ADR-0036 slice 3: a Pair's value can be the source element's own
     // `Scalar` container (`%h.pairs`, `key => $x`, `@a[0]:p`). A weight is
     // read as DATA, so read through the container first -- otherwise every
@@ -272,6 +290,7 @@ fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
         ValueView::Str(s) => pair_weight(&str_weight(&s)?),
         ValueView::Pair(..) | ValueView::ValuePair(..) => Err(pair_as_weight("Int")),
         _ if let Some(elems) = elems_weight(v) => Ok(BigInt::from(elems)),
+        _ if let Some(total) = quanthash_weight(v) => pair_weight(&total),
         _ => Ok(BigInt::from(i64::from(v.truthy()))),
     }
 }
@@ -382,6 +401,12 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
                         };
                         *counts.entry(key).or_default() += weight;
                     }
+                }
+            }
+            // An endless one is one element.
+            _ if flatten && value.is_range() && !crate::value::flat::is_infinite_range(value) => {
+                for item in value_to_list(value) {
+                    add_item(counts, original_keys, &item)?;
                 }
             }
             _ => {
@@ -527,6 +552,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
         }
         ValueView::Pair(..) | ValueView::ValuePair(..) => Err(pair_as_weight("Real")),
         _ if let Some(elems) = elems_weight(v) => Ok(elems as f64),
+        _ if let Some(total) = quanthash_weight(v) => Ok(total.to_f64()),
         _ => {
             if v.truthy() {
                 Ok(1.0)
@@ -555,7 +581,9 @@ pub(crate) fn mix_pair_weight_value(v: &Value) -> Result<Value, RuntimeError> {
         ValueView::Bool(b) => Ok(Value::int(i64::from(b))),
         ValueView::Str(s) => str_weight(&s),
         _ if let Some(elems) = elems_weight(v) => Ok(Value::int(elems as i64)),
-        _ => Ok(Value::num(f)),
+        _ if let Some(total) = quanthash_weight(v) => Ok(total),
+        ValueView::Complex(..) => Ok(Value::num(f)),
+        _ => Ok(Value::int(i64::from(v.truthy()))),
     }
 }
 
@@ -645,6 +673,12 @@ fn mix_add_item_with_keys(
         ValueView::Slip(items) if flatten => {
             for sub_item in items.iter() {
                 mix_add_item_with_keys(weights, original_keys, sub_item, flattens(sub_item))?;
+            }
+        }
+        // An endless one is one element.
+        _ if flatten && item.is_range() && !crate::value::flat::is_infinite_range(item) => {
+            for sub_item in value_to_list(item) {
+                mix_add_item_with_keys(weights, original_keys, &sub_item, false)?;
             }
         }
         ValueView::Set(s, _) if flatten => {

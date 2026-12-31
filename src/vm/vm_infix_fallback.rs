@@ -160,21 +160,21 @@ impl Interpreter {
                         "(<=)" | "⊆" => |_, l, r| {
                             Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
                                 &l, &r,
-                            )))
+                            )?))
                         },
                         "(>=)" | "⊇" => |_, l, r| {
                             Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
                                 &r, &l,
-                            )))
+                            )?))
                         },
                         "(<)" | "⊂" => |_, l, r| {
                             Ok(Value::truth(
-                                crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r),
+                                crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r)?,
                             ))
                         },
                         _ => |_, l, r| {
                             Ok(Value::truth(
-                                crate::vm::vm_set_ops::quant_hash_strict_subset(&r, &l),
+                                crate::vm::vm_set_ops::quant_hash_strict_subset(&r, &l)?,
                             ))
                         },
                     };
