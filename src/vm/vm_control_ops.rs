@@ -1083,6 +1083,9 @@ pub(super) fn collect_loop_value(coll: &mut Vec<Value>, value: Value) {
         {
             collect_loop_value(coll, value.deref_container());
         }
+        // An element that does not exist yet: a container that the first write
+        // creates, as the items of `(%h<z>, 1)` are.
+        _ if value.is_hash_entry_ref_value() => coll.push(value.into_container_ref()),
         _ => coll.push(value),
     }
 }
