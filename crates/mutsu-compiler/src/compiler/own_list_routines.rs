@@ -35,6 +35,41 @@ fn is_core_call_form(name: &str) -> bool {
     matches!(name, "map" | "grep" | "first" | "undefine" | "return-rw")
 }
 
+/// Whether a call of the core routine `name` is compiled into a form of its
+/// own, which keeps the containers of its operands and asks for no routine by
+/// name.
+// Cost: O(1).
+pub(super) fn has_compiled_form(name: &str) -> bool {
+    is_core_call_form(name) || super::mop_macro_call::is_rewritten(name)
+}
+
+/// Whether a call of the core routine `name` with `args` is compiled into the
+/// method call on the container that its first argument names
+/// (`push(%h<q>, 1)`), which makes a missing container and asks for no routine
+/// by name.
+// Cost: O(a), a = number of arguments.
+pub(super) fn is_method_on_container(name: &str, args: &[Expr]) -> bool {
+    let Some(target) = args.first() else {
+        return false;
+    };
+    match name {
+        "push" | "unshift" | "append" | "prepend" => {
+            let has_named = args[1..].iter().any(|arg| {
+                matches!(arg, Expr::Binary { op: TokenKind::FatArrow, left, .. }
+                    if matches!(left.as_ref(), Expr::Literal(lit) if lit.as_str().is_some()))
+            });
+            has_named
+                || matches!(
+                    target,
+                    Expr::ArrayVar(_) | Expr::Var(_) | Expr::Index { .. }
+                )
+        }
+        "pop" | "shift" => args.len() == 1 && matches!(target, Expr::ArrayVar(_)),
+        "splice" => matches!(target, Expr::ArrayVar(_)),
+        _ => false,
+    }
+}
+
 /// Marks the calls of the program's own list routines.
 struct MarkOwnCalls<'a> {
     compiler: &'a Compiler,
@@ -83,13 +118,7 @@ impl Compiler {
     // Cost: O(d), d = routines the enclosing scopes declare.
     pub(super) fn own_rewritten_routines(&self) -> Vec<Symbol> {
         self.routines_around()
-            .filter(|name| {
-                name.with_str(|n| {
-                    is_core_list_routine(n)
-                        || is_core_call_form(n)
-                        || super::mop_macro_call::is_rewritten(n)
-                })
-            })
+            .filter(|name| name.with_str(|n| is_core_list_routine(n) || has_compiled_form(n)))
             .collect()
     }
 
@@ -101,6 +130,19 @@ impl Compiler {
             || !matches!(self.amp_binding_state(text), AmpBinding::None)
             || self.enclosing_local_names.contains(&format!("&{text}"))
             || super::compile_inputs::is_imported_function(text)
+    }
+
+    /// `&CORE::name` for a core routine that a sub of another scope of the unit
+    /// is named like (`UnitWrites::hidden_core`), where that sub is not in
+    /// scope: the scope that calls this code may be the one declaring it.
+    // Cost: O(1) in a unit without such a sub, else as `routine_name_taken`.
+    pub(super) fn core_routine_hidden_elsewhere(&self, name: Symbol) -> Option<Expr> {
+        let hidden = &self.unit_writes.hidden_core;
+        (!hidden.is_empty()
+            && hidden.contains(&name)
+            && !self.routine_name_taken(name, name.as_str())
+            && !self.reads_enclosing_lexsub(name))
+        .then(|| Expr::CodeVar(format!("CORE::{name}")))
     }
 
     /// Whether a call of `name` is one of the program's own routine by the name

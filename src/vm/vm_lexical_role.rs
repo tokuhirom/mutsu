@@ -101,7 +101,8 @@ impl crate::runtime::type_state::TypeState {
     /// `bound` is the storage name the declared name reads as where the
     /// declaration runs: a `do` block opens no declaration frame, so the
     /// record of a role whose block ended is told by its restored binding
-    /// (#23723).
+    /// (#23723). It is `None` for the first role of the name that a block or a
+    /// routine declares, which never joins an outer one.
     ///
     /// A compound name the source wrote (`my role Entry::Handler`) is left
     /// unmangled: it is also reached by its package-qualified spelling
@@ -120,9 +121,8 @@ impl crate::runtime::type_state::TypeState {
         lexical_decl_id: u64,
         bound: Option<Symbol>,
     ) -> (String, bool) {
-        if let Some(storage) = self
-            .lexical_role_continuation(qualified)
-            .filter(|storage| bound.is_some_and(|bound| bound.as_str() == storage))
+        if let Some(storage) =
+            bound.and_then(|bound| self.lexical_role_continuation(qualified, bound))
         {
             return (storage, true);
         }

@@ -1761,12 +1761,10 @@ impl Compiler {
             // `$x + 1` wraps and `nqp::iscont_i($x)` answers as outside
             // (#21343). The block's own parameters shadow those names.
             sub_compiler.local_types = self.local_types.clone();
-            for name in params
-                .iter()
-                .map(String::as_str)
-                .chain(param_defs.iter().map(|pd| pd.name.as_str()))
-            {
-                sub_compiler.local_types.remove(name);
+            if !sub_compiler.local_types.is_empty() {
+                for name in super::native_views::signature_names(params, param_defs) {
+                    sub_compiler.local_types.remove(name);
+                }
             }
             self.pass_native_views(&mut sub_compiler, params, param_defs);
         }

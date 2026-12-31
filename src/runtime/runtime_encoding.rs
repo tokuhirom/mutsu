@@ -1036,25 +1036,27 @@ impl crate::runtime::type_state::TypeState {
         .then(|| storage.clone())
     }
 
-    /// The storage name an earlier `my role` declaration of `qualified` in the
-    /// INNERMOST open lexical scope registered, if any (see
-    /// `lexical_role_storage_name`). A same-named role in an OUTER scope is
+    /// `bound`, the storage name `qualified` reads as, when an earlier `my role`
+    /// declaration of that name in the INNERMOST open lexical scope registered
+    /// it (see `lexical_role_storage_name`). A same-named role in an OUTER scope is
     /// shadowed rather than joined, so only the innermost frame is consulted
-    /// (the whole map when no frame is open: the file's top level).
-    // Cost: O(s), s = declarations recorded in the innermost scope frame.
-    pub(crate) fn lexical_role_continuation(&self, qualified: &str) -> Option<String> {
-        let storage = match self.lexical_class_pending_scopes.last() {
-            Some(frame) => frame
-                .iter()
-                .rev()
-                .find(|declared| declared.qualified == qualified)
-                .map(|declared| declared.storage.clone())?,
-            None => self.lexical_class_pending.get(qualified)?.clone(),
+    /// (any storage name of `qualified` when no frame is open: the file's top
+    /// level, where the last one recorded may be that of a branch that ended).
+    // Cost: O(s + n), s = declarations recorded in the innermost scope frame,
+    // n = name length.
+    pub(crate) fn lexical_role_continuation(
+        &self,
+        qualified: &str,
+        bound: Symbol,
+    ) -> Option<String> {
+        let bound = bound.as_str();
+        let declared_here = match self.lexical_class_pending_scopes.last() {
+            Some(frame) => frame.iter().any(|declared| declared.storage == bound),
+            None => bound
+                .strip_prefix(qualified)
+                .is_some_and(|rest| rest.starts_with('\0')),
         };
-        self.registry()
-            .roles
-            .contains_key(&storage)
-            .then_some(storage)
+        (declared_here && self.registry().roles.contains_key(bound)).then(|| bound.to_string())
     }
 
     /// A `package`/`module` declaration with a bare `name` shadows any same-named
