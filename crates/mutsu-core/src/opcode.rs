@@ -6078,8 +6078,14 @@ pub enum OpCode {
     PushScalarBesideType(u32),
     /// After that declaration: put the entry back, which the type's short name
     /// took over. Stack: `[entry] → []`, or `[entry, value] → [value]` for a
-    /// declaration that leaves a value (`enum`).
-    PopScalarBesideType { name_idx: u32, under_value: bool },
+    /// declaration that leaves a value (`enum`). `outer`: the scalar is of an
+    /// enclosing scope, so the exit of this one does not take back what was
+    /// stored into it.
+    PopScalarBesideType {
+        name_idx: u32,
+        under_value: bool,
+        outer: bool,
+    },
     /// Record the lexical capture of a `method` declared in a nested block of
     /// a package body (`Stmt::NestedMethodCapture`). Stack: `[closure] → []`.
     ///
