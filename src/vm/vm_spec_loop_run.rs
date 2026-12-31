@@ -126,7 +126,7 @@ impl Interpreter {
                 items,
                 live,
                 next_index: at,
-                container_binding: None,
+                container_binding: lp.cell.map(|(name, slot)| (name.to_string(), slot)),
                 code_id,
                 loop_ip: lp.loop_ip as usize,
                 resume_body_ip: Some(ip),
@@ -147,6 +147,18 @@ impl Interpreter {
             }
         };
         Some(state)
+    }
+}
+
+/// What the parameter of loop `lp` over `array` holds for its element `at`,
+/// read as `item`: its value, or the container `$_` is (`SpecLoop::cell`).
+/// `None` for an element the frame's loop has to look at.
+// Cost: O(1).
+fn array_param(array: &Value, lp: &SpecLoop, (at, item): (usize, &Value)) -> Option<Value> {
+    let value = array_item(item, lp.arrays & 1 != 0)?;
+    match lp.cell {
+        Some((name, _)) => super::vm_for_loop_alias::live_element_cell(array, at, name.as_str()),
+        None => Some(value),
     }
 }
 
@@ -277,7 +289,7 @@ impl LoopRun {
                         read.array = old;
                     }
                     match super::vm_for_loop_items::for_live_array_item(&read.array, index) {
-                        Some(item) => Some(array_item(&item, lp.arrays & 1 != 0)?),
+                        Some(item) => Some(array_param(&read.array, lp, (index, &item))?),
                         None => None,
                     }
                 }
@@ -360,11 +372,16 @@ impl Interpreter {
             LoopSource::Array => {
                 // (An itemized list, as a call may answer, is one item.)
                 let itemized = matches!(top.view(), ValueView::Array(_, k) if k.is_itemized());
-                if itemized || !plain_array_source(top) {
+                // While the program may read a lexical by a name made at run
+                // time, the frame's loop keeps its `$_` in the env as well.
+                let named = lp.cell.is_some()
+                    && (crate::opcode::reflective_name_access_possible()
+                        || crate::opcode::caller_frame_read_possible());
+                if itemized || named || !plain_array_source(top) {
                     return None;
                 }
                 let first = match super::vm_for_loop_items::for_live_array_item(top, 0) {
-                    Some(item) => Some(array_item(&item, lp.arrays & 1 != 0)?),
+                    Some(item) => Some(array_param(top, lp, (0, &item))?),
                     None => None,
                 };
                 if first.is_some() {

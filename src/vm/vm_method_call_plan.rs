@@ -453,6 +453,17 @@ impl Interpreter {
                     ),
                     _ => true,
                 });
+        // An only method's `where` clauses are asked per call, as its guard.
+        if !def.is_multi
+            && def
+                .param_defs
+                .iter()
+                .any(|pd| pd.where_constraint.is_some())
+        {
+            where_guard = Some(crate::runtime::where_plan_cache::only_method_where_guard(
+                def, args,
+            )?);
+        }
         // `.new` on an object of a built-in class constructs from its type
         // object (`new_on_builtin_instance_target`).
         let builtin_new = method_sym == crate::sym!("new")
