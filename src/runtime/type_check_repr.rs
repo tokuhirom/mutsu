@@ -54,6 +54,7 @@ impl Interpreter {
         // callback that dies leaves the seed, which is still a valid repr.
         let _ = self.reify_map_grep_seq(val);
         let _ = self.reify_gather_seq(val);
+        let _ = self.reify_for_pure_text(val);
         if let ValueView::LazyList(ll) = val.view()
             && Self::lazy_seq_raku_applies(&ll)
             && let Ok(text) = self.lazy_seq_raku(&ll)

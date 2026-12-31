@@ -1285,7 +1285,7 @@ pub fn build_meta_assign_expr(
             return assign_combined(lhs, &|current| Expr::MetaOp {
                 meta: meta.clone(),
                 op: op.clone(),
-                left: Box::new(current),
+                left: Box::new(super::op::autoviv_reversed_lhs(current, &meta, &op)),
                 right: Box::new(rhs.clone()),
             });
         }

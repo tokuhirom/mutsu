@@ -63,6 +63,7 @@ use super::vm_method_kernel_stack::{
 };
 use super::vm_method_kernel_value::NumCmp;
 use super::*;
+use crate::opcode::CompoundBaseOp;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 
@@ -376,11 +377,28 @@ impl MethodKernel {
                 {
                     KOp::MaxMin(body.const_sym(*name_idx) == crate::sym!("max"))
                 }
-                OpCode::Add => KOp::Add,
-                OpCode::Sub => KOp::Sub,
-                OpCode::Mul => KOp::Mul,
+                // Of `my int`s, the operators wrap where a kernel stops.
+                OpCode::Add
+                | OpCode::NativeIntArithmetic {
+                    op: CompoundBaseOp::Add,
+                    unsigned: false,
+                } => KOp::Add,
+                OpCode::Sub
+                | OpCode::NativeIntArithmetic {
+                    op: CompoundBaseOp::Sub,
+                    unsigned: false,
+                } => KOp::Sub,
+                OpCode::Mul
+                | OpCode::NativeIntArithmetic {
+                    op: CompoundBaseOp::Mul,
+                    unsigned: false,
+                } => KOp::Mul,
                 OpCode::Concat => KOp::ConcatN(2),
-                OpCode::Pow => match ops.pop()? {
+                OpCode::Pow
+                | OpCode::NativeIntArithmetic {
+                    op: CompoundBaseOp::Pow,
+                    unsigned: false,
+                } => match ops.pop()? {
                     KOp::Int(k) if (0..=MAX_INT_POW).contains(&k) => {
                         // Folded into the constant's place: nothing lands here.
                         kernel_at[i] = None;

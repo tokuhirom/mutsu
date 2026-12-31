@@ -1,8 +1,7 @@
-# TRIR types an integer literal as a native `int` operand only while it fits
-# in 32 bits, as rakudo does: `-> int $a { $a + 9223372036854775807 }`
-# promotes to a big Int, where TRIR used to wrap it (#9234). A narrow literal
-# or a native `int` operand wraps on BOTH paths; the untyped path used to
-# promote (#9270).
+# An integer literal of any width is a native `int` operand beside one, as in
+# Rakudo 2026.11: `-> int $a { $a + 9223372036854775807 }` wraps, on both the
+# TRIR path and the untyped one. (Earlier Rakudos promoted for a literal wider
+# than 32 bits, #9234 / #9270.)
 use Test;
 
 plan 4;
@@ -29,11 +28,11 @@ is $on-out, $off-out, 'TRIR and the untyped path agree';
 
 # Checked against rakudo.
 is $on-out, q:to/END/ x 2, 'the transcript is rakudo\'s';
-    plus-max=9223372036854775808
-    plus-wide=9223372039002259455
-    max-plus=9223372036854775808
-    minus-wide=-9223372039002259457
-    times-wide=39614081257132168792477007872
+    plus-max=-9223372036854775808
+    plus-wide=-9223372034707292161
+    max-plus=-9223372036854775808
+    minus-wide=9223372034707292159
+    times-wide=-4294967296
     cmp-wide=lt ge
     plus-one=-9223372036854775808
     plus-param=-9223372036854775808

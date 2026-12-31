@@ -199,6 +199,10 @@ impl Interpreter {
             self.park_regex_code_error(e);
             return None;
         }
+        if let Err(e) = self.reify_for_pure_text(&value) {
+            self.park_regex_code_error(e);
+            return None;
+        }
         let (value, scope) = self.regexes_by_reference(&value);
         if as_regex && !self.admits_regex_sources(&value) {
             return None;

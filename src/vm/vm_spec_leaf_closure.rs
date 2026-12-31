@@ -65,6 +65,13 @@ fn compile_leaf(cc: &CompiledCode, params: &[String]) -> Option<Box<[LeafOp]>> {
             OpCode::Mul => (LeafOp::Mul, 2),
             OpCode::Div => (LeafOp::Div, 2),
             OpCode::Pow => (LeafOp::Pow, 2),
+            OpCode::NativeIntArithmetic { op, unsigned } => (
+                LeafOp::NativeInt {
+                    op: *op,
+                    unsigned: *unsigned,
+                },
+                2,
+            ),
             OpCode::Negate => (LeafOp::Negate, 1),
             OpCode::CallFunc {
                 name_idx,
@@ -200,6 +207,9 @@ impl Interpreter {
                 LeafOp::Mul => self.exec_mul_op().ok()?,
                 LeafOp::Div => self.exec_div_op().ok()?,
                 LeafOp::Pow => self.exec_pow_op().ok()?,
+                LeafOp::NativeInt { op, unsigned } => {
+                    self.exec_native_int_arithmetic_op(op, unsigned).ok()?
+                }
                 LeafOp::Negate => self.exec_negate_op().ok()?,
                 LeafOp::Call1 { name_idx, literal } => {
                     let arg = self.stack.pop()?;

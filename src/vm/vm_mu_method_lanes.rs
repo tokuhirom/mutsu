@@ -27,6 +27,12 @@ impl Interpreter {
         ) {
             return Some(result);
         }
+        // `$type.HOW.archetypes.nominalizable` (`vm_archetypes_lane`).
+        if let Some(result) =
+            self.try_archetypes_lane(name.sym, arity, modifier_idx.is_none() && !quoted)
+        {
+            return Some(result);
+        }
         // `Hash.new`, `$v.WHAT.new` of a core collection (`vm_empty_collection_lane`).
         if let Some(result) = self.try_empty_collection_lane(name.sym, arity, modifier_idx, quoted)
         {

@@ -1,7 +1,7 @@
-# An integer literal wider than 32 bits is an `Int`, not a native `int`
-# operand, so native-int arithmetic against it promotes instead of wrapping
-# (#9234). A literal that fits in 32 bits, and a native `int` parameter or
-# variable, IS a native operand, so the same arithmetic wraps (#9270). `t/vm/codegen/adr0110-trir-wide-int-literal.t` runs this with TRIR on and
+# An integer literal is a native `int` operand beside one, whatever its width
+# (within 64 bits), and so is a native `int` parameter or variable: arithmetic
+# on them wraps (#9234, #9270; Rakudo 2026.11).
+# `t/vm/codegen/adr0110-trir-wide-int-literal.t` runs this with TRIR on and
 # off and requires rakudo's transcript from both. Every routine is called
 # twice, so a first-run-only answer cannot pass.
 my sub plus-max(int $a) { $a + 9223372036854775807 }
