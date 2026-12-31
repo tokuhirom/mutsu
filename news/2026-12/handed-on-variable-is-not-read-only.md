@@ -11,3 +11,6 @@ Two silent errors are gone as well. The body of a proto that writes its
 parameter (`proto f(\h) { h = 5; {*} }`) also wrote the parameter of the calling
 routine, and a closure that calls a method named at run time (`F."$name"($n)`)
 wrote a copy of the variable.
+
+A closure that calls a `multi`, or a sub declared in a block, through a code
+value (`&f($n)`) hands it the variable too, not a copy.
