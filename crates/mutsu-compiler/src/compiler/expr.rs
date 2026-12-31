@@ -1001,12 +1001,7 @@ impl Compiler {
                         if is_root_list && Self::is_nqp_loop_call(elem) {
                             c.with_stmt_root(|c| c.compile_expr(elem));
                         } else {
-                            // `for $x, my $ { ... }`: the item is the
-                            // anonymous variable, as a named one is.
-                            c.anon_scalar_as_cell = !c.suppress_list_var_alias
-                                && Self::is_untyped_anon_scalar_decl(elem);
                             c.compile_expr(elem);
-                            c.anon_scalar_as_cell = false;
                         }
                         c.scalar_bind_autovivify = saved_autoviv;
                         c.bind_terminal = saved_terminal;

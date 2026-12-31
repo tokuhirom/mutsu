@@ -197,6 +197,9 @@ fn head_read_node(
     read: &Expr,
 ) -> Result<RakuAstNode, ParseFailure> {
     match declared_variable(head) {
+        Some((sigil, name)) if crate::ast::anon_state::is_declared(name) => {
+            Ok(anonymous_declaration(None, sigil, None))
+        }
         Some((_, "__ANON_STATE#")) => Ok(anonymous_declaration(None, "$", None)),
         Some((sigil, name)) if !matches!(read, Expr::BareWord(_)) => Ok(var_lexical(sigil, name)),
         _ => view_expr(names, read),

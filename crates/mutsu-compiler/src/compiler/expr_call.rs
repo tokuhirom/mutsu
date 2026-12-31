@@ -178,8 +178,6 @@ impl Compiler {
         match crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) {
             Stmt::VarDecl {
                 name,
-                anonymous,
-                is_state,
                 is_our: false,
                 is_dynamic: false,
                 constant: None,
@@ -188,8 +186,6 @@ impl Compiler {
                 custom_traits,
                 ..
             } if custom_traits.is_empty()
-                // `state $` has a slot; `my $` is wrapped where it is declared.
-                && (!anonymous || *is_state)
                 // A native (`my int $x`) has no Scalar to hold.
                 && type_constraint
                     .as_deref()

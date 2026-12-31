@@ -760,17 +760,6 @@ impl Compiler {
             return;
         }
 
-        // `key => my $ = v`: the Pair's value is the anonymous scalar's
-        // container, so `.value = x` writes it (`anon_scalar_as_cell`).
-        if takes_container && Self::is_untyped_anon_scalar_decl(right) {
-            self.compile_expr(left);
-            self.anon_scalar_as_cell = true;
-            self.compile_expr(right);
-            self.anon_scalar_as_cell = false;
-            self.emit_make_pair(mint_named_pair, false);
-            return;
-        }
-
         // `key => (my $n = 3)`: the declared variable's container.
         if takes_container && let Some(name) = self.scalar_decl_container_name(right.peel_parens())
         {
@@ -1293,31 +1282,5 @@ impl Compiler {
         if signed(left) && signed(right) {
             self.code.native_divisions.push(self.code.ops.len() as u32);
         }
-    }
-
-    /// Whether `expr` is an expression-position `my $ = ...` with no type,
-    /// user trait or `state`: the anonymous scalar whose container a Pair
-    /// keeps. Internal `__` markers do not count.
-    // Cost: O(1).
-    pub(super) fn is_untyped_anon_scalar_decl(expr: &Expr) -> bool {
-        let Expr::DoStmt(stmt) = expr else {
-            return false;
-        };
-        matches!(
-            stmt.as_ref(),
-            crate::ast::Stmt::VarDecl {
-                anonymous: true,
-                name,
-                type_constraint,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                custom_traits,
-                where_constraint: None,
-                ..
-            } if !name.starts_with(['@', '%', '&'])
-                && type_constraint.as_deref().is_none_or(|tc| matches!(tc, "Any" | "Mu"))
-                && custom_traits.iter().all(|(t, _)| t.starts_with("__") || t == "default")
-        )
     }
 }

@@ -85,15 +85,12 @@ impl Compiler {
         }
     }
 
-    /// A declaration whose method calls go through the variable it declares.
-    /// An anonymous scalar (`(my $ = 5).VAR`, `(my Int $ = 5).VAR`) is not
-    /// one: its value is already the container on the stack, and its
-    /// synthesized name holds only the bare value (#18349).
+    /// A declaration: a method call on it goes through the variable it
+    /// declares.
     pub(super) fn is_dostmt_vardecl(expr: &Expr) -> bool {
         matches!(expr, Expr::DoStmt(s) if matches!(
             crate::ast::decl_compound_assign::declared(s).unwrap_or(s),
-            Stmt::VarDecl { anonymous, name, .. }
-                if !*anonymous || name.starts_with(['@', '%', '&'])))
+            Stmt::VarDecl { .. }))
     }
 
     /// The scalar an assignment expression `($x = EXPR)` / `($ = EXPR)`

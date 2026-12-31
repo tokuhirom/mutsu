@@ -651,7 +651,11 @@ impl Compiler {
                 where_constraint,
                 ..
             } => {
-                let anonymous_scalar = *anonymous && !name.starts_with(['@', '%', '&']);
+                // `my $` declares a variable like any other, of a name nothing
+                // writes.
+                let anonymous_scalar = *anonymous
+                    && !name.starts_with(['@', '%', '&'])
+                    && !crate::ast::anon_state::is_declared(name);
                 // `use variables :D/:U`'s implicit smiley (#9990).
                 let pragma_type_constraint = self
                     .variables_pragma_constraint(
@@ -1638,62 +1642,6 @@ impl Compiler {
                             false,
                         ));
                     }
-                }
-                // `my $ = expr` (anonymous scalar without type constraint) returns
-                // a Scalar container so the caller can store it in an immutable
-                // List and later mutate the element via index assignment.
-                // Typed anonymous scalars (`my num $`, `my int $`, etc.) must NOT
-                // be wrapped -- their value must be used directly for numeric ops.
-                // An anonymous `constant $ = expr` shares this synthetic name but
-                // must ALSO stay unwrapped: a Raku constant has no Scalar
-                // container at all (see `is_constant_decl` above), so wrapping it
-                // here undid the unitemized `SetGlobalRaw` store just above and
-                // turned a flattening consumer (e.g. a `Z` zip, or binding into a
-                // typed positional parameter) into a one-item read of the whole
-                // aggregate.
-                let untyped = type_constraint
-                    .as_deref()
-                    .is_none_or(|tc| matches!(tc, "Any" | "Mu" | ""));
-                let default_of = (anonymous_scalar && scalar_default)
-                    .then(|| self.code.add_constant(Value::str(name.clone())));
-                if anonymous_scalar
-                    && untyped
-                    && !is_constant_decl
-                    && (std::mem::take(&mut self.anon_scalar_as_cell) || default_of.is_some())
-                {
-                    // The value of a Pair (`k => my $ = v`): the container
-                    // itself, writable (see `Compiler::anon_scalar_as_cell`).
-                    self.code.emit(OpCode::Itemize);
-                    let tc_idx = self.code.add_constant(Value::str("Mu".to_string()));
-                    self.code.emit(OpCode::WrapTypedContainer {
-                        type_idx: tc_idx,
-                        default_of,
-                    });
-                } else if anonymous_scalar && untyped && !is_constant_decl {
-                    // See `Compiler::anon_scalar_arg`.
-                    if self.anon_scalar_arg == std::ptr::from_ref(expr) as usize {
-                        self.code.emit(OpCode::Itemize);
-                    } else {
-                        self.code.emit(OpCode::WrapScalar);
-                    }
-                } else if anonymous_scalar
-                    && !is_constant_decl
-                    && let Some(tc) = type_constraint
-                    && !crate::native_types::is_native_array_element_type(
-                        &self.resolve_type_alias_constraint(tc),
-                    )
-                {
-                    // A typed anonymous scalar (`my Int $`) used as a value: wrap
-                    // it in a typed ContainerRef so the `of`-type constraint
-                    // travels with the value (e.g. into a Pair value) and is
-                    // enforced on assignment. Native types stay unwrapped (their
-                    // raw value is needed for numeric ops).
-                    self.code.emit(OpCode::Itemize);
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
-                    self.code.emit(OpCode::WrapTypedContainer {
-                        type_idx: tc_idx,
-                        default_of,
-                    });
                 }
             }
             Stmt::Expr(inner_expr) => {
