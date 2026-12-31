@@ -2447,7 +2447,7 @@ impl Interpreter {
                         // instead of copying it element by element. A source
                         // another holder still has (`my @b = @a`) is copied
                         // there as before. Its Nil-ness was read above.
-                        let other = self.resolve_bound_array_elements(std::mem::replace(
+                        let other = self.resolve_assigned_elements(std::mem::replace(
                             &mut raw_popped,
                             Value::NIL,
                         ));

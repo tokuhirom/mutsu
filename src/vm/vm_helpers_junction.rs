@@ -346,7 +346,31 @@ impl Interpreter {
     // Cost: O(e), e = elements; plus the snapshot's copy once a second mutator
     // thread exists.
     pub(super) fn resolve_bound_array_elements(&self, val: Value) -> Value {
-        let val = crate::value::container_read::read_operand(val);
+        Self::with_element_values(crate::value::container_read::read_operand(val))
+    }
+
+    /// [`Self::resolve_bound_array_elements`] of the right side of a list
+    /// assignment, which `container_read::assigned_list` has read already. A
+    /// Hash stays itself: the assignment takes its Pairs, which share its
+    /// elements' containers. What an Array with elements still to come answers
+    /// is a new container, not a snapshot that keeps the identity.
+    // Cost: as `resolve_bound_array_elements`; O(1) for a Hash.
+    pub(super) fn resolve_assigned_elements(&self, val: Value) -> Value {
+        match val.view() {
+            ValueView::Hash(_) => val,
+            ValueView::Array(items, _) if items.lazy_tail.is_some() => {
+                match crate::value::container_lock::multi_mutator_threads_live() {
+                    true => val.aggregate_value_copy(),
+                    false => Self::with_element_values(val),
+                }
+            }
+            _ => self.resolve_bound_array_elements(val),
+        }
+    }
+
+    /// `val` with the values of its elements in place of their containers.
+    // Cost: O(e), e = elements.
+    fn with_element_values(val: Value) -> Value {
         if let ValueView::Array(items, kind) = val.view() {
             let needs_resolve = items
                 .iter()

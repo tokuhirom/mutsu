@@ -10,7 +10,7 @@ use super::*;
 use crate::vm::vm_block_env::{BlockEnvSave, BlockWrites, ClosedBlockEnv};
 
 impl Interpreter {
-    // Cost: O(t + w * m + k) plus the body -- see the `OpCode::PackageScope` arm.
+    // Cost: O(t + w * m + k + r) plus the body, r = names marked read-only -- see the `OpCode::PackageScope` arm.
     pub(super) fn exec_package_scope_op(
         &mut self,
         code: &CompiledCode,
@@ -108,7 +108,12 @@ impl Interpreter {
             Some(key) => self.module.eval_package_capture_key.replace(key.clone()),
             None => self.module.eval_package_capture_key.clone(),
         };
+        // The read-only marks are by name: those of the body's constants end
+        // with it.
+        let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
         let result = self.run_range(code, *ip + 1, body_end, compiled_fns);
+        let read_only = self.lexicals.readonly_vars.borrow().clone();
+        drop(readonly_scope);
         self.module.eval_unit_capture_key = saved_unit_capture_key;
         self.module.eval_package_capture_key = saved_package_capture_key;
         // What the body declared, recorded per package: its routines read the
@@ -186,6 +191,11 @@ impl Interpreter {
         // so a `GetGlobal` miss inside Foo's subs can fall back to them. Stored
         // post-body, so the values reflect the block's assignments (e.g. zef's
         // `package Zef::CLI { my $CONFIG = preprocess-args-config-mutate(...); ... }`).
+        // So is what a `constant $z` (`our` by default) is bound to: a routine
+        // reads it by the bare name, and it never has another value.
+        let is_constant = |k: &Symbol| {
+            read_only.contains_key(k) && !k.as_str().starts_with(crate::term_names::TERM_PREFIX)
+        };
         let mut package_lexicals: Vec<(String, Value)> = Vec::new();
         let mut write_back: Vec<(Symbol, Value)> = Vec::new();
         for (k, v) in writes.iter() {
@@ -266,6 +276,7 @@ impl Interpreter {
             // (`package_scope_lexical` is consulted before the `our` fallback).
             let qualified = crate::qualified::qualified(name_sym, k);
             if !my_beside_our.contains(&k)
+                && !is_constant(&k)
                 && (self.bare_name_is_our_var(qualified.as_str())
                     // A type of the name takes the qualified key too.
                     || in_body_env(&env, qualified)
@@ -276,6 +287,15 @@ impl Interpreter {
                 continue;
             }
             package_lexicals.push((bare, v.clone()));
+        }
+        // A closure that a routine makes shares the variable with it.
+        for (bare, value) in &mut package_lexicals {
+            let held = std::mem::replace(value, Value::NIL);
+            *value = crate::runtime::registration_class_body_exit::share_body_static_scalar(
+                bare,
+                held,
+                read_only.get(&Symbol::intern(bare)).copied(),
+            );
         }
         // The declared element types of the block's `@`/`%` lexicals live in
         // env lanes (`__mutsu_type::%seen`; a key type travels on the hash)

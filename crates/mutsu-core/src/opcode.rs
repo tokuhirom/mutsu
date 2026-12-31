@@ -7587,11 +7587,9 @@ fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
             Stmt::VarDecl {
                 name,
                 is_dynamic: false,
-                constant: Some(_),
+                constant: Some(crate::ast::ConstantSigil::Scalar),
                 ..
-            } if !name.starts_with(['$', '@', '%', '&']) => {
-                Some(Symbol::intern(&crate::term_names::term_key(name)))
-            }
+            } => Some(Symbol::intern(name)),
             // A sigilless `my \x` also by its mark: a class body's
             // declaration need not sit in a `TermDeclGroup` (#22295).
             Stmt::VarDecl {

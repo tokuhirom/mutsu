@@ -325,6 +325,9 @@ impl Interpreter {
         // Whether the registry lacks something the walk put in `class_def`: the
         // table is published again only then, not after every op.
         let mut unpublished = true;
+        // A constant of the body marks its name read-only until the body ends:
+        // the mark is by name, and `$z` after the class is another variable.
+        let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
         let walk_result: Result<(), RuntimeError> = (|| {
             for op in body_plan {
                 if cx.per_entry
@@ -519,6 +522,7 @@ impl Interpreter {
             self.restore_nested_type_short_names(&cx);
             Ok(())
         })();
+        drop(readonly_scope);
         // Unconditional cleanup (see the comment above `walk_result`): restore
         // the interpreter's runtime package no matter how the walk ended.
         self.lexicals.nested_capture_owners.pop();

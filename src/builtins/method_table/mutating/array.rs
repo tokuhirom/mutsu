@@ -270,7 +270,7 @@ fn grab_row(
 /// What a failure on an empty array names: `array[num]` for a native typed
 /// array, `Array[Int]` for an array with an element type, `Array` otherwise.
 // Cost: O(1).
-fn empty_what(interp: &Interpreter, name: Option<&str>) -> String {
+pub(crate) fn empty_what(interp: &Interpreter, name: Option<&str>) -> String {
     match name.and_then(|n| interp.var_type_constraint(n)) {
         Some(c)
             if crate::runtime::native_types::is_native_array_element_type(&c)

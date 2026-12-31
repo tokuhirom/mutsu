@@ -118,7 +118,7 @@ impl Interpreter {
         // cell directly.
         let arc = arc.clone();
         #[cfg(debug_assertions)]
-        self.debug_assert_upvalue_cell_is_binding(name, sym, &arc);
+        let binding = arc.clone();
         let decision = if crate::value::readonly_binding_cells_possible() {
             crate::vm::vm_check_read_only_binding::binding_chain_decision(cell.clone())
         } else {
@@ -133,6 +133,8 @@ impl Interpreter {
             Some(crate::vm::vm_check_read_only::FreeVarBinding::Writable) => {}
             None => self.check_readonly_for_modify_sym(name, sym)?,
         }
+        #[cfg(debug_assertions)]
+        self.debug_assert_upvalue_cell_is_binding(name, sym, &binding);
         let v = self.stack.pop().unwrap_or(Value::NIL);
         let v = if arc.readonly_kind().is_none() && constraint.is_none() {
             v

@@ -92,6 +92,7 @@ impl Interpreter {
             || shape.named_captures.contains(&sym)
             || cc.is_routine_scoped_free(sym)
             || cc.our_over_my.contains(&sym)
+            || cc.my_over_our.contains(&sym)
             || data.authoritative_captures.contains(&sym)
             || data.own_cell_captures.contains(&sym)
             || cc.authoritative_free_vars.contains(&sym)
