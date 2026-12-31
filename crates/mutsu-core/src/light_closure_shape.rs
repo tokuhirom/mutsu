@@ -734,7 +734,10 @@ impl LightClosureShape {
                 OpCode::IndexArgRef(_)
                 | OpCode::SlipArgCells(_)
                 | OpCode::MarkRwArgRefContextCallee(_) => match gated_callee(op)? {
-                    RwArgCallee::Code | RwArgCallee::DynamicMethod => {}
+                    RwArgCallee::Code
+                    | RwArgCallee::DynamicMethod
+                    | RwArgCallee::HyperMethod { .. }
+                    | RwArgCallee::HyperDynamicMethod => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
                     // The call that follows resolves the same name.
                     RwArgCallee::Named { name_idx }

@@ -2807,22 +2807,6 @@ pub struct Compiler {
     /// emits a lazy `MakeNamedArg` (#19384, `vm_lazy_named_args`); an address
     /// rather than a flag, so a Pair nested inside the argument never takes it.
     lazy_named_arg_value: usize,
-    /// Set while compiling the value of a `key => my $ = expr` Pair: the
-    /// anonymous scalar's container becomes the Pair's value as a writable
-    /// cell (`WrapTypedContainer` of `Mu`) instead of a `WrapScalar` item, so
-    /// `.value = v` and an `is rw` alias over `.value`/`.kv` write it, as in
-    /// rakudo. Consumed by the first anonymous declaration compiled.
-    anon_scalar_as_cell: bool,
-    /// The address of the initializer of the anonymous scalar declaration that
-    /// is a call argument itself (`f(my $ = [1, 2])`), or 0. The argument is
-    /// tagged with its variable like `f(my $q = ...)`, so its value is not
-    /// itemized as well (`WrapScalar`). An address, so that a declaration
-    /// inside the initializer never takes it.
-    anon_scalar_arg: usize,
-    /// The next call argument becomes an item of a List (`List.new(my $ = 3)`),
-    /// which holds the declaration's container: it is not noted in
-    /// [`Self::anon_scalar_arg`]. Consumed by that argument.
-    anon_scalar_arg_is_item: bool,
     /// When set, an `ArrayLiteral` does NOT box its scalar-variable elements into
     /// aliasing `ContainerRef` cells (the List container-aliasing behavior). Set
     /// while compiling a `for`-loop's synthetic single-element iterable wrap
@@ -3264,9 +3248,6 @@ impl Compiler {
             lexical_scope_known: false,
             copied_pairs: false,
             lazy_named_arg_value: 0,
-            anon_scalar_as_cell: false,
-            anon_scalar_arg: 0,
-            anon_scalar_arg_is_item: false,
             suppress_list_var_alias: false,
             slip_elements_copied: false,
             slip_is_argument: false,
@@ -5510,13 +5491,8 @@ impl Compiler {
     /// to be excluded from scoping. `&` (routines are not scoped this way)
     /// stays excluded. Everything else keeps the both-store `SetVarType`:
     /// `our` (package-scoped, outlives the frame), dynamics (`$*x`, read
-    /// cross-frame by design), an anonymous scalar (`my T $`, name
-    /// `__ANON_STATE#` — stored via `SetGlobal`/`GetGlobal` rather than a
-    /// local slot, immediately consumed into a `WrapTypedContainer` cell, so
-    /// there is no per-declaration slot for a block/frame exit to scope;
-    /// going through the env-only opcode here starved that read of the
-    /// global-map registration it depends on — see
-    /// `t/pair-typed-value-container.t`), and mainline declarations outside
+    /// cross-frame by design), a bare `$` (name `__ANON_STATE#`, stored by
+    /// name), and mainline declarations outside
     /// any block (no frame/scope to scope to).
     fn emit_set_var_type(&mut self, name: &str, name_idx: u32, tc_idx: u32, is_our: bool) {
         self.emit_set_var_type_op(name, name_idx, tc_idx, is_our, false);

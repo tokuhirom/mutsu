@@ -67,7 +67,7 @@ impl Interpreter {
         } = value.view()
         {
             let captured =
-                self.capture_rw_arg_cell(code, name.as_str(), inner.clone(), value.varref_slot());
+                self.held_variable_cell(code, name.as_str(), inner.clone(), value.varref_slot());
             value = captured;
         }
         // As `build_native_pair_value`: the key goes without its container.

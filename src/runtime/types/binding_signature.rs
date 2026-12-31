@@ -271,49 +271,7 @@ impl Interpreter {
             .and_then(|n| self.env.get(&n).cloned())
             .or_else(|| self.env.get(binding_name).cloned())
             .unwrap_or(Value::NIL);
-        let saved_topic = self.env.get("_").cloned();
-        self.env.insert("_".to_string(), bound_val.clone());
-        // env_dirty substrate (docs/captured-outer-cell-sharing.md §10):
-        // a `where { $t ~= 'a' }` clause can mutate a captured-outer caller
-        // lexical by name. The write reaches env, but the owning caller slot is
-        // refreshed only by the call site's blanket pull — a no-op once
-        // env_dirty is removed. `eval_precompiled_block_value` records the
-        // clause's compile-time `free_var_writes` into the retain-on-miss
-        // caller-var writeback, drained at the call site.
-        //
-        // This used to diff `env` around the clause instead, which was unsound:
-        // `Env::iter` walks only the innermost tier's overlay, so a nested call
-        // that flattens the parent chain into it (`Env::scoped_child` past
-        // `MAX_OVERLAY_DEPTH`) makes every inherited caller lexical look
-        // brand-new. Each was then "written back" from its stale `env` value —
-        // the declaration seed `Any`, because the slot is authoritative — wiping
-        // every caller lexical declared before the call (PLAN 8.22).
-        // A `where` block that itself throws (`where { ... or die 'msg' }`) must
-        // propagate that exception verbatim rather than being flattened to a
-        // generic "constraint not met" failure — `unwrap_or(false)` used to
-        // swallow it here, discarding the custom message
-        // (Net::Netmask's `dec2ip` sub, whose `where` clause dies with
-        // "not in IPv4 range 0-4294967295"). The topic must still be restored
-        // on the error path, so the `?` is deferred until after that restore.
-        let ok = match where_expr.as_ref() {
-            Expr::AnonSub { body, .. } => {
-                let ph_keys = self.bind_where_placeholders(body, &bound_val);
-                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
-                for k in ph_keys {
-                    self.lexicals.unmark_readonly(&k);
-                    self.env.remove(&k);
-                }
-                r
-            }
-            _ => self
-                .eval_param_where_value(pd, true)
-                .and_then(|v| self.vm_try_smart_match(&bound_val, &v)),
-        };
-        if let Some(previous) = saved_topic {
-            self.env.insert("_".to_string(), previous);
-        } else {
-            self.env.remove("_");
-        }
+        let ok = self.where_clause_holds(pd, where_expr, &bound_val, true);
         if !ok? {
             return Err(parameter_where_binding_error(
                 pd,
@@ -338,30 +296,7 @@ impl Interpreter {
         let Some(where_expr) = &pd.where_constraint else {
             return Ok(());
         };
-        let saved_topic = self.env.get("_").cloned();
-        self.env.insert("_".to_string(), value.clone());
-        // See `check_named_param_where_constraint`'s comment on this same
-        // shape: a `where` block that throws must propagate that exception
-        // rather than being flattened to a generic constraint failure.
-        let ok = match where_expr.as_ref() {
-            Expr::AnonSub { body, .. } => {
-                let ph_keys = self.bind_where_placeholders(body, value);
-                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
-                for k in ph_keys {
-                    self.lexicals.unmark_readonly(&k);
-                    self.env.remove(&k);
-                }
-                r
-            }
-            _ => self
-                .eval_param_where_value(pd, true)
-                .and_then(|v| self.vm_try_smart_match(value, &v)),
-        };
-        if let Some(previous) = saved_topic {
-            self.env.insert("_".to_string(), previous);
-        } else {
-            self.env.remove("_");
-        }
+        let ok = self.where_clause_holds(pd, where_expr, value, true);
         if !ok? {
             return Err(parameter_where_binding_error(
                 pd,
@@ -430,49 +365,13 @@ impl Interpreter {
         if skip && !pd.where_is_regex_match() {
             return Ok(());
         }
-        let saved_param = if pd.name.is_empty() {
-            None
-        } else {
-            self.env.get(binding_name).cloned()
-        };
-        if !pd.name.is_empty() {
-            self.bind_param_value_sym(binding_name, name_sym, value.clone());
-        }
-        let saved_topic = self.env.get("_").cloned();
-        self.env.insert("_".to_string(), value.clone());
-        // See `check_named_param_where_constraint`'s comment on this same
-        // shape: a `where` block that throws must propagate that exception
-        // rather than being flattened to a generic constraint failure. Both
-        // the topic and the shadowed param binding must still be restored on
-        // the error path, so the `?` is deferred until after those restores.
-        let ok = match where_expr.as_ref() {
-            Expr::AnonSub { body, .. } => {
-                let ph_keys = self.bind_where_placeholders(body, value);
-                let r = self
-                    .eval_param_where_value(pd, record_free_var_writes)
-                    .and_then(|v| self.eval_truthy_result(&v));
-                for k in ph_keys {
-                    self.lexicals.unmark_readonly(&k);
-                    self.env.remove(&k);
-                }
-                r
-            }
-            _ => self
-                .eval_param_where_value(pd, record_free_var_writes)
-                .and_then(|v| self.vm_try_smart_match(value, &v)),
-        };
-        if let Some(previous) = saved_topic {
-            self.env.insert("_".to_string(), previous);
-        } else {
-            self.env.remove("_");
-        }
-        if !pd.name.is_empty() {
-            if let Some(previous) = saved_param {
-                self.env.insert(binding_name.to_string(), previous);
-            } else {
-                self.env.remove(binding_name);
-            }
-        }
+        let ok = self.where_clause_holds_unbound(
+            pd,
+            where_expr,
+            (binding_name, name_sym),
+            value,
+            record_free_var_writes,
+        );
         if !ok? {
             return Err(parameter_where_binding_error(
                 pd,
@@ -483,33 +382,6 @@ impl Interpreter {
         }
         Ok(())
     }
-
-    /// Bind placeholder parameters (e.g. `$^n`) referenced inside a
-    /// `where { ... }` block to the single value under test. Returns the env
-    /// keys inserted so the caller can remove them after the check. In a where
-    /// clause there is exactly one value being tested, so every placeholder is
-    /// bound to that candidate.
-    fn bind_where_placeholders(&mut self, body: &[Stmt], candidate: &Value) -> Vec<String> {
-        let mut keys = Vec::new();
-        let read_phs = crate::ast::collect_placeholders(body);
-        let write_phs = crate::ast::collect_where_assign_placeholders(body);
-        for ph in read_phs.iter().chain(write_phs.iter()) {
-            let key = ph
-                .trim_start_matches(|c: char| "$@%&".contains(c))
-                .to_string();
-            if keys.contains(&key) {
-                continue;
-            }
-            self.env.insert(key.clone(), candidate.clone());
-            // A `where`-block parameter is read-only, so `where { $^x = ... }`
-            // must die rather than silently accept the value.
-            self.lexicals.mark_readonly(&key);
-            keys.push(key);
-        }
-        keys
-    }
-
-
 
     /// Coerce a value which composes `PositionalBindFailover` before checking
     /// an `@` parameter. Raku asks the value for an iterator and binds the
@@ -2244,31 +2116,7 @@ impl Interpreter {
                     // under `pd.name`; evaluate the predicate with that name (and
                     // `$_`) set to the capture value.
                     if let Some(where_expr) = &pd.where_constraint {
-                        let saved_topic = self.env.get("_").cloned();
-                        self.env.insert("_".to_string(), capture_value.clone());
-                        // See `check_named_param_where_constraint`'s comment
-                        // on this same shape: a `where` block that throws
-                        // must propagate that exception rather than being
-                        // flattened to a generic constraint failure.
-                        let ok = match where_expr.as_ref() {
-                            Expr::AnonSub { body, .. } => {
-                                let ph_keys = self.bind_where_placeholders(body, &capture_value);
-                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
-                                for k in ph_keys {
-                                    self.lexicals.unmark_readonly(&k);
-                                    self.env.remove(&k);
-                                }
-                                r
-                            }
-                            _ => self
-                                .eval_param_where_value(pd, false)
-                                .and_then(|v| self.vm_try_smart_match(&capture_value, &v)),
-                        };
-                        if let Some(previous) = saved_topic {
-                            self.env.insert("_".to_string(), previous);
-                        } else {
-                            self.env.remove("_");
-                        }
+                        let ok = self.where_clause_holds(pd, where_expr, &capture_value, false);
                         if !ok? {
                             return Err(parameter_where_binding_error(
                                 pd,
@@ -2427,7 +2275,7 @@ impl Interpreter {
                             Value::real_array(
                                 items
                                     .into_iter()
-                                    .map(|v| self.fetched_copy(v).map(assigned_item))
+                                    .map(|v| self.fetched_copy(v).map(read_assigned_slurpy_item))
                                     .collect::<Result<_, _>>()?,
                             )
                         };
@@ -2638,15 +2486,11 @@ impl Interpreter {
                                 // (ADR-19693 D1, stage 4). Of a variable that a
                                 // closure binds it is the container bound now.
                                 items.push(Self::bound_container(cell));
-                            } else if source_index.is_none()
-                                && source_value.is_container_ref()
-                                && raw_arg.varref_slot() == Some(u32::MAX)
-                                && source_name != "_"
-                            {
-                                // The container of a variable the calling
-                                // closure captured: the body writes it, and the
-                                // name may be another variable's (#25873).
-                                items.push(source_value);
+                            } else if source_value.is_container_ref() {
+                                // The caller handed its container over: the
+                                // element is that one, whatever the variable
+                                // is bound to when the call returns.
+                                items.push(Self::bound_container(source_value));
                             } else {
                                 // A scalar source (`incr($a, $b)`) or an indexed
                                 // element passed by reference (`incr(@a[0])`).
@@ -2656,8 +2500,7 @@ impl Interpreter {
                                 ));
                                 // A `Proxy` mediates its own FETCH/STORE; a cell
                                 // around it would take a plain write instead.
-                                items.push(if source_value.is_container_ref()
-                                    || matches!(source_value.view(), ValueView::Proxy { .. })
+                                items.push(if matches!(source_value.view(), ValueView::Proxy { .. })
                                 {
                                     source_value
                                 } else {
@@ -2821,31 +2664,7 @@ impl Interpreter {
                     }
                     // Check where constraint for slurpy params
                     if let Some(where_expr) = &pd.where_constraint {
-                        let saved_topic = self.env.get("_").cloned();
-                        self.env.insert("_".to_string(), slurpy_value.clone());
-                        // See `check_named_param_where_constraint`'s comment
-                        // on this same shape: a `where` block that throws
-                        // must propagate that exception rather than being
-                        // flattened to a generic constraint failure.
-                        let ok = match where_expr.as_ref() {
-                            Expr::AnonSub { body, .. } => {
-                                let ph_keys = self.bind_where_placeholders(body, &slurpy_value);
-                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
-                                for k in ph_keys {
-                                    self.lexicals.unmark_readonly(&k);
-                                    self.env.remove(&k);
-                                }
-                                r
-                            }
-                            _ => self
-                                .eval_param_where_value(pd, false)
-                                .and_then(|v| self.vm_try_smart_match(&slurpy_value, &v)),
-                        };
-                        if let Some(previous) = saved_topic {
-                            self.env.insert("_".to_string(), previous);
-                        } else {
-                            self.env.remove("_");
-                        }
+                        let ok = self.where_clause_holds(pd, where_expr, &slurpy_value, false);
                         if !ok? {
                             return Err(parameter_where_binding_error(
                                 pd,

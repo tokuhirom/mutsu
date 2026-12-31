@@ -89,6 +89,27 @@ impl Interpreter {
         }
     }
 
+    /// The Array, List or Hash in `held` when the reference to `name` that
+    /// carried it is a term bound to it: given `@a`, the term `h` is the Array
+    /// itself, no item. The term's alias record names `@a`, which would be
+    /// taken for a variable to box.
+    // Cost: as `varref_has_no_container`; O(1) for a variable with a sigil.
+    pub(super) fn aggregate_of_term(
+        &self,
+        name: Symbol,
+        slot: Option<u32>,
+        held: &Value,
+    ) -> Option<Value> {
+        let is_term = name
+            .as_str()
+            .starts_with(crate::runtime::term_names::TERM_PREFIX);
+        if !is_term || !self.varref_has_no_container(name, slot) {
+            return None;
+        }
+        let held = held.deref_container();
+        matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)).then_some(held)
+    }
+
     /// [`OpCode::ListInfixItem`] for `list`.
     // Cost: O(1).
     pub(super) fn list_infix_item(

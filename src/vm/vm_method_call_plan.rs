@@ -698,7 +698,8 @@ impl Interpreter {
             arg_sources_unread: (lean || lean_but_slurpy || lean_but_defaults)
                 && !def.has_container_params()
                 && !named_slurpy
-                && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
+                && super::vm_method_lean_frame::lean_reads_no_arg_sources(def)
+                && !self.deferral_takes_containers(receiver, method_sym),
             kernel,
             kernel_body,
             slot_body,

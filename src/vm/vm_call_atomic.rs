@@ -44,9 +44,17 @@ impl Interpreter {
         if self.stack.len() < arity {
             return Err(RuntimeError::new("Interpreter stack underflow in CallFunc"));
         }
+        let start = self.stack.len() - arity;
+        if let Some(answer) = self.atomic_cell_lane(code, code.const_sym(name_idx), start) {
+            self.stack.truncate(start);
+            self.stack.push(answer);
+            // As the general path below leaves them.
+            loan_env!(self, set_pending_callsite_line(None));
+            self.dispatch.set_pending_call_arg_sources(None);
+            return Ok(());
+        }
         let keep_target =
             code.const_sym(name_idx).flags() & crate::symbol::flags::ATOMIC_TARGET_HELPER != 0;
-        let start = self.stack.len() - arity;
         let mut args: Vec<Value> = self.stack.drain(start..).collect();
         for (i, arg) in args.iter_mut().enumerate() {
             if i > 0 || !keep_target {
