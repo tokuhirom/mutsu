@@ -43,6 +43,15 @@ impl Interpreter {
         }
     }
 
+    /// Whether `target` is a Buf, whose elements can be stored to.
+    // Cost: O(1).
+    pub(super) fn is_mutable_buf(target: &Value) -> bool {
+        target.with_deref(|held| {
+            matches!(held.descalarize().view(), ValueView::Instance { class_name, .. }
+                if crate::value::buf_class_names::is_buf_like_class(class_name.as_str()))
+        })
+    }
+
     /// The elements a slice of a container that does not exist yet names
     /// (`$s<a b>`, `%h<x>[0, 1]` while `$s` / `%h<x>` holds `Any`): one deferred
     /// element per key, which its first write creates, the container included.

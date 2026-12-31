@@ -159,11 +159,12 @@ impl Compiler {
         wrap
     }
 
-    /// `$x` for a scalar in parentheses, `($x)`; else `expr` itself.
+    /// `$x` for a scalar in parentheses, `($x)`, and `a` for the term `(a)`;
+    /// else `expr` itself.
     // Cost: O(d), d = parentheses around `expr`.
     pub(super) fn ungrouped_variable(expr: &Expr) -> &Expr {
         match expr.peel_parens() {
-            variable @ Expr::Var(_) => variable,
+            variable @ (Expr::Var(_) | Expr::BareWord(_)) => variable,
             _ => expr,
         }
     }

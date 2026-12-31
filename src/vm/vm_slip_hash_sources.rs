@@ -30,7 +30,7 @@ pub(super) fn is_slip_marker(source: &str) -> bool {
 impl Interpreter {
     /// Record the hashes a call site slips (into the emptied list), while the caller's frame is
     /// current: one entry per source, `Nil` for a variable that holds neither a
-    /// `Hash` of containers nor a `Map`.
+    /// `Hash` nor a `Map`.
     // Cost: O(s), s = the call site's `|%h` and `|$h` arguments.
     pub(super) fn record_slip_hashes(&mut self, sources: &[(usize, String, Option<u32>)]) {
         for (_, name, slot) in sources {
@@ -40,10 +40,7 @@ impl Interpreter {
             };
             let hash = held
                 .map(|value| value.into_deref().into_descalarized())
-                .filter(|value| {
-                    value.is_immutable_map()
-                        || matches!(value.view(), ValueView::Hash(data) if !data.bare_values)
-                })
+                .filter(|value| matches!(value.view(), ValueView::Hash(_)))
                 .unwrap_or(Value::NIL);
             self.dispatch.call_slip_hashes.push(hash);
         }
@@ -78,6 +75,14 @@ impl Interpreter {
                 hash,
                 &Value::str(key.to_string()),
             );
+        }
+        // The entries of a `*%h` are in the containers it was passed, or in none.
+        if data.bare_values {
+            return data
+                .map
+                .get(key)
+                .filter(|held| held.is_container_ref())
+                .cloned();
         }
         let slot = if data.has_typed_keys() {
             // An object hash stores its elements by the identity of the key,
