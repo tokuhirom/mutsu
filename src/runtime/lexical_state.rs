@@ -156,6 +156,9 @@ pub(crate) struct LexicalState {
     /// package static created or rebound on one thread is visible on every
     /// other.
     pub(crate) package_lexicals: crate::runtime::world_cell::WorldCell<PackageLexicals>,
+    /// The packages whose bodies have run inside the one that is running now,
+    /// at any depth: they see its variables (#25789).
+    pub(crate) nested_package_bodies: Vec<Symbol>,
     /// Names in `package_lexicals` that are class-body `my` statics
     /// (`class C { my $x = ...; method m { $x } }`), keyed by class. These are
     /// stored in `package_lexicals` so a method's BARE `$x` read/write and the
@@ -502,6 +505,7 @@ impl LexicalState {
             process_dynamics: process_stash::ProcessStash::default(),
             hll_syms: rustc_hash::FxHashMap::default(),
             package_lexicals: Default::default(),
+            nested_package_bodies: Vec::new(),
             class_body_static_names: Default::default(),
             class_body_static_types: Default::default(),
             unit_lexicals: Default::default(),
@@ -575,6 +579,7 @@ impl LexicalState {
             process_dynamics: self.process_dynamics.clone(),
             hll_syms: rustc_hash::FxHashMap::default(),
             package_lexicals: self.package_lexicals.share(),
+            nested_package_bodies: Vec::new(),
             class_body_static_names: self.class_body_static_names.share(),
             class_body_static_types: self.class_body_static_types.share(),
             // ADR-17216 §2.5: compunit statics are one world table (#18136).

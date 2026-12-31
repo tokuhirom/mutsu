@@ -24,6 +24,7 @@ impl Interpreter {
         let name_sym = code.const_sym(name_idx);
         let body_end = body_end as usize;
         let saved = self.current_package();
+        let nested_from = self.lexicals.nested_package_bodies.len();
         let save = self.open_block_env_tier();
         // The slots the body can touch (`EnvConsumerSlots::package_scope_lists`),
         // or every slot for a chunk that was never finalized.
@@ -173,6 +174,7 @@ impl Interpreter {
                 env.remove_sym(k);
             }
             *self.env_mut() = env;
+            self.lexicals.nested_package_bodies.truncate(nested_from);
             return Err(err);
         }
         self.set_current_package(saved);
@@ -343,6 +345,12 @@ impl Interpreter {
             }
         }
         drop(writes);
+        let nested = self.lexicals.nested_package_bodies.split_off(nested_from);
+        self.share_lexicals_with_nested_packages(&name, &package_lexicals, &nested);
+        if !crate::qualified::is_global_package(self.current_package_sym()) {
+            self.lexicals.nested_package_bodies.extend(nested);
+            self.lexicals.nested_package_bodies.push(name_sym);
+        }
         if !package_lexicals.is_empty() {
             self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(name).or_default();
@@ -394,5 +402,56 @@ impl Interpreter {
         *self.env_mut() = env;
         *ip = body_end;
         Ok(())
+    }
+    /// Record the variables `own` of the body of `package` for the packages
+    /// `nested` in it as well: their routines see one that no nearer body
+    /// declares. The nested bodies have ended, so what they declare is there.
+    // Cost: O(n * m), n = `nested`, m = `own`; O(1) when either is empty.
+    fn share_lexicals_with_nested_packages(
+        &mut self,
+        package: &str,
+        own: &[(String, Value)],
+        nested: &[Symbol],
+    ) {
+        for &inner in nested {
+            let missing: Vec<(String, Value)> = {
+                let table = self.lexicals.package_lexicals.read();
+                let known = table.get(inner.as_str());
+                own.iter()
+                    .filter(|(bare, _)| {
+                        !known.is_some_and(|names| names.contains_key(bare))
+                            && !self.has_our_var(
+                                crate::qualified::qualified(inner, Symbol::intern(bare)).as_str(),
+                            )
+                    })
+                    .cloned()
+                    .collect()
+            };
+            if missing.is_empty() {
+                continue;
+            }
+            for (bare, _) in missing.iter().filter(|(b, _)| b.starts_with(['@', '%'])) {
+                let lane =
+                    crate::runtime::runtime_var_meta::type_meta_key_for_sym(Symbol::intern(bare))
+                        .resolve();
+                let element_type = self
+                    .lexicals
+                    .class_body_static_types
+                    .read()
+                    .get(package)
+                    .and_then(|types| types.get(&lane).cloned());
+                self.lexicals.class_body_static_names.write(|t| {
+                    t.entry(inner.resolve()).or_default().insert(bare.clone());
+                });
+                if let Some(tc) = element_type {
+                    self.lexicals.class_body_static_types.write(|t| {
+                        t.entry(inner.resolve()).or_default().insert(lane, tc);
+                    });
+                }
+            }
+            self.lexicals.package_lexicals_write(|table| {
+                table.entry(inner.resolve()).or_default().extend(missing);
+            });
+        }
     }
 }

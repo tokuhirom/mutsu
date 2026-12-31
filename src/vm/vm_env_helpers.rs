@@ -734,8 +734,9 @@ impl Interpreter {
     }
 
     /// Whether the record of `name` in the body of `package` is that of its
-    /// `our` constant: a constant is recorded as the body's `my` are.
-    // Cost: O(|package| + |name|), two table probes.
+    /// `our` constant, or of a package around it: a constant is recorded as the
+    /// body's `my` are.
+    // Cost: O(d * (|package| + |name|)), d = depth of the package's name.
     fn records_package_constant(&self, package: Symbol, name: &str) -> bool {
         let table = self.lexicals.package_lexicals.read();
         let recorded = table
@@ -745,9 +746,17 @@ impl Interpreter {
                 matches!(held.view(), ValueView::ContainerRef(cell) if cell.readonly_kind().is_some())
             });
         recorded.is_some_and(|held| {
-            let key = crate::qualified::qualified(package, Symbol::intern(name));
-            self.get_our_var(key.as_str())
-                .is_some_and(|ours| ours.deref_container().same_binding(&held.deref_container()))
+            let name = Symbol::intern(name);
+            let value = held.deref_container();
+            let mut around = Some(package.as_str());
+            while let Some(package) = around {
+                let key = crate::qualified::qualified(Symbol::intern(package), name);
+                if let Some(ours) = self.get_our_var(key.as_str()) {
+                    return ours.deref_container().same_binding(&value);
+                }
+                around = package.rsplit_once("::").map(|(outer, _)| outer);
+            }
+            false
         })
     }
 

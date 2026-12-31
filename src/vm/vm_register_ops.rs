@@ -1974,7 +1974,10 @@ impl Interpreter {
                 let package_body = || {
                     code.local_slots_of(*sym)
                         .is_empty()
-                        .then(|| self.package_body_routine_read(code, sym.as_str()))
+                        .then(|| {
+                            self.package_body_routine_read(code, sym.as_str())
+                                .or_else(|| self.our_scalar_of_routine(code, *sym))
+                        })
                         .flatten()
                 };
                 let resolved = if let Some(val) = package_body() {
