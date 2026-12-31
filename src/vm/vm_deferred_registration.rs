@@ -242,7 +242,9 @@ impl Interpreter {
     // Cost: O(p), p = pending entries, plus each taken declaration's
     // registration.
     pub(crate) fn materialize_pending_under(&mut self, package: &str) {
-        if !self.types.routines().functions.has_pending() {
+        // Taking moves the registry write generation, which drops every method
+        // plan and type memo: only when something is pending there.
+        if !self.types.routines().functions.has_pending_under(package) {
             return;
         }
         let ((entries, aliases), window) = self.types.take_for_materialization(|table| {

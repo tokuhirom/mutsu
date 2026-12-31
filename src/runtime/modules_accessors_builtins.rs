@@ -31,7 +31,7 @@ mod builtins;
 mod runtime_element_var_meta;
 mod builtins_accessor_array_elem;
 mod builtins_accessor_elem_in_place;
-mod builtins_atomic;
+pub(crate) mod builtins_atomic;
 mod builtins_atomic_attr;
 mod builtins_atomic_cas;
 mod builtins_atomic_cas_attr;

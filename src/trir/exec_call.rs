@@ -283,7 +283,14 @@ impl Interpreter {
         };
         let mut args: Vec<Value> = vec![Value::NIL; call.args.len()];
         for (i, arg) in call.args.iter().enumerate().rev() {
-            let wants_container = takes.boxed_at(i);
+            // A native variable held as an object (`my str $s`) is a value to
+            // a raw parameter, as one in a register is (#25797).
+            let native = i < 16 && call.native_args >> i & 1 == 1;
+            let wants_container = if native {
+                takes.native_at(i)
+            } else {
+                takes.boxed_at(i)
+            };
             // One variable is one container, however often it is passed.
             if wants_container
                 && let Some(same) = (i + 1..args.len()).find(|&later| {

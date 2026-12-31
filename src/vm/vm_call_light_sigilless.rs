@@ -23,6 +23,9 @@ pub(super) enum LightSigillessBind {
     /// `self`, a type object named by its own name, a read-only source): the
     /// parameter is a read-only term holding the value.
     Readonly,
+    /// A native variable (`my int8 $s`), which has no Scalar: the parameter is
+    /// a read-only term holding the value the variable has (#25797).
+    NativeValue,
     /// The argument already is a shared cell (an element lvalue, or a caller
     /// variable an earlier light call promoted): bind that cell.
     Relay,
@@ -188,6 +191,24 @@ impl Interpreter {
         }
     }
 
+    /// Whether `arg` is a `$` variable of a native type.
+    // Cost: O(1) for a `VarRef` its site resolved; else the type record's probe.
+    pub(super) fn is_native_variable_arg(&self, arg: &Value) -> bool {
+        let Some((name, _, None)) = arg.as_varref() else {
+            return false;
+        };
+        if name.as_str().starts_with(['@', '%', '&']) || name == crate::symbol::wk::topic() {
+            return false;
+        }
+        self.varref_type_constraint_value(arg, name)
+            .is_some_and(|declared| match declared.view() {
+                ValueView::Str(ty) => {
+                    crate::runtime::native_types::native_family(ty.as_str()).is_some()
+                }
+                _ => false,
+            })
+    }
+
     /// [`Self::light_sigilless_bind`] for a `$_` argument whose `WrapVarRef`
     /// carried `value`, or `None` for a shape the general binder keeps:
     ///
@@ -284,6 +305,10 @@ impl Interpreter {
                 let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
                 self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
             }
+            LightSigillessBind::NativeValue => {
+                let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
+                self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg).deref_container();
+            }
             LightSigillessBind::RelayHeld(slot) => {
                 self.stack[pos] = self.locals[slot as usize].clone();
             }
@@ -334,7 +359,10 @@ impl Interpreter {
                         topic_slot = self.stack[pos].varref_slot().filter(|s| *s != u32::MAX);
                         topic |= 1 << param_idx;
                     }
-                    if bind != LightSigillessBind::Readonly {
+                    if !matches!(
+                        bind,
+                        LightSigillessBind::Readonly | LightSigillessBind::NativeValue
+                    ) {
                         writable |= 1 << param_idx;
                     }
                     self.bind_light_sigilless_arg(pos, bind, caller_code);
