@@ -676,8 +676,7 @@ impl Interpreter {
             // and a copy of that definition may outlive this registration. (Of
             // an `EVAL`ed package, each activation of the block has its own
             // code object, which reads its variables by name.)
-            if *scope == crate::ast::SubScope::Our
-                && self.module.eval_package_capture_key.is_none()
+            if *scope == crate::ast::SubScope::Our && self.module.eval_package_capture_key.is_none()
             {
                 settle_bodies(self);
             }
