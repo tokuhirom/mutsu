@@ -198,6 +198,7 @@ pub(crate) mod vm_light_aggregate_params;
 mod vm_light_capture_param;
 mod vm_light_named_copy;
 mod vm_light_named_slurpy;
+mod vm_light_named_terms;
 mod vm_light_sigilless_marks;
 mod vm_maybe_call_miss_lane;
 mod vm_module_own_type;

@@ -194,7 +194,7 @@ impl Interpreter {
         {
             // Named parameters with fast types and constant defaults bind
             // through the named light bind, as an `only` sub's do.
-            let named_light = Self::multi_named_light_bind_admits(cf, name, &args);
+            let named_light = self.multi_named_light_bind_admits(cf, name, &args, Some(code));
             // A registry-resolved winner the light binds do not take (a
             // default, `is copy`) still skips the resolution: it enters
             // through the by-definition call the generic path would make
@@ -221,6 +221,8 @@ impl Interpreter {
                     )
                 );
                 self.dispatch.push_samewith_context(name, None, None);
+                let mut args = args;
+                self.bind_named_term_args(cf, &mut args, None, Some(code));
                 let result = self.call_compiled_function_light(
                     cf,
                     &args,
@@ -363,16 +365,24 @@ impl Interpreter {
     /// Whether the named light bind takes this call of a multi winner.
     /// Without the arg-source table, an `@`/`%` passed by name could be one
     /// that must share its container, so such a call stays general.
+    /// `caller_code` is as for `named_light_call_needs_binder`.
     // Cost: O(a + p), a = arguments, p = parameters (the shape is memoized).
     pub(super) fn multi_named_light_bind_admits(
+        &self,
         cf: &CompiledFunction,
         name: &str,
         args: &[Value],
+        caller_code: Option<&CompiledCode>,
     ) -> bool {
         super::vm_light_named_slurpy::multi_named_light_shape(cf, name)
             && !Self::passes_unshared_container_by_name(args)
             && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
-            && super::vm_light_aggregate_params::named_light_aggregate_args_admitted(cf, args, None)
+            && super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                cf,
+                args,
+                None,
+                |pd, arg| self.named_term_arg_admitted(cf, pd, arg, caller_code),
+            )
     }
 
     /// Run `cf`, the winner of a captured family with a named parameter,
@@ -395,7 +405,7 @@ impl Interpreter {
         });
         if general
             || !Self::params_take_named_light(param_defs)
-            || !Self::multi_named_light_bind_admits(cf, name.0, args)
+            || !self.multi_named_light_bind_admits(cf, name.0, args, None)
         {
             return None;
         }
