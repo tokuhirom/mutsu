@@ -3,7 +3,7 @@ use lib $?FILE.IO.parent(3).add('lib');
 
 # An imported `multi` whose body calls its own family finds that family,
 # whatever is declared or done where it is called from.
-plan 26;
+plan 34;
 
 use OwnFamilyCalls;
 
@@ -46,3 +46,22 @@ is count(2), 102, 'the others after a candidate was added';
 
 is (await (^4).map: { start { my @l; insert(@l, $_, :force) for ^50; @l.elems + count(3) } }).join(' '),
     '153 153 153 153', 'from several threads';
+
+# A family another module extended, and one that is wrapped (after #25915).
+{
+    use FamilyExtended;
+    for 1, 2 -> $call {
+        is part([2, 'k']), 'ais', "a candidate calls one another module added ($call)";
+        is named-part([2, 'k'], :x(7)), 'ai7s7', "with a named argument ($call)";
+    }
+}
+{
+    use FamilyPart;
+    is down([2]), 'aiiz', 'before the family is wrapped';
+    my $wrapped = 0;
+    my $handle = &down.wrap(-> |c { $wrapped++; callsame });
+    is down([2]), 'aiiz', 'the wrapped family';
+    cmp-ok $wrapped, '>=', 3, 'samewith in a candidate that a candidate called goes through the wrapper';
+    &down.unwrap($handle);
+    is down([2]), 'aiiz', 'and unwrapped';
+}
