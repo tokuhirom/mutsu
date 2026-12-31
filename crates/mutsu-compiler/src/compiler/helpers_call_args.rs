@@ -97,7 +97,14 @@ impl Compiler {
             // `{ $c ?? $_ !! 0 }`, `{ $_ || 0 }`: each arm is a tail of its own.
             choice if self.rw_tail_block && self.is_container_choice(choice) => {
                 self.rw_return_operand = saved_rw;
-                self.compile_container_choice(choice, |c, arm| c.compile_routine_tail_expr(arm));
+                self.compile_container_choice(choice, |c, arm| {
+                    // The body of a loop is a tail in the middle of its routine.
+                    if !c.rw_tail && c.names_tail_container(arm) {
+                        c.compile_return_rw_arg(arm);
+                    } else {
+                        c.compile_routine_tail_expr(arm);
+                    }
+                });
             }
             // `$flag ?? c<x> !! c<y>`: the condition is an ordinary value read;
             // each arm is itself a location the routine may hand back, so both

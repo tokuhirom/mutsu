@@ -362,7 +362,12 @@ impl Compiler {
     // Cost: O(d), d = depth of the subscript chain.
     pub(super) fn branch_names_container(&self, expr: &Expr) -> bool {
         self.names_tail_container(expr)
-            || (self.rw_tail && self.rw_tail_block && self.rw_tail_shape_is_container(expr))
+            || (self.rw_tail_block
+                && if self.rw_tail {
+                    self.rw_tail_shape_is_container(expr)
+                } else {
+                    self.is_container_choice(expr)
+                })
     }
 
     /// Whether `expr` assigns to a scalar variable or through an accessor

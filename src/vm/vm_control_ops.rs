@@ -1069,9 +1069,19 @@ impl Interpreter {
     }
 }
 
+/// Add the value of one pass of a collecting loop. A Slip gives its elements,
+/// also when a variable holds it (`my $x = slip(1, 2); $x`).
+// Cost: O(1) (O(k) for a Slip, k = its elements).
 pub(super) fn collect_loop_value(coll: &mut Vec<Value>, value: Value) {
     match value.view() {
         ValueView::Slip(items) => coll.extend(items.iter().cloned()),
+        ValueView::ContainerRef(cell)
+            if cell
+                .lock()
+                .is_ok_and(|held| matches!(held.view(), ValueView::Slip(_))) =>
+        {
+            collect_loop_value(coll, value.deref_container());
+        }
         _ => coll.push(value),
     }
 }

@@ -1782,6 +1782,16 @@ impl Interpreter {
             self.stack.push(slot_val.clone());
             return;
         }
+        // The topic of a loop or a `given` that keeps it in a slot of its own:
+        // the slot has the item's container if there is one. The `$_` found by
+        // name is another.
+        if source_name == "_"
+            && let Some(slot) = slot_hint.map(|hint| hint as usize)
+            && code.locals.get(slot).is_some_and(|name| name != "_")
+        {
+            self.stack.push(inner);
+            return;
+        }
         // A `$` variable of this frame is a Scalar whatever it holds
         // (`-> $a { my $x = $a; $x }` called with a List or an object,
         // #23246). A sigilless name lives under its term key, and a `$` bound

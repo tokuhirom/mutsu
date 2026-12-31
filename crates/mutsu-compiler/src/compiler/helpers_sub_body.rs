@@ -1171,7 +1171,8 @@ impl Compiler {
     /// two-op tail `return-rw my $x = 1` gets. A `:=` declaration
     /// (`my $p := Proxy.new(...)`) is excluded: the variable IS the bound
     /// object, so boxing it into a fresh cell would hide a `Proxy` (and its
-    /// `.VAR`) behind a plain Scalar.
+    /// `.VAR`) behind a plain Scalar. The source of a bind and the values a
+    /// loop collects do want the container it is bound to.
     pub(super) fn emit_tail_var_stmt_value(
         &mut self,
         stmt: &Stmt,
@@ -1230,7 +1231,7 @@ impl Compiler {
             let idx = self.code.add_constant(Value::str(attribute));
             self.code.emit(OpCode::AttrContainerRef(idx));
         } else if hands_out_container
-            && !is_bind_decl
+            && (!is_bind_decl || bind_source)
             && (Self::is_plain_lexical_name(name) || anonymous_scalar)
         {
             self.emit_wrap_var_ref(name);

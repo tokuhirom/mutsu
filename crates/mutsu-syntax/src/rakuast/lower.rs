@@ -5122,7 +5122,32 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                     && named_child(declaration, "initializer")
                         .is_ok_and(|init| init.class == RakuAstClass::InitializerCallAssign))
             };
+            // `(my $x = $_ for 1..3)`: the statement with its modifier.
+            let looped = named_child(inner, "loop-modifier").is_ok();
+            let conditional = named_child(inner, "condition-modifier");
+            if let Ok(modifier) = conditional
+                && !looped
+                && let Some(declaration) = declaration
+                && is_declaration(declaration)
+            {
+                // `(my $x = 5 if $c)`: the parser keeps the declaration an
+                // expression of the branch, so `$x` is visible after it.
+                let declared = lower_expression_declaration(names, declaration)?;
+                let condition = Some(StatementModifier {
+                    kind: modifier_kind(modifier).ok_or_else(|| unsupported(modifier))?,
+                    expr: lower_expr(names, named_child_or_positional(modifier)?)?,
+                    span: crate::ast::SrcSpan::NONE,
+                });
+                let statement = super::modifier_lower::lower(Modified {
+                    stmt: Box::new(Stmt::Expr(Expr::DoStmt(Box::new(declared)))),
+                    condition,
+                    loop_: None,
+                    body: crate::ast::SrcSpan::NONE,
+                })?;
+                return Ok(Expr::Grouped(Box::new(Expr::DoStmt(Box::new(statement)))));
+            }
             if let Some(declaration) = declaration
+                && !looped
                 && is_declaration(declaration)
             {
                 // A `.=` declaration is one expression-position declaration,

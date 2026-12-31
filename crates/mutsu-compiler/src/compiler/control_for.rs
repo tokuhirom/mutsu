@@ -1659,7 +1659,14 @@ impl Compiler {
             // can use the env-only scoped constraint opcode.
             let in_when_block = self.in_when_block;
             let succeed_taker = self.emit_succeed_taker_of_body(&loop_body);
+            // What the last statement names is collected as its container.
+            let names_container = self.copied_loop_body != body.as_ptr() as usize
+                && self.collects_containers(&loop_body);
+            let branch = std::mem::replace(&mut self.rw_tail_branch, names_container);
+            let block = std::mem::replace(&mut self.rw_tail_block, names_container);
             self.compile_scope_restored_body_value(&loop_body, is_statement_modifier);
+            self.rw_tail_branch = branch;
+            self.rw_tail_block = block;
             self.close_succeed_taker(succeed_taker);
             self.in_when_block = in_when_block;
             // Emitted AFTER that call, so outside the body's own `let`/`temp`
