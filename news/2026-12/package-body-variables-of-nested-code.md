@@ -19,3 +19,9 @@ Fixed along the way:
 - a class declared by an `EVAL` in a package, and constants of the same name in
   neighbouring blocks (#25789);
 - a closure over a variable that a loop's condition declares (#25791).
+
+A parameter of a `for` loop in a package body (`module M { my $z; for 1, 2 -> $z
+{ module N { … } } }`) hides the body's variable for the code nested in the loop
+too. An `EVAL`ed package that declares a variable named as the read-only
+parameter of the loop or the routine around the `EVAL` can assign to it, and
+`OP=` on a constant is refused as `=` is ("Cannot assign to an immutable value").

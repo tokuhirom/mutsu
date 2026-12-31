@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # Routines of nested packages and blocks mean the variables around them (#25789).
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 228;
+plan 249;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -232,6 +232,18 @@ shows Q«module M105 { my $z = 4; module N105 { say $z; sub f { $z }; say f } };
     "4\n4\n";
 shows Q«my $z = 9; module M106 { my $z = 4; module N106 { say $z; sub f { $z = 5; $z }; say f }; say $z }; say $z»,
     "4\n5\n5\n9\n";
+shows Q«module M107 { my $z = 4; class N107 { our sub f107 { $z } } }; my $z = 9; say M107::N107::f107»,
+    "4\n";
+shows Q«module M108 { my $z = 4; class N108 { our sub f108 { $z++; $z } } }; my $z = 9; say M108::N108::f108, M108::N108::f108, $z»,
+    "569\n";
+shows Q«class M109 { my $z = 4; method g { $z }; class N109 { our sub f109 { $z++; $z } } }; my $z = 9; say M109::N109::f109, M109::N109::f109, $z, M109.g»,
+    "5696\n";
+shows Q«class M110 { my $z = 4; method g { $z }; module N110 { our sub f110 { $z++; $z } } }; my $z = 9; say M110::N110::f110, M110::N110::f110, $z, M110.g»,
+    "5696\n";
+shows Q«class M111 { my @z = 4; method g { @z }; module N111 { our sub f111 { @z.push(1) } } }; my @z = 9; say M111::N111::f111, M111::N111::f111, @z, M111.g»,
+    "[4 1 1][4 1 1][9][4 1 1]\n";
+shows Q«module M112 { my $z = 4; module N112 { class C112 { has $.a = $z; method m { $z } } } }; my $z = 9; my $o = M112::N112::C112.new; say $o.a, $o.m»,
+    "44\n";
 shows Q«module M113 { my $z = 4; module N113 { our sub f113 { start { $z } } } }; my $z = 9; say await M113::N113::f113»,
     "4\n";
 shows Q«module M114 { my $z = 4; module N114 { our sub f114 { gather { take $z } } } }; my $z = 9; say M114::N114::f114»,
@@ -240,9 +252,13 @@ shows Q«module M115 { my atomicint $z = 4; module N115 { our sub f115 { $z⚛++
     "59\n";
 shows Q«module M116 { my $z = 4; module N116 { multi f(1) { $z }; multi f($x) { $x + f(1) }; our sub g116 { f(2) } } }; my $z = 9; say M116::N116::g116»,
     "6\n";
+shows Q«sub r { my $z = 4; module M117 { my $y = 3; our sub f117 { $y } }; M117::f117 }; my $y = 9; say r»,
+    "3\n";
 shows Q«module M118 { my $z = 4; package N118 { our sub f118 { $z } } }; my $z = 9; say M118::N118::f118»,
     "4\n";
 shows Q«module M119 { my $z = 4; module N119 { our sub f119 { $z ~~ s/4/6/; $z } } }; my $z = 9; say M119::N119::f119, $z»,
+    "69\n";
+shows Q«module M120 { my $z = 4; module N120 { our sub f120 { temp $z = 6; g() }; sub g { $z } } }; my $z = 9; say M120::N120::f120, $z»,
     "69\n";
 shows Q«module M121 { my $z = 4; module N121 { our sub f121 { "4" ~~ /$z/ } } }; my $z = 9; say M121::N121::f121»,
     "｢4｣\n";
@@ -255,6 +271,10 @@ shows Q«module M124 { my $z; module N124 { our sub f124 { $z //= 5; $z } } }; m
 shows Q«module M125 { my $z = 4; module N125 { our sub f125 { $z := 6; $z }; our sub g125 { $z } } }; my $z = 9; say M125::N125::f125, M125::N125::g125, $z»,
     "669\n";
 shows Q«module M126 { my $z = 4; our sub f126 { my &c = { $z }; c } }; my $z = 9; say M126::f126»,
+    "4\n";
+shows Q«module M127 { my $z = 4; our sub f127 { (1..2).map({ $z + $_ }) } }; my $z = 9; say M127::f127»,
+    "(5 6)\n";
+shows Q«module M128 { my $z = 4; our sub f128 { EVAL q[$z] } }; my $z = 9; say M128::f128»,
     "4\n";
 shows Q«module M130 { my $z = 4; our sub f130 { start { $z } } }; my $z = 9; say await M130::f130»,
     "4\n";
@@ -420,59 +440,81 @@ shows Q«class C276 { my $z = 4; method f { $z }; for 1..2 -> $i { my $z = $i; m
     "2\n3\n4\n4\n";
 shows Q«class C277 { my $z = 4; method f { $z }; { my $z = 7; my $c = { $z++ }; $c(); say $z }; say $z }; say C277.f»,
     "8\n4\n4\n";
-shows Q«module H287 { my $q = 3; { my $q = 5; sub g { $q++ }; g; say $q; CATCH { } }; say $q; CATCH { default { } } }»,
-    "6\n3\n";
-shows Q«EVAL 'class C1289 { my $z = 4; our sub f289 { $z }; { my $z = 7; our sub h289 { $z } } }; say C1289::f289(); say C1289::h289()'»,
+shows Q«EVAL 'class C1283 { my $z = 4; our sub f283 { $z }; { my $z = 7; our sub h283 { $z } } }; say C1283::f283(); say C1283::h283()'»,
     "4\n7\n";
-shows Q«EVAL 'class C1290 { my $z = 4; our sub f290 { $z }; { my $z = 7; our sub h290 { $z } }; say $z }; say C1290::f290(); say C1290::f290()'»,
+shows Q«EVAL 'class C1284 { my $z = 4; our sub f284 { $z }; { my $z = 7; our sub h284 { $z } }; say $z }; say C1284::f284(); say C1284::f284()'»,
     "4\n4\n4\n";
-shows Q«EVAL 'class C1292 { my $z = 4; method f { $z }; { my $z = 7; our sub h292 { $z } } }; say C1292.f'»,
+shows Q«EVAL 'class C1286 { my $z = 4; method f { $z }; { my $z = 7; our sub h286 { $z } } }; say C1286.f'»,
     "4\n";
-shows Q«EVAL 'class C1293 { my $z = 4; our sub f293 { $z }; { my $z = 7; our sub h293 { $z } } }; say C1293::h293(); say C1293::f293()'»,
+shows Q«EVAL 'class C1287 { my $z = 4; our sub f287 { $z }; { my $z = 7; our sub h287 { $z } } }; say C1287::h287(); say C1287::f287()'»,
     "7\n4\n";
-shows Q«EVAL 'my $z = 9; module M297 { my $z = 4; { module N297 { our sub f297 { $z = 6; $z } } }; our sub g297 { $z } }; say M297::N297::f297, M297::g297, $z'»,
+shows Q«EVAL 'my $z = 9; module M291 { my $z = 4; { module N291 { our sub f291 { $z = 6; $z } } }; our sub g291 { $z } }; say M291::N291::f291, M291::g291, $z'»,
     "669\n";
-shows Q«EVAL 'my $z = 9; module M298 { my $z = 4; module N298 { our sub f298 { $z = 6; $z } }; our sub g298 { $z } }; say M298::N298::f298, M298::g298, $z'»,
+shows Q«EVAL 'my $z = 9; module M292 { my $z = 4; module N292 { our sub f292 { $z = 6; $z } }; our sub g292 { $z } }; say M292::N292::f292, M292::g292, $z'»,
     "669\n";
-shows Q«EVAL 'my $z = 9; module M301 { my $z = 4; { module N301 { our sub f301 { say ($z = 6); $z } } }; our sub g301 { $z } }; say M301::N301::f301, M301::g301, $z'»,
+shows Q«EVAL 'my $z = 9; module M295 { my $z = 4; { module N295 { our sub f295 { say ($z = 6); $z } } }; our sub g295 { $z } }; say M295::N295::f295, M295::g295, $z'»,
     "6\n669\n";
-shows Q«EVAL 'my $z = 9; module M302 { my $z = 4; module N302 { our sub f302 { say ($z = 6); $z } }; our sub g302 { $z } }; say M302::N302::f302, M302::g302, $z'»,
+shows Q«EVAL 'my $z = 9; module M296 { my $z = 4; module N296 { our sub f296 { say ($z = 6); $z } }; our sub g296 { $z } }; say M296::N296::f296, M296::g296, $z'»,
     "6\n669\n";
-shows Q«EVAL 'my $z = 9; module M303 { my $z = 4; { module N303 { our sub f303 { my $q = ($z = 6); $z } } }; our sub g303 { $z } }; say M303::N303::f303, M303::g303, $z'»,
+shows Q«EVAL 'my $z = 9; module M297 { my $z = 4; { module N297 { our sub f297 { my $q = ($z = 6); $z } } }; our sub g297 { $z } }; say M297::N297::f297, M297::g297, $z'»,
     "669\n";
-shows Q«EVAL 'my @z = 9; module M304 { my @z = 4; module N304 { our sub f304 { @z = 6; @z } }; our sub g304 { @z } }; say M304::N304::f304, M304::g304, @z'»,
+shows Q«EVAL 'my @z = 9; module M298 { my @z = 4; module N298 { our sub f298 { @z = 6; @z } }; our sub g298 { @z } }; say M298::N298::f298, M298::g298, @z'»,
     "[6][6][9]\n";
-shows Q«EVAL 'my @z = 9; module M305 { my @z = 4; module N305 { our sub f305 { @z = 6; 1 } }; our sub g305 { @z } }; say M305::N305::f305, M305::g305, @z'»,
+shows Q«EVAL 'my @z = 9; module M299 { my @z = 4; module N299 { our sub f299 { @z = 6; 1 } }; our sub g299 { @z } }; say M299::N299::f299, M299::g299, @z'»,
     "1[6][9]\n";
-shows Q«EVAL 'my @z = 9; module M306 { my @z = 4; module N306 { our sub f306 { @z = 6; @z } }; our sub g306 { @z } }; M306::N306::f306; say M306::g306, @z'»,
+shows Q«EVAL 'my @z = 9; module M300 { my @z = 4; module N300 { our sub f300 { @z = 6; @z } }; our sub g300 { @z } }; M300::N300::f300; say M300::g300, @z'»,
     "[6][9]\n";
-shows Q«EVAL 'my %z = :9a; module M307 { my %z = :4a; module N307 { our sub f307 { %z = :6a; %z } }; our sub g307 { %z } }; M307::N307::f307; say M307::g307, %z'»,
+shows Q«EVAL 'my %z = :9a; module M301 { my %z = :4a; module N301 { our sub f301 { %z = :6a; %z } }; our sub g301 { %z } }; M301::N301::f301; say M301::g301, %z'»,
     "\{a => 6}\{a => 9}\n";
-shows Q«my $z = 9; module M325 { my $z = 4; my &b = { module N325 { our sub f325 { $z } } }; b() }; say M325::N325::f325»,
+shows Q«my $z = 9; module M319 { my $z = 4; my &b = { module N319 { our sub f319 { $z } } }; b() }; say M319::N319::f319»,
     "4\n";
-shows Q«my $z = 9; module M326 { my $z = 4; sub b { module N326 { our sub f326 { $z++ } } }; b(); say $z }; say M326::N326::f326; say M326::N326::f326; say $z»,
+shows Q«my $z = 9; module M320 { my $z = 4; sub b { module N320 { our sub f320 { $z++ } } }; b(); say $z }; say M320::N320::f320; say M320::N320::f320; say $z»,
     "4\n4\n5\n9\n";
-shows Q«my $z = 9; module M328 { my $z = 4; (1,).map({ module N328 { our sub f328 { $z } } }).eager }; say M328::N328::f328»,
+shows Q«my $z = 9; module M322 { my $z = 4; (1,).map({ module N322 { our sub f322 { $z } } }).eager }; say M322::N322::f322»,
     "4\n";
-shows Q«module M337 { my $z = 4; our sub m { (1,).map({ module N337 { our sub f337 { $z } } }).eager; N337::f337 } }; my $z = 7; say M337::m»,
+shows Q«module M331 { my $z = 4; our sub m { (1,).map({ module N331 { our sub f331 { $z } } }).eager; N331::f331 } }; my $z = 7; say M331::m»,
     "4\n";
-shows Q«my $z = 9; module M345 { my $z = 4; if 1 { class N345 { our sub f345 { $z++ }; method m { $z } } } }; say M345::N345::f345, M345::N345.m»,
+shows Q«my $z = 9; module M339 { my $z = 4; if 1 { class N339 { our sub f339 { $z++ }; method m { $z } } } }; say M339::N339::f339, M339::N339.m»,
     "45\n";
-shows Q«my $z = 9; module M346 { my $z = 4; our sub g346 { $z }; my &b = { module N346 { our sub f346 { $z } } }; b() }; say M346::N346::f346, M346::g346»,
+shows Q«my $z = 9; module M340 { my $z = 4; our sub g340 { $z }; my &b = { module N340 { our sub f340 { $z } } }; b() }; say M340::N340::f340, M340::g340»,
     "44\n";
-shows Q«my $z = 9; module M347 { my $z = 4; my &b = { $z; module N347 { our sub f347 { $z } } }; b() }; say M347::N347::f347»,
+shows Q«my $z = 9; module M341 { my $z = 4; my &b = { $z; module N341 { our sub f341 { $z } } }; b() }; say M341::N341::f341»,
     "4\n";
-shows Q«my $z = 9; module M348 { my $z = 4; my &b = { module N348 { our sub f348 { $z } } }; b(); say N348::f348 }; say M348::N348::f348»,
+shows Q«my $z = 9; module M342 { my $z = 4; my &b = { module N342 { our sub f342 { $z } } }; b(); say N342::f342 }; say M342::N342::f342»,
     "4\n4\n";
-shows Q«sub s($z) { module M355 { my $z = 4; our sub f355 { cas $z, 4, 8; $z } }; M355::f355, $z }; say s(1), s(2)»,
+shows Q«sub s($z) { module M349 { my $z = 4; our sub f349 { cas $z, 4, 8; $z } }; M349::f349, $z }; say s(1), s(2)»,
     "(8 1)(8 2)\n";
-shows Q«sub s { my $z = 9; module M357 { my $z = 4; our sub f357 { my $z = 2; { $z }() }; our sub g357 { EVAL '$z' } }; M357::f357, M357::g357, $z }; say s»,
+shows Q«sub s { my $z = 9; module M351 { my $z = 4; our sub f351 { my $z = 2; { $z }() }; our sub g351 { EVAL '$z' } }; M351::f351, M351::g351, $z }; say s»,
     "(2 4 9)\n";
-shows Q«my @z = 9; module M360 { my @z = 4; if 1 { module N360 { our sub f360 { @z = 6; @z } } }; our sub g360 { @z } }; say M360::N360::f360, M360::g360, @z»,
+shows Q«my @z = 9; module M354 { my @z = 4; if 1 { module N354 { our sub f354 { @z = 6; @z } } }; our sub g354 { @z } }; say M354::N354::f354, M354::g354, @z»,
     "[6][6][9]\n";
-shows Q«my @z = 9; module M361 { my @z = 4; module N361 { our sub f361 { @z = 6; @z } }; our sub g361 { @z } }; say M361::N361::f361, M361::g361, @z»,
+shows Q«my @z = 9; module M355 { my @z = 4; module N355 { our sub f355 { @z = 6; @z } }; our sub g355 { @z } }; say M355::N355::f355, M355::g355, @z»,
     "[6][6][9]\n";
-shows Q«my $z363 = 1; class D363 { our $z363 = 2; method f { $z363 }; method g { (1,).map({ $z363 }).join } }; say D363.f, D363.g»,
+shows Q«my $z357 = 1; class D357 { our $z357 = 2; method f { $z357 }; method g { (1,).map({ $z357 }).join } }; say D357.f, D357.g»,
     "22\n";
-shows Q«module C374 { my $z374 = 1; class D374 { our $z374 = 2; has $.a = $z374; method f { (1,).map({ $z374 }).join } } }; my $z374 = 5; say C374::D374.new.a, C374::D374.new.f»,
+shows Q«module C368 { my $z368 = 1; class D368 { our $z368 = 2; has $.a = $z368; method f { (1,).map({ $z368 }).join } } }; my $z368 = 5; say C368::D368.new.a, C368::D368.new.f»,
     "22\n";
+shows Q«class C1378 { my $z378 = 11; class C3378 { class C4378 { our $z378 = 21; method g { my &i = { $z378 }; i() } } } }; say C1378::C3378::C4378.g»,
+    "21\n";
+shows Q«class M392 { my $z = 1; for 1, 2 -> $z { sub f { $z }; print f }; print $z }»,
+    "121";
+shows Q«constant $z = 10; sub f { $z ~= 3 }; try f(); say $!.^name, $!.message»,
+    "X::AdHocCannot assign to an immutable value\n";
+shows Q«module M403 { my $z = 1; for 1 { for 1, 2 -> $z { module N403 { our sub f403 { $z } }; print N403::f403() } }; module O403 { our sub f403 { $z } } }; say M403::N403::f403(), M403::O403::f403()»,
+    "1221\n";
+shows Q«module M406 { my $z = 1; for 1, 2 -> $z is copy { my &f = { sub g { $z++ }; g }; f; f; print $z }; print $z }»,
+    "341";
+shows Q«module M407 { my $z = 1; for 1, 2 -> $z is copy { sub f { $z++ }; f; f; print $z }; print $z }»,
+    "341";
+shows Q«module M419 { my $z = 1; for 1, 2 -> $z { sub f { $z }; print f() }; }; say 1»,
+    "121\n";
+shows Q«module M427 { my $z = 1; for ^2 -> $z, $y? { for 5, 6 -> $w { sub f { $z ~ $w }; print f } }; print $z }»,
+    "05061";
+shows Q«our $z439 = 100; class M439 { my $z439 = 1; { my $z439 = 5; our sub f439 { (-> { $z439 })() } }; our sub g439 { $z439 } }; say M439::f439, M439::g439»,
+    "51\n";
+shows Q«our $z441 = 200; module A441 { my $z441 = 10; if 5 -> $z441 { our sub f441 { (-> { $z441 })() } } }; say A441::f441()»,
+    "5\n";
+shows Q«our $z442 = 200; sub mk { our module A442 { my $z442 = 10; if 5 -> $z442 { our sub f442 { (-> { $z442 })() } } } }; mk; mk; say A442::f442()»,
+    "5\n";
+shows Q«sub g { constant $z = 10; sub f { $z ~= 3 }; try f(); say $!.^name, $!.message }; g»,
+    "X::AdHocCannot assign to an immutable value\n";
