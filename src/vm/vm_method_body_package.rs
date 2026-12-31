@@ -59,7 +59,7 @@ impl Interpreter {
         {
             return Some(Symbol::intern(role));
         }
-        // The class body declared subs, method-local types or `my` statics,
+        // The class body declared subs, method-local types, `my` or `our` statics,
         // which a method read resolves through the owner's package; or the
         // class is declared inside a package (`class Searcher` inside `unit
         // module NL` registers as `NL::Searcher`), or it is a flat role/class
@@ -69,6 +69,7 @@ impl Interpreter {
         if self.has_class_scoped_subs(owner_class)
             || self.types.class_has_method_type_decls(owner_class)
             || self.lexicals.class_has_package_lexicals(owner_class)
+            || self.lexicals.our_table().declares_scalar(owner_sym)
             || crate::qualified::is_qualified(owner_sym)
             || self.module.package_has_deferred_use_imports(owner_class)
         {

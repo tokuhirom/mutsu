@@ -27,7 +27,7 @@ impl Interpreter {
             std::sync::Arc::clone(&registry.our_scoped_functions),
             std::sync::Arc::clone(&self.dispatch.user_declared_infix_ops),
             std::sync::Arc::clone(&self.module.imported_routine_aliases),
-            std::sync::Arc::clone(&self.module.imported_exported_proto_tags),
+            std::sync::Arc::clone(&self.module.imported_protos),
             std::sync::Arc::clone(&self.lexicals.mainline_lexical_subs),
         )
     }
@@ -97,7 +97,7 @@ impl Interpreter {
             && Arc::ptr_eq(&snapshot.5, &registry.our_scoped_functions)
             && Arc::ptr_eq(&snapshot.6, &self.dispatch.user_declared_infix_ops)
             && Arc::ptr_eq(&snapshot.7, &self.module.imported_routine_aliases)
-            && Arc::ptr_eq(&snapshot.8, &self.module.imported_exported_proto_tags)
+            && Arc::ptr_eq(&snapshot.8, &self.module.imported_protos)
     }
 
     // Cost: O(1) when the scope changed none of the snapshotted tables (the
@@ -131,7 +131,7 @@ impl Interpreter {
             our_scoped_keys,
             user_infix_ops,
             imported_routine_aliases,
-            imported_exported_proto_tags,
+            imported_protos,
             _,
         ) = snapshot;
         // Restore the user-declared infix operator set.  In Raku, operators are
@@ -150,7 +150,7 @@ impl Interpreter {
             crate::runtime::operator_scope::keep_foreign_unit_infix_ops(user_infix_ops, &self.dispatch.user_declared_infix_ops, self.current_unit);
         self.dispatch.user_declared_infix_ops = user_infix_ops;
         self.module.imported_routine_aliases = imported_routine_aliases;
-        self.module.imported_exported_proto_tags = imported_exported_proto_tags;
+        self.module.imported_protos = imported_protos;
         self.reinstate_module_functions(&mut functions, is_eval);
         // The our-scoped subs that survive the restore: the current package's,
         // and those this block registered itself (so nested package
