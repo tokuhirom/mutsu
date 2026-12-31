@@ -1,6 +1,6 @@
 use Test;
 
-plan 11;
+plan 13;
 
 # A list that holds an endless `gather` can still be named in a type error or
 # be an element of a set.
@@ -38,4 +38,15 @@ plan 11;
     is build({ $_ (|) (1, 2) }), 'built', 'a set operator';
     is build({ my Promise $p .= new; $p.break($_) }), 'built', 'the reason of a promise';
     is @seen.elems, 0, 'no handler ran';
+}
+
+# The reason of a promise is shown whole.
+{
+    my $p = Promise.new;
+    $p.break(((gather { take 'x' for ^300 }), 'z'));
+    try await $p;
+    is $!.message.chars, 601, 'a long gather in the reason of a promise';
+    my $endless = Promise.new;
+    $endless.break(((gather { loop { take 1 } }), 'z'));
+    is $endless.status, 'Broken', 'an endless one does not hold up the promise';
 }
