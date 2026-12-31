@@ -252,6 +252,7 @@ pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;
 mod vm_attr_aggregate_slot;
 mod vm_attr_global_site;
 use vm_attr_global_site::GlobalAttrSite;
+mod vm_archetypes_lane;
 mod vm_array_reassign_lane;
 mod vm_attr_array_store_lane;
 mod vm_attr_bind_lane;
