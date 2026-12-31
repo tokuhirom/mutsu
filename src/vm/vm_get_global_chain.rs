@@ -17,6 +17,12 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if let Some(val) = loop_param_val {
             Ok(val)
+        } else if let Some(val) = self
+            .body_block_cell(code, code.const_sym(name_idx))
+            .or_else(|| self.body_block_value(code, code.const_sym(name_idx)))
+        {
+            // The sub of a block in a package body means the block's variable.
+            Ok(val)
         } else {
             self
                 // A PER-CALL anonymous state (`$` inside a block inside a

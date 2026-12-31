@@ -112,6 +112,9 @@ impl Compiler {
             &mut self.package_body_lexicals,
             lexicals.iter().cloned().collect(),
         );
+        let saved_ours = self.enclosing_package_ours.clone();
+        self.enclosing_package_ours
+            .extend(our_names.iter().cloned());
         // The body's own lexicals shadow a same-named outer lexical: hide the
         // outer one's slot while the body compiles.
         let shadowed: Vec<(String, u32)> = lexicals
@@ -161,7 +164,9 @@ impl Compiler {
         let has_handler = Self::has_catch_or_control(body);
         let outer_level = self.enter_package_body_level(body, has_handler);
         let saved_split = std::mem::replace(&mut self.package_body_split, true);
+        let outer_blocks = self.split_body_scopes.replace(self.local_scopes.len());
         self.compile_package_body_stmts(body, has_handler);
+        self.split_body_scopes = outer_blocks;
         self.package_body_level = outer_level;
         self.package_body_split = saved_split;
         self.pop_local_scope();
@@ -185,6 +190,7 @@ impl Compiler {
             .collect();
         self.set_package_scope_own_slots(pkg_idx, locals_from, own_names);
         self.package_body_lexicals = saved_lexicals;
+        self.enclosing_package_ours = saved_ours;
         self.package_runtime_our_names = saved_our_names;
         self.current_package = saved_package;
         self.enclosing_package = saved_enclosing;

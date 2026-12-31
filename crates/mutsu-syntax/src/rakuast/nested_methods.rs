@@ -47,6 +47,7 @@ pub fn hoist(body: &mut Vec<Stmt>) {
         routines: Vec::new(),
         hoisted: Vec::new(),
         groups: Vec::new(),
+        variables: Vec::new(),
     };
     // A `SyntheticBlock` is no scope: what it groups (a slang production and the
     // replay of its actions, ADR-17243) are package-body statements themselves.
@@ -77,6 +78,9 @@ struct Hoister {
     /// One slot per statement list being walked: the index of the first
     /// method hoisted from it (see `Stmt::NestedMethodCapture::group`).
     groups: Vec<Option<u32>>,
+    /// The variables the statement lists and pointy blocks enclosing the
+    /// current one declare (inside the package body).
+    variables: Vec<String>,
 }
 
 impl crate::ast_visit::VisitMut for Hoister {
@@ -84,10 +88,13 @@ impl crate::ast_visit::VisitMut for Hoister {
         expand_lexical_accessors(body);
         let depth = self.routines.len();
         collect_block_routines(body, &mut self.routines);
+        let variables = self.variables.len();
+        collect_block_variables(body, &mut self.variables);
         self.groups.push(None);
         crate::ast_visit::walk_stmts_mut(self, body);
         self.groups.pop();
         self.routines.truncate(depth);
+        self.variables.truncate(variables);
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
@@ -114,7 +121,17 @@ impl crate::ast_visit::VisitMut for Hoister {
             self.hoisted.push(marked_proto_copy(stmt));
         }
         if !is_has_scoped_method(stmt) {
+            let depth = self.variables.len();
+            match stmt {
+                Stmt::For { param, params, .. } => {
+                    self.variables
+                        .extend(param.iter().chain(params.iter()).cloned());
+                }
+                Stmt::If { binding_var, .. } => self.variables.extend(binding_var.clone()),
+                _ => {}
+            }
             crate::ast_visit::walk_stmt_mut(self, stmt);
+            self.variables.truncate(depth);
             return;
         }
         // Its own body may declare methods too (they belong to the same
@@ -138,10 +155,12 @@ impl crate::ast_visit::VisitMut for Hoister {
         );
         if let Stmt::MethodDecl {
             nested_capture_index,
+            nested_capture_names,
             ..
         } = &mut decl
         {
             *nested_capture_index = Some(index);
+            nested_capture_names.clone_from(&self.variables);
         }
         self.hoisted.push(decl);
     }
@@ -234,6 +253,22 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
             _ => {}
         }
     }
+}
+
+/// The variables `block` itself declares (a `SyntheticBlock` shares its
+/// scope), added to `out`.
+// Cost: O(s), s = statements of `block`.
+fn collect_block_variables(block: &[Stmt], out: &mut Vec<String>) {
+    out.extend(
+        crate::ast::scope_members(block).filter_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                is_our: false,
+                ..
+            } => Some(name.clone()),
+            _ => None,
+        }),
+    );
 }
 
 /// Whether `stmt` declares a method of its class, and no `my` or `our` routine.
@@ -347,10 +382,12 @@ pub fn unhoist(body: &[Stmt]) -> std::borrow::Cow<'_, [Stmt]> {
         let mut decl = stmt.clone();
         if let Stmt::MethodDecl {
             nested_capture_index,
+            nested_capture_names,
             ..
         } = &mut decl
         {
             *nested_capture_index = None;
+            nested_capture_names.clear();
         }
         let index = *index as usize;
         if methods.len() <= index {
