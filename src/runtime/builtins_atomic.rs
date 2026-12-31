@@ -585,17 +585,30 @@ fn atomic_cell_update(
     Ok((current, next))
 }
 
-/// Store `new` into `cell` when it still holds `current`; otherwise answer what
-/// it holds now.
+/// How often an update starts over because the variable changed meanwhile.
+const UPDATE_ATTEMPTS: u32 = 1000;
+
+/// The end of attempt `attempt` (from 0) at an update of `cell` that ran the
+/// program's code outside the lock: store `new`, or answer what the cell holds
+/// now when another thread changed it since `current` was read.
+///
+/// That code can also write the variable itself. Rakudo stores the result over
+/// such a write, so a program without threads never starts over, and one with
+/// threads, where the writer is not known, does so a limited number of times.
 // Cost: O(1), plus the comparison of two strings or big numbers.
-pub(crate) fn swap_if_unchanged(
+pub(crate) fn finish_update(
+    sharing: &crate::runtime::thread_sharing::ThreadSharing,
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
-    current: &Value,
-    new: &Value,
+    (current, new): (&Value, &Value),
+    attempt: u32,
 ) -> Result<(), Value> {
     let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
     // `current` is alive, so equal words are the same value.
-    if guard.nanbox_bits() == current.nanbox_bits() || cas_retry_matches(current, &guard) {
+    if !sharing.shared_vars_active
+        || attempt >= UPDATE_ATTEMPTS
+        || guard.nanbox_bits() == current.nanbox_bits()
+        || cas_retry_matches(current, &guard)
+    {
         *guard = new.clone();
         return Ok(());
     }

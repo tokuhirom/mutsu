@@ -3,7 +3,7 @@ use Test;
 # The `where` of a variable's type may read that variable while a step or an
 # `OP=` stores into it, and so may the operator.
 
-plan 14;
+plan 16;
 
 my &chk = { True };
 subset Checked of Int where { chk($_) };
@@ -62,4 +62,14 @@ subset Checked of Int where { chk($_) };
     my $r = Array[Int].new(1);
     throws-like { cas($r[3], { "s" }) }, X::TypeCheck::Assignment,
         'cas checks the type of an element that is not there';
+}
+
+{
+    my $x = 1;
+    my $calls = 0;
+    my sub infix:<plus>($a, $b) { $calls++; $x = 100 + $calls; $a + $b }
+    my $c = { $x plus= 3 };
+    $c();
+    is $x, 4, 'the result is stored over a write that the operator made';
+    is $calls, 1, 'and the operator runs once';
 }
