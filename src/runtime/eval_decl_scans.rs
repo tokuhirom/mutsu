@@ -58,7 +58,9 @@ fn env_key(name: &str, sigiled: bool) -> Option<String> {
     // Scalars are stored sigil-less (`$a` -> `"a"`).
     let key = name.strip_prefix('$').unwrap_or(name);
     let variable = crate::env::is_plain_user_lexical(key)
-        || (sigiled && crate::env::is_user_variable_key(key) && !crate::qualified::is_qualified_str(key));
+        || (sigiled
+            && (crate::env::is_user_variable_key(key) || key.starts_with(char::is_uppercase))
+            && !crate::qualified::is_qualified_str(key));
     variable.then(|| key.to_string())
 }
 

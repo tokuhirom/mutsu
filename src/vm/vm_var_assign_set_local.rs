@@ -3160,6 +3160,7 @@ impl Interpreter {
             } else {
                 resolved_source.clone()
             };
+            self.note_alias_record_write(Symbol::intern(name), alias_key);
             self.env_mut()
                 .insert_sym_noting(alias_key, Value::str(alias_target));
             // Binding aliases the source, so the target inherits its readonly-ness:
@@ -4737,6 +4738,9 @@ impl Interpreter {
                 let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym);
                 (key, self.env().get_sym(key).cloned())
             });
+        if reset != crate::opcode::DeclReset::Keep && !code.is_state_name(name) {
+            self.forget_alias_record_at_declaration(name_sym);
+        }
         if !type_follows {
             self.vm_set_var_type_constraint_for(name, Some(name_sym), None);
         }
