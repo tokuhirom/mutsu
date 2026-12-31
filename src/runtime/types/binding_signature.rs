@@ -2204,7 +2204,8 @@ impl Interpreter {
                             );
                             if capture_handoff.is_some()
                                 && kept.is_container_ref()
-                                && !arg.is_container_ref()
+                                && (!arg.is_container_ref()
+                                    || raw_arg.varref_slot() == Some(u32::MAX))
                             {
                                 handoff_cells.push((arg_idx, kept.clone()));
                             }
@@ -2657,6 +2658,15 @@ impl Interpreter {
                                 // (ADR-19693 D1, stage 4). Of a variable that a
                                 // closure binds it is the container bound now.
                                 items.push(Self::bound_container(cell));
+                            } else if source_index.is_none()
+                                && source_value.is_container_ref()
+                                && raw_arg.varref_slot() == Some(u32::MAX)
+                                && source_name != "_"
+                            {
+                                // The container of a variable the calling
+                                // closure captured: the body writes it, and the
+                                // name may be another variable's (#25873).
+                                items.push(source_value);
                             } else {
                                 // A scalar source (`incr($a, $b)`) or an indexed
                                 // element passed by reference (`incr(@a[0])`).

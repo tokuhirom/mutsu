@@ -194,6 +194,12 @@ impl Interpreter {
             );
         }
 
+        let mut args = args;
+        self.seat_captured_arguments(
+            &method_def.param_defs,
+            &mut args,
+            self.dispatch.pending_call_arg_sources().map(Vec::as_slice),
+        );
         // Only the full binder below reads the attributes as a map (#8880).
         let attributes = attributes.materialize();
         let attributes: &AttrMap = &attributes;
