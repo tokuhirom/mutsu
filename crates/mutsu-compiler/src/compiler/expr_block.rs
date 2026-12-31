@@ -646,6 +646,7 @@ impl Compiler {
                 constant,
                 bind,
                 marks,
+                where_constraint,
                 ..
             } => {
                 let anonymous_scalar = *anonymous && !name.starts_with(['@', '%', '&']);
@@ -666,6 +667,10 @@ impl Compiler {
                     .filter(|tc| tc.starts_with("::") || tc.contains("(::?CLASS"))
                     .map(|tc| Some(self.captured_decl_type(tc)));
                 let type_constraint = captured_type.as_ref().unwrap_or(type_constraint);
+                let where_type = self
+                    .where_constraint_subset(name, where_constraint.as_deref(), type_constraint)
+                    .map(Some);
+                let type_constraint = where_type.as_ref().unwrap_or(type_constraint);
                 // Record this inline declaration (`(my $x = ...)`, `(state $a)`)
                 // for an enclosing scope-isolating do-block.
                 self.record_block_decl(name);

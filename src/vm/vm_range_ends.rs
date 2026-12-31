@@ -104,7 +104,7 @@ impl Interpreter {
             let left = Value::num(f64::NEG_INFINITY);
             return Ok(settled_range(left, right, excludes_min, excludes_max));
         }
-        let right = bare_end(right);
+        let right = last_end(&left, right);
         // `@a .. *` is no Range of numbers: the star leaves the start alone.
         let (left, start) = if open(&right) && is_list(left.descalarize()) {
             (bare_end(left), Start::Other)
@@ -261,6 +261,30 @@ impl Interpreter {
             None => Ok(number),
         }
     }
+}
+
+/// [`bare_end`] for the last value of a Range that starts at `first`. From one
+/// character to another, a string mixed into the last one stays: the Range
+/// runs up to that, though it compares with its own character
+/// (`"a" .. ("c" but "b")`).
+// Cost: O(1).
+fn last_end(first: &Value, value: Value) -> Value {
+    let held = value.deref_container().descalarize().clone();
+    if let ValueView::Mixin(inner, mixins) = held.view()
+        && mixins.get("Str").is_some()
+        && is_one_character(inner)
+        && is_one_character(first.deref_container().descalarize())
+    {
+        return held;
+    }
+    bare_end(value)
+}
+
+/// Whether `value` is a string of one character.
+// Cost: O(1).
+fn is_one_character(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Str(text)
+        if text.chars().next().is_some_and(|first| first.len_utf8() == text.len()))
 }
 
 /// `value` out of its containers; a string without the roles mixed into it.

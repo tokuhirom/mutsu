@@ -818,6 +818,7 @@ impl Interpreter {
         } else {
             loan_env!(self, var_type_constraint(&name))
         };
+        let mut converted_to_failure = false;
         let mut val = if !name.starts_with('@')
             && !name.starts_with('%')
             && let Some(constraint) = declared_constraint.or(attr_constraint).or_else(|| {
@@ -843,17 +844,26 @@ impl Interpreter {
                 } else {
                     let nominal =
                         loan_env!(self, nominal_type_object_name_for_constraint(&constraint));
-                    Value::package(Symbol::intern(&nominal))
+                    let reset = Value::package(Symbol::intern(&nominal));
+                    if bind_source.is_none()
+                        && !self.vardecl_context().get()
+                        && self.constraint_refuses_nil(&constraint)
+                        && self.var_default(&name).is_none()
+                    {
+                        return Err(self.type_check_assignment_failure(&name, &constraint, &reset));
+                    }
+                    reset
                 }
             } else if let Some(refused) = self.types.native_store_unbox_refusal(&constraint, &val) {
                 return Err(refused);
             } else if !self.declared_type_accepts(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(&name, &constraint, &val));
-            } else if !matches!(val.view(), ValueView::Package(_)) {
-                self.coerced_item(&constraint, val)?
             } else {
-                val
+                self.coerced_item(&constraint, val)?
             };
+            // The cell's own check would throw the Failure of a conversion.
+            converted_to_failure = crate::value::failure_class::is_failure_value(&checked)
+                && self.types.coercion_of(&constraint).is_some();
             // Narrow to the declared native width, the same last step the
             // local-slot store takes after its own type check
             // (`exec_set_local_op_inner`). `type_matches_value` accepts any
@@ -922,7 +932,11 @@ impl Interpreter {
             && let Some(cell) = self.package_lexical_store_cell(code, code.const_sym(name_idx))
             && !cell.load().is_proxy_value()
         {
-            let val = self.coerce_container_cell_store(&cell, val)?;
+            let val = if converted_to_failure {
+                val
+            } else {
+                self.coerce_container_cell_store(&cell, val)?
+            };
             Value::store_through_cell(&cell, &val);
             self.stack.push(val);
             return Ok(());
@@ -996,7 +1010,11 @@ impl Interpreter {
                     let arc = arc.clone();
                     // A `.values` weight cell routes its store through the
                     // QuantHash in `coerce_container_cell_store`.
-                    let val = self.coerce_container_cell_store(&arc, val)?;
+                    let val = if converted_to_failure {
+                        val
+                    } else {
+                        self.coerce_container_cell_store(&arc, val)?
+                    };
                     Value::store_through_cell(&arc, &val);
                     self.stack.push(val);
                     return Ok(());

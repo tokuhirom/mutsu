@@ -517,6 +517,19 @@ impl Interpreter {
             } else {
                 left
             };
+            // `m//` is `.match` of the left side; `~~ / /` asks its elements.
+            let left = if rhs_is_match_regex
+                || matches!(
+                    lhs,
+                    Some(SmartMatchLhs::Var {
+                        match_term: true,
+                        ..
+                    })
+                ) {
+                self.text_searched_by_match(left)?
+            } else {
+                left
+            };
             if skip_undefined_topic {
                 // No match is attempted: `$/` and the regex's code blocks are untouched.
                 Value::NIL

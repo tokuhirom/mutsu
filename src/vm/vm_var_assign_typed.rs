@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::builtins_atomic::swap_if_unchanged;
+use crate::runtime::builtins_atomic::finish_update;
 use crate::value::ValueMap;
 
 impl Interpreter {
@@ -1225,6 +1225,7 @@ impl Interpreter {
         } else {
             None
         };
+        let mut attempt = 0;
         loop {
             let mut guard = arc.lock().unwrap();
             if matches!(
@@ -1278,7 +1279,8 @@ impl Interpreter {
                     return Err(self.typecheck_assignment_failure(constraint, &new_val, None));
                 }
                 self.check_step_converts(constraint, &new_val)?;
-                if swap_if_unchanged(arc, &current, &new_val).is_err() {
+                if finish_update(&self.threads, arc, (&current, &new_val), attempt).is_err() {
+                    attempt += 1;
                     continue;
                 }
             } else {
@@ -1479,8 +1481,15 @@ impl Interpreter {
                 new_val
             }
             None => {
-                let new_val = self.maybe_wrap_native_int(name, name_sym, new_val);
-                self.check_incdec_type_constraint_for(name, name_sym, &new_val)?;
+                // The type of the container the store lands in, as a plain
+                // assignment by name finds it.
+                let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+                let (constraint, _) = self.by_name_store_scalar_constraint(name, sym, true);
+                let new_val = crate::vm::vm_value_helpers::wrap_native_int_for_constraint(
+                    constraint.as_deref(),
+                    new_val,
+                );
+                self.check_incdec_type_constraint_with(name, constraint, &new_val)?;
                 new_val
             }
         };

@@ -762,6 +762,8 @@ impl Interpreter {
         if args[0].as_str() == Some("|") {
             return Ok(hyper_slip(&args[1]));
         }
+        // The operator descends into an element that is an unread Seq.
+        self.reify_nested_map_grep_for_read(&args[1])?;
         if let Some(object) = Self::hyper_container_object(&args[1])
             && let Some(elements) = self.hyper_container_elements(&object)
         {
@@ -883,7 +885,8 @@ impl Interpreter {
                     for item in items.iter() {
                         mapped.push(apply_hyper_prefix(interp, routine, item.clone())?);
                     }
-                    Ok(Value::seq(mapped))
+                    // The operator answers a List, as `».` does.
+                    Ok(Value::array(mapped))
                 }
                 ValueView::Slip(items) => {
                     let mut mapped = Vec::with_capacity(items.len());

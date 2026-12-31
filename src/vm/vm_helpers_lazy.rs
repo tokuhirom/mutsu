@@ -402,6 +402,37 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Pull the unread Seqs among the elements of a slice subscript
+    /// (`%h{($s, 3)}`), which the slice reads through pure code.
+    // Cost: O(1) for a single subscript, else O(i) tag probes, i = its
+    // elements, plus the pulls.
+    pub(super) fn pull_seqs_of_subscript(&mut self, index: &Value) -> Result<(), RuntimeError> {
+        for item in index.as_list_items().into_iter().flatten() {
+            if item.with_deref(Value::holds_seq_body) {
+                self.pull_argument_seq(&item.deref_container(), true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `index` with every itemized Seq in it as the number of its elements,
+    /// the one position it stands for (`@a[($s, 3)] = 7, 8`).
+    // Cost: O(1) for a single subscript, else O(i) tag probes, i = its elements.
+    pub(super) fn itemized_seqs_as_counts(index: Value) -> Value {
+        let is_item = |item: &Value| item.with_deref(Value::is_item_seq);
+        let Some(items) = index
+            .as_list_items()
+            .filter(|items| items.iter().any(is_item))
+        else {
+            return index;
+        };
+        let count = |item: &Value| match item.deref_container().view() {
+            ValueView::Seq(body) if body.view().is_item() => Value::int(body.len() as i64),
+            _ => item.clone(),
+        };
+        Value::array(items.iter().map(count).collect())
+    }
+
     /// A subscript held in a `$` container is ONE index or key, never a slice.
     /// An itemized `Seq`-backed value says so on its handle (`SeqView`), which
     /// the subscript code does not look at: answer the itemized List it stands
@@ -982,11 +1013,14 @@ impl Interpreter {
         }
     }
 
-    /// Whether the function `name` hands its arguments to another candidate,
-    /// whose own call pulls the Seqs it reads.
+    /// Whether the function `name` leaves its Seq arguments unread: it hands
+    /// them to another candidate, whose own call pulls the ones it reads, or
+    /// it stores one in an attribute (`$o.x = @a.map(&f)`), whose store pulls
+    /// what an `@` or `%` attribute reads.
     // Cost: O(1).
-    pub(crate) fn forwards_to_next_candidate(name: &str) -> bool {
+    pub(crate) fn leaves_seq_args_unread(name: &str) -> bool {
         matches!(name, "nextwith" | "callwith" | "samewith")
+            || name == crate::lvalue_call::ASSIGN_METHOD
     }
 
     /// Whether `method` on `target` constructs an object that keeps a named

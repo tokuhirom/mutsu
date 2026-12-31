@@ -332,6 +332,20 @@ impl Interpreter {
                     Some(ValueView::Package(p))
                         if p != crate::symbol::wk::any() && !self.type_name_is_known(p.as_str())
                 );
+            // The type comes after the trait: the cell that the initializer
+            // made, for a routine that writes the variable, has none yet. A
+            // `:=` declaration names the container of another variable, whose
+            // type is its own.
+            if !hoisted
+                && !matches!(constraint.as_ref(), "Any" | "Mu")
+                && let Some(cell) = self.declared_slot_cell(code, *ip, name)
+                && let cell = Self::value_cell_of(&cell)
+                && crate::value::lookup_cell_constraint(&cell).is_none()
+                && !Self::declares_by_binding(code, *ip, name_idx)
+            {
+                let display = format!("${name}");
+                crate::value::register_container_constraint_named(&cell, &constraint, &display);
+            }
             if is_nil || is_dead_seed {
                 // The declaration's own symbol: the by-name forms re-interned
                 // `name` three times per execution (#12151).
@@ -433,6 +447,24 @@ impl Interpreter {
         }
         *ip += 1;
         Ok(())
+    }
+
+    /// Whether the declaration whose `SetVarType` stands at `ip` binds its
+    /// variable (`my Int $k is default(4) := $o`).
+    // Cost: O(d), d the instructions of the initializer and the trait.
+    fn declares_by_binding(code: &CompiledCode, ip: usize, declared: u32) -> bool {
+        code.ops[..ip]
+            .iter()
+            .rev()
+            .find_map(|op| match op {
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    bind_declaration,
+                    ..
+                } if *name_idx == declared => Some(*bind_declaration),
+                _ => None,
+            })
+            .unwrap_or(false)
     }
 
     /// The shared cell in the slot of the variable `name` that the declaration

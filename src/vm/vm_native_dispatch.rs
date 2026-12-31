@@ -523,7 +523,7 @@ impl Interpreter {
         let list_is_noop =
             args.len() == 1 && args[0].is_seq_value() && name_sym.with_str(|s| s == "list");
         if !list_is_noop
-            && !name_sym.with_str(Self::forwards_to_next_candidate)
+            && !name_sym.with_str(Self::leaves_seq_args_unread)
             && let Err(e) = self.reify_map_grep_seq_args(args)
         {
             return Some(Err(e));

@@ -3,7 +3,7 @@ use Test;
 # The keys of a `my enum` are lexical: what their names meant before the block
 # shows again when the block ends (#25780).
 
-plan 30;
+plan 41;
 
 sub yy { 8 }
 
@@ -97,4 +97,47 @@ is gone(), 'none', 'a key that hid nothing is gone after the loop';
     sub ss { 8 }
     is (1, 2).map({ my &c = { my $q = ss.Int; my enum H (ss => 42); $q ~ ss.Int }; c(1) }).join(','),
         '842,842', 'ahead of the enum a routine around is still called';
+}
+{
+    my class tt { method Int { 7 } }
+    is (1, 2).map({ my &c = sub { my $q = tt.Int; my enum H (tt => 42); $q }; c() }).join(','),
+        '7,7', 'ahead of the enum a class around is still meant';
+    is (1, 2).map({
+        my &c = sub { my $s = tt.Int; my enum H (tt => 42); { $s += tt.Int; my enum I (tt => 43) }; $s };
+        c()
+    }).join(','), '50,50', '... also with a second enum in an inner block';
+}
+
+# A constant or a sigilless variable around the enum
+{
+    constant cc = 9;
+    {
+        is cc.Int, 42, 'ahead of the enum its key hides a constant around';
+        my enum H (cc => 42);
+        is cc.Int, 42, '... as it does after it';
+    }
+    is cc, 9, '... but not past the block';
+    my &c = {
+        my $q = cc.Int;
+        my enum H (cc => 42);
+        { $q ~= cc.Int; my enum I (cc => 43) }
+        $q
+    };
+    is c(1), '4243', 'two enums in a closure';
+    is (1, 2).map({
+        my &c = { my $q = cc.Int; my enum H (cc => 42); { $q ~= cc.Int; my enum I (cc => 43) }; $q };
+        c(1) ~ cc
+    }).join(','), '42439,42439', '... in a .map block';
+    my sub f { my $q = cc.Int; my enum H (cc => 42); $q }
+    is f() ~ cc, '429', 'a sub';
+}
+{
+    my \vv = 9;
+    is (1, 2).map({ my &c = { my $q = vv.Int; my enum H (vv => 42); $q }; c(1) ~ vv }).join(','),
+        '429,429', 'the same for a sigilless variable';
+    { is vv.Int, 42, '... in a block'; my enum H (vv => 42) }
+}
+{
+    my sub f(\pp) { my $q = pp; { $q ~= pp.Int; my enum H (pp => 42) }; $q }
+    is f(5), '542', '... and for a sigilless parameter';
 }

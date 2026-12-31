@@ -10,6 +10,7 @@
 //! base name with a pending registration: a read site that skipped its
 //! materialization point is a located panic instead of a silent miss.
 
+use crate::value::ValueView;
 use super::function_table::FunctionTable;
 use crate::opcode::{CompiledCode, CompiledFns};
 use crate::symbol::Symbol;
@@ -490,6 +491,9 @@ impl FunctionTable {
 /// replays at its unit's top level (no routine or block frame, outside any
 /// `EVAL`), wherever the first lookup of its name happens.
 pub(crate) struct ReplayContextSave {
+    /// The `&name` of the running scope that the replayed family has the name
+    /// of.
+    own_callable: Option<(Symbol, Value)>,
     routine_stack: super::routine_stack::RoutineStack,
     block_scope_depth: usize,
     in_eval: Option<Value>,
@@ -505,10 +509,24 @@ impl super::Interpreter {
             && !self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
     }
 
-    /// Enter the top-level context a replay runs in.
+    /// Enter the top-level context a replay of the routines named `base` runs
+    /// in. The running scope's own `&base` (a parameter, a `my &base`) is not
+    /// the unit's: it is put back when the replay is done.
     // Cost: O(1).
-    pub(crate) fn enter_replay_context(&mut self) -> ReplayContextSave {
+    pub(crate) fn enter_replay_context(&mut self, base: Symbol) -> ReplayContextSave {
+        let amp = crate::runtime::dispatch_key::amp_sym(base);
+        let own_callable = self.env.get_sym(amp).filter(|value| {
+            // Anything but the family's own routine, a block with a role mixed
+            // in and an object with a `CALL-ME` included.
+            match value.deref_container().view() {
+                ValueView::Sub(sub) => sub.name != base,
+                ValueView::Routine { name, .. } => name != base,
+                ValueView::Nil => false,
+                _ => true,
+            }
+        });
         ReplayContextSave {
+            own_callable: own_callable.map(|value| (amp, value.clone())),
             routine_stack: std::mem::take(&mut self.routine_stack),
             block_scope_depth: std::mem::replace(&mut self.block_scope_depth, 0),
             in_eval: self.env.remove("__mutsu_in_eval"),
@@ -520,6 +538,9 @@ impl super::Interpreter {
     pub(crate) fn leave_replay_context(&mut self, saved: ReplayContextSave) {
         if let Some(in_eval) = saved.in_eval {
             self.env.insert("__mutsu_in_eval".to_string(), in_eval);
+        }
+        if let Some((amp, callable)) = saved.own_callable {
+            self.env.insert_sym(amp, callable);
         }
         self.block_scope_depth = saved.block_scope_depth;
         self.routine_stack = saved.routine_stack;
