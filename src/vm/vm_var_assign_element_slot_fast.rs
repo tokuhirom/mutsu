@@ -59,6 +59,59 @@ impl Interpreter {
             return None;
         }
         let i = idx_i as usize;
+        let (items, guard) = self.slot_store_array(code, name_idx, target_slot)?;
+        let rhs = &self.stack[stack_len - 2];
+        // `(element to store, rvalue, whether the store writes the slot itself)`.
+        let (element, result, plain_slot_store) = if Self::is_bind_index_value(rhs) {
+            // Read the marker in place: `split_bind_index_marker` copies the
+            // source names into a fresh `Vec<Option<String>>`, an allocation
+            // per bind this lane exists to avoid.
+            let (value, source) = peek_bind_index_marker(rhs)?;
+            let source = source.as_ref().map(Value::view);
+            let source = match &source {
+                Some(ValueView::Str(name)) => Some(name.as_str()),
+                _ => None,
+            };
+            let (element, plain) = self.slot_bind_element(&value, source)?;
+            (element, value, plain)
+        } else {
+            if !matches!(
+                rhs.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Rat(..)
+                    | ValueView::FatRat(..)
+                    | ValueView::BigRat(..)
+                    | ValueView::Complex(..)
+                    | ValueView::Enum { .. }
+                    | ValueView::Instance { .. }
+                    | ValueView::Version { .. }
+            ) {
+                return None;
+            }
+            (rhs.clone(), rhs.clone(), true)
+        };
+        if !store_slot_element(&items, guard, i, element, plain_slot_store) {
+            return None;
+        }
+        self.stack.truncate(stack_len - 2);
+        self.stack.push(Self::itemize_value(result));
+        Some(Ok(()))
+    }
+
+    /// The `Array` an element store into the scalar `name_idx` writes in
+    /// place, and the exclusion that covers it; the conditions are those of
+    /// [`Self::try_fast_slot_array_element_store`].
+    // Cost: O(1), O(d) for the env probes, d = env depth.
+    pub(super) fn slot_store_array(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Option<(crate::gc::Gc<crate::value::ArrayData>, LaneGuard)> {
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A scalar is keyed without its sigil; `@`/`%`/`&`/`\` names, `$_`,
         // `self`, twigils and system names are all excluded here.
@@ -143,103 +196,94 @@ impl Interpreter {
                 Some(_) => return None,
             }
         }
-        let rhs = &self.stack[stack_len - 2];
-        // `(element to store, rvalue, whether the store writes the slot itself)`.
-        let (element, result, plain_slot_store) = if Self::is_bind_index_value(rhs) {
-            // Read the marker in place: `split_bind_index_marker` copies the
-            // source names into a fresh `Vec<Option<String>>`, an allocation
-            // per bind this lane exists to avoid.
-            let (value, source) = peek_bind_index_marker(rhs)?;
-            if let ValueView::ContainerRef(cell) = value.view() {
-                // An element (or otherwise already promoted) source: the
-                // destination becomes that very container.
-                (Value::container_ref(cell.clone()), value, false)
-            } else if let Some(source) = source {
-                // A variable source shares its container; only one that
-                // already holds a cell is served here.
-                let ValueView::Str(source) = source.view() else {
-                    return None;
-                };
-                let source: &str = source.as_str();
-                if source.contains('\0') {
-                    return None;
-                }
-                match self.env().get(source).map(Value::view) {
-                    Some(ValueView::ContainerRef(cell)) => {
-                        (Value::container_ref(cell.clone()), value, false)
-                    }
-                    // A readonly `&code` source with no cell (`my &f := {...}`,
-                    // a `my sub`) has no container to share: the element
-                    // holds the code object, read-only, exactly as the
-                    // generic path's `readonly_code_source_without_cell` binds it.
-                    _ if source.starts_with('&')
-                        && self.lexicals.is_readonly(source)
-                        && !matches!(value.view(), ValueView::HashEntryRef { .. }) =>
-                    {
-                        (Value::bound_element(value.clone()), value, true)
-                    }
-                    _ => return None,
-                }
-            } else if matches!(value.view(), ValueView::Sub(_) | ValueView::Instance { .. }) {
-                // No container to share: BIND-POS makes the element read-only.
-                (Value::bound_element(value.clone()), value, true)
-            } else {
-                return None;
-            }
-        } else {
-            if !matches!(
-                rhs.view(),
-                ValueView::Int(_)
-                    | ValueView::BigInt(_)
-                    | ValueView::Num(_)
-                    | ValueView::Str(_)
-                    | ValueView::Bool(_)
-                    | ValueView::Rat(..)
-                    | ValueView::FatRat(..)
-                    | ValueView::BigRat(..)
-                    | ValueView::Complex(..)
-                    | ValueView::Enum { .. }
-                    | ValueView::Instance { .. }
-                    | ValueView::Version { .. }
-            ) {
-                return None;
-            }
-            (rhs.clone(), rhs.clone(), true)
-        };
-        // An existing element the store would write THROUGH (a bound cell, a
-        // Proxy, an itemized Scalar, a varref, a bound marker) is the generic
-        // path's to handle -- the generic bind writes through one too, when it
-        // has no container of its own to install.
-        if plain_slot_store && let Some(existing) = items.items().get(i) {
-            match existing.view() {
-                ValueView::ContainerRef(_)
-                | ValueView::Scalar(_)
-                | ValueView::HashEntryRef { .. }
-                | ValueView::Proxy { .. }
-                | ValueView::VarRef { .. } => return None,
-                ValueView::Pair(name, _) if name.as_str().starts_with("__mutsu_bound") => {
-                    return None;
-                }
-                _ => {}
-            }
-        }
-        // ---- All checks passed; commit. ----
-        self.stack.truncate(stack_len - 2);
-        // SAFETY: audited aliased in-place container write (see
-        // `value::aliased_mut`), the same one the generic store makes for a
-        // shared node (`use_inplace`): every holder of the node observes the
-        // write. `items` is a `Gc` handle cloned out of the slot's view and no
-        // borrow into the node is live across the write; `guard` excludes
-        // every other thread from it.
-        let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
-        // The value the store replaces is released after the guard.
-        let displaced = data.items().get(i).cloned();
-        data.store_element(i, element);
-        drop(guard);
-        drop(displaced);
-        self.stack.push(Self::itemize_value(result));
-        Some(Ok(()))
+        Some((items, guard))
     }
+
+    /// What a bind of `value`, read from the variable `source`, leaves in an
+    /// element: the source's container, or a read-only element. The flag says
+    /// whether the store writes the slot itself. `None` when the bind has to
+    /// make the container first.
+    // Cost: O(d), d = env depth.
+    pub(super) fn slot_bind_element(
+        &self,
+        value: &Value,
+        source: Option<&str>,
+    ) -> Option<(Value, bool)> {
+        if let ValueView::ContainerRef(cell) = value.view() {
+            // An element (or otherwise already promoted) source: the
+            // destination becomes that very container.
+            return Some((Value::container_ref(cell.clone()), false));
+        }
+        let Some(source) = source else {
+            // No container to share: BIND-POS makes the element read-only.
+            return matches!(value.view(), ValueView::Sub(_) | ValueView::Instance { .. })
+                .then(|| (Value::bound_element(value.clone()), true));
+        };
+        // A variable source shares its container; only one that already holds
+        // a cell is served here.
+        if source.contains('\0') {
+            return None;
+        }
+        match self.env().get(source).map(Value::view) {
+            Some(ValueView::ContainerRef(cell)) => {
+                Some((Value::container_ref(cell.clone()), false))
+            }
+            // A readonly `&code` source with no cell (`my &f := {...}`, a
+            // `my sub`) has no container to share: the element holds the code
+            // object, read-only, exactly as the generic path's
+            // `readonly_code_source_without_cell` binds it.
+            _ if source.starts_with('&')
+                && self.lexicals.is_readonly(source)
+                && !matches!(value.view(), ValueView::HashEntryRef { .. }) =>
+            {
+                Some((Value::bound_element(value.clone()), true))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Store `element` at `i` of `items` in place, under `guard`. `false`, with
+/// nothing written, when a store that writes the slot itself (`plain`) finds a
+/// container there to write through.
+// Cost: O(1) amortized, O(g) for g new slots.
+pub(super) fn store_slot_element(
+    items: &crate::gc::Gc<crate::value::ArrayData>,
+    guard: LaneGuard,
+    i: usize,
+    element: Value,
+    plain: bool,
+) -> bool {
+    // An existing element the store would write THROUGH (a bound cell, a
+    // Proxy, an itemized Scalar, a varref, a bound marker) is the generic
+    // path's to handle -- the generic bind writes through one too, when it
+    // has no container of its own to install.
+    if plain && let Some(existing) = items.items().get(i) {
+        match existing.view() {
+            ValueView::ContainerRef(_)
+            | ValueView::Scalar(_)
+            | ValueView::HashEntryRef { .. }
+            | ValueView::Proxy { .. }
+            | ValueView::VarRef { .. } => return false,
+            ValueView::Pair(name, _) if name.as_str().starts_with("__mutsu_bound") => {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    // SAFETY: audited aliased in-place container write (see
+    // `value::aliased_mut`), the same one the generic store makes for a
+    // shared node (`use_inplace`): every holder of the node observes the
+    // write. `items` is a `Gc` handle cloned out of the slot's view and no
+    // borrow into the node is live across the write; `guard` excludes
+    // every other thread from it.
+    let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(items) };
+    // The value the store replaces is released after the guard.
+    let displaced = data.items().get(i).cloned();
+    data.store_element(i, element);
+    drop(guard);
+    drop(displaced);
+    true
 }
 
 /// The bound value of a [`crate::vm::vm_var_assign_ops::bind_index_marker`] and its first

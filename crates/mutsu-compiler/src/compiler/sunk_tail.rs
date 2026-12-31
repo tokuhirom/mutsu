@@ -10,7 +10,7 @@
 
 use super::Compiler;
 use crate::ast::{
-    DoBlockOrigin, Expr, Literal, PhaserKind, Stmt, TailSkip, last_value_stmt,
+    AssignOp, DoBlockOrigin, Expr, Literal, PhaserKind, Stmt, TailSkip, last_value_stmt,
     last_value_stmt_index,
 };
 use crate::token_kind::TokenKind;
@@ -157,7 +157,8 @@ fn expr_may_sink(expr: &Expr) -> bool {
         // A numeric prefix answers a `Failure` for a text without a number.
         Expr::Unary { op, .. } => matches!(op, TokenKind::Plus | TokenKind::Minus),
         _ => {
-            !Compiler::stmt_value_is_bare_container_read(expr)
+            !answers_container(expr)
+                && !Compiler::stmt_value_is_bare_container_read(expr)
                 && !Compiler::stmt_value_is_assignment(expr)
         }
     }
@@ -315,6 +316,77 @@ fn one_of_may_user_sink(a: &Expr, b: &Expr) -> bool {
     (a_sinks || matches!(a, Expr::Literal(_)))
         && (b_sinks || matches!(b, Expr::Literal(_)))
         && (a_sinks || b_sinks)
+}
+
+/// Whether an operator or a block hands on a variable, or an element of one, as
+/// its value (`1 && ($v = f())`, `do { $v = f }`). `andthen` and `orelse` hand
+/// on what the container holds.
+// Cost: O(d), d = nesting depth of `expr`.
+// ast-walkers: allow -- a spine: follows the expression that makes the value
+fn hands_on_container(expr: &Expr) -> bool {
+    match expr {
+        Expr::Grouped(inner) => answers_container(inner),
+        Expr::Binary {
+            op: TokenKind::AndAnd | TokenKind::AndWord,
+            right,
+            ..
+        } => answers_container(right),
+        // The left operand is the value where it is true or defined.
+        Expr::Binary {
+            left,
+            op: TokenKind::OrOr | TokenKind::OrWord | TokenKind::SlashSlash,
+            right,
+            ..
+        } => {
+            answers_container(right)
+                && (matches!(left.as_ref(), Expr::Literal(_)) || answers_container(left))
+        }
+        Expr::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => {
+            let branch = |expr: &Expr| matches!(expr, Expr::Literal(_)) || answers_container(expr);
+            branch(then_expr) && branch(else_expr)
+        }
+        Expr::DoBlock {
+            body,
+            origin: DoBlockOrigin::SourceBlock,
+            ..
+        } => last_value_stmt(body, TailSkip::Markers).is_some_and(|stmt| match stmt {
+            Stmt::Assign { name, op, .. } => matches!(op, AssignOp::Assign) && is_scalar_name(name),
+            Stmt::Expr(expr) => answers_container(expr),
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+/// Whether the value of `expr` is a variable or an element of one: read,
+/// assigned, declared or handed on. Rakudo does not sink what a container holds:
+/// a `Failure` stays unthrown and a lazy `Seq` unread.
+// Cost: O(d), d = nesting depth of `expr`.
+// ast-walkers: allow -- a spine: follows the expression that makes the value
+pub(super) fn answers_container(expr: &Expr) -> bool {
+    match expr {
+        Expr::Var(name) => is_scalar_name(name),
+        Expr::AssignExpr { name, is_bind, .. } => !is_bind && is_scalar_name(name),
+        Expr::Index { target, .. } => {
+            matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+        }
+        Expr::DoStmt(inner) => match inner.as_ref() {
+            Stmt::VarDecl { name, .. } => is_scalar_name(name),
+            _ => Compiler::stmt_value_is_assignment(expr),
+        },
+        _ => Compiler::stmt_value_is_assignment(expr) || hands_on_container(expr),
+    }
+}
+
+/// Whether `name` is that of a `$` variable, not of a container or a code
+/// variable.
+// Cost: O(1).
+fn is_scalar_name(name: &str) -> bool {
+    !name.starts_with(['@', '%', '&'])
 }
 
 /// Whether `expr` is a `COND ?? A !! B` whose value rakudo drops without

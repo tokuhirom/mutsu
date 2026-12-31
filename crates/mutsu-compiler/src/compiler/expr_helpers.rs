@@ -243,6 +243,7 @@ impl Compiler {
             name_idx,
             op: compound_op,
             identity,
+            fatal: self.fatalize_active(),
         });
         true
     }
