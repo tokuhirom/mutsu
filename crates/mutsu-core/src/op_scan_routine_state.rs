@@ -140,6 +140,7 @@ impl CompiledCode {
                 | OpCode::Mul
                 | OpCode::Div
                 | OpCode::Pow
+                | OpCode::NativeIntArithmetic { .. }
                 | OpCode::Mod
                 | OpCode::IntDiv
                 | OpCode::Negate

@@ -312,6 +312,18 @@ impl Compiler {
         }
     }
 
+    /// After the call of `$element.method = v`, with the element's value from
+    /// before it and the result on the stack: leave the result, and jump (the
+    /// returned instruction, to be patched) when the temporary `target` still
+    /// names the same object, so that nothing has to be stored in the element
+    /// and its subscript is not evaluated a second time.
+    // Cost: O(n), n = length of the temporary's name.
+    fn emit_unless_element_replaced(&mut self, target: u32) -> usize {
+        self.emit_read_by_name(target);
+        self.code.emit(OpCode::ElementReplaced);
+        self.code.emit(OpCode::JumpIfFalse(0))
+    }
+
     /// Record on the instruction just emitted, which makes the call on the left
     /// of the assignment `name(args)`, what is known of that call's arguments.
     // Cost: O(n), n = size of the call's arguments.
@@ -1739,15 +1751,11 @@ impl Compiler {
         {
             let target_slot = self.local_map.get(&var_name).copied();
             let tmp_target_name = format!(
-                "__mutsu_tmp_assign_method_target_{}",
-                self.code.constants.len()
-            );
-            let tmp_result_name = format!(
-                "__mutsu_tmp_assign_method_result_{}",
+                "{}{}",
+                crate::lvalue_call::ELEMENT_TARGET_TEMP,
                 self.code.constants.len()
             );
             let tmp_target_idx = self.code.add_constant(Value::str(tmp_target_name));
-            let tmp_result_idx = self.code.add_constant(Value::str(tmp_result_name));
             let call_name_idx = self.code.add_constant(Value::str(name.resolve()));
             let var_name_idx = self.code.add_constant(Value::str(var_name));
 
@@ -1755,6 +1763,7 @@ impl Compiler {
             // The temporary names the element's value. Bound to its container,
             // the next iteration of a loop would write through it.
             self.code.emit(OpCode::DerefContainer);
+            self.code.emit(OpCode::Dup);
             self.emit_store_by_name(tmp_target_idx);
 
             self.emit_read_by_name(tmp_target_idx);
@@ -1771,7 +1780,7 @@ impl Compiler {
                 static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             self.mark_assigned_call_site(*name, args);
-            self.emit_store_by_name(tmp_result_idx);
+            let kept = self.emit_unless_element_replaced(tmp_target_idx);
 
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(index_key);
@@ -1794,7 +1803,7 @@ impl Compiler {
             self.code
                 .mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
-            self.emit_read_by_name(tmp_result_idx);
+            self.code.patch_jump(kept);
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
@@ -1811,21 +1820,18 @@ impl Compiler {
             // element once into a temporary, run the method on it, and store
             // the temporary back through the same chained subscript.
             let tmp_target_name = format!(
-                "__mutsu_tmp_assign_method_target_{}",
-                self.code.constants.len()
-            );
-            let tmp_result_name = format!(
-                "__mutsu_tmp_assign_method_result_{}",
+                "{}{}",
+                crate::lvalue_call::ELEMENT_TARGET_TEMP,
                 self.code.constants.len()
             );
             let tmp_target_idx = self.code.add_constant(Value::str(tmp_target_name.clone()));
-            let tmp_result_idx = self.code.add_constant(Value::str(tmp_result_name));
             let call_name_idx = self.code.add_constant(Value::str(name.resolve()));
 
             self.compile_expr(call.invocant);
             // The temporary names the element's value. Bound to its container,
             // the next iteration of a loop would write through it.
             self.code.emit(OpCode::DerefContainer);
+            self.code.emit(OpCode::Dup);
             self.emit_store_by_name(tmp_target_idx);
 
             self.emit_read_by_name(tmp_target_idx);
@@ -1841,7 +1847,7 @@ impl Compiler {
                 literal_native_args: 0,
                 static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
-            self.emit_store_by_name(tmp_result_idx);
+            let kept = self.emit_unless_element_replaced(tmp_target_idx);
 
             let start = self.code.ops.len();
             self.compile_expr(&crate::parser::assign_to_target_expr(
@@ -1850,7 +1856,7 @@ impl Compiler {
             ));
             self.code.mark_store(start, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
-            self.emit_read_by_name(tmp_result_idx);
+            self.code.patch_jump(kept);
             return;
         } else if *name == crate::sym!("atomic-fetch")
             && args.len() == 1

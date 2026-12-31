@@ -1663,6 +1663,9 @@ pub enum BinaryForm {
     /// operand into a `WhateverCode` (`(1 S.. *)(3)` is `1..3`), which the
     /// bare range does not.
     Sequential,
+    /// `$x²`: the exponent is an `Int`, so that a native `$x` widens where
+    /// `$x ** 2` wraps.
+    Superscript,
     /// The comparison under the `!` of a negated link that continues a chain
     /// with a set relation in it (`1 ∈ (1, 2) !== 3`). It tells the link from
     /// the negation of the whole chain, which `unless` builds

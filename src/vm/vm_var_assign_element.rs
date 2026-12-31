@@ -892,6 +892,17 @@ impl Interpreter {
         {
             return result;
         }
+        // ... and into such an array (`vm_var_assign_array_cell.rs`, #16874).
+        if early_lanes
+            && let Some(result) = self.try_fast_captured_array_element_assign(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+            )
+        {
+            return result;
+        }
         // The `$`-held twin of the array lane above: `$d[$i] = $v` and
         // `$d[$i] := ...` on an Array living in the scalar's own slot (#17429).
         if early_lanes

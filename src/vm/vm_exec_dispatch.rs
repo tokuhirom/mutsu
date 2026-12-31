@@ -3533,6 +3533,22 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::ElementReplaced => {
+                let now = self.stack.pop().unwrap_or(Value::NIL);
+                let result = self.stack.pop().unwrap_or(Value::NIL);
+                let before = self.stack.pop().unwrap_or(Value::NIL);
+                let same = match (before.view(), now.view()) {
+                    (
+                        ValueView::Instance { attributes: a, .. },
+                        ValueView::Instance { attributes: b, .. },
+                    ) => crate::gc::Gc::ptr_eq(&a, &b),
+                    _ => false,
+                };
+                self.stack.push(result);
+                self.stack.push(Value::truth(!same));
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::DerefResult if self.stack.last().is_some_and(Value::is_parameter_scalar) => {
                 *ip += 1;
             }

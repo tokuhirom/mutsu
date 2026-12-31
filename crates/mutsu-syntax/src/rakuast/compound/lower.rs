@@ -107,7 +107,9 @@ pub fn lower_compound_statement_with(
         return Ok(lower_dotty_statement(node, is_term));
     }
     if let CompoundMeta::BracketedMeta(..) = node.meta {
-        if !is_variable(&node.target) || node.op == "=" {
+        // `$.n [mod]= 1` writes through the accessor, as `$.n mod= 1` does.
+        let accessor = matches!(&node.target, Expr::Var(name) if name.starts_with('.'));
+        if accessor || !is_variable(&node.target) || node.op == "=" {
             return Ok(Stmt::Expr(bracketed_meta_expression(node)?));
         }
         let (name, value) = meta_assignment(node)?;
@@ -277,12 +279,13 @@ fn meta_assignment(node: CompoundAssign) -> Result<(String, Expr), PError> {
             ));
         }
     };
+    let left = super::op::autoviv_reversed_lhs(node.target, meta.spelling(), &node.op);
     Ok((
         name,
         Expr::MetaOp {
             meta: meta.spelling().to_string(),
             op: node.op,
-            left: Box::new(node.target),
+            left: Box::new(left),
             right: Box::new(node.source),
         },
     ))

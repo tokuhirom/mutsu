@@ -132,7 +132,7 @@ pub(super) fn text_enum_failure(value: &Value) -> Option<Value> {
 }
 
 impl Interpreter {
-    /// Execute a compiler-proven native integer `+`, `-`, or `*`. Native
+    /// Execute a compiler-proven native integer `+`, `-`, `*`, `+<` or `**`. Native
     /// declarations use machine-width registers for arithmetic: signed values
     /// wrap as `i64`, unsigned values as `u64`; `int8`/`uint8` and the other
     /// narrow declarations are narrowed later by their destination store.
@@ -150,7 +150,8 @@ impl Interpreter {
             crate::opcode::CompoundBaseOp::Sub => "infix:<->",
             crate::opcode::CompoundBaseOp::Mul => "infix:<*>",
             crate::opcode::CompoundBaseOp::BitShiftLeft => "infix:<+<>",
-            _ => unreachable!("only native integer +, -, *, and +< are emitted"),
+            crate::opcode::CompoundBaseOp::Pow => "infix:<**>",
+            _ => unreachable!("only native integer +, -, *, +< and ** are emitted"),
         };
         // Native candidates remain overridable by a user-declared infix. Put
         // the operands back and use the ordinary path so its junction and
@@ -163,6 +164,7 @@ impl Interpreter {
                 crate::opcode::CompoundBaseOp::Sub => self.exec_sub_op()?,
                 crate::opcode::CompoundBaseOp::Mul => self.exec_mul_op()?,
                 crate::opcode::CompoundBaseOp::BitShiftLeft => self.exec_bit_shift_left_op()?,
+                crate::opcode::CompoundBaseOp::Pow => self.exec_pow_op()?,
                 _ => unreachable!(),
             }
             return Ok(());
@@ -209,6 +211,7 @@ impl Interpreter {
                     crate::opcode::CompoundBaseOp::Sub => nqp_native::sub_i(left, right),
                     crate::opcode::CompoundBaseOp::Mul => nqp_native::mul_i(left, right),
                     crate::opcode::CompoundBaseOp::BitShiftLeft => nqp_native::shl_i(left, right),
+                    crate::opcode::CompoundBaseOp::Pow => nqp_native::pow_i(left, right),
                     _ => unreachable!(),
                 })),
                 _ => None,
@@ -229,6 +232,7 @@ impl Interpreter {
             crate::opcode::CompoundBaseOp::Sub => self.exec_sub_op()?,
             crate::opcode::CompoundBaseOp::Mul => self.exec_mul_op()?,
             crate::opcode::CompoundBaseOp::BitShiftLeft => self.exec_bit_shift_left_op()?,
+            crate::opcode::CompoundBaseOp::Pow => self.exec_pow_op()?,
             _ => unreachable!(),
         }
         Ok(())

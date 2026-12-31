@@ -127,6 +127,7 @@ fn silent_op(op: &OpCode) -> bool {
             | OpCode::Div
             | OpCode::Mod
             | OpCode::Pow
+            | OpCode::NativeIntArithmetic { .. }
             | OpCode::IntDiv
             | OpCode::IntMod
             | OpCode::Negate

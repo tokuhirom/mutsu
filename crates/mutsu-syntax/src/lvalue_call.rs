@@ -19,6 +19,9 @@
 /// `$obj.attr = $v`, `$obj.method(...) = $v`: the invocant's rw method is
 /// called and its container written.
 pub const ASSIGN_METHOD: &str = "__mutsu_assign_method_lvalue";
+/// How the name of the temporary begins that holds the element `@a[0]` while
+/// `@a[0].method = v` runs ([`ASSIGN_METHOD`]'s target variable).
+pub const ELEMENT_TARGET_TEMP: &str = "__mutsu_tmp_assign_method_target_";
 /// `f(...) = $v`: the rw routine `f` returns the container written.
 pub const ASSIGN_NAMED_SUB: &str = "__mutsu_assign_named_sub_lvalue";
 /// `$code(...) = $v`, `(...) = ...` over a literal list of lvalues, a `my`
