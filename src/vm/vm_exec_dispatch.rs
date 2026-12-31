@@ -8018,6 +8018,19 @@ impl Interpreter {
                 writeback,
             } => {
                 self.sync_source_line(code, *ip);
+                if !*writeback
+                    && let Some(OpCode::AssignThroughTargets(crate::opcode::ThroughSource::Hyper)) =
+                        code.ops.get(*ip + 1)
+                    && self.store_each_hyper_func_pair(
+                        code,
+                        *name_idx,
+                        (*dwim_left, *dwim_right),
+                        compiled_fns,
+                    )?
+                {
+                    *ip += 2;
+                    return Ok(());
+                }
                 self.run_take_deferring_op(|vm| {
                     let mutated = vm.exec_hyper_func_op(
                         code,
@@ -8050,9 +8063,14 @@ impl Interpreter {
                 meta,
                 op,
                 right_outer,
+                through,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_meta_op_assign(*meta, *op, *right_outer)?;
+                if *through {
+                    self.exec_meta_assign_through(*meta, *op, *right_outer)?;
+                } else {
+                    self.exec_meta_op_assign(*meta, *op, *right_outer)?;
+                }
                 *ip += 1;
             }
 
