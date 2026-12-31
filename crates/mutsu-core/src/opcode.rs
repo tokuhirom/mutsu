@@ -19410,7 +19410,9 @@ impl FastParamCheck {
         if let Some(registered) = pd.code.written_type() {
             // A smiley, a coercion and a type argument ask for more than the
             // name.
-            let plain = !element.replace("::", "").contains([':', '(', '[', '{', ' ']);
+            let plain = !element
+                .replace("::", "")
+                .contains([':', '(', '[', '{', ' ']);
             return plain.then_some((sigil, registered));
         }
         (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
