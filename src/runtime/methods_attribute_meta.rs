@@ -164,11 +164,29 @@ impl Interpreter {
             };
             let bound = if let Some(native) = native_int {
                 crate::runtime::types::wrap_native_int_for_binding(self, &native, new_val.clone())?
+            } else if new_val.is_hash_entry_ref_value() {
+                // An element that does not exist yet: the first store creates it.
+                Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                    new_val.clone(),
+                )))
             } else if meta_str_of(&meta_value(meta, "sigil")) == "$" {
                 Self::readonly_value_binding(new_val.clone(), crate::ast::ReadonlyKind::Immutable)
             } else {
                 new_val.clone()
             };
+            // As after `$!a := ...`: a store through the accessor asks whether
+            // the attribute has a container.
+            if meta_str_of(&meta_value(meta, "sigil")) == "$" {
+                let bare = attr_name.trim_start_matches(['$', '!', '.']);
+                let marker = crate::meta_ns::MetaNs::BoundAttr.key_for_str(bare);
+                if new_val.is_container_ref()
+                    || new_val.is_proxy_value()
+                    || new_val.is_hash_entry_ref_value()
+                {
+                    crate::vm::vm_attr_bound_cell::note_attr_bound_to_container();
+                    obj_attrs.with_map_mut(|map| map.remove(marker));
+                }
+            }
             let stored = obj_attrs.set_attribute_value(key, bound);
             // A `Parameter`'s `$!flags` word is what it binds by, and its
             // `optional` property is the word's `SIG_ELEM_IS_OPTIONAL` bit: a
