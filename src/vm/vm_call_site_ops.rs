@@ -708,19 +708,15 @@ impl Interpreter {
 
     /// `OpCode::JumpIfFalse` condition: pops the tested value and reports
     /// whether the jump is taken (falsy). Failures tested for truthiness (the
-    /// `&&` operator) are marked handled -- the original below the dup too,
-    /// on the taken path. An error the tested value's own `Bool` raised unwinds
-    /// the statement.
+    /// `&&` operator) are marked handled, and with them the original below a
+    /// dup, which is the same object. Any other Failure below is an operand of
+    /// a surrounding operator (`$failure + ($x ?? 1 !! 2)`). An error the
+    /// tested value's own `Bool` raised unwinds the statement.
     #[inline]
     pub(super) fn try_jump_if_false_taken(&mut self) -> Result<bool, RuntimeError> {
         Self::mark_failure_handled_on_stack(&mut self.stack);
         let val = self.stack.pop().unwrap();
-        if !self.eval_truthy_result(&val)? {
-            Self::mark_failure_handled_on_stack(&mut self.stack);
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        Ok(!self.eval_truthy_result(&val)?)
     }
 
     /// `OpCode::JumpIfTrue` condition: PEEKS the tested value (it stays on the

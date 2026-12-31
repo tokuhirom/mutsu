@@ -2913,7 +2913,7 @@ impl Compiler {
                                 expr,
                                 Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                             );
-                        self.compile_call_arg(expr);
+                        self.compile_bind_source(expr);
                     }
                     // The markers are consumed by the store below, so they are
                     // emitted AFTER the source: a declaration inside it

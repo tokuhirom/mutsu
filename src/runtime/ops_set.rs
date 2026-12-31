@@ -14,10 +14,10 @@ pub(crate) fn apply_set_equality(left: &Value, right: &Value) -> Result<bool, Ru
     let mut scratch = ValueMap::default();
     Ok(match set_level(&l).max(set_level(&r)) {
         SetLevel::Mix => {
-            operand_mix_weights(&l, &mut scratch) == operand_mix_weights(&r, &mut scratch)
+            operand_mix_weights(&l, &mut scratch)? == operand_mix_weights(&r, &mut scratch)?
         }
         SetLevel::Bag => {
-            operand_bag_counts(&l, &mut scratch) == operand_bag_counts(&r, &mut scratch)
+            operand_bag_counts(&l, &mut scratch)? == operand_bag_counts(&r, &mut scratch)?
         }
         SetLevel::Set => coerce_to_set(&l, &mut scratch) == coerce_to_set(&r, &mut scratch),
     })
