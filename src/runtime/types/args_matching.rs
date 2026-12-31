@@ -1735,7 +1735,20 @@ impl Interpreter {
                 }
             }
         }
-        None
+        // `$y is rw` bound to a native variable: a reference to it, whose
+        // native type only its cell knows.
+        source_varref.and_then(|arg| arg.unwrap_varref().native_container_type())
+    }
+
+    /// Whether the argument at `idx` is a native variable, which has no
+    /// Scalar. An `is rw` parameter bound to one is none: it holds a
+    /// reference that a raw parameter takes over (#25797).
+    // Cost: as `native_source_type`.
+    pub(crate) fn is_native_variable_source(&self, args: &[Value], idx: usize) -> bool {
+        match args.get(idx) {
+            Some(arg) if arg.is_varref() => self.is_native_variable_arg(arg),
+            _ => self.native_source_type(args, Some(idx)).is_some(),
+        }
     }
 
     /// [`Self::resolved_type_capture_name`] for a parameter's constraint, except
