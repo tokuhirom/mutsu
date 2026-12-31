@@ -1903,6 +1903,9 @@ impl Interpreter {
                         .then(|| self.rebound_declared_type(&name))
                         .flatten()
                 });
+                // `$v = "abc"` of a `my Int() $v` stores the Failure that the
+                // conversion answered; the cell's own check would throw it.
+                let mut converted_to_failure = false;
                 if let Some(constraint) = scalar_constraint {
                     // A native scalar holds no type object: a `Nil` or type
                     // object stored from a closure fails the unbox, as the
@@ -1980,6 +1983,9 @@ impl Interpreter {
                         }
                         if !val.is_nil() && binds.is_none() {
                             val = self.coerced_item(&constraint, val)?;
+                            converted_to_failure =
+                                crate::value::failure_class::is_failure_value(&val)
+                                    && self.types.coercion_of(&constraint).is_some();
                         }
                         // Wrap native integer values on assignment (overflow wrapping)
                         val = Self::wrap_native_int_by_constraint(&constraint, val)?;
@@ -2610,7 +2616,12 @@ impl Interpreter {
                 // (A constant that a routine or its pattern code declares is not
                 // the mainline variable of the name, #25706.)
                 if !constant_decl
-                    && self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)?
+                    && self.unit_scope_lexical_checked_write(
+                        &name,
+                        name_sym,
+                        &val,
+                        is_rebind || converted_to_failure,
+                    )?
                 {
                     *ip += 1;
                     return Ok(());
@@ -2649,7 +2660,11 @@ impl Interpreter {
                         && bind_source.is_none()
                         && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
                     {
-                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        let val = if converted_to_failure {
+                            val
+                        } else {
+                            self.coerce_container_cell_store(&arc, val)?
+                        };
                         crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
                             &name, &arc, &val,
                         );
@@ -2664,7 +2679,11 @@ impl Interpreter {
                     if let Some(cell_val) = self.escaping_our_write_cell(code, &name)
                         && let ValueView::ContainerRef(arc) = cell_val.view()
                     {
-                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        let val = if converted_to_failure {
+                            val
+                        } else {
+                            self.coerce_container_cell_store(&arc, val)?
+                        };
                         crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
                             &name, &arc, &val,
                         );
@@ -2693,7 +2712,11 @@ impl Interpreter {
                             *ip += 1;
                             return Ok(());
                         }
-                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        let val = if converted_to_failure {
+                            val
+                        } else {
+                            self.coerce_container_cell_store(&arc, val)?
+                        };
                         // Preserve the inner container's identity (§3): a boxed
                         // captured `@a`/`%h` whole-reassigned here must keep its
                         // backing `Gc` so by-value holders observe the update.
@@ -2729,7 +2752,11 @@ impl Interpreter {
                         && let Some(cell_val) = self.env().get(alias_target.as_str()).cloned()
                         && let ValueView::ContainerRef(arc) = cell_val.view()
                     {
-                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        let val = if converted_to_failure {
+                            val
+                        } else {
+                            self.coerce_container_cell_store(&arc, val)?
+                        };
                         crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
                             &name, &arc, &val,
                         );
@@ -6979,8 +7006,9 @@ impl Interpreter {
                 name_idx,
                 op,
                 identity,
+                fatal,
             } => {
-                self.exec_atomic_compound_var_op(code, *name_idx, *op, *identity)?;
+                self.exec_atomic_compound_var_op(code, *name_idx, (*op, *fatal), *identity)?;
                 *ip += 1;
             }
 

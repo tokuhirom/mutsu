@@ -923,6 +923,7 @@ impl Compiler {
                     self.code.emit(OpCode::Pop);
                 } else if Self::stmt_value_is_index_bind(expr)
                     || Self::stmt_value_is_assignment(expr)
+                    || super::sunk_tail::answers_container(expr)
                 {
                     self.code.emit(OpCode::SinkPopAssign);
                 } else if self.stmt_unsunk {
@@ -1235,41 +1236,9 @@ impl Compiler {
                         .dynamic_declared_sym
                         .insert(Symbol::intern(&format!("${}", name)));
                 }
-                // An inline `where` constraint on a scalar/sigilless variable
-                // (e.g. `my $x where * > 0`, `my Int $n where { $_ %% 2 }`,
-                // `my $v where &predicate`) is desugared into an anonymous subset
-                // whose base is the declared type (or `Any`) and whose predicate is
-                // the `where` expression. Reusing the subset machinery means the
-                // existing type-constraint enforcement (TypeCheck on init and on
-                // every assignment) checks the predicate for free. Collection
-                // variables (`@`/`%`) are left untouched: a `where` there applies
-                // to the whole container, which we do not yet model this way.
-                let owned_type_constraint: Option<String> = match where_constraint {
-                    Some(wc) if !name.starts_with('@') && !name.starts_with('%') => {
-                        let anon = format!("__mutsu_anon_subset_{}", self.tmp_counter);
-                        self.tmp_counter += 1;
-                        let base = type_constraint.clone().unwrap_or_else(|| "Any".to_string());
-                        let subset_stmt = Stmt::SubsetDecl {
-                            spans: Default::default(),
-                            name: Symbol::intern(&anon),
-                            base_is_explicit: type_constraint.is_some(),
-                            base,
-                            predicate: Some((**wc).clone()),
-                            version: String::new(),
-                            is_export: false,
-                            export_tags: Vec::new(),
-                            custom_traits: Vec::new(),
-                            // Anonymous where-subsets are internal; never
-                            // alias them under the enclosing package.
-                            is_my: true,
-                            // The generated name is already unique per site.
-                            decl_id: 0,
-                        };
-                        self.emit_register_subset(subset_stmt, false, false);
-                        Some(anon)
-                    }
-                    _ => type_constraint.clone(),
-                };
+                let owned_type_constraint = self
+                    .where_constraint_subset(name, where_constraint.as_deref(), type_constraint)
+                    .or_else(|| type_constraint.clone());
                 let owned_type_constraint = match owned_type_constraint {
                     Some(tc) if tc.starts_with("::") || tc.contains("(::?CLASS") => {
                         Some(self.captured_decl_type(&tc))

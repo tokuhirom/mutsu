@@ -32,6 +32,7 @@ impl Interpreter {
         let registry = self.types.registry();
         self.types
             .user_declared_classes
+            .names()
             .iter()
             .chain(registry.user_declared_roles.iter())
             .chain(registry.package_kinds.keys())

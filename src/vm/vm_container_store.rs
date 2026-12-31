@@ -249,17 +249,18 @@ impl Interpreter {
     /// [`Self::unit_scope_lexical_write`] for a `SetGlobal` store: a value
     /// written to a compunit lexical's cell from one of its routines goes by
     /// that cell's checks and custom descriptor first (ADR-20492, #21329), as a
-    /// store from the declaring frame does. A rebind is stored as it is.
+    /// store from the declaring frame does. With `as_is`, a rebind or a value that
+    /// is converted already, nothing is checked.
     // Cost: O(1) plus [`Self::coerce_container_cell_store`] for a celled store.
     pub(super) fn unit_scope_lexical_checked_write(
         &mut self,
         name: &str,
         name_sym: Symbol,
         val: &Value,
-        is_rebind: bool,
+        as_is: bool,
     ) -> Result<bool, RuntimeError> {
         let checked = match self.unit_lexical_slot(name, Some(name_sym)) {
-            Some(slot) if !is_rebind && !val.is_container_ref() => match slot.view() {
+            Some(slot) if !as_is && !val.is_container_ref() => match slot.view() {
                 ValueView::ContainerRef(cell) => {
                     self.coerce_container_cell_store(&cell, val.clone())?
                 }

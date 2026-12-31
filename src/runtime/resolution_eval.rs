@@ -421,6 +421,7 @@ impl Interpreter {
                 // their bindings shadow a same-named class/package `my`, in the
                 // unit's own code and in the closures it makes (#21673).
                 eval_routine_names = code.eval_routine_scoped_names.clone();
+                eval_routine_names.extend_from_slice(&code.body_block_free);
                 compiler
                     .routine_scoped_names
                     .extend(eval_routine_names.iter().map(|sym| sym.as_str().to_string()));
@@ -439,6 +440,9 @@ impl Interpreter {
             // `my &x; / a {&x = {9}} /` stores in the variable (#24508).
             if let Some(code) = self.running_code() {
                 compiler.seed_constants_over_terms(&code.constants_over_terms);
+                // Its variables of a block in a class body are nearer than the
+                // class's.
+                eval_routine_names = code.body_block_free.clone();
                 let slots = code.locals.iter().filter(|name| name.starts_with('&'));
                 compiler.seed_enclosing_code_vars(slots.chain(&code.outer_code_var_names));
             }

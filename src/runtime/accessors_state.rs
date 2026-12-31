@@ -267,9 +267,11 @@ impl Interpreter {
             None => self
                 .lexicals
                 .escaped_our_sub_names
-                .values()
-                .flatten()
-                .any(|owner| owner.0 == routine.0)
+                .iter()
+                .filter(|(sub, _)| {
+                    crate::qualified::last_segment(Symbol::intern(sub)) == routine.1
+                })
+                .any(|(_, owners)| owners.iter().any(|owner| owner.0 == routine.0))
                 .then_some(Value::NIL),
         }
     }

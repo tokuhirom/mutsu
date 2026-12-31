@@ -3,7 +3,7 @@ use Test;
 # A routine means the variable of the nearest package or block around it that
 # declares the name, not one of the code that calls it.
 
-plan 31;
+plan 48;
 
 my $z = 9;
 
@@ -69,7 +69,6 @@ is $z, 3, '... and the outer variable can be changed';
 # The type check of an array that another thread changes.
 {
     my @s = ^20;
-    my $ok = 0;
     await (^4).map: -> $i {
         start {
             for ^50 {
@@ -81,3 +80,62 @@ is $z, 3, '... and the outer variable can be changed';
     pass 'the elements are checked while another thread changes the array';
 }
 throws-like { my Str @t = [1, 2], 'a' }, X::TypeCheck::Assignment, '... and refused';
+
+# An `our sub` of a block in a body, and the closures it makes, mean the
+# variable of the block.
+class BC {
+    my $z = 4;
+    {
+        my $z = 14;
+        our sub called { { $z }() }
+        our sub mapped { (1, 2).map({ $z }) }
+        our sub thread { start { $z }.result }
+        our sub regex  { so "a" ~~ /a <?{ $z == 14 }>/ }
+        our sub step   { my &c = { $z++ }; c(); $z }
+    }
+    our sub body { $z }
+}
+is BC::called(), 14, 'a block called in a routine of a block of a class body';
+is BC::mapped(), (14, 14), '... one for .map, which runs later';
+is BC::thread(), 14, '... one in a thread';
+ok BC::regex(), '... code in a regex';
+is BC::step(), 15, '... one that changes the variable';
+is BC::body(), 4, '... and that of the class stays';
+module BM {
+    my $z = [4, 5];
+    {
+        my $z = [14, 5];
+        our sub called { { $z }() }
+        our sub mapped { (1, 2).map({ $z[0] }) }
+        our sub maker  { -> { $z } }
+        our sub push   { my &c = { $z.push: 1 }; c(); $z }
+    }
+    our sub body { $z }
+}
+is BM::called(), [14, 5], 'the same in a module';
+is BM::mapped(), (14, 14), '... for .map';
+is BM::maker()(), [14, 5], '... for a closure called after the routine';
+is BM::push(), [14, 5, 1], '... for a push';
+is BM::body(), [4, 5], '... and that of the module stays';
+
+# The same for closures that `.map` and its like run after the routine.
+module ML {
+    my $z = 4;
+    my @z = 4, 5;
+    {
+        my $z = 14;
+        my @z = 14, 5;
+        our sub step   { (1, 2).map({ $z++ }) }
+        our sub now    { $z }
+        our sub array  { (1, 2).map({ @z[0] }) }
+        our sub grep   { (1, 2).grep({ $z > 9 }) }
+        our sub nested { (1, 2).map({ (3, 4).map({ @z[0] + $_ }).List }) }
+        our sub own    { (1, 2).map({ my $z = 3; $z }) }
+    }
+}
+is ML::step(), (14, 15), 'a block for .map changes the variable of the block around it';
+is ML::now(), 16, '... which keeps the value';
+is ML::array(), (14, 14), '... reads an array of it';
+is ML::grep(), (1, 2), '... one for .grep';
+is-deeply ML::nested().List, ((17, 18), (17, 18)), '... one inside another';
+is ML::own(), (3, 3), '... and one with a variable of its own';

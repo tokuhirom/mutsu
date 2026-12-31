@@ -3,7 +3,7 @@ use Test;
 # The code of an `EVAL` declares a type named like a variable around the `EVAL`
 # (#25784): the word is the type, `$Kind` the variable.
 
-plan 17;
+plan 20;
 
 {
     my $Kind = 3;
@@ -36,4 +36,10 @@ is f(4), '4,4', 'a parameter, also from a routine';
 {
     my class A { method m { 1 } }
     is EVAL('my class A { method m { 2 } }; A.m') ~ A.m, '21', 'a type hides a type around';
+}
+{
+    my $Kind = 4;
+    is EVAL('my enum Kind <p q>; ::("Kind").raku'), 'Kind', 'the type by its name at run time';
+    { my class Kind { }; is ::('Kind').raku, 'Kind', '... without an EVAL'; }
+    is ::('$Kind'), 4, '... and the variable by its own';
 }

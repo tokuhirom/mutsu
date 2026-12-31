@@ -972,7 +972,19 @@ fn note_written_types(
             frame.record_type(word, registered.to_string());
         }
     }
+    // A closure around that has the key comes along, unless it is the one that
+    // declares it further on.
+    let around = inside.split_last().map_or(&[][..], |(_, around)| around);
     for key in &code.keys_read_ahead {
+        let own = code.written_type_words.iter().find_map(|(idx, full)| {
+            let word = code.constants[*idx as usize].as_str()?;
+            (word == key.as_str()).then(|| full.split(['\0', ':']).next().unwrap_or_default())
+        });
+        if around.iter().any(|closure| {
+            enums_with_key(closure, key.as_str()).any(|name| Some(name.as_str()) != own)
+        }) {
+            continue;
+        }
         // Which enum has the key further out does not matter.
         frame.note_enum_key(key.as_str(), key.as_str().to_string());
         frame.reach_enum_key(key.as_str());
@@ -998,10 +1010,23 @@ fn note_written_types(
 }
 
 /// Whether `code` declares an enum with the key `word`.
-// Cost: O(d + k), d = declarations of the code, k = the keys of its enums.
+// Cost: as `enums_with_key`.
 fn declares_enum_key(code: &crate::opcode::CompiledCode, word: &str) -> bool {
-    code.stmt_pool.iter().any(|stmt| {
-        matches!(stmt, crate::ast::Stmt::EnumDecl { variants, .. }
-            if variants.iter().any(|(key, _)| key.as_str() == word))
+    enums_with_key(code, word).next().is_some()
+}
+
+/// The names of the enums `code` declares that have the key `word`.
+// Cost: O(d + k), d = declarations of the code, k = the keys of its enums.
+fn enums_with_key<'a>(
+    code: &'a crate::opcode::CompiledCode,
+    word: &'a str,
+) -> impl Iterator<Item = crate::symbol::Symbol> + 'a {
+    code.stmt_pool.iter().filter_map(move |stmt| match stmt {
+        crate::ast::Stmt::EnumDecl { name, variants, .. }
+            if variants.iter().any(|(key, _)| key.as_str() == word) =>
+        {
+            Some(*name)
+        }
+        _ => None,
     })
 }

@@ -686,7 +686,8 @@ impl Interpreter {
     /// [`Self::package_scope_lexical`] for a read in `code`, except that a
     /// name an enclosing routine declares (`code.routine_scoped_free`) is that
     /// routine's own binding, never the same-named class/package `my`.
-    // Cost: O(f), f = |code.routine_scoped_free| (usually 0).
+    // Cost: O(f), f = |code.routine_scoped_free| + |code.body_block_free|
+    // (usually 0).
     pub(crate) fn package_scope_lexical_in(
         &self,
         code: &crate::opcode::CompiledCode,
@@ -727,6 +728,19 @@ impl Interpreter {
             && !self.lexicals.package_lexicals.read().contains_name(name)
         {
             return None;
+        }
+        // A block standing in the body declares it nearer than the body, for
+        // the `our sub` of the block that runs: `module M { my $z; { my $z;
+        // our sub f { { $z }() } } }`.
+        if !self.lexicals.escaping_our_lexical_names.is_empty()
+            && let Some(cell) = self.escaping_our_read(name).filter(Value::is_container_ref)
+        {
+            // An `our` of the block is in the store of its own; what was
+            // recorded for the name is the body's `my`.
+            let means_our = self
+                .running_code()
+                .is_some_and(|code| code.our_over_my.contains(&Symbol::intern(name)));
+            return (!means_our).then_some(cell);
         }
         let (cur, key) = self.package_scope_lexical_key(name)?;
         let table = self.lexicals.package_lexicals.read();

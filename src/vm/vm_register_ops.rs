@@ -1979,6 +1979,12 @@ impl Interpreter {
                 // captured cell, then own local slot, then the enclosing env.
                 // Whether `resolved` is this frame's own slot of `sym`.
                 let mut from_own_slot = false;
+                // A block's variable in a package body that no code assigns to
+                // again has no cell; found by name, once the routine is gone,
+                // it would be the body's.
+                if let Some(held) = self.body_block_value(code, *sym) {
+                    return Some(held);
+                }
                 // The variable of the package body that the creating routine is
                 // declared in, as the routine itself reads it: the env may show
                 // the caller's of the name.
@@ -1989,6 +1995,7 @@ impl Interpreter {
                             // Declared in an inner block of the body, it is
                             // nearer than the body's.
                             self.escaping_our_write_cell(code, sym.as_str())
+                                .or_else(|| self.body_block_cell(code, *sym))
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
                                 .or_else(|| self.package_routine_our(code, *sym))
                         })
@@ -2088,65 +2095,6 @@ impl Interpreter {
                 }
             })
             .collect()
-    }
-
-    /// Whether the scalar env-key name `s` carries a type/`where` constraint
-    /// that must NOT be boxed into a `ContainerRef`: the assignment chokepoint
-    /// re-checks such a constraint BY NAME on every mutation, and a
-    /// `ContainerRef` write-through bypasses that check. `Mu` (the universal
-    /// type — every value satisfies it) and the native/builtin scalar value
-    /// types (`int`/`num`/`str` families, `Int`/`UInt`/`Num`/`Str`/`Rat` with
-    /// or without a `:D`/`:U` smiley) ARE boxable: their check also runs at
-    /// the assignment op by name, so the write-through bypasses nothing extra
-    /// for them (see the historical `cas` detail in
-    /// [`Self::box_captured_lexicals`], which does not apply to this shared
-    /// predicate). Shared between closure-capture boxing
-    /// (`box_captured_lexicals`) and mainline `my` capture at named-sub
-    /// registration (ADR-0024, `exec_register_sub_op`).
-    ///
-    /// An `@`/`%` name is never unboxable: its constraint is its ELEMENT
-    /// type, which every element store checks whether or not the container
-    /// sits in a cell, and a native element type (`my str @out`) already
-    /// took the cell as a value type. Keeping an object element type (`my
-    /// Cool @a`) out of it made a named sub's `:=` of the variable rebind
-    /// only the sub's own entry (ADR-12529 §3, slice 32).
-    pub(super) fn type_constrained_unboxable(&mut self, s: &str) -> bool {
-        if s.starts_with(['@', '%']) {
-            return false;
-        }
-        let mut tc = loan_env!(self, var_type_constraint(s));
-        if tc.is_none() {
-            tc = loan_env!(self, var_type_constraint(s.trim_start_matches('$')));
-        }
-        self.type_constraint_unboxable(tc)
-    }
-
-    /// [`Self::type_constrained_unboxable`] for `code`'s own slot `idx`, whose
-    /// type is the slot's ([`Self::held_slot_scalar_type`], ADR-21148).
-    // Cost: as `held_slot_scalar_type`.
-    pub(super) fn type_constrained_unboxable_at(
-        &mut self,
-        code: &CompiledCode,
-        idx: usize,
-        s: &str,
-    ) -> bool {
-        if s.starts_with(['@', '%']) {
-            return false;
-        }
-        let tc = self.held_slot_scalar_type(code, idx, s);
-        self.type_constraint_unboxable(tc)
-    }
-
-    fn type_constraint_unboxable(&self, tc: Option<String>) -> bool {
-        let value_type_boxable = tc.as_deref().is_some_and(|t| {
-            crate::runtime::native_types::is_native_int_type(t)
-                || matches!(t, "num" | "num32" | "num64" | "str")
-                || matches!(
-                    crate::runtime::types::strip_type_smiley(t).0,
-                    "Int" | "UInt" | "Num" | "Str" | "Rat"
-                )
-        });
-        !value_type_boxable && matches!(tc.as_deref(), Some(t) if t != "Mu")
     }
 
     /// Box-on-capture (lever C Slice 2): a closure captures the *container* of a
