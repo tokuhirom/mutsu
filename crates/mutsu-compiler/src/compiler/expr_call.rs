@@ -992,6 +992,13 @@ impl Compiler {
             self.compile_expr_call_inner(name, &new_args, suppress_listop_rewrite);
             return;
         }
+        if let Some((decl, call)) = self.atomic_on_held_target(*name, args) {
+            if let Some(decl) = &decl {
+                self.compile_stmt(decl);
+            }
+            self.compile_expr(&call);
+            return;
+        }
         // Parser-rewritten atomic-op forms (`⚛$x`, `$x ⚛= v`, `$x⚛++`) arrive
         // here already lowered to `__mutsu_atomic_*_var(<var-name-literal>, …)`
         // (the explicit `atomic-fetch($x)` / `cas($x, …)` named forms are handled

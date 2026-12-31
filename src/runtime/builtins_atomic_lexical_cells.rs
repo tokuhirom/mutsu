@@ -69,6 +69,12 @@ impl Interpreter {
         name: &str,
         slot: Option<u32>,
     ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        if let Some(cell) = self
+            .native_element_of(name, slot)
+            .and_then(|held| crate::runtime::native_pos_ref::element_cell(&held))
+        {
+            return Some(cell);
+        }
         if let Some(slot) = slot.and_then(|slot| self.own_local_slot(name, slot)) {
             return self.atomic_local_slot_cell(name, slot, true);
         }
@@ -130,6 +136,70 @@ impl Interpreter {
             code.locals.iter().any(|local| local == bare)
                 || code.is_routine_scoped_free(crate::qualified::known_symbol(bare))
         })
+    }
+
+    /// The reference to an element of a native array that the variable `name`
+    /// holds.
+    // Cost: O(1).
+    pub(super) fn native_element_of(&self, name: &str, slot: Option<u32>) -> Option<Value> {
+        let held = match slot.and_then(|slot| self.own_local_slot(name, slot)) {
+            Some(slot) => self.locals.get(slot)?,
+            None => self.env.get(name.trim_start_matches('$'))?,
+        };
+        held.with_deref(|held| {
+            crate::runtime::native_pos_ref::is_native_pos_ref(held).then(|| held.clone())
+        })
+    }
+
+    /// Refuse the atomic operation `what` (`"an atomic load"`) on a variable
+    /// that refers to an element of a native array other than `int`: only that
+    /// one has them.
+    // Cost: O(1).
+    pub(super) fn refuse_native_element(
+        &self,
+        name: &str,
+        slot: Option<u32>,
+        what: &str,
+    ) -> Result<(), RuntimeError> {
+        let refused = self
+            .native_element_of(name, slot)
+            .and_then(|held| crate::runtime::native_pos_ref::atomic_refusal(&held, what));
+        match refused {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// What the atomic store of `value` into the variable `name` puts there,
+    /// whose container is `cell`.
+    // Cost: O(1), plus the type check of an ordinary store.
+    pub(super) fn atomic_target_store_value(
+        &mut self,
+        name: &str,
+        slot: Option<u32>,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if self.native_element_of(name, slot).is_none() {
+            // A topic or a term has the default of the variable behind it.
+            if value.is_nil()
+                && let Some(default) = cell.default_value()
+            {
+                return Ok(default);
+            }
+            return self.atomic_cell_store_value(name, cell, value);
+        }
+        let value = value.into_deref();
+        let value = if matches!(value.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+            value
+        } else {
+            self.call_method_with_values(value, "Int", Vec::new())?
+        };
+        let kind = crate::runtime::native_pos_ref::NativeRefKind::Int;
+        match kind.unbox_error(&value) {
+            Some(error) => Err(error),
+            None => Ok(kind.native(&value)),
+        }
     }
 
     /// [`Self::atomic_scalar_cell`], or for a variable that was bound to another
