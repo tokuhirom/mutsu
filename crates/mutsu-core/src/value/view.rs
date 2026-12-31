@@ -392,6 +392,10 @@ impl Value {
         ) {
             return value;
         }
+        // An element that does not exist yet is a place to store to.
+        if value.is_hash_entry_ref_value() {
+            return Value::container_ref(Gc::new(crate::value::ContainerCell::new(value)));
+        }
         // A plain (not itemized) holder: the element has no Scalar, so an
         // aggregate reads and iterates as itself (`%h<a> := [1, 2]` is
         // `[1, 2]`, not `$[1, 2]`, #18566).

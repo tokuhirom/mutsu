@@ -125,6 +125,9 @@ pub(crate) struct TopicState {
     /// tag (once per `($x = ...)` expression) allocates nothing.
     pub(crate) container_ref_var: Option<(crate::symbol::Symbol, Option<u32>, usize)>,
     pub(crate) container_ref_reversed: bool,
+    /// The value that the `:=` of an element in progress binds, when it is an
+    /// element that does not exist: the store settles one bound to itself.
+    pub(crate) bound_missing_element: Option<Value>,
     pub(crate) topic_source_var: Option<String>,
     /// The name of the container the current topic is an element of (`@a` in
     /// `@a.map({ .Str })`), for the "Use of uninitialized value" warnings
