@@ -963,6 +963,7 @@ impl Interpreter {
             }
             _ => arg.holds_seq_body() || arg.is_lazy_list_value(),
         };
+        self.reify_text_args(target, args)?;
         if !args.iter().any(holds_seq) {
             return Ok(());
         }

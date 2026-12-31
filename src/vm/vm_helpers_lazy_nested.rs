@@ -77,6 +77,160 @@ impl Interpreter {
         self.reify_nested_map_grep_for_read(value)
     }
 
+    /// Whether `arg`, an argument or the value of a named one, is a list or a
+    /// hash, whose elements a pure reader could find unread.
+    // Cost: O(1), tag probes.
+    #[inline]
+    pub(crate) fn holds_elements(arg: &Value) -> bool {
+        let holds = |value: &Value| {
+            !value.is_scalar_leaf()
+                && value.with_deref(|inner| {
+                    matches!(
+                        inner.descalarize().view(),
+                        ValueView::Array(..) | ValueView::Hash(_)
+                    )
+                })
+        };
+        match arg.view() {
+            ValueView::Pair(_, value) | ValueView::ValuePair(_, value) => holds(value),
+            _ => holds(arg),
+        }
+    }
+
+    /// Whether the built-in methods of `target` read a list they are given as
+    /// its text: those of a string or a number, of a file, and of a process.
+    /// A list or a hash keeps what it is given.
+    // Cost: O(1).
+    pub(crate) fn reads_arguments_as_text(target: &Value) -> bool {
+        target.with_deref(|inner| {
+            inner.is_str_value()
+                || match inner.view() {
+                    ValueView::Instance { class_name, .. } => {
+                        let name = class_name.as_str();
+                        name.starts_with("IO::") || name.starts_with("Proc")
+                    }
+                    ValueView::Package(name) => {
+                        name.as_str().starts_with("IO::")
+                            || crate::sym_in!(
+                                name,
+                                "Set"
+                                    | "SetHash"
+                                    | "Bag"
+                                    | "BagHash"
+                                    | "Mix"
+                                    | "MixHash"
+                                    | "Version"
+                                    | "Proc::Async"
+                            )
+                    }
+                    ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) => true,
+                    _ => false,
+                }
+        })
+    }
+
+    /// Read what the lists among `args` hold unread, when the built-in methods
+    /// of `target` take the text of an argument. `.flat(:hammer)` goes into
+    /// the elements of `target`, items or not.
+    // Cost: O(a) without a list, a = arguments, else as
+    // `reify_elements_of_args`.
+    #[inline]
+    pub(crate) fn reify_text_args(
+        &mut self,
+        target: &Value,
+        args: &[Value],
+    ) -> Result<(), RuntimeError> {
+        if args.iter().any(is_hammer) {
+            return self.reify_nested_map_grep_for_read(target);
+        }
+        if args.iter().any(Self::holds_elements) && Self::reads_arguments_as_text(target) {
+            self.reify_elements_of_args(args)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::reify_text_args`] for a receiver at `base` of the stack, with
+    /// its arguments above it. `None` when there is nothing to do.
+    // Cost: as `reify_text_args`.
+    #[inline]
+    pub(crate) fn reify_text_args_on_stack(
+        &mut self,
+        base: usize,
+    ) -> Option<Result<(), RuntimeError>> {
+        let (target, args) = self.stack.get(base..)?.split_first()?;
+        if args.iter().any(is_hammer) {
+            let target = target.clone();
+            return Some(self.reify_nested_map_grep_for_read(&target));
+        }
+        if !args.iter().any(Self::holds_elements) || !Self::reads_arguments_as_text(target) {
+            return None;
+        }
+        let args = args.to_vec();
+        Some(self.reify_elements_of_args(&args))
+    }
+
+    /// Read what `left` and `right` hold unread, for a smartmatch that takes
+    /// the text of a list or the elements of a `Seq`. Two lists are compared
+    /// element by element, each read when its turn comes. `false` when there
+    /// is no match: the elements of a `Seq` to compare with a list cannot be
+    /// read, which Rakudo's list comparison takes for a difference.
+    // Cost: O(1) for any other pair, else as `reify_nested_map_grep_for_read`.
+    pub(crate) fn reify_match_operands(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        err: &mut Option<RuntimeError>,
+    ) -> bool {
+        let is_seq = |value: &Value| value.with_deref(|inner| inner.holds_seq_body());
+        let reads_text = |value: &Value| value.is_str_value() || value.is_regex_shape();
+        let left_is_read = if is_seq(left) {
+            reads_text(right) || Self::holds_elements(right)
+        } else {
+            reads_text(right) && Self::holds_elements(left)
+        };
+        for (value, is_read) in [
+            (left, left_is_read),
+            (right, left.is_str_value() && Self::holds_elements(right)),
+        ] {
+            if is_read && let Err(error) = self.reify_nested_map_grep_for_read(value) {
+                if is_seq(left) && Self::holds_elements(right) {
+                    return false;
+                }
+                err.get_or_insert(error);
+            }
+        }
+        true
+    }
+
+    /// Whether the built-in function `name` reads a list it is given, or the
+    /// elements of one, as text.
+    // Cost: O(1).
+    pub(crate) fn reads_lists_as_text(name: &str) -> bool {
+        matches!(
+            name,
+            "spurt"
+                | "run"
+                | "shell"
+                | "sprintf"
+                | "printf"
+                | "print"
+                | "warn"
+                | "set"
+                | "bag"
+                | "mix"
+        )
+    }
+
+    /// Read what the lists and hashes among `args` hold unread, for a built-in
+    /// that takes their text.
+    // Cost: as `reify_nested_map_grep_for_read`, over the lists and hashes.
+    pub(crate) fn reify_elements_of_args(&mut self, args: &[Value]) -> Result<(), RuntimeError> {
+        for arg in args.iter().filter(|arg| Self::holds_elements(arg)) {
+            self.reify_nested_for_text(arg)?;
+        }
+        Ok(())
+    }
+
     /// Reify what `make` left in the Match `value` and in its captures, which
     /// `.raku` shows (`make $<w>.map({ .made }).List`).
     // Cost: O(c + n), c = captures, n = elements of the made values, plus
@@ -323,6 +477,13 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether `arg` is the named argument `:hammer`, which only `.flat` takes.
+// Cost: O(1).
+#[inline]
+fn is_hammer(arg: &Value) -> bool {
+    matches!(arg.view(), ValueView::Pair(key, set) if key.as_str() == "hammer" && set.truthy())
 }
 
 /// Whether the nested-read walk may have something to do for `item`:

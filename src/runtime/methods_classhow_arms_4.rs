@@ -294,7 +294,7 @@ impl Interpreter {
                     .filter(|defs| defs.iter().any(|d| d.is_multi))
                     .map(|defs| defs.to_vec())
             })();
-            let def = self.method_def_from_code(&sub_data, private, false);
+            let def = self.method_def_from_code(&sub_data, private, false, &class_name);
             // A role's methods live in its `RoleDef`, which is what
             // composition (`does`, `but`, `.^mixin`) copies into the
             // consumer. Writing them to a stub class of the role's name

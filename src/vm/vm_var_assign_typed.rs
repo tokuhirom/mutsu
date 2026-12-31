@@ -1489,8 +1489,21 @@ impl Interpreter {
                     constraint.as_deref(),
                     new_val,
                 );
-                self.check_incdec_type_constraint_with(name, constraint, &new_val)?;
-                new_val
+                // `$v /= 2` of a `my int $v`: a fraction does not unbox.
+                match constraint
+                    .as_deref()
+                    .filter(|constraint| {
+                        !matches!(new_val.view(), ValueView::Int(_) | ValueView::BigInt(_))
+                            || !crate::runtime::native_types::is_native_int_type(constraint)
+                    })
+                    .and_then(|constraint| self.types.native_store_value(constraint, &new_val))
+                {
+                    Some(stored) => stored?,
+                    None => {
+                        self.check_incdec_type_constraint_with(name, constraint, &new_val)?;
+                        new_val
+                    }
+                }
             }
         };
         // A slot-only local (nothing reads it by name, `needs_env_sync`) has no

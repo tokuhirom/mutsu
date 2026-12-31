@@ -32,10 +32,9 @@ plan 6;
     is-deeply %h<k>, [1, 2, 99], '[*-1] overwrites the last element';
 }
 {
-    # *-1 on a freshly-vivified (empty) inner array is out of range: no-op.
+    # *-1 on a freshly-vivified (empty) inner array is out of range.
     my %h;
-    %h<k>[*-1] = 5;
-    is-deeply %h<k>, [], '[*-1] on an empty inner array is out of range (no store)';
+    throws-like { %h<k>[*-1] = 5 }, X::OutOfRange, '[*-1] on an empty inner array is out of range';
 }
 {
     # A plain concrete index still works alongside.

@@ -27,7 +27,7 @@ impl Interpreter {
             // routine), marked as a multi candidate: building it here by hand
             // kept the invocant and an empty body, so the candidate answered
             // Nil when called (#18797).
-            let def = self.method_def_from_code(&sub_data, false, true);
+            let def = self.method_def_from_code(&sub_data, false, true, &class_name);
             // A type object with no `ClassDef` yet (an `enum` declared in the
             // same `BEGIN`, a built-in) gets one, as `^add_method` gives it:
             // OEIS::Keywords adds an `ACCEPTS` candidate to its enum that way.
