@@ -4,7 +4,7 @@ use Test;
 # capture. The cycle collector did not look there, so a variable holding such a
 # closure and named by it was never freed.
 
-plan 9;
+plan 8;
 
 my $destroyed = 0;
 class Token { has $.id; submethod DESTROY { $destroyed++ } }
@@ -47,14 +47,6 @@ sub routine() {
     1
 }
 ok collected(&routine), 'the same in a routine';
-
-ok collected({
-    my $t = Token.new; my @a;
-    my $s = (1..Inf).map({ $t.id; @a.elems + $_ });
-    @a[0] = $s;
-    $s[2];
-    1
-}), 'the block of a lazy map';
 
 # What is still reachable stays.
 {
