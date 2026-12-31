@@ -141,8 +141,9 @@ impl Interpreter {
 
     /// Leave a scope that declared the names of `prior_marks`: each is as
     /// readonly as it was before the scope declared it, and a slot of the scope
-    /// that still holds a readonly binding (`my $x := 3`) is emptied, so a
-    /// later write of an enclosing frame's `$x` is not checked against it.
+    /// that still holds a readonly binding (`my $x := 3`) keeps the value alone,
+    /// for a `LAST` of the loop, so a later write of an enclosing frame's `$x`
+    /// is not checked against it.
     /// A slot that `is_enclosing` is of a variable the scope hid, which keeps
     /// its binding (`my \e = Any; { my \e = $x }; e<a> = 9`).
     /// A scope that only suspends (`leaves` false) goes on with its slots.
@@ -174,7 +175,7 @@ impl Interpreter {
                                     if matches!(cell.binding_decision(), Some(Some(_)))
                             )
                         {
-                            *binding = Value::NIL;
+                            *binding = binding.deref_container();
                         }
                     }
                 }
