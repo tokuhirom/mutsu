@@ -299,7 +299,6 @@ impl OpCode {
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::ForAccessorItem(..)
             | OpCode::BindsWithoutScalar(..)
-            | OpCode::AssignedAccessorContainer(..)
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::MarkBindContext
             | OpCode::MarkScalarBindContext

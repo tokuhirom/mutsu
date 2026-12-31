@@ -518,6 +518,10 @@ impl Compiler {
                 })?;
                 self.assigned_choice(&target, value)
             }
+            // `$o.a = v`
+            assign if Self::assigns_through_accessor(assign) => {
+                self.assigned_accessor_source(assign)
+            }
             // `($c ?? $a !! $b) = v`, `($k //= 3) = v`
             Expr::LvalueCall { form, args } => {
                 let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
@@ -585,7 +589,7 @@ impl Compiler {
         // `l() += 3`: the temporary bound to what the call returned.
         if let Some(result) = crate::ast::call_result::bound_temporary(expanded) {
             self.outside_container_position(|c| c.compile_expr(expr));
-            self.code.emit(OpCode::Pop);
+            self.finish_call_result_store(&result);
             return Some(result);
         }
         if let Some(element) = element_of_held_subscript(target, expanded) {
@@ -848,7 +852,7 @@ impl Compiler {
         below: u32,
         arg: &Expr,
     ) -> bool {
-        if Self::is_assigned_arg(arg, false) {
+        if Self::assigns_to_element(arg) {
             self.compile_assigned_method_arg(method, positional, below, arg);
             return true;
         }
@@ -877,7 +881,8 @@ impl Compiler {
                 | Expr::SymbolicDerefAssign { .. }
                 | Expr::LvalueCall { .. }
                 | Expr::CompoundAssign { .. }
-        ) || Choice::of(expr).is_some()
+        ) || Self::assigns_through_accessor(expr)
+            || Choice::of(expr).is_some()
             || matches!(expr.peel_parens(), Expr::Index { target, .. }
             if matches!(target.as_ref(), Expr::PseudoStash(_)))
             || Self::is_outer_entry(expr)
@@ -1258,9 +1263,6 @@ impl Compiler {
         // `(do { $x }, 2)`: what the last statement of the block answers.
         if Self::is_block_argument(elem.peel_parens()) {
             return self.compile_bind_through_block(elem.peel_parens(), true, false);
-        }
-        if self.compile_accessor_assign_container(elem) {
-            return true;
         }
         if let Some(source) = self
             .symbolic_container_source(elem)

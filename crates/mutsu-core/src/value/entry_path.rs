@@ -409,6 +409,51 @@ impl EntryTerminal {
         false
     }
 
+    /// Whether `held`, what this slot holds, is a missing element that is
+    /// reached through this very slot (`%h<n> := %h<n><m>`).
+    // Cost: O(k), k = length of the element's path.
+    fn is_on_the_way_to(&self, held: &Value) -> bool {
+        if !held.names_missing_element() {
+            return false;
+        }
+        let token = held.deref_clone();
+        let ValueView::HashEntryRef { root, path, .. } = token.view() else {
+            return false;
+        };
+        let mut level = path.first().and_then(|first| root.level(first));
+        for step in path.iter() {
+            let Some(slot) = level.and_then(|level| level.terminal(step)) else {
+                return false;
+            };
+            if slot.same_slot(self) {
+                return true;
+            }
+            level = slot.peek().and_then(|held| Level::of(&held));
+        }
+        false
+    }
+
+    /// Put `val` in this slot, whatever it was bound to.
+    // Cost: O(1) amortized.
+    fn replace(&self, val: Value) {
+        match self {
+            EntryTerminal::Hash(arc, key) => {
+                // SAFETY: aliased in-place mutation of a shared hash; see
+                // `gc_contents_mut`. No borrow into the map is live across the write.
+                let data = unsafe { crate::value::gc_contents_mut(arc) };
+                data.map.insert(key.clone(), val);
+            }
+            EntryTerminal::Array(arc, idx) => {
+                // SAFETY: aliased in-place mutation of a shared array; see
+                // `gc_contents_mut`. No borrow into the items is live across the write.
+                let data = unsafe { crate::value::gc_contents_mut(arc) };
+                if *idx < data.len() {
+                    data.live_mut()[*idx] = val;
+                }
+            }
+        }
+    }
+
     /// What a read of this slot yields while the deferred bind is still
     /// UNCONNECTED — nothing was ever written through the bound variable.
     ///
@@ -600,6 +645,16 @@ impl Value {
             cur = match child {
                 Some(level) => level,
                 None => {
+                    // A store through the element would come back here. The
+                    // slot may be what `self` was borrowed from, so the walk
+                    // starts again from a copy.
+                    if let Some(held) = slot.peek()
+                        && slot.is_on_the_way_to(&held)
+                    {
+                        let token = self.clone();
+                        slot.replace(fresh_level_for(wanted));
+                        return token.hash_entry_terminal();
+                    }
                     let fresh = fresh_level_for(wanted);
                     let level = Level::of(&fresh).expect("fresh_level_for builds a container");
                     slot.insert(fresh);
