@@ -43,6 +43,33 @@ pub(super) fn has_compiled_form(name: &str) -> bool {
     is_core_call_form(name) || super::mop_macro_call::is_rewritten(name)
 }
 
+/// Whether a call of the core routine `name` with `args` is compiled into the
+/// method call on the container that its first argument names
+/// (`push(%h<q>, 1)`), which makes a missing container and asks for no routine
+/// by name.
+// Cost: O(a), a = number of arguments.
+pub(super) fn is_method_on_container(name: &str, args: &[Expr]) -> bool {
+    let Some(target) = args.first() else {
+        return false;
+    };
+    match name {
+        "push" | "unshift" | "append" | "prepend" => {
+            let has_named = args[1..].iter().any(|arg| {
+                matches!(arg, Expr::Binary { op: TokenKind::FatArrow, left, .. }
+                    if matches!(left.as_ref(), Expr::Literal(lit) if lit.as_str().is_some()))
+            });
+            has_named
+                || matches!(
+                    target,
+                    Expr::ArrayVar(_) | Expr::Var(_) | Expr::Index { .. }
+                )
+        }
+        "pop" | "shift" => args.len() == 1 && matches!(target, Expr::ArrayVar(_)),
+        "splice" => matches!(target, Expr::ArrayVar(_)),
+        _ => false,
+    }
+}
+
 /// Marks the calls of the program's own list routines.
 struct MarkOwnCalls<'a> {
     compiler: &'a Compiler,

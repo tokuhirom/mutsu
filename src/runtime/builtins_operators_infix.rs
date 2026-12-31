@@ -121,14 +121,22 @@ impl Interpreter {
             return result;
         }
         match self.call_function_arms(name, args.clone(), None) {
-            // A routine over all of its arguments (`sum(1, 2)`).
+            // A routine over all of its arguments (`sum(1, 2)`), or of none
+            // (the term `rand`).
             Err(err)
                 if err.is_multi_no_match()
-                    && args.len() > 1
+                    && args.len() != 1
                     && let Some(answer) =
                         crate::builtins::native_function(Symbol::intern(name), &args) =>
             {
                 answer
+            }
+            Err(err)
+                if err.is_multi_no_match()
+                    && name == "comb"
+                    && let [matcher, text, limit @ ..] = args.as_slice() =>
+            {
+                self.comb_routine(matcher, text, limit)
             }
             // A `Cool` routine (`abs`, `uc`, `sqrt`, ...) is its invocant's
             // method of the same name.
@@ -138,6 +146,20 @@ impl Interpreter {
             }
             result => result,
         }
+    }
+
+    /// `comb($matcher, $text)` and `comb($matcher, $text, $limit)`: the text is
+    /// the invocant of the method.
+    // Cost: that of the method `comb`.
+    pub(crate) fn comb_routine(
+        &mut self,
+        matcher: &Value,
+        text: &Value,
+        limit: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let mut args = vec![matcher.clone()];
+        args.extend_from_slice(limit);
+        self.call_method_with_values(text.clone(), "comb", args)
     }
 
     /// The call of the built-in routine value `&name` (a `Routine` of the

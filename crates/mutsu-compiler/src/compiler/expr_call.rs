@@ -920,8 +920,10 @@ impl Compiler {
             }
             return;
         }
-        if !name.with_str(own_list_routines::has_compiled_form)
-            && let Some(core) = self.core_routine_hidden_elsewhere(*name)
+        if !name.with_str(|name| {
+            own_list_routines::has_compiled_form(name)
+                || own_list_routines::is_method_on_container(name, args)
+        }) && let Some(core) = self.core_routine_hidden_elsewhere(*name)
         {
             self.compile_expr_call_on(&core, args);
             return;
