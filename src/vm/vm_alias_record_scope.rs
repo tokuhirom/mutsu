@@ -78,17 +78,32 @@ impl Interpreter {
         {
             return;
         }
-        // The variable this one hid shows again. One that lives in its slot
-        // alone has `Nil` in the env.
-        let hidden = code.shadowed_slot(slot as u32).map(|at| at as usize);
-        let shown = hidden
-            .filter(|&at| code.needs_env_sync.get(at).copied().unwrap_or(true))
-            .and_then(|at| self.locals.get(at).cloned())
-            .unwrap_or(Value::NIL);
-        self.env_mut().insert_sym(name, shown);
         let key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name);
-        if crate::sigilless_alias_index::alias_key_possible(key) {
-            self.env_mut().remove_sym(key);
+        match code.shadowed_slot(slot as u32) {
+            // The variable this one hid shows again. One that lives in its
+            // slot alone has `Nil` in the env.
+            Some(hidden) => {
+                let hidden = hidden as usize;
+                let shown = Some(hidden)
+                    .filter(|&at| code.needs_env_sync.get(at).copied().unwrap_or(true))
+                    .and_then(|at| self.locals.get(at).cloned())
+                    .unwrap_or(Value::NIL);
+                self.env_mut().insert_sym(name, shown);
+                if crate::sigilless_alias_index::alias_key_possible(key) {
+                    self.env_mut().remove_sym(key);
+                }
+            }
+            // A variable outside this frame: its own env has it. The slot of a
+            // declaration that did not run (`once` the second time, an `if`
+            // not taken) holds that one, which the frame's entry put there,
+            // and no bind left a record.
+            None if crate::sigilless_alias_index::alias_key_possible(key)
+                && self.env().get_sym(key).is_some() =>
+            {
+                self.env_mut().remove_overlay_sym(name);
+                self.env_mut().remove_overlay_sym(key);
+            }
+            None => {}
         }
     }
 }
