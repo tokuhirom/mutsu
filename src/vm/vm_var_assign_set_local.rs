@@ -1255,6 +1255,18 @@ impl Interpreter {
         }
     }
 
+    /// The by-name mirror of a `:=` to slot `idx`. The variable of a block that
+    /// hides one of an enclosing routine is bound for itself: its name reaches
+    /// the outer variable's cell where the running sub captured that one.
+    // Cost: as `set_env_with_main_alias`.
+    fn mirror_bound_slot(&mut self, code: &CompiledCode, idx: usize, name: &str, value: Value) {
+        if code.binds_slot_in_routine(idx) {
+            self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), value);
+        } else {
+            self.set_env_with_main_alias(name, value);
+        }
+    }
+
     fn exec_set_local_op_store(
         &mut self,
         code: &CompiledCode,
@@ -3461,7 +3473,7 @@ impl Interpreter {
                         &source_container,
                     );
                 }
-                self.set_env_with_main_alias(name, container.clone());
+                self.mirror_bound_slot(code, idx, name, container.clone());
                 self.flush_local_to_env(code, idx);
                 return Ok(());
             }
@@ -3859,7 +3871,7 @@ impl Interpreter {
                     self.locals[alias_idx] = container.clone();
                     self.flush_local_to_env(code, alias_idx);
                 }
-                self.set_env_with_main_alias(name, container.clone());
+                self.mirror_bound_slot(code, idx, name, container.clone());
                 // For `our` variables, persist ContainerRef in our_vars so that
                 // subsequent method calls (e.g., get_x) see the binding.
                 for (slot, qualified_name) in &code.our_locals {
