@@ -557,7 +557,7 @@ impl OpCode {
             | OpCode::ReturnFromNonRoutine(..)
             | OpCode::RegisterDecl(..)
             | OpCode::ThrowUndeclaredRoutine(..)
-            | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnum { .. }
             | OpCode::RegisterEnumShell { .. }
             | OpCode::AugmentClass { .. }
             | OpCode::RegisterSubset { .. }
