@@ -14326,9 +14326,16 @@ impl CompiledCode {
                     is_eval = true;
                     true
                 }
+                // `$OUTER::x`, and a routine's `@_` read in a block of it: the
+                // same enclosing scopes, which the closure captures the name
+                // from. One `for @_` inside a `$!lock.protect: { }` of
+                // Concurrent::PriorityQueue latched it (#15786).
+                OpCode::GetOuterVar { .. } => {
+                    is_eval = true;
+                    true
+                }
                 OpCode::GetCallerVar { .. }
                 | OpCode::GetCallersVar { .. }
-                | OpCode::GetOuterVar { .. }
                 | OpCode::GetCallerOuterVar { .. }
                 | OpCode::GetPseudoStash(_)
                 | OpCode::GetPseudoStashKeyed(_)
