@@ -350,10 +350,64 @@ fn single_level(element: &Expr) -> bool {
     )
 }
 
+/// `temp @a[$i++] += 7` as `(temp @a[$i++]) += 7`, whose lowering computes the
+/// subscript once. `None` when nothing in the lvalue runs code, or for another
+/// assignment.
+// Cost: O(n), n = size of the lvalue and the assignment.
+fn step_of_held_parts(t: &Temporized) -> Option<Stmt> {
+    use super::parsed::{CompoundAssign, CompoundMeta, ParsedExpr};
+    let Assigned::Compound(assignment) = &t.assigned else {
+        return None;
+    };
+    let save = match &t.target {
+        // `temp f().x += 5`: the call runs once.
+        Target::Operand(operand) if !super::call_result::is_container_call(operand) => return None,
+        Target::Element(_) | Target::Operand(_) => expand(Temporized {
+            assigned: Assigned::No,
+            ..t.clone()
+        })?,
+        Target::Method(save) => save.as_ref().clone(),
+        _ => return None,
+    };
+    let target = Expr::DoStmt(Box::new(save));
+    let (body, _) = crate::rakuast::assign_target::temporized_lvalue(target.clone()).ok()?;
+    if body.len() < 2 {
+        return None;
+    }
+    let step = match assignment {
+        Expr::Ast(node) => match node.as_ref() {
+            ParsedExpr::CompoundAssign(step) if step.meta != CompoundMeta::Reverse => {
+                CompoundAssign {
+                    target,
+                    ..step.clone()
+                }
+            }
+            _ => return None,
+        },
+        Expr::CompoundAssign { op, rhs, .. } => CompoundAssign {
+            target,
+            op: op.strip_suffix('=').unwrap_or(op).to_string(),
+            meta: if op == crate::parser::DOTTY_ASSIGN_OP {
+                CompoundMeta::Dotty
+            } else {
+                CompoundMeta::Plain
+            },
+            source: rhs.as_ref().clone(),
+        },
+        _ => return None,
+    };
+    crate::rakuast::compound::lower::lower_compound_expression(step)
+        .ok()
+        .map(Stmt::Expr)
+}
+
 /// The statement the compiler runs for a `temp` / `let`: the one lowering of
 /// `ParsedStmt::Temporize`. `None` when the lvalue names no variable.
 // Cost: O(n), n = size of the lvalue and the assigned expression.
 pub fn expand(t: Temporized) -> Option<Stmt> {
+    if let Some(step) = step_of_held_parts(&t) {
+        return Some(step);
+    }
     let Temporized {
         is_temp,
         target,
