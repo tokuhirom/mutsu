@@ -33,7 +33,7 @@ use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
     LoopScopes, LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
-    loop_param_local_ok, stored_before_read, while_shape, while_test,
+    loop_param_key, topic_key, stored_before_read, while_shape, while_test,
 };
 use super::vm_spec_body_nested::{
     SpecTopic, destructure, destructure_temp, handed_out_variable, item_of_container, native_arith,
@@ -492,6 +492,7 @@ impl SpecBody {
                 | OpCode::MakeRange
                 | OpCode::MakeRangeExcl
                 | OpCode::TagContainerRef(..)
+                | OpCode::HeldCells(..)
                 | OpCode::ForLoop(_)
                 | OpCode::MarkAccessorRefContext
                 | OpCode::MarkValuesReadContext
@@ -508,11 +509,12 @@ impl SpecBody {
                             restore,
                             loop_at,
                             source,
+                            cell,
                         }) = for_loop_shape(body, i)
                         && declared.len() + params as usize <= MAX_SPEC_LOCALS
+                        && let Some(param) = loop_param_key(&plan.locals, (param, params), cell.is_some())
                         && (param..param + params).all(|p| {
-                            loop_param_local_ok(&plan.locals, p)
-                                && (!declared.contains(&p)
+                            (!declared.contains(&p)
                                     || params == 1 && scopes.is_free(p) && !typed.contains(&p))
                         })
                         && !at_target.iter().any(|(t, _)| *t > i && *t <= end) =>
@@ -542,6 +544,7 @@ impl SpecBody {
                         first: u16::try_from(ops.len() + 1).ok()?,
                         next: 0,
                         source,
+                        cell,
                         outer: match open_loop {
                             Some((o, _)) => Some(u8::try_from(o).ok()?),
                             None => None,
@@ -583,6 +586,7 @@ impl SpecBody {
                         first: u16::try_from(ops.len() + 1).ok()?,
                         next: 0,
                         source: LoopSource::While { cond_end },
+                        cell: None,
                         outer: match open_loop {
                             Some((o, _)) => Some(u8::try_from(o).ok()?),
                             None => None,
@@ -656,6 +660,9 @@ impl SpecBody {
                     }) =>
                 {
                     s
+                }
+                OpCode::GetLocal(idx) if declared.contains(&topic_key(*idx)) => {
+                    SOp::TopicCell(local_index(&declared, topic_key(*idx))?)
                 }
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
@@ -1306,7 +1313,10 @@ impl SpecBody {
             accessor_slots: (0..accessors).map(|_| AtomicU64::new(0)).collect(),
             stores: !stored.is_empty(),
             locals: u8::try_from(declared.len()).ok()?,
-            local_slots: declared.clone().into_boxed_slice(),
+            local_slots: declared
+                .iter()
+                .map(|s| super::vm_spec_body_loop::frame_slot(*s))
+                .collect(),
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
             asks_names,
