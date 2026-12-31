@@ -141,10 +141,14 @@ impl Compiler {
     /// Those of every open loop of the package being compiled.
     // Cost: O(l + p), as `loop_params_around`.
     fn loop_params_of_package(&self) -> impl Iterator<Item = &String> {
-        let from = self
-            .for_param_scopes
-            .iter()
-            .find(|(depth, _)| self.package_body_frame.is_none_or(|body| *depth > body));
+        self.loop_params_from(self.package_body_frame.map_or(0, |body| body + 1))
+    }
+
+    /// Those of every open loop that stands inside the scope number `scope - 1`.
+    // Cost: O(l + p), as `loop_params_around`.
+    pub(super) fn loop_params_from(&self, scope: usize) -> impl Iterator<Item = &String> {
+        let mut loops = self.for_param_scopes.iter();
+        let from = loops.find(|(depth, _)| *depth >= scope);
         let start = from.map_or(self.for_param_names.len(), |(_, start)| *start);
         self.for_param_names.iter().skip(start)
     }

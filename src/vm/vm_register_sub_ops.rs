@@ -1022,6 +1022,8 @@ impl Interpreter {
                         .find(|(sym, _)| sym.as_str() == name)
                         .map(|(_, slot)| *slot as usize)
                         .filter(|slot| code.locals.get(*slot).is_some_and(|n| *n == name))
+                        // Unless the parameter of a running `for` is nearer.
+                        .filter(|_| !self.topic_state.name_bound_by_loop_param(&name))
                         .and_then(|slot| self.locals.get(slot))
                         .filter(|held| held.is_container_ref())
                         .cloned();

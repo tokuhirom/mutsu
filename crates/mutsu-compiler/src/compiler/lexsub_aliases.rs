@@ -81,7 +81,8 @@ impl Compiler {
     /// Whether `name`, read in a block of a split package body, is the body's
     /// own variable, which the package holds: `local_map` can still have the
     /// slot of a block that ended (`{ my $z }; our sub f { $z }`).
-    // Cost: O(s), s = the scopes open around the site; O(1) elsewhere.
+    // Cost: O(s + p), s = the scopes open around the site, p = the parameters
+    // of the open `for` loops; O(1) elsewhere.
     fn means_split_body_variable(&self, name: &str) -> bool {
         self.split_body_scopes.is_some_and(|open| {
             (self.package_body_lexicals.contains(name)
@@ -91,6 +92,8 @@ impl Compiler {
                     .iter()
                     .skip(open)
                     .any(|frame| frame.declares(name))
+                // The parameter of a `for`, which can be in no frame.
+                && !self.loop_params_from(open).any(|param| param == name)
         })
     }
 

@@ -25,3 +25,8 @@ A parameter of a `for` loop in a package body (`module M { my $z; for 1, 2 -> $z
 too. An `EVAL`ed package that declares a variable named as the read-only
 parameter of the loop or the routine around the `EVAL` can assign to it, and
 `OP=` on a constant is refused as `=` is ("Cannot assign to an immutable value").
+
+A `gather`, an EVAL, `s///`, an `is rw` argument and `temp` in a routine of a
+block that stands in a package body mean the variable of that block, and an
+`our` variable stays readable beside a block of another class with a variable
+of the name.
