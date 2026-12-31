@@ -257,6 +257,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::DeitemizeZen
             | OpCode::Decont
             | OpCode::DerefContainer
+            | OpCode::ElementReplaced
             | OpCode::DerefResult
             | OpCode::DecontListElems
             | OpCode::Index { .. }

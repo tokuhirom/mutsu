@@ -62,6 +62,7 @@ impl Interpreter {
             | OpCode::DerefContainer
             | OpCode::DerefResult
             | OpCode::Div
+            | OpCode::ElementReplaced
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
             | OpCode::ForReboundSource { .. }
