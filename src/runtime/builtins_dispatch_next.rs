@@ -148,14 +148,44 @@ impl Interpreter {
 
     /// Call next method/multi candidate with new args; returns the result.
     pub(super) fn builtin_callwith(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        self.dispatch_next_candidate("callwith", Some(args.to_vec()), false)
+        let args = self.containers_for_next_method(args)?;
+        self.dispatch_next_candidate("callwith", Some(args), false)
     }
 
     /// Call next method/multi candidate with new args; never returns (tail-call).
     pub(super) fn builtin_nextwith(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        self.dispatch_next_candidate("nextwith", Some(args.to_vec()), true)
+        let args = self.containers_for_next_method(args)?;
+        self.dispatch_next_candidate("nextwith", Some(args), true)
     }
 
+
+    /// The arguments of a `callwith`/`nextwith`, with the containers behind the
+    /// named ones when a method it may reach takes them (`*%h` that writes an
+    /// entry, `:$x is rw`). Runs while the frame that wrote the call is
+    /// current.
+    // Cost: O(a + c * p), a = arguments, c = methods left, p = their
+    // parameters; O(a) without a named argument.
+    fn containers_for_next_method(&mut self, args: &[Value]) -> Result<Vec<Value>, RuntimeError> {
+        let mut args = args.to_vec();
+        let reaches = |entry: &DeferralEntry| {
+            matches!(entry, DeferralEntry::Candidate { def, .. }
+                if crate::runtime::rw_arg_container::named_binds_container(&def.param_defs))
+        };
+        if !args.iter().any(|arg| arg.unwrap_varref().is_string_pair_value()) {
+            return Ok(args);
+        }
+        self.materialize_pending_method_dispatch()?;
+        if self.dispatch.innermost_dispatch_stack() == Some(DispatchFrameKind::Method)
+            && self
+                .dispatch
+                .method_dispatch_stack
+                .last()
+                .is_some_and(|frame| frame.remaining.iter().any(reaches))
+        {
+            self.hand_on_containers(&mut args);
+        }
+        Ok(args)
+    }
 
     /// The class whose dispatcher runs the current multi method, when that is a
     /// parent of the class of `invocant`: `samewith` starts that dispatcher

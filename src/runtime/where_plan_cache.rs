@@ -145,7 +145,7 @@ impl WherePlan {
 
 /// The outcome of one recorded `where` check of `def` for `args`, answered
 /// without running code: every `where` clause of `def` is a comparison
-/// `where_int_predicate` answers. The nominal half of the check needs no
+/// `where_predicate` answers. The nominal half of the check needs no
 /// asking: a step is recorded only for a nominally matched candidate, and the
 /// nominal match is a function of the argument type keys the plan is keyed
 /// on. `None` when a clause or the parameter shape is outside that.
@@ -167,11 +167,13 @@ fn where_step_answer(def: &MethodDef, args: &[Value]) -> Option<bool> {
             || pd.code_signature.is_some()
             || pd.literal_value.is_some()
             || pd.type_capture.is_some()
+            // The clause sees the coerced value, not `arg`.
+            || pd.type_constraint.as_deref().is_some_and(|tc| tc.contains('('))
         {
             return None;
         }
         if let Some(where_expr) = &pd.where_constraint {
-            ok &= super::types::where_int_predicate::answer(where_expr, &pd.name, arg)?;
+            ok &= super::types::where_predicate::answer(where_expr, &pd.name, arg)?;
         }
     }
     // What is left takes no positional argument and checks no clause: a
