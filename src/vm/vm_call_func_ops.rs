@@ -1949,7 +1949,13 @@ impl Interpreter {
         }
         // `RunAssignedCall` made the call already: only the store is left.
         if let Some((call, value)) = super::vm_assign_call_on_value::made_call(&name, &args) {
-            let result = loan_env!(self, store_into_assigned_call(call, value))?;
+            let arity = match name == crate::lvalue_call::ASSIGN_METHOD {
+                true => args.len(),
+                false => 0,
+            };
+            let result = self.answering_container(arity, |vm| {
+                loan_env!(vm, store_into_assigned_call(call, value))
+            })?;
             self.apply_pending_rw_writeback(code);
             self.stack.push(result);
             return Ok(());

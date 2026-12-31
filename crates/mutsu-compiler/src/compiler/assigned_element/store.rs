@@ -26,25 +26,6 @@ fn isa(value: &Expr, type_name: &str) -> Expr {
 }
 
 impl Compiler {
-    /// Compile `$o.a = v` so that it leaves the container of the attribute.
-    /// The assignment runs as it is written, with its own checks; for a method
-    /// the class wrote it leaves the value. `false`, with nothing emitted, for
-    /// any other expression.
-    // Cost: O(n), n = nodes of `expr`.
-    pub(in crate::compiler) fn compile_accessor_assign_container(&mut self, expr: &Expr) -> bool {
-        let expr = expr.peel_parens();
-        let Some((invocant, method)) = assigned_accessor(expr) else {
-            return false;
-        };
-        self.outside_container_position(|c| {
-            c.compile_expr(expr);
-            c.compile_expr(&invocant);
-        });
-        let name_idx = self.code.add_constant(Value::str(method));
-        self.code.emit(OpCode::AssignedAccessorContainer(name_idx));
-        true
-    }
-
     /// Whether `(target) = v` runs `target` once and stores through the
     /// container it answers: a block or conditional run in place, or the bind
     /// of an element.
@@ -73,6 +54,36 @@ impl Compiler {
             c.compile_expr(&assign);
         });
         self.code.emit(OpCode::Pop);
+        result
+    }
+
+    /// Run `call = value` for a method call, and bind a temporary to the
+    /// container the assignment stored into. Answers the temporary. The
+    /// assignment runs as it does in a statement of its own, with its checks and
+    /// its messages. One that knows of no container (a native attribute, the
+    /// value of a Pair) runs no code of the program, so the method is asked.
+    // Cost: O(n), n = nodes of `call` and `value`.
+    pub(in crate::compiler) fn assign_through_method(
+        &mut self,
+        mut call: Expr,
+        value: Expr,
+    ) -> Expr {
+        let invocant = call_result::bind_invocant(&mut call);
+        let assign = crate::rakuast::lower_expression_assign(crate::ast::parsed::Assign::written(
+            call.clone(),
+            value,
+        ));
+        let (decl, result) =
+            call_result::bind_call_result(crate::lvalue_call::answering_container(assign));
+        self.outside_container_position(|c| {
+            for stmt in invocant.iter().chain([&decl]) {
+                c.compile_stmt(stmt);
+            }
+        });
+        if let Expr::Var(name) = &result {
+            self.note_call_result(name, &call);
+        }
+        self.ask_call_result_again(&result);
         result
     }
 

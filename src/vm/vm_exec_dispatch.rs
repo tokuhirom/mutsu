@@ -3899,6 +3899,12 @@ impl Interpreter {
                 {
                     next = target;
                 }
+                // `=>` below a `use` asks for an imported operator first.
+                if let Some([OpCode::LexImportInfix { .. }, OpCode::MakePair]) =
+                    code.ops.get(next..next + 2)
+                {
+                    next += 1;
+                }
                 // The value of a named argument `:$x`: the next op turns the
                 // VarRef into the variable's cell, so no binder reads the
                 // declared type it would otherwise carry (#19399).
@@ -3939,7 +3945,10 @@ impl Interpreter {
                         code.ops.get(next..next + 2),
                         Some([OpCode::MarkVarDeclContext, OpCode::MarkScalarBindContext])
                     );
-                if binds_scalar && self.hand_on_term_aggregate(code, *name_idx, *slot) {
+                if binds_scalar && self.hand_on_term_aggregate(code, *name_idx, *slot)
+                    || matches!(code.ops.get(next), Some(OpCode::MakePair))
+                        && self.hand_on_result_aggregate(code, *name_idx, *slot)
+                {
                     *ip += 1;
                     return Ok(());
                 }
@@ -4059,11 +4068,6 @@ impl Interpreter {
             OpCode::BindsWithoutScalar(type_idx) => {
                 let bare = self.user_type_skips_item_wrap_sym(code.const_sym(*type_idx));
                 self.stack.push(Value::truth(bare));
-                *ip += 1;
-            }
-            // Cost: O(a + m), a = the class's attributes, m = its MRO length.
-            OpCode::AssignedAccessorContainer(name_idx) => {
-                self.exec_assigned_accessor_container_op(code, *name_idx);
                 *ip += 1;
             }
             // Cost: O(1) (attribute map probes).
@@ -6280,6 +6284,13 @@ impl Interpreter {
             // generation; O(d) role probes otherwise, d = subset nesting depth.
             OpCode::ReadonlyParamCellTyped(type_idx) => {
                 self.exec_readonly_param_cell_typed_at(code, *type_idx, ip)?;
+            }
+            // Cost: O(1).
+            OpCode::TagContainerRef(name_idx, Some(slot))
+                if self.hand_on_result_aggregate(code, *name_idx, *slot) =>
+            {
+                self.topic_state.container_ref_var = None;
+                *ip += 1;
             }
             // Cost: O(1).
             OpCode::TagContainerRef(name_idx, slot) => {
