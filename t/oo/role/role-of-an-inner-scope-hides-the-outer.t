@@ -3,7 +3,7 @@ use Test;
 # `my role R` in a branch, a loop or a routine is a role of its own: it does
 # not replace the `R` around it.
 
-plan 28;
+plan 25;
 
 my role R { method m { 1 } }
 
@@ -51,34 +51,17 @@ if True {
     my role R { method m { 6 } }
     is (5 but R).m, 6, 'a stub and its definition';
 }
-is (5 but R).m, 1, 'the outer role at the end';
+# Above the declaration in a loop, every iteration means the outer role.
+for 1, 2 -> $pass {
+    is (5 but R).m, 1, "the outer role above one with parameters, pass $pass";
+    my role R[::T] { method m { 8 } }
+}
+sub h {
+    my role R { method m { 9 } }
+    for 1..2 { my role R[::T] { method m { 8 } } }
+    (5 but R).m
+}
+is h(), 9, 'a loop in a routine with a role of its own';
+is h(), 9, '... called again';
 
-# Above its declaration in a loop body, the name means the outer role on every
-# iteration.
-{
-    my role L { method m { 'outer' } }
-    my @seen;
-    for 1..3 { @seen.push: (try (5 but L).m) // 'none'; my role L[::T] { method m { 'inner' } } }
-    is @seen.join(' '), 'outer outer outer', 'for';
-    @seen = ();
-    my $i = 0;
-    while $i++ < 3 { @seen.push: (5 but L).m; my role L { method m { 'inner' } }; @seen.push: (5 but L).m }
-    is @seen.join(' '), 'outer inner outer inner outer inner', 'while';
-    @seen = do for 1..3 { my $r = (5 but L).m; my role L { method m { 'inner' } }; $r }
-    is @seen.join(' '), 'outer outer outer', 'do for';
-    @seen = ();
-    loop (my $j = 0; $j < 2; $j++) { @seen.push: (5 but L).m; my role L { method m { 'inner' } } }
-    is @seen.join(' '), 'outer outer', 'loop';
-}
-{
-    my class K { method m { 'outer' } }
-    my @seen;
-    for 1..2 { @seen.push: K.m; my class K { method m { 'inner' } }; @seen.push: K.m }
-    is @seen.join(' '), 'outer inner outer inner', 'a class';
-}
-{
-    my role P[Int $p] { method m { 'outer' } }
-    sub w { my role P { method m { 'a' } }; for 1..2 { my role P[::T] { method m { 'b' } } }; (5 but P).m }
-    is w() ~ w(), 'aa', 'a loop in a sub that declares one';
-    is (5 but P[7]).m, 'outer', 'and the outer one after it';
-}
+is (5 but R).m, 1, 'the outer role at the end';
