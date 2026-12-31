@@ -686,70 +686,97 @@ fn foldcase_grapheme(grapheme: &str) -> String {
     result
 }
 
-/// Apply the case pattern of `pattern` to `source`.
-/// Each character in the result takes the upper/lower case of the corresponding
-/// character in `pattern`. When `pattern` is shorter, the last case applies to
-/// all remaining characters.
+/// Apply the case pattern of `pattern` to `source`: each character takes the
+/// case of the pattern's character at the same place, the last of which counts
+/// for all that follow. Neighbours of one case are converted as one string, so
+/// that a sigma at the end of a word gets its final form.
+// Cost: O(n + m), n = chars of `source`, m = chars of `pattern`.
 pub fn samecase_string(source: &str, pattern: &str) -> String {
-    if pattern.is_empty() {
+    use crate::grapheme_break::UnicodeSegmentation;
+
+    let mut cases = pattern.graphemes(true).map(LetterCase::of);
+    let Some(mut case) = cases.next() else {
         return source.to_string();
-    }
-    let pattern_chars: Vec<char> = pattern.chars().collect();
-    let mut result = String::new();
-    for (pat_idx, ch) in source.chars().enumerate() {
-        let pat_ch = pattern_chars[pat_idx.min(pattern_chars.len() - 1)];
-        if pat_ch.is_uppercase() {
-            for c in ch.to_uppercase() {
-                result.push(c);
-            }
-        } else if pat_ch.is_lowercase() {
-            for c in ch.to_lowercase() {
-                result.push(c);
-            }
+    };
+    let mut result = String::with_capacity(source.len());
+    let mut run = String::new();
+    for (index, grapheme) in source.graphemes(true).enumerate() {
+        let next = if index == 0 {
+            case
         } else {
-            // Non-cased pattern character: keep source as-is
-            result.push(ch);
+            cases.next().unwrap_or(case)
+        };
+        if next != case {
+            result.push_str(&case.convert(&run));
+            run.clear();
+            case = next;
         }
+        run.push_str(grapheme);
     }
+    result.push_str(&case.convert(&run));
     result
 }
 
+/// What a character of a `samecase` pattern asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LetterCase {
+    Upper,
+    Lower,
+    /// Not a letter of either case: the source's character stays.
+    Any,
+}
+
+impl LetterCase {
+    // Cost: O(1).
+    fn of(grapheme: &str) -> Self {
+        match grapheme.chars().next().map(unicode_general_category) {
+            Some("Lu") => Self::Upper,
+            Some("Ll") => Self::Lower,
+            _ => Self::Any,
+        }
+    }
+
+    // Cost: O(n), n = chars of `text`.
+    fn convert(self, text: &str) -> std::borrow::Cow<'_, str> {
+        match self {
+            Self::Upper => grapheme_uppercase(text).into(),
+            Self::Lower => grapheme_lowercase(text).into(),
+            Self::Any => text.into(),
+        }
+    }
+}
+
+/// `target` with the marks of `source`: of each character, its first codepoint
+/// (decomposed) and all but the first of the source's character at the same
+/// place, the last of which counts for all that follow.
+// Cost: O(n + m), n = chars of `target`, m = chars of `source`.
 pub fn samemark_string(target: &str, source: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
-    if source.is_empty() {
-        return target.to_string();
-    }
-
-    fn split_base_and_marks(grapheme: &str) -> (String, String) {
-        let mut base = String::new();
-        let mut marks = String::new();
-        for ch in grapheme.nfd() {
-            // A mark with no base before it is the base (`"\x[300]"`).
-            if !base.is_empty() && unicode_normalization::char::is_combining_mark(ch) {
-                marks.push(ch);
-            } else {
-                base.push(ch);
-            }
+    // A line end is one character with nothing to mark.
+    fn first_and_rest(grapheme: &str) -> (String, String) {
+        if grapheme == "\r\n" {
+            return (grapheme.to_string(), String::new());
         }
-        (base, marks)
+        let mut codepoints = grapheme.nfd();
+        let first = codepoints.next().map(String::from).unwrap_or_default();
+        (first, codepoints.collect())
     }
 
-    let source_parts: Vec<(String, String)> =
-        source.graphemes(true).map(split_base_and_marks).collect();
-    if source_parts.is_empty() {
+    let mut marks = source.graphemes(true).map(|g| first_and_rest(g).1);
+    let Some(mut current) = marks.next() else {
         return target.to_string();
-    }
-
-    let mut result = String::new();
-    for (idx, target_grapheme) in target.graphemes(true).enumerate() {
-        let (target_base, _) = split_base_and_marks(target_grapheme);
-        let source_idx = idx.min(source_parts.len() - 1);
-        let (_, source_marks) = &source_parts[source_idx];
-        let mut combined = target_base;
-        combined.push_str(source_marks);
-        result.push_str(&combined.nfc().collect::<String>());
+    };
+    let mut result = String::with_capacity(target.len());
+    for (index, grapheme) in target.graphemes(true).enumerate() {
+        if index > 0
+            && let Some(next) = marks.next()
+        {
+            current = next;
+        }
+        let (first, _) = first_and_rest(grapheme);
+        result.extend(first.chars().chain(current.chars()).nfc());
     }
     result
 }
