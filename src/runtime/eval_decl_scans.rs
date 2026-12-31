@@ -32,7 +32,12 @@ pub(super) fn eval_declared_lexical_keys(stmts: &[Stmt]) -> HashSet<String> {
 pub(super) fn unit_level_lexical_keys(stmts: &[Stmt]) -> HashSet<crate::symbol::Symbol> {
     crate::ast::scope_members(stmts)
         .filter_map(|stmt| match stmt {
-            Stmt::VarDecl { name, .. } => env_key(name),
+            Stmt::VarDecl {
+                name,
+                marks,
+                constant,
+                ..
+            } => env_key(name, !marks.sigilless_decl && constant.is_none()),
             _ => None,
         })
         .map(|key| crate::symbol::Symbol::intern(&key))
@@ -44,11 +49,19 @@ struct EvalLexicalKeys {
     keys: HashSet<String>,
 }
 
-fn env_key(name: &str) -> Option<String> {
+/// The env key of the variable `name` a declaration spells. `sigiled`: it is
+/// written with a sigil, so a capitalized scalar (`$EPS`, key `EPS`) is a
+/// variable too, not a term or type of that spelling.
+// Cost: O(|name|).
+fn env_key(name: &str, sigiled: bool) -> Option<String> {
     let name = name.strip_prefix('\\').unwrap_or(name);
     // Scalars are stored sigil-less (`$a` -> `"a"`).
     let key = name.strip_prefix('$').unwrap_or(name);
-    crate::env::is_plain_user_lexical(key).then(|| key.to_string())
+    let variable = crate::env::is_plain_user_lexical(key)
+        || (sigiled
+            && (crate::env::is_user_variable_key(key) || key.starts_with(char::is_uppercase))
+            && !crate::qualified::is_qualified_str(key));
+    variable.then(|| key.to_string())
 }
 
 impl EvalLexicalKeys {
@@ -84,7 +97,9 @@ impl<'ast> Visit<'ast> for EvalLexicalKeys {
                     self.keys.insert(key.to_string());
                     self.keys
                         .extend(crate::runtime::utils::twigil_dynamic_alias(key));
-                } else if let Some(key) = env_key(name) {
+                } else if let Some(key) =
+                    env_key(name, !marks.sigilless_decl && constant.is_none())
+                {
                     // Whether the name is dynamic is a mark of its own.
                     if *is_dynamic {
                         let mark = crate::meta_ns::MetaNs::VarDynamic.key_for_str(&key);

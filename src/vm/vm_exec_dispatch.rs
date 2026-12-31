@@ -6346,9 +6346,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::ForgetSlot(slot) => {
-                if let Some(slot) = self.locals.get_mut(*slot as usize) {
-                    *slot = Value::NIL;
-                }
+                self.forget_slot(code, *slot as usize);
                 *ip += 1;
             }
 
@@ -8773,13 +8771,18 @@ impl Interpreter {
             OpCode::PopScalarBesideType {
                 name_idx,
                 under_value,
+                outer,
             } => {
                 let value = under_value.then(|| self.stack.pop()).flatten();
                 let entry = self.stack.pop().unwrap_or(Value::NIL);
                 self.stack.extend(value);
                 // No entry: the scalar was never written by name.
                 if !entry.is_nil() {
-                    self.env_mut().insert_sym(code.const_sym(*name_idx), entry);
+                    let name = code.const_sym(*name_idx);
+                    if *outer && let Some(set) = self.lexicals.block_declared_vars.last_mut() {
+                        set.remove(&name);
+                    }
+                    self.env_mut().insert_sym(name, entry);
                 }
                 *ip += 1;
             }

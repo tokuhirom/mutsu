@@ -181,3 +181,52 @@ impl Interpreter {
             .all(|name| self.type_name_is_plain_builtin(name))
     }
 }
+
+impl Interpreter {
+    /// Declare anew the variable whose declaration starts at `decl_ip`, as the
+    /// generic path does before it stores the initial value. A typed one takes
+    /// its own type, which the store then checks: an outer variable of the same
+    /// name may have another.
+    // Cost: O(p), p = the parts of the type's name; O(1) for an untyped one.
+    pub(super) fn kernel_declare(
+        &mut self,
+        code: &CompiledCode,
+        decl_ip: usize,
+    ) -> Result<(), RuntimeError> {
+        self.exec_set_var_dynamic_op(code, &code.ops[decl_ip]);
+        let mut ip = decl_ip + 1;
+        if let Some(&OpCode::SetVarTypeScoped { name_idx, tc_idx }) = code.ops.get(ip) {
+            self.exec_set_var_type(code, &mut ip, name_idx, tc_idx, true, false)?;
+        }
+        Ok(())
+    }
+}
+
+impl super::vm_loop_kernel_types::LoopShape {
+    /// Whether the op at `ip` is the condition's.
+    // Cost: O(1).
+    pub(super) fn in_condition(&self, ip: usize) -> bool {
+        matches!(*self, Self::While { cond, .. } if (cond.0..cond.1).contains(&ip))
+    }
+
+    /// Whether the condition declares a variable that it may skip
+    /// (`while $a || (my $x = f)`), which then keeps no value.
+    // Cost: O(n), n = the condition's ops.
+    pub(super) fn condition_may_skip_a_declaration(&self, code: &CompiledCode) -> bool {
+        let Self::While { cond, .. } = *self else {
+            return false;
+        };
+        code.ops[cond.0..cond.1]
+            .iter()
+            .skip_while(|op| {
+                !matches!(
+                    op,
+                    OpCode::Jump(_)
+                        | OpCode::JumpIfFalse(_)
+                        | OpCode::JumpIfTrue(_)
+                        | OpCode::JumpIfNotNil(_)
+                )
+            })
+            .any(|op| matches!(op, OpCode::SetVarDynamic { .. }))
+    }
+}

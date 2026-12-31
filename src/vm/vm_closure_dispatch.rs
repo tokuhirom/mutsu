@@ -474,11 +474,26 @@ impl Interpreter {
         // Resolve an existing source cell while the caller's env is still
         // current. The closure may later install its captured `$_` over that
         // key, which is a different lexical binding from the caller's topic.
-        let mut topic_alias_cell = topic_alias_source
+        // A topic that lives in a slot of the caller (a `for` loop's own) has no
+        // entry there, or that of an enclosing topicalizer.
+        let slot_topic_cell = topic_alias_source
             .as_ref()
-            .and_then(|source| self.env().get(source))
+            .filter(|source| source.as_str() == "_")
+            .and_then(|_| {
+                let topic = crate::symbol::wk::topic();
+                let slot = *self.dispatch.call_arg_source_slots.get(&topic)?;
+                self.locals.get(slot as usize)
+            })
             .filter(|value| value.is_container_ref())
             .cloned();
+        let slot_holds_topic = slot_topic_cell.is_some();
+        let mut topic_alias_cell = slot_topic_cell.or_else(|| {
+            topic_alias_source
+                .as_ref()
+                .and_then(|source| self.env().get(source))
+                .filter(|value| value.is_container_ref())
+                .cloned()
+        });
         // The caller's slot of a slot-only source variable, for binding the
         // topic to that variable's own container through the call-frame
         // record once the frame is pushed (ADR-19693 §1.2).
@@ -984,7 +999,7 @@ impl Interpreter {
             // the shared cell the topic aliases, so `{ $_ }($a) =:= $a` and
             // nothing is installed in the caller's env or written back by
             // name (ADR-19693 §1.2, #17134).
-            let mut topic_slot_bound = false;
+            let mut topic_slot_bound = slot_holds_topic;
             // A captured caller variable is a cell already; `$_.VAR.name` in
             // the block reports its name.
             if let Some(source) = topic_alias_source.as_ref()
