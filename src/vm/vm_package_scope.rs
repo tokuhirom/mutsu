@@ -108,6 +108,11 @@ impl Interpreter {
         // The read-only marks are by name: those of the body's constants end
         // with it.
         let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        // An outer variable's mark is not that of the body's own of the name,
+        // which the prologue's part of a split body declared.
+        for name in lexicals.into_iter().flat_map(|names| names.split('\n')) {
+            self.lexicals.unmark_readonly(name);
+        }
         let result = self.run_range(code, *ip + 1, body_end, compiled_fns);
         let read_only = self.lexicals.readonly_vars.borrow().clone();
         drop(readonly_scope);
