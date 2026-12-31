@@ -1256,6 +1256,17 @@ impl Interpreter {
             crate::vm::vm_stats::record_mainline_lexical_hit();
             return Some(found.clone());
         }
+        // The body of a class in the file declares one too, nearer than the
+        // file's.
+        if !qualified
+            && (self.nested_package_lexical(self.current_package_sym(), name)
+                || self.running_code().is_some_and(|code| {
+                    !code.body_block_free.is_empty()
+                        && code.means_block_in_package_body(Symbol::intern(name))
+                }))
+        {
+            return None;
+        }
         // A package-less module file's own file-scope lexical, found by the
         // file the running routine was declared in.
         if !qualified && let Some(unit) = self.compunit_lexical_bucket(name) {
@@ -1304,6 +1315,35 @@ impl Interpreter {
             }
         }
         None
+    }
+
+    /// Whether the body of the package `current`, or of one around it that is
+    /// still inside its file, has the variable `name`, a `my` or an `our`: that
+    /// one is nearer than the file's (#25921).
+    // Cost: O(1) while no package has one of the name; else O(d) probes, d = the
+    // package's depth.
+    fn nested_package_lexical(&self, current: Symbol, name: &str) -> bool {
+        let bodies = self.lexicals.package_lexicals.read();
+        let ours = self.lexicals.our_scalar_cell_names.contains(name);
+        if !(ours || bodies.contains_name(name)) || crate::qualified::is_global_package(current) {
+            return false;
+        }
+        let sym = Symbol::intern(name);
+        let ours = ours && !self.running_code_means_enclosing_my(sym);
+        let files = self.lexicals.unit_lexicals.read();
+        for package in crate::qualified::package_ancestors(current) {
+            if files.get(package.as_str()).is_some_and(|names| names.contains_key(name)) {
+                return false;
+            }
+            if bodies.get(package.as_str()).is_some_and(|names| names.contains_key(name))
+                || (ours
+                    && package_qualified_candidate(sym, package)
+                        .is_some_and(|key| self.has_our_var(key.as_str())))
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// The packages a free-variable read probes the unit-lexical store

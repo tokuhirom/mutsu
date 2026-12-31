@@ -2613,7 +2613,7 @@ pub(crate) type RoutineRegistrySnapshot = (
     Arc<rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>>, // our-scoped functions snapshot
     std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>, // user_declared_infix_ops snapshot
     Arc<HashSet<Symbol>>,                                 // imported routine aliases snapshot
-    crate::runtime::joined_families::ImportedProtos,                // imported exported-proto tags snapshot
+    crate::runtime::joined_families::ImportedProtos,      // imported exported-proto tags snapshot
     // The bodies that own captured variables of a program scope.
     Arc<rustc_hash::FxHashMap<String, Vec<crate::runtime::lexical_state::MainlineLexicalOwner>>>,
 );
