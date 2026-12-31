@@ -114,7 +114,7 @@ impl Interpreter {
     /// `$obj`.
     // Cost: O(1), a few hash probes.
     pub(crate) fn attribute_meta_set_value(
-        &self,
+        &mut self,
         meta: &InstanceAttrs,
         obj: &Value,
         new_val: &Value,
@@ -152,23 +152,43 @@ impl Interpreter {
             // given a container-less value holds exactly that value, so a later
             // `$!a = ...` dies "Cannot assign to an immutable value" (as after
             // `$!a := 5`); ValueClass's TWEAK freezes attributes this way.
-            // A native integer attribute holds the bare value, wrapped to its
-            // width (Binary::Structured binds a `uint8` 255 into an `int8`
-            // attribute and reads -1); a native slot has no container, so it
-            // stays assignable.
-            let native_int = match meta.as_map().get(crate::sym!("type")).map(Value::view) {
-                Some(ValueView::Package(ty)) => self
-                    .types.native_int_binding_type(ty.as_str())
-                    .map(str::to_string),
+            // A native attribute holds the bare value, wrapped to its width
+            // (Binary::Structured binds a `uint8` 255 into an `int8` attribute
+            // and reads -1): it has no container, so it takes a copy and stays
+            // assignable.
+            let native = match meta.as_map().get(crate::sym!("type")).map(Value::view) {
+                Some(ValueView::Package(ty)) => {
+                    let held = new_val.hash_entry_read();
+                    self.types.native_store_value(ty.as_str(), &held).transpose()?
+                }
                 _ => None,
             };
-            let bound = if let Some(native) = native_int {
-                crate::runtime::types::wrap_native_int_for_binding(self, &native, new_val.clone())?
+            let is_native = native.is_some();
+            let bound = if let Some(native) = native {
+                native
+            } else if new_val.is_hash_entry_ref_value() {
+                // An element that does not exist yet: the first store creates it.
+                Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                    new_val.clone(),
+                )))
             } else if meta_str_of(&meta_value(meta, "sigil")) == "$" {
                 Self::readonly_value_binding(new_val.clone(), crate::ast::ReadonlyKind::Immutable)
             } else {
                 new_val.clone()
             };
+            // As after `$!a := ...`: a store through the accessor asks whether
+            // the attribute has a container.
+            if !is_native && meta_str_of(&meta_value(meta, "sigil")) == "$" {
+                let bare = attr_name.trim_start_matches(['$', '!', '.']);
+                let marker = crate::meta_ns::MetaNs::BoundAttr.key_for_str(bare);
+                if new_val.is_container_ref()
+                    || new_val.is_proxy_value()
+                    || new_val.is_hash_entry_ref_value()
+                {
+                    crate::vm::vm_attr_bound_cell::note_attr_bound_to_container();
+                    obj_attrs.with_map_mut(|map| map.remove(marker));
+                }
+            }
             let stored = obj_attrs.set_attribute_value(key, bound);
             // A `Parameter`'s `$!flags` word is what it binds by, and its
             // `optional` property is the word's `SIG_ELEM_IS_OPTIONAL` bit: a

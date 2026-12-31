@@ -766,7 +766,10 @@ impl Compiler {
                 succeed_boundary: false,
             })
         });
-        self.with_succeed_barrier(body, true, |c| c.compile_block_inline(body));
+        // `temp` lasts until the end of the block, which has the variable.
+        self.with_value_let_frame(body, |c| {
+            c.with_succeed_barrier(body, true, |c| c.compile_block_inline(body))
+        });
         if let Some(scope) = scope {
             self.code.patch_block_local_body_end(scope);
         }

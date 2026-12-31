@@ -6341,9 +6341,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::ForgetSlot(slot) => {
-                if let Some(slot) = self.locals.get_mut(*slot as usize) {
-                    *slot = Value::NIL;
-                }
+                self.forget_slot(code, *slot as usize);
                 *ip += 1;
             }
 
