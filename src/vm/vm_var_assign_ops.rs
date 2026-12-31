@@ -619,7 +619,11 @@ impl Interpreter {
         // A Buf/Blob (or other storage-backed native array) is Positional too:
         // `$buf[*-1] +&= 0x7F` resolves `*-1` against its element count.
         let positional_len = |v: &Value| match v.view() {
-            ValueView::Array(items, ..) => Some(items.len()),
+            ValueView::Array(items, ..) => {
+                let _structure =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, v);
+                Some(items.len())
+            }
             ValueView::Instance { attributes, .. }
                 if crate::value::value_buf::has_buf_elems(&attributes) =>
             {

@@ -100,8 +100,7 @@ pub(crate) fn for_live_array_item(array: &Value, idx: usize) -> Option<Value> {
 // Cost: O(1).
 #[inline]
 pub(crate) fn has_lazy_tail(v: &Value) -> bool {
-    v.with_array_inplace(|data, _| data.lazy_tail.as_deref().is_some_and(|t| !t.done))
-        .unwrap_or(false)
+    v.read_lazy_tail(|_, _| ()).is_some()
 }
 
 impl Interpreter {

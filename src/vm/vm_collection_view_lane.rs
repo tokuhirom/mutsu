@@ -49,9 +49,7 @@ impl Interpreter {
         // tail answers through its lazy view, a shaped one through its leaves.
         if array_only
             && (target.dispatch_shape() != Some(crate::value::DispatchShape::Array)
-                || target
-                    .with_array_inplace(|data, _| data.is_lazy())
-                    .unwrap_or(true)
+                || super::has_lazy_tail(target)
                 || crate::runtime::utils::is_shaped_array(target))
         {
             return None;

@@ -504,11 +504,17 @@ fn splice_in_place(
         crate::vm::hand_over_before_clear(&node);
     }
     let mut pending = Some(new_items);
-    if let Some(removed) = with_array_data(interp, place, target, |items, _| {
+    let mut edit = |items: &mut crate::value::ArrayData| {
         let (start, end) = splice_range(items.items().len(), args);
         let new_items = pending.take().expect("the closure runs once");
         items.splice_live(start, end, new_items)
-    }) {
+    };
+    if let Some(name) = place.name()
+        && let Some(removed) = interp.shared_array_splice(name, target, &mut edit)
+    {
+        return removed;
+    }
+    if let Some(removed) = with_array_data(interp, place, target, |items, _| edit(items)) {
         return removed;
     }
     let mut items = match target.view() {
