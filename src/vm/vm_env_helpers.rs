@@ -748,15 +748,11 @@ impl Interpreter {
         recorded.is_some_and(|held| {
             let name = Symbol::intern(name);
             let value = held.deref_container();
-            let mut around = Some(package.as_str());
-            while let Some(package) = around {
-                let key = crate::qualified::qualified(Symbol::intern(package), name);
-                if let Some(ours) = self.get_our_var(key.as_str()) {
-                    return ours.deref_container().same_binding(&value);
-                }
-                around = package.rsplit_once("::").map(|(outer, _)| outer);
-            }
-            false
+            crate::qualified::package_ancestors(package)
+                .find_map(|around| {
+                    self.get_our_var(crate::qualified::qualified(around, name).as_str())
+                })
+                .is_some_and(|ours| ours.deref_container().same_binding(&value))
         })
     }
 
