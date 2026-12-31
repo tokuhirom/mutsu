@@ -710,6 +710,10 @@ pub(crate) struct Registry {
     /// whose name the composing class declares too; a role method composed
     /// into `K` runs in its scope (`role_composition_scope`, #14177).
     pub(crate) role_composition_scopes: CowTable<HashSet<crate::symbol::Symbol>>,
+    /// The classes the compositions of a parametric role made of one class
+    /// declared in its body: `R::K` -> [`R::K[Int]`, `R::K[Str]`]
+    /// (`renew_sibling_compositions`).
+    pub(crate) role_body_class_compositions: CowTable<HashMap<String, Vec<crate::symbol::Symbol>>>,
     /// BUILDPLANs the meta-object protocol stored per class: built by
     /// `create_BUILDPLAN` or bound by a module (ADR-14162, `buildplan.rs`).
     pub(crate) buildplans: Sharded<String, super::buildplan::BuildPlanState>,

@@ -60,6 +60,7 @@ mod topic_compare;
 mod lexical_type_identity;
 mod type_matching;
 mod uni_type_check;
+mod where_clause;
 pub(crate) use type_matching::is_core_scalar_check_name;
 pub(crate) use type_matching::split_generic_args;
 mod type_matching_static;

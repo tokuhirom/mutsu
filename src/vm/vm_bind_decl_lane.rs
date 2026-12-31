@@ -90,7 +90,7 @@ impl Interpreter {
                 return false;
             }
         }
-        if !self.locals[idx].is_plain_scalar_store_slot() {
+        if !Self::bind_decl_replaces(&self.locals[idx]) {
             return false;
         }
         // -- committed: from here the store cannot fall back --
@@ -112,6 +112,17 @@ impl Interpreter {
         }
         self.locals[idx] = Self::readonly_value_binding(v, kind);
         true
+    }
+
+    /// Whether a `:=` declaration replaces `held`, what its slot still holds:
+    /// a value, or the cell the declaration itself bound a turn before. The
+    /// body of an `nqp::while` is no block, so its slots are not reset between
+    /// turns (#15786). A cell other code could reach is no concern: the slot is
+    /// env-free, and a pending hoist cell makes it not so.
+    // Cost: O(1), a tag probe.
+    #[inline]
+    pub(super) fn bind_decl_replaces(held: &Value) -> bool {
+        held.is_plain_scalar_store_slot() || held.is_container_ref()
     }
 
     /// The `SetLocal` store that binds a call's result to the temporary
@@ -247,10 +258,7 @@ impl Interpreter {
         };
         let src = src as usize;
         if code.locals_sym.get(src).copied() != Some(src_sym)
-            || !self
-                .locals
-                .get(idx)
-                .is_some_and(Value::is_plain_scalar_store_slot)
+            || !self.locals.get(idx).is_some_and(Self::bind_decl_replaces)
         {
             return false;
         }
@@ -317,10 +325,7 @@ impl Interpreter {
         }
         if self.env_free_bind_decl_slot(code, name, idx).is_none()
             || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
-            || !self
-                .locals
-                .get(idx)
-                .is_some_and(Value::is_plain_scalar_store_slot)
+            || !self.locals.get(idx).is_some_and(Self::bind_decl_replaces)
         {
             return false;
         }

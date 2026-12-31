@@ -1603,6 +1603,8 @@ impl Compiler {
             crate::opcode::RwArgCallee::Code
                 | crate::opcode::RwArgCallee::Method { .. }
                 | crate::opcode::RwArgCallee::DynamicMethod
+                | crate::opcode::RwArgCallee::HyperMethod { .. }
+                | crate::opcode::RwArgCallee::HyperDynamicMethod
         );
         if placeholder {
             self.code.emit(OpCode::LoadNil);
