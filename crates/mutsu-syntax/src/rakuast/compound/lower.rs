@@ -277,12 +277,13 @@ fn meta_assignment(node: CompoundAssign) -> Result<(String, Expr), PError> {
             ));
         }
     };
+    let left = super::op::autoviv_reversed_lhs(node.target, meta.spelling(), &node.op);
     Ok((
         name,
         Expr::MetaOp {
             meta: meta.spelling().to_string(),
             op: node.op,
-            left: Box::new(node.target),
+            left: Box::new(left),
             right: Box::new(node.source),
         },
     ))

@@ -854,7 +854,16 @@ impl Compiler {
             {
                 return;
             }
-            let native_unsigned = self.native_int_binary_mode(left, right, &opcode);
+            let superscript = matches!(
+                expr,
+                Expr::Binary {
+                    form: crate::ast::BinaryForm::Superscript,
+                    ..
+                }
+            );
+            let native_unsigned = (!superscript)
+                .then(|| self.native_int_binary_mode(left, right, &opcode))
+                .flatten();
             self.expect_late_writes(&[left, right]);
             let value_only = Self::reads_operand_values_only(&opcode);
             self.compile_operand(left, value_only);
@@ -898,7 +907,8 @@ impl Compiler {
                     OpCode::Sub => crate::opcode::CompoundBaseOp::Sub,
                     OpCode::Mul => crate::opcode::CompoundBaseOp::Mul,
                     OpCode::BitShiftLeft => crate::opcode::CompoundBaseOp::BitShiftLeft,
-                    _ => unreachable!("native integer mode only applies to +, -, *, and +<"),
+                    OpCode::Pow => crate::opcode::CompoundBaseOp::Pow,
+                    _ => unreachable!("native integer mode only applies to +, -, *, +< and **"),
                 };
                 self.emit_lex_import_builtin_compound(op);
                 self.code.emit(OpCode::NativeIntArithmetic { op, unsigned });
@@ -1091,9 +1101,9 @@ impl Compiler {
     /// still use the machine-width arithmetic register; their declared width
     /// is applied on storage. A plain integer literal within 32 bits is a
     /// signed native operand, which is the form Rakudo accepts for a signed native variable
-    /// (`my int $x = *; $x + 1`). Do not infer this through arbitrary computed
-    /// expressions: `2 ** 62` is an ordinary boxed `Int` operand to Rakudo's
-    /// native candidate selection.
+    /// (`my int $x = *; $x + 1`). An operation on literals alone does not make one:
+    /// `2 ** 62` is an ordinary boxed `Int` operand to Rakudo's native
+    /// candidate selection.
     // ast-walkers: allow -- follows the operands that make the value; an unknown node ends it
     pub(super) fn native_int_operand_signedness(&self, expr: &Expr) -> Option<bool> {
         match expr.peel_parens() {
@@ -1102,6 +1112,27 @@ impl Compiler {
                 expr,
                 ..
             } => self.native_int_operand_signedness(expr),
+            // `-1` and `-$i` are native integers as `1` and `$i` are.
+            Expr::Unary {
+                op: TokenKind::Minus,
+                expr,
+                ..
+            } => self
+                .native_int_operand_signedness(expr)
+                .filter(|signed| *signed),
+            // `$i * $i` of native integers is one: `$s + $i * $i` wraps as a
+            // whole.
+            Expr::Binary {
+                left,
+                op,
+                right,
+                form: crate::ast::BinaryForm::Infix,
+            } if Self::answers_native_int(op)
+                && !(Self::is_number_literal(left) && Self::is_number_literal(right)) =>
+            {
+                let signed = self.native_int_operand_signedness(left)?;
+                (signed && self.native_int_operand_signedness(right)?).then_some(true)
+            }
             Expr::Var(name) => self
                 .expr_native_int_type(expr.peel_parens())
                 .map(|type_name| crate::native_types::is_signed_native(&type_name))
@@ -1142,14 +1173,47 @@ impl Compiler {
         }
     }
 
+    /// Whether an operator has a candidate that takes two `int`s and answers
+    /// one.
+    // Cost: O(1).
+    fn answers_native_int(op: &TokenKind) -> bool {
+        match op {
+            TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Star
+            | TokenKind::StarStar
+            | TokenKind::Percent
+            | TokenKind::BitAnd
+            | TokenKind::BitOr
+            | TokenKind::BitXor => true,
+            TokenKind::Ident(name) => name == "div",
+            _ => false,
+        }
+    }
+
+    /// Whether `expr` is a literal, or the `-` of one: an `Int` when no operand
+    /// beside it is a native variable.
+    // Cost: O(1).
+    fn is_number_literal(expr: &Expr) -> bool {
+        let expr = match expr.peel_parens() {
+            Expr::Unary {
+                op: TokenKind::Minus,
+                expr,
+                ..
+            } => expr.peel_parens(),
+            expr => expr,
+        };
+        matches!(expr, Expr::Literal(_) | Expr::LiteralSrc(..))
+    }
+
     /// Select the native machine operation for the small set of arithmetic
-    /// operators whose native candidates wrap (`+`, `-`, `*`, `+<`). A signed and
+    /// operators whose native candidates wrap (`+`, `-`, `*`, `+<`, `**`). A signed and
     /// unsigned operand must not be mixed; the generic path handles that case
     /// as boxed numeric arithmetic.
     fn native_int_binary_mode(&self, left: &Expr, right: &Expr, opcode: &OpCode) -> Option<bool> {
         if !matches!(
             opcode,
-            OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::BitShiftLeft
+            OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::BitShiftLeft | OpCode::Pow
         ) {
             return None;
         }
@@ -1163,6 +1227,13 @@ impl Compiler {
         }
         let left_signed = self.native_int_operand_signedness(left)?;
         let right_signed = self.native_int_operand_signedness(right)?;
+        if matches!(opcode, OpCode::Pow) {
+            // `2 ** 64` is an `Int`, and so is a power of a `uint` and a literal.
+            return (left_signed
+                && right_signed
+                && !(Self::is_number_literal(left) && Self::is_number_literal(right)))
+            .then_some(false);
+        }
         (left_signed == right_signed).then_some(!left_signed)
     }
 

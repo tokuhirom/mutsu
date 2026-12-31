@@ -414,6 +414,7 @@ fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Opt
             | OpCode::Mul
             | OpCode::Div
             | OpCode::Pow
+            | OpCode::NativeIntArithmetic { .. }
             | OpCode::Mod
             | OpCode::IntDiv
             | OpCode::NumEq

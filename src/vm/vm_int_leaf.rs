@@ -13,6 +13,7 @@
 
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
+use crate::opcode::CompoundBaseOp;
 use crate::opcode::FastParamCheck;
 use crate::opcode::FastParamType;
 use crate::opcode::int_leaf::{IntLeaf, IntLeafOp, MAX_INT_LEAF_OPS, MAX_INT_LEAF_PARAMS};
@@ -47,6 +48,17 @@ fn compile(
             OpCode::IntDiv => IntLeafOp::Div,
             OpCode::Mod | OpCode::IntMod => IntLeafOp::Mod,
             OpCode::Pow => IntLeafOp::Pow,
+            // Of `my int`s: it wraps where the leaf stops.
+            OpCode::NativeIntArithmetic {
+                op,
+                unsigned: false,
+            } => match op {
+                CompoundBaseOp::Add => IntLeafOp::Add,
+                CompoundBaseOp::Sub => IntLeafOp::Sub,
+                CompoundBaseOp::Mul => IntLeafOp::Mul,
+                CompoundBaseOp::Pow => IntLeafOp::Pow,
+                _ => return None,
+            },
             OpCode::Negate => IntLeafOp::Negate,
             OpCode::BitAnd => IntLeafOp::BitAnd,
             OpCode::BitOr => IntLeafOp::BitOr,
