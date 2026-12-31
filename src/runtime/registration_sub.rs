@@ -253,43 +253,6 @@ pub(crate) fn registration_identity(def: &FunctionDef) -> u64 {
 
 impl Interpreter {
 
-    /// Whether the signature or the body of `def` may name a subset a program
-    /// declared.
-    // Cost: O(p + n), p = the text of the parameters' types, n = the names
-    // the body mentions.
-    fn may_name_a_subset(&self, def: &FunctionDef) -> bool {
-        let registry = self.types.registry();
-        if registry.subsets.is_empty() {
-            return false;
-        }
-        let in_type = |written: &str| {
-            written
-                .split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')))
-                .any(|word| registry.subsets.contains_key(word))
-        };
-        def.param_defs
-            .iter()
-            // A parameter with a signature of its own may name one there.
-            .any(|pd| {
-                pd.sub_signature.is_some()
-                    || pd.where_constraint.is_some()
-                    || pd.type_constraint.as_deref().is_some_and(in_type)
-            })
-            || def.return_type.as_deref().is_some_and(in_type)
-            || def.compiled_fn().is_none_or(|body| {
-                // A subset of a block is a constant of the code inside it.
-                body.code.constants.iter().any(|constant| {
-                    matches!(constant.view(), ValueView::Package(name)
-                        if registry.subsets.contains_key(name.as_str()))
-                }) ||
-                body.code.mentioned_names().is_none_or(|names| {
-                    names
-                        .iter()
-                        .any(|name| registry.subsets.contains_key(name.as_str()))
-                })
-            })
-    }
-
     /// Whether the installed `existing` is the declaration `new_def` itself,
     /// and whether it is the one the hoist pass installed before the
     /// `constant`/`use` binding a type alias in its signature had run: this
@@ -1820,13 +1783,8 @@ impl Interpreter {
             // Another scope's routine of the same text is another declaration:
             // the names in it are that scope's (`my subset S` of two routines
             // whose `sub f(S $x) { $x }` read alike, #25475).
-            // Over the unit's own routine, one that names no subset shares the
-            // installed row: its variables are bound per declaration anyway.
             let other_scopes = allow_lexical_shadow
-                && existing.body_fingerprint() != new_def.body_fingerprint()
-                && (!existing.compiled_fn().is_some_and(|cf| {
-                    crate::runtime::block_routine_shadow::is_unit_level_routine(&cf.code)
-                }) || self.may_name_a_subset(&new_def));
+                && existing.body_fingerprint() != new_def.body_fingerprint();
             let same = same_decl && !refines_aliases && same_return && !other_scopes;
             // The identical declaration already installed here may have been
             // installed *without* a compiled body (a forward-declaration or

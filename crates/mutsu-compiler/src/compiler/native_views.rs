@@ -20,7 +20,7 @@ impl Compiler {
     pub(super) fn declared_or_viewed_type(&self, name: &str) -> Option<&String> {
         self.local_types
             .get(name)
-            .or_else(|| self.native_attributes.get(name))
+            .or_else(|| self.native_attribute_type(name))
             .or_else(|| self.native_views.get(name))
     }
 

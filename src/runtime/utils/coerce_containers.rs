@@ -513,3 +513,18 @@ pub(crate) fn coerce_to_staging_array(value: Value) -> Value {
 pub(crate) fn coerce_to_str(value: &Value) -> String {
     value.to_str_context()
 }
+
+/// [`shape_value_for_sigiled_target`] for the final value of a sigilless
+/// parameter, written back to the variable it names. A store through such a
+/// parameter fills a Hash in place, so a QuantHash is what the variable was
+/// declared or bound as (`my %b is BagHash`), not a list assigned to it.
+// Cost: O(1) for a value of the variable's own shape; else O(n), n = its items.
+pub(crate) fn shape_value_written_back(target: &str, val: &Value) -> Value {
+    if matches!(
+        val.view(),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    ) {
+        return val.clone();
+    }
+    shape_value_for_sigiled_target(target, val)
+}

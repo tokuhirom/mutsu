@@ -409,6 +409,63 @@ impl Interpreter {
         Some(self.sub_value_from_function_def((*def).clone()))
     }
 
+    /// Whether the registry holds the routine of `plan` under its name, and not
+    /// that of another scope.
+    // Cost: O(1).
+    fn is_registered_routine_of(&self, plan: &crate::opcode::CompiledSubDeclPlan) -> bool {
+        let key = crate::qualified::qualified(self.current_package_sym(), plan.name);
+        self.types
+            .routines()
+            .functions
+            .get(&key)
+            .is_some_and(|def| def.body_fingerprint() == plan.routine_metadata.body_fingerprint)
+    }
+
+    /// The slot of `code` that holds the free variable `var` of `routine`, a
+    /// routine `name` it declares (`CompiledSubDeclPlan::free_var_decl_slots`).
+    /// Where the declarations of that name in `code` see different ones, the
+    /// slot is that of the declaration `routine` was made from; `None` when
+    /// that is not known, or no declaration has one.
+    // Cost: O(p * v), p = `code`'s declarations of `name`, v = their free
+    // variables; plus a code object per declaration when they differ.
+    fn declared_free_var_slot(
+        &self,
+        code: &CompiledCode,
+        routine: &Value,
+        name: Symbol,
+        var: Symbol,
+    ) -> Option<usize> {
+        let slot_in = |plan: &crate::opcode::CompiledSubDeclPlan| {
+            plan.free_var_decl_slots
+                .iter()
+                .find(|(sym, _)| *sym == var)
+                .map(|&(_, slot)| slot as usize)
+        };
+        let mut slots = code.sub_decl_plans_named(name).filter_map(slot_in);
+        let slot = slots.next()?;
+        if slots.all(|s| s == slot) {
+            return Some(slot);
+        }
+        code.sub_decl_plans_named(name)
+            .filter(|plan| {
+                self.activation_routine_value(plan)
+                    .is_some_and(|own| runs_same_routine(&own, routine))
+                    && (plan.frame_lexical.is_some() || self.is_registered_routine_of(plan))
+            })
+            .find_map(slot_in)
+    }
+
+    /// Whether the innermost routine running is a `sub` or `method` without a
+    /// name, whose frame holds what it captured where it was created.
+    // Cost: O(b), b = block frames above the routine's.
+    fn in_anonymous_routine(&self) -> bool {
+        self.routine_stack()
+            .iter()
+            .rev()
+            .find(|frame| !frame.is_block)
+            .is_some_and(|frame| frame.name == crate::symbol::wk::anon_routine())
+    }
+
     /// `val`, the code object the declaring `code` just resolved for its own
     /// nested sub `name`, as a capture of the running activation: each free
     /// variable of the sub that is a local of `code` is boxed into a shared
@@ -491,13 +548,16 @@ impl Interpreter {
             // The declaration the sub's own scope sees, as the compiler
             // resolved it there; a name declared below the sub is looked for
             // in this code, the innermost declaration first.
-            let Some(slot) = declared_free_var_slot(code, data.name, *sym)
+            let Some(slot) = self
+                .declared_free_var_slot(code, &val, data.name, *sym)
                 .or_else(|| code.locals.iter().rposition(|n| *n == name))
             else {
                 // A variable of a scope around `code` is the one the running
-                // closure captured.
+                // closure captured, an anonymous `sub` among them.
                 if code.free_var_syms.contains(sym)
-                    && (!code.is_routine || self.env().frame_capture_holds(*sym))
+                    && (!code.is_routine
+                        || self.in_anonymous_routine()
+                        || self.env().frame_capture_holds(*sym))
                     && let Some(held) = self.env().get_sym(*sym)
                 {
                     cells.push((*sym, held.clone()));
@@ -850,21 +910,6 @@ impl Interpreter {
         }
         Some((data.clone(), Arc::clone(cf)))
     }
-}
-
-/// The slot of `code` that holds the free variable `var` of the routine
-/// `name` it declares (`CompiledSubDeclPlan::free_var_decl_slots`); `None` when
-/// the declarations of that name in `code` see different ones, or none.
-// Cost: O(p * v), p = `code`'s declarations of `name`, v = their free variables.
-fn declared_free_var_slot(code: &CompiledCode, name: Symbol, var: Symbol) -> Option<usize> {
-    let mut slots = code.sub_decl_plans_named(name).flat_map(|plan| {
-        plan.free_var_decl_slots
-            .iter()
-            .filter(move |(sym, _)| *sym == var)
-            .map(|&(_, slot)| slot)
-    });
-    let slot = slots.next()?;
-    slots.all(|s| s == slot).then_some(slot as usize)
 }
 
 /// Whether two routine code objects run the same compiled body.
