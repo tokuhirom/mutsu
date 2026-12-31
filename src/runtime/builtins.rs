@@ -713,7 +713,10 @@ impl Interpreter {
                 // instead of the no-op `Ok(Value::NIL)` this used to return —
                 // that silently discarded every mutation reached through a
                 // routine value (`&push(@b, 7)`, `my &f = &push; f(@c, 7)`).
-                self.call_function_fallback(name, &args)
+                match self.try_call_listop_function(name, &args) {
+                    Some(result) => result,
+                    None => self.call_function_fallback(name, &args),
+                }
             }
             // Introspection
             "callframe" => self.builtin_callframe(&args, 0),

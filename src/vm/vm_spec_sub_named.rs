@@ -351,7 +351,7 @@ impl Interpreter {
             (cf.named_call_plan
                 .as_deref()
                 .is_none_or(|p| !p.named_slurpy && !p.array_slurpy)
-                && self.named_light_admits(&cf, stack.top(n)?, spec))
+                && self.named_light_admits(&cf, stack.top(n)?, spec, None))
             .then_some((cf, spec))
         });
         if only.is_none() && !(reaches && self.has_multi_candidates_cached_sym(name)) {

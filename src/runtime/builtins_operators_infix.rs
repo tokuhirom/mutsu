@@ -110,7 +110,34 @@ impl Interpreter {
             return Err(signal);
         }
         let (args, _) = self.sanitize_call_args_owned(args);
+        // The method the routine calls runs its wrappers, as for a call by name.
+        if self.types.has_any_wrap_chains()
+            && !args
+                .iter()
+                .any(|arg| matches!(arg.view(), ValueView::Pair(..)))
+            && let Some(result) =
+                self.call_wrapped_method_of_core_sub(Symbol::intern(name), args.clone())
+        {
+            return result;
+        }
         match self.call_function_arms(name, args.clone(), None) {
+            // A routine over all of its arguments (`sum(1, 2)`), or of none
+            // (the term `rand`).
+            Err(err)
+                if err.is_multi_no_match()
+                    && args.len() != 1
+                    && let Some(answer) =
+                        crate::builtins::native_function(Symbol::intern(name), &args) =>
+            {
+                answer
+            }
+            Err(err)
+                if err.is_multi_no_match()
+                    && name == "comb"
+                    && let [matcher, text, limit @ ..] = args.as_slice() =>
+            {
+                self.comb_routine(matcher, text, limit)
+            }
             // A `Cool` routine (`abs`, `uc`, `sqrt`, ...) is its invocant's
             // method of the same name.
             Err(err) if err.is_multi_no_match() && !args.is_empty() => {
@@ -119,6 +146,70 @@ impl Interpreter {
             }
             result => result,
         }
+    }
+
+    /// `comb($matcher, $text)` and `comb($matcher, $text, $limit)`: the text is
+    /// the invocant of the method.
+    // Cost: that of the method `comb`.
+    pub(crate) fn comb_routine(
+        &mut self,
+        matcher: &Value,
+        text: &Value,
+        limit: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let mut args = vec![matcher.clone()];
+        args.extend_from_slice(limit);
+        self.call_method_with_values(text.clone(), "comb", args)
+    }
+
+    /// The call of the built-in routine value `&name` (a `Routine` of the
+    /// setting) where the calling scope has a routine or a `&name` variable
+    /// of its own: the value is the built-in one wherever it is called
+    /// (#25866). Also where a method is wrapped, which the routine may be a
+    /// call of. `None` otherwise, or for a value that is no routine of the
+    /// setting.
+    // Cost: O(1) hashed probes beyond the built-in's own cost.
+    pub(crate) fn call_shadowed_core_routine(
+        &mut self,
+        package: Symbol,
+        name: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !crate::qualified::is_global_package(package) {
+            return None;
+        }
+        let text = name.as_str();
+        let operator = |kind: &str| {
+            text.strip_prefix(kind)
+                .and_then(|s| s.strip_prefix(":<"))
+                .and_then(|s| s.strip_suffix('>'))
+        };
+        let is_operator = text.contains("fix:<");
+        let built_in = if is_operator {
+            crate::runtime::lexical_imports::extends_builtin_operator(text)
+        } else {
+            Self::is_builtin_routine_name(text)
+        };
+        let taken = self
+            .env()
+            .get_sym(crate::runtime::dispatch_key::amp_sym(name))
+            .is_some()
+            || self.has_declared_function_cached(text)
+            || self.has_multi_candidates(text);
+        let method_wrapped = !is_operator && self.types.has_any_wrap_chains();
+        if !built_in || !(taken || method_wrapped) {
+            return None;
+        }
+        if let (Some(op), [arg]) = (operator("prefix"), args) {
+            return self.core_prefix_op(op, arg);
+        }
+        if let (Some(op), [arg]) = (operator("postfix"), args) {
+            return self.core_postfix_op(op, arg);
+        }
+        if is_operator && operator("infix").is_none() {
+            return None;
+        }
+        Some(self.call_core_routine(text, args.to_vec()))
     }
 
     // `core_only` skips the user candidates, the `&infix:<op>` env callable
