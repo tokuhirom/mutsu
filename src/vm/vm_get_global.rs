@@ -95,6 +95,11 @@ impl Interpreter {
         if self.lexicals.atomic_var_seen()
             && crate::runtime::atomic_names::atomic_name_possible(name)
         {
+            if let Some(held) = self.atomic_outer_int(code.const_sym(name_idx)) {
+                self.stack.push(held);
+                *ip += 1;
+                return Ok(());
+            }
             let atomic_name = name.strip_prefix('$').unwrap_or(name);
             let atomic_name_key = MetaNs::AtomicName.owned_key_for_str(atomic_name);
             let is_atomic_int = loan_env!(self, var_type_constraint(name)).as_deref()

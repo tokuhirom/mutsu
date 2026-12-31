@@ -72,21 +72,8 @@ impl Interpreter {
         if let Some(slot) = slot.and_then(|slot| self.own_local_slot(name, slot)) {
             return self.atomic_local_slot_cell(name, slot, true);
         }
-        if let Some(cell) = self.scalar_cell_target(name) {
-            return Some(cell);
-        }
-        if name.starts_with(['@', '%', '&', '!', '.']) {
-            return None;
-        }
         let bare = name.trim_start_matches('$');
-        if self.current_code != 0 {
-            // SAFETY: `current_code` is the address of the live bytecode frame's
-            // `CompiledCode`, kept alive for the whole frame by `vm_call_*`.
-            let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
-            if let Some(slot) = code.locals.iter().position(|n| n == bare) {
-                return self.atomic_local_slot_cell(name, slot, false);
-            }
-        }
+        let is_scalar = !name.starts_with(['@', '%', '&', '!', '.']);
         // A class-body `my` variable (e.g. `my atomicint $current-id`) read
         // via `⚛++`/`⚛--`/`cas` from an attribute default-value expression
         // has no frame-local slot to find above: default-value chunks
@@ -99,17 +86,33 @@ impl Interpreter {
         // binding is boxed above, so every alias (including a later atomic
         // op from a different frame/instance) reads and writes the SAME
         // cell instead of a stale by-value snapshot.
-        if let Some(cell) = self.box_package_scope_lexical_cell(bare) {
+        //
+        // After it comes a module's own file-scope variable. Both are asked
+        // before the env, which holds the same-named variable of the program
+        // that called the module.
+        if is_scalar
+            && let Some(cell) = self
+                .package_scope_lexical(bare)
+                .and_then(|_| self.box_package_scope_lexical_cell(bare))
+                .or_else(|| self.box_unit_scope_lexical_cell(bare))
+        {
             return Some(cell);
         }
-        // A file-scope `my atomicint` of a loaded module, reached from one of
-        // its exported routines, is no local of the running frame and not in
-        // `env` either (that holds the importer's scope): it lives in the
-        // compunit's unit-lexical store, where a plain read finds it. Box it
-        // there so the atomic ops share the binding instead of falling back
-        // to the name-keyed lane, which knows nothing about it and answered
-        // the `atomicint` type object on the first fetch (#11455).
-        self.box_unit_scope_lexical_cell(bare)
+        if let Some(cell) = self.scalar_cell_target(name) {
+            return Some(cell);
+        }
+        if !is_scalar {
+            return None;
+        }
+        if self.current_code != 0 {
+            // SAFETY: `current_code` is the address of the live bytecode frame's
+            // `CompiledCode`, kept alive for the whole frame by `vm_call_*`.
+            let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
+            if let Some(slot) = code.locals.iter().position(|n| n == bare) {
+                return self.atomic_local_slot_cell(name, slot, false);
+            }
+        }
+        None
     }
 
     /// [`Self::atomic_scalar_cell`], or for a variable that was bound to another
