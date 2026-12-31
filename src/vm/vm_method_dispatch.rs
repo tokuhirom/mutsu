@@ -1751,6 +1751,20 @@ impl Interpreter {
                 {
                     val = val.into_deref();
                 }
+                // An untyped `$x` is checked and bound by what a `Proxy`
+                // reads; a typed one fetches below.
+                if val.is_proxy_value()
+                    && !val.is_proxy_object()
+                    && pd.is_some_and(|pd| pd.type_constraint.is_none() && pd.binds_scalar_value())
+                {
+                    match self.auto_fetch_proxy(&val) {
+                        Ok(fetched) => val = fetched.into_deref(),
+                        Err(e) => {
+                            unwind_fast_bind!();
+                            return Err(e);
+                        }
+                    }
+                }
                 // A plain `@x`/`%x` binds the caller's container itself
                 // (admitted per call by `method_aggregate_args_light`),
                 // de-itemized like the general binder's `@`/`%` bind.

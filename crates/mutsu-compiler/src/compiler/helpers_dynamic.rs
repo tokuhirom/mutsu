@@ -59,7 +59,7 @@ pub(super) struct LexicalScopeSnapshot {
     /// its own (#21605).
     type_aliases: std::collections::HashMap<String, String>,
     my_vars_current_scope: std::collections::HashSet<String>,
-    lexical_roles_current_scope: std::collections::HashSet<Symbol>,
+    lexical_roles_current_scope: std::collections::HashSet<(Symbol, bool)>,
     bound_vars_current_scope: std::collections::HashSet<String>,
     assigned_my_vars: std::collections::HashSet<String>,
     /// The declared types of the enclosing scope's variables

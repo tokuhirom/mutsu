@@ -3988,7 +3988,12 @@ impl Interpreter {
                     // Scalar to itemize into: the only whole store that
                     // reaches it is an identity restore (a hyper-func-op
                     // writeback re-storing what it read).
-                    val = if self.locals[idx].is_bound_decont_holder() {
+                    // So is the aggregate a term is bound to, which its STORE
+                    // has already filled (`SigillessAggregateStore`): itemized,
+                    // the variable behind the cell would hold one item.
+                    val = if self.locals[idx].is_bound_decont_holder()
+                        || arc.load().same_binding(&normalized)
+                    {
                         normalized
                     } else if name == "_"
                         && crate::vm::vm_run_loop::topic_holds_scalar(&Value::container_ref(

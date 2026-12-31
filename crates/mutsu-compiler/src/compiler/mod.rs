@@ -2512,7 +2512,7 @@ pub struct Compiler {
     my_vars_current_scope: std::collections::HashSet<String>,
     /// The `my role`s the current scope has declared so far: a further one of
     /// the name is a candidate of the same role, not a role of its own.
-    lexical_roles_current_scope: std::collections::HashSet<Symbol>,
+    lexical_roles_current_scope: std::collections::HashSet<(Symbol, bool)>,
     /// Names the current scope's own `my` declares by binding (`my $x := …`,
     /// `my \x = …`), which are not in `my_vars_current_scope`.
     bound_vars_current_scope: std::collections::HashSet<String>,

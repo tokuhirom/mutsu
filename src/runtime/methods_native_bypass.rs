@@ -108,7 +108,14 @@ impl Interpreter {
         args: &[Value],
     ) -> Vec<Value> {
         let mut how_args = args.to_vec();
-        let how_target = match attributes.as_map().get(crate::sym!("name")).map(|v| v.view()) {
+        // A metaobject of the program's own metaclass has no `name`, it records
+        // the type it was made for.
+        let attrs = attributes.as_map();
+        let how_target = match attrs
+            .get(crate::sym!("name"))
+            .or_else(|| attrs.get(crate::sym!("__mutsu_how_target")))
+            .map(|v| v.view())
+        {
             Some(ValueView::Str(type_name)) => type_name.to_string(),
             _ => return how_args,
         };
