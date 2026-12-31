@@ -3009,7 +3009,11 @@ impl Interpreter {
                     || val.is_nil()
                     || binding && val.is_proxy_value())
                 {
-                    val = loan_env!(self, try_coerce_value_for_constraint(constraint, val))?;
+                    val = if binding || name.starts_with(['@', '%']) {
+                        loan_env!(self, try_coerce_value_for_constraint(constraint, val))?
+                    } else {
+                        self.coerced_item(constraint, val)?
+                    };
                 }
                 // Wrap native integer values on assignment (overflow wrapping).
                 // A vouched-for declaration is never native: `TypeCheck`'s

@@ -1927,7 +1927,8 @@ impl Compiler {
         // answers, held by a temporary.
         if *name == crate::sym!("cas")
             && (args.len() == 2 || args.len() == 3)
-            && Self::cas_target_is_held(&args[0])
+            && (Self::cas_target_is_held(&args[0])
+                || args.len() == 2 && Self::cas_code_target_is_held(&args[0]))
         {
             let (decl, held) = crate::ast::call_result::bind_container(args[0].clone());
             let mut held_args = args.to_vec();
