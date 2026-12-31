@@ -377,20 +377,22 @@ impl Interpreter {
                 stopped = true;
                 break;
             }
+            // A divisor that `div` coerces to the `Int` 0 (`7.polymod(0.5)`) ends
+            // the decomposition, leaving the number as it stood, as in Rakudo.
+            let failed = |v: &Value| crate::value::failure_class::is_failure_value(v);
             let (rem, quot) = if !receiver_is_int {
                 let rem = crate::builtins::arith::arith_mod(n.clone(), d.clone())?;
                 let diff = crate::builtins::arith::arith_sub(n.clone(), rem.clone());
                 let quot = crate::builtins::arith::arith_div(diff, d.clone())?;
                 (rem, quot)
             } else {
-                let rem = crate::builtins::arith::arith_mod_op(n.clone(), d.clone())?;
                 let quot = crate::builtins::arith::int_div(&n, d);
+                if failed(&quot) {
+                    break;
+                }
+                let rem = crate::builtins::arith::arith_mod_op(n.clone(), d.clone())?;
                 (rem, quot)
             };
-            // A `Failure` step (a fractional divisor that coerces to the `Int` 0,
-            // `7.polymod(0.5)`) ends the decomposition, leaving the number as it
-            // stood, as in Rakudo.
-            let failed = |v: &Value| crate::value::failure_class::is_failure_value(v);
             if failed(&rem) || failed(&quot) {
                 break;
             }
