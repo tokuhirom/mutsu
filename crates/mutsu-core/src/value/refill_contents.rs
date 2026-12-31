@@ -169,11 +169,12 @@ mod tests {
 
     #[test]
     fn a_refill_takes_over_another_type_name() {
-        let mut data = HashData::default();
-        data.value_type = Some("Int".to_string());
-        let mut new = HashData::default();
-        new.value_type = Some("Str".to_string());
-        let old = data.refill(new);
+        let typed = |name: &str| HashData {
+            value_type: Some(name.to_string()),
+            ..Default::default()
+        };
+        let mut data = typed("Int");
+        let old = data.refill(typed("Str"));
         assert_eq!(data.value_type.as_deref(), Some("Str"));
         assert_eq!(old.value_type.as_deref(), Some("Int"));
     }
