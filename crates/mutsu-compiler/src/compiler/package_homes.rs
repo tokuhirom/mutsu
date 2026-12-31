@@ -58,7 +58,10 @@ impl Compiler {
         let from = self.package_body_frame.unwrap_or(0);
         for (at, frame) in self.local_scopes.iter().enumerate().skip(from) {
             for name in frame.all_declared_names() {
-                if self.package_body_frame == Some(at) && !frame.declares_our(name) {
+                if self.package_body_frame == Some(at)
+                    && (!frame.declares_our(name)
+                        || frame.names_package_constant(Symbol::intern(name)))
+                {
                     homes.insert(name.clone(), package);
                 } else {
                     homes.remove(name);
@@ -99,17 +102,36 @@ impl Compiler {
         };
     }
 
+    /// The table for a signature expression (a default, a `where`) of a
+    /// routine declared here, whose signature declares `bound`.
+    // Cost: as `inherit_package_homes`, plus O(h * b), h = the table, b = |bound|.
+    pub(super) fn param_chunk_homes(&self, bound: &[String]) -> Vec<(Symbol, Symbol)> {
+        if self.package_homes.is_none() {
+            return Vec::new();
+        }
+        let mut chunk = Compiler::new();
+        self.inherit_package_homes(&mut chunk);
+        let mut homes = chunk.package_homes_table();
+        homes.retain(|(name, _)| !bound.iter().any(|bound| name.as_str() == bound));
+        homes
+    }
+
     /// Fill `CompiledCode::package_homes`.
-    // Cost: O(1) outside a nested package; else O(h log h), h = the table.
+    // Cost: as `package_homes_table`.
     pub(super) fn record_package_homes(&mut self) {
+        self.code.package_homes = self.package_homes_table();
+    }
+
+    // Cost: O(1) outside a nested package; else O(h log h), h = the table.
+    fn package_homes_table(&self) -> Vec<(Symbol, Symbol)> {
         let Some(homes) = &self.package_homes else {
-            return;
+            return Vec::new();
         };
         let mut homes: Vec<(&String, &Symbol)> = homes.iter().collect();
         homes.sort_unstable_by_key(|(name, _)| *name);
-        self.code.package_homes = homes
+        homes
             .into_iter()
             .map(|(name, package)| (Symbol::intern(name), *package))
-            .collect();
+            .collect()
     }
 }

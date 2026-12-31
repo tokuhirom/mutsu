@@ -773,6 +773,7 @@ impl Compiler {
             .filter(|sym| sym.with_str(|name| package.bound.iter().any(|bound| bound == name)))
             .copied()
             .collect();
+        code.package_homes = self.param_chunk_homes(&package.bound);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),
             fns: std::sync::Arc::new(fns),

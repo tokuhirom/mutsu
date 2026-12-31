@@ -349,6 +349,50 @@ impl Interpreter {
         result
     }
 
+    /// A call of a routine with the body `code` starts: put the variables of its
+    /// package bodies that it edits by name (`CompiledCode::named_edits`) under
+    /// their names where the env shows another variable, the caller's or the
+    /// main file's: `module M { my $z = [1]; our sub f { $z.push: 2 } }; my $z =
+    /// [9]; M::f`. The displaced bindings go to `saved`, for
+    /// `restore_class_body_statics`. The current package is the routine's.
+    // Cost: O(1) for a body without such an edit or a program without package
+    // variables; else O(e), e = named edits.
+    pub(super) fn show_package_variables(
+        &mut self,
+        code: &CompiledCode,
+        saved: &mut Vec<(Symbol, Option<Value>)>,
+    ) {
+        if self.lexicals.package_lexicals.read().is_empty() {
+            return;
+        }
+        let current = self.current_package_sym();
+        for &name in code.named_edits() {
+            if code.is_routine_scoped_free(name) || code.our_over_my.contains(&name) {
+                continue;
+            }
+            let Some(shown) = self.env().get_sym(name) else {
+                continue;
+            };
+            let package = code.package_home(name).unwrap_or(current);
+            let table = self.lexicals.package_lexicals.read();
+            let Some(own) = table
+                .get(package.as_str())
+                .and_then(|names| names.get(name.as_str()))
+                // Shown by the calling routine of the package, it is not
+                // where the frame looks past its caller.
+                .filter(|own| {
+                    !own.same_binding(shown) || self.env().overlay_get_sym(name).is_none()
+                })
+                .cloned()
+            else {
+                continue;
+            };
+            drop(table);
+            saved.push((name, Some(shown.clone())));
+            self.env_mut().insert_sym_noting(name, own);
+        }
+    }
+
     /// Make the local `slot` of a routine, which holds the scalar `sym` of the
     /// body of the class `package` declared there, the entry of that scalar in
     /// the package's store too. A method of the class reads the variable

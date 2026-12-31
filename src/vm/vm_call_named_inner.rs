@@ -253,6 +253,9 @@ impl Interpreter {
                 &cf.code.routine_scoped_free,
             );
         }
+        if pkg_guard.is_some() {
+            self.show_package_variables(&cf.code, &mut shadowed_by_statics);
+        }
         // When the function has where constraints and there is a &name Sub in
         // env (which carries closure env), merge the Sub's captured variables
         // into the current env so where-constraint expressions can access them.

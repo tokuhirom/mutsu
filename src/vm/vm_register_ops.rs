@@ -429,6 +429,17 @@ impl Interpreter {
         // copied the creating scope's overlay on the first insert below,
         // O(every name in scope) per `gather` evaluation (#9170).
         let mut env = self.capture_closure_env(code, &body_code);
+        // The variable of the package body that the running routine is declared
+        // in, where the env shows the caller's of the name.
+        if let Some(cc) = &body_code {
+            for sym in &cc.free_var_syms {
+                if code.local_slots_of(*sym).is_empty()
+                    && let Some(own) = self.package_body_routine_read(code, sym.as_str())
+                {
+                    env.insert_sym(*sym, own);
+                }
+            }
+        }
         if let Some(cc) = &body_code
             && !cc.lexsub_refs.is_empty()
         {

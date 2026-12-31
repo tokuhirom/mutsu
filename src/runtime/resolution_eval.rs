@@ -488,6 +488,10 @@ impl Interpreter {
         if !eval_routine_names.is_empty() {
             code.routine_scoped_free = eval_routine_names;
         }
+        // The enclosing package bodies of an EVAL are those of its caller.
+        if is_eval_unit && let Some(caller) = self.running_code() {
+            code.package_homes.clone_from(&caller.package_homes);
+        }
         if let Some(saved) = saved_version {
             crate::parser::set_current_language_version(&saved);
         }

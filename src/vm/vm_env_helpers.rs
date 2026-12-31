@@ -697,6 +697,18 @@ impl Interpreter {
         {
             return None;
         }
+        // The variable of a package body around the running package's: `code`
+        // can be a default of a routine that is not running yet.
+        if let Some(home) = code
+            .package_homes
+            .first()
+            .and_then(|_| code.package_home(crate::qualified::known_symbol(name)))
+        {
+            let table = self.lexicals.package_lexicals.read();
+            if let Some(held) = table.get(home.as_str()).and_then(|names| names.get(name)) {
+                return Some(held.clone());
+            }
+        }
         self.package_scope_lexical(name)
     }
 

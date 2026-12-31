@@ -93,7 +93,7 @@ impl Interpreter {
         // `inject_class_body_statics`). The previous bindings are handed back
         // for `leave_routine_package` to restore.
         let home = scope.map_or(cf.package.as_str(), |scope| scope.as_str());
-        let statics = if self.lexicals.class_has_package_lexicals(home) {
+        let mut statics = if self.lexicals.class_has_package_lexicals(home) {
             let mut shadowed = Vec::new();
             // The parameters are bound already, and are nearer; so are the
             // leaves of a rename or a sub-signature (`:l(:$low)`).
@@ -107,6 +107,13 @@ impl Interpreter {
         } else {
             None
         };
+        let mut shown = Vec::new();
+        self.show_package_variables(&cf.code, &mut shown);
+        if !shown.is_empty() {
+            let mut all = statics.map_or_else(Vec::new, <[_]>::into_vec);
+            all.append(&mut shown);
+            statics = Some(all.into_boxed_slice());
+        }
         RoutinePackageSave {
             package: scope.is_none().then_some(saved),
             statics,

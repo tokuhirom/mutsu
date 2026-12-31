@@ -10,6 +10,7 @@ pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod frame_needs;
 pub mod inline_param_admission;
+mod named_edits;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
@@ -10508,6 +10509,8 @@ pub struct CompiledCode {
     /// The inline map/grep plans of a capturing closure of this body, keyed
     /// on its capture's shape (ADR-22833 Amendment 1, A1).
     pub shape_inline_plans: crate::map_grep_plan_data::ShapeInlinePlans,
+    /// The free variables edited in place by name (`opcode/named_edits.rs`).
+    pub named_edits: std::sync::OnceLock<Box<[Symbol]>>,
     /// Whether the light closure call can run this body, and what it needs
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
@@ -11813,6 +11816,7 @@ impl CompiledCode {
             upvalue_only_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
+            named_edits: std::sync::OnceLock::new(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
