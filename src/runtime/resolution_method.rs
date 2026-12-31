@@ -212,6 +212,9 @@ impl Interpreter {
         let wrapped_defs = (!def.is_multi && def.routine_cell.has_wrappers())
             .then(|| self.caches.nominal_param_defs(def));
         let param_defs = wrapped_defs.as_ref().unwrap_or(&def.param_defs);
+        if let Some(scope) = self.types.composed_role_scope(class_name, def) {
+            self.set_current_package(scope.resolve());
+        }
         // The `where` clauses and defaults of the signature were compiled in
         // the method's declaring compunit, so a type that unit imported (a
         // module's own role, ADR-11136) must resolve here whoever calls.

@@ -2422,6 +2422,11 @@ pub enum OpCode {
     /// the next iteration of a loop, be written *through* by `SetGlobal`,
     /// storing the cell into itself.
     DerefContainer,
+    /// `[before, result, now]` becomes `[result, replaced]`: whether an
+    /// element that held `before` has to be written back, now that a method
+    /// assigned through it left `now` in its place. False for the very same
+    /// object, whose attributes the method changed.
+    ElementReplaced,
     /// [`Self::DerefContainer`] on what a routine that is neither `is rw` nor
     /// `is raw` answers. The read-only `Scalar` of a plain parameter
     /// ([`Self::ReadonlyParamCell`]) stays: `sub f($a) { g($a) }` hands on the
@@ -7960,6 +7965,8 @@ pub struct ClassBodyNames {
     pub vars: Vec<Symbol>,
     /// The body's `our` variables.
     pub ours: Vec<Symbol>,
+    /// The body's constants, `my` and `our`.
+    pub constants: Vec<Symbol>,
     /// The keys of the body's `my enum`s, as written.
     pub enum_keys: Vec<Symbol>,
     pub subs: Vec<Symbol>,
@@ -7978,6 +7985,14 @@ impl ClassBodyNames {
             } = stmt
             {
                 names.ours.push(Symbol::intern(name));
+            }
+            if let Stmt::VarDecl {
+                name,
+                constant: Some(_),
+                ..
+            } = stmt
+            {
+                names.constants.push(Symbol::intern(name));
             }
             names.vars.extend(deferred_body_op_declared_vars(stmt));
             names
@@ -19385,8 +19400,9 @@ impl FastParamCheck {
     }
 
     /// The sigil and the element type of a required positional `Int @x` or
-    /// `Int %x`, plain but for its type, a built-in one that no declaration of
-    /// the program shadows where the signature is written. An argument that
+    /// `Int %x`, plain but for its type: a built-in one that no declaration of
+    /// the program shadows where the signature is written, or a type the
+    /// program declares, by its registered name. An argument that
     /// declares the very same element type binds as to an untyped parameter:
     /// the container carries the constraint. Every other argument, one of a
     /// narrower type included, is the general binder's.
@@ -19409,11 +19425,19 @@ impl FastParamCheck {
         use crate::param_code::ParamCode;
         let element = pd.type_constraint.as_deref()?;
         let sigil = Self::sigil_of_plain_shape(pd).filter(|sigil| *sigil != '&')?;
-        (pd.default.is_none()
-            && pd.no_traits()
-            && (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
-                || crate::native_types::is_native_int_type(element))
-            && pd.code.written_type().is_none())
+        if pd.default.is_some() || !pd.no_traits() {
+            return None;
+        }
+        if let Some(registered) = pd.code.written_type() {
+            // A smiley, a coercion and a type argument ask for more than the
+            // name.
+            let plain = !element
+                .replace("::", "")
+                .contains([':', '(', '[', '{', ' ']);
+            return plain.then_some((sigil, registered));
+        }
+        (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
+            || crate::native_types::is_native_int_type(element))
         .then_some((sigil, element))
     }
 

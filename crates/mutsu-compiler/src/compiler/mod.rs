@@ -1232,6 +1232,7 @@ mod mixin_rhs;
 mod module_unit_sets;
 mod module_variable;
 mod native_args;
+pub(crate) mod native_operand;
 mod native_store_coercion;
 mod native_views;
 mod nqp_atomic_forms;

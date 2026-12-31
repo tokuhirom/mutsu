@@ -231,6 +231,13 @@ pub(crate) fn lean_frame_eligible_with(
                     // plain `Int` argument on every call
                     // (`MethodCallPlan::per_call_args`).
                     let class = tc.strip_suffix(":D").unwrap_or(tc);
+                    // An array of a type the program declares is known by the
+                    // type's registered name.
+                    if crate::param_code::ParamCode::written_type(&pd.code).is_some()
+                        && crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
+                    {
+                        return true;
+                    }
                     matches!(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)

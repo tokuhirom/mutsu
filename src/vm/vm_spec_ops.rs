@@ -210,6 +210,8 @@ pub(super) enum DivOp {
     /// `%`.
     Mod,
     Pow,
+    /// `**` of `my int`s, which wraps.
+    NativePow,
     /// `%%`, or with `false` `!%%`: a Bool.
     Divisible(bool),
 }

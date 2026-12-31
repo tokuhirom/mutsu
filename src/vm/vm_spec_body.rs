@@ -1022,6 +1022,10 @@ impl SpecBody {
                     op: nop,
                     unsigned: false,
                 } if let Some(sym) = native_arith(*nop) => SOp::Arith(sym),
+                OpCode::NativeIntArithmetic {
+                    op: crate::opcode::CompoundBaseOp::Pow,
+                    unsigned: false,
+                } => SOp::Divide(DivOp::NativePow),
                 OpCode::Div => SOp::Divide(DivOp::Div),
                 OpCode::IntDiv => SOp::Divide(DivOp::IntDiv),
                 OpCode::IntMod => SOp::Divide(DivOp::IntMod),

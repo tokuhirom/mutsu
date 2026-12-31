@@ -594,7 +594,14 @@ impl Walk<'_> {
                 // `int` arithmetic (#8819): two Ints, wrapping at 64 bits as
                 // `nqp_native::add_i` and kin do; the narrow and unsigned
                 // widths are declined by the region scan.
-                OpCode::NativeIntArithmetic { .. } => {
+                OpCode::NativeIntArithmetic { op, .. } => {
+                    if matches!(op, crate::opcode::CompoundBaseOp::Pow)
+                        && (incoming.contains_key(&i)
+                            || super::vm_loop_kernel_types::pow_const_exponent(self.code, i)
+                                .is_none())
+                    {
+                        return None;
+                    }
                     if stack.pop()? != K::Int || stack.pop()? != K::Int {
                         return None;
                     }
