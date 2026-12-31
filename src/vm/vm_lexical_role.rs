@@ -101,7 +101,8 @@ impl crate::runtime::type_state::TypeState {
     /// `bound` is the storage name the declared name reads as where the
     /// declaration runs: a `do` block opens no declaration frame, so the
     /// record of a role whose block ended is told by its restored binding
-    /// (#23723).
+    /// (#23723). It is `None` for the first role of the name that a block or a
+    /// routine declares, which never joins an outer one.
     ///
     /// A compound name the source wrote (`my role Entry::Handler`) is left
     /// unmangled: it is also reached by its package-qualified spelling
