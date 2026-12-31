@@ -1549,8 +1549,13 @@ impl Compiler {
         let nested = self.is_routine
             || self.in_lexical_scope
             || self.hoist_level() > self.unit_root_scope + 1;
+        // The body of a loop does not give its types back yet, so a role that
+        // hid the outer one would still do so above its declaration on the next
+        // iteration. One with parameters stays a candidate beside the outer
+        // role there, which answers for the arguments it does not take.
         let hides_outer = *is_lexical
             && nested
+            && !(self.in_real_loop_body && !type_param_defs.is_empty())
             && !pass.hoisted
             && self.lexical_roles_current_scope.insert(*name);
         let plan_idx = self.code.add_role_decl_plan(

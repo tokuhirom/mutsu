@@ -3,7 +3,7 @@ use Test;
 # `my role R` in a branch, a loop or a routine is a role of its own: it does
 # not replace the `R` around it.
 
-plan 21;
+plan 25;
 
 my role R { method m { 1 } }
 
@@ -51,4 +51,17 @@ if True {
     my role R { method m { 6 } }
     is (5 but R).m, 6, 'a stub and its definition';
 }
+# Above the declaration in a loop, every iteration means the outer role.
+for 1, 2 -> $pass {
+    is (5 but R).m, 1, "the outer role above one with parameters, pass $pass";
+    my role R[::T] { method m { 8 } }
+}
+sub h {
+    my role R { method m { 9 } }
+    for 1..2 { my role R[::T] { method m { 8 } } }
+    (5 but R).m
+}
+is h(), 9, 'a loop in a routine with a role of its own';
+is h(), 9, '... called again';
+
 is (5 but R).m, 1, 'the outer role at the end';

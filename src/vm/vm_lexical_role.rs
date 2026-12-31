@@ -121,9 +121,8 @@ impl crate::runtime::type_state::TypeState {
         lexical_decl_id: u64,
         bound: Option<Symbol>,
     ) -> (String, bool) {
-        if let Some(storage) = self
-            .lexical_role_continuation(qualified)
-            .filter(|storage| bound.is_some_and(|bound| bound.as_str() == storage))
+        if let Some(storage) =
+            bound.and_then(|bound| self.lexical_role_continuation(qualified, bound))
         {
             return (storage, true);
         }
