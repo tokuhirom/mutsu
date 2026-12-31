@@ -360,6 +360,10 @@ impl Interpreter {
         let ValueView::Seq(body) = value.view() else {
             return Ok(value);
         };
+        // An itemized Seq is the array's one element, unread.
+        if sigil == '@' && body.view().is_item() {
+            return Ok(value);
+        }
         crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
         if name.starts_with('@')
             && body.needs_touch()

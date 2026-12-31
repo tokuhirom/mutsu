@@ -159,14 +159,22 @@ impl Interpreter {
         &mut self,
         v: &Value,
     ) -> Result<Vec<Value>, RuntimeError> {
-        match v.view() {
+        let items = match v.view() {
             ValueView::Seq(body) if body.needs_touch() => {
                 let body = std::sync::Arc::clone(&body);
-                self.reify_seq_body(&body)
+                self.reify_seq_body(&body)?
             }
-            ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll),
-            _ => Ok(Interpreter::value_to_list(v)),
+            ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll)?,
+            _ => Interpreter::value_to_list(v),
+        };
+        // The operator descends into an element that is a Seq.
+        for item in items
+            .iter()
+            .filter(|item| item.with_deref(Value::holds_seq_body))
+        {
+            self.pull_argument_seq(&item.deref_container(), true)?;
         }
+        Ok(items)
     }
 
     /// Whether `v` is an instance that is `Positional` but not `Iterable`.

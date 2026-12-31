@@ -331,7 +331,8 @@ fn quanthash_flatten_items(args: &[Value]) -> Vec<Value> {
         if matches!(
             arg.view(),
             ValueView::Set(_, _) | ValueView::Bag(_, _) | ValueView::Mix(_, _)
-        ) {
+        ) || arg.is_item_seq()
+        {
             vec![arg.clone()]
         } else {
             crate::runtime::Interpreter::value_to_list(arg)

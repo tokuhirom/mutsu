@@ -183,7 +183,10 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
                     insert_set_elem(elems, originals, item);
                 }
             }
-            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            // An itemized Seq (`($s, 1)`) is one element, as an itemized List is.
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
+                if !value.is_item_seq() =>
+            {
                 for item in items.iter() {
                     insert_set_elem(elems, originals, item);
                 }

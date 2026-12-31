@@ -10,6 +10,8 @@ name: Stress
 #   precomp-verify: MUTSU_PRECOMP_VERIFY=1 over a fresh shared cache
 #               (ADR-11756 §2.5; t/ and roast on the release binary)
 #   call-frames: MUTSU_CALL_FRAME=full (ADR-23784 D6; t/ on the release binary)
+#   spec-eager: MUTSU_SPEC_EAGER=1 (ADR-22739 D7; t/ and roast on the release
+#               binary)
 #
 # These were blocking jobs in ci.yml on every PR while the cycle collector
 # (ADR-0003) and the JIT (ADR-0004) were being brought up. Both are shipped and
@@ -826,12 +828,104 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # ── `spec-eager`: compiled bodies and loops from the second run ─────────
+  #
+  # ADR-22739 D7. The specializing tier compiles a routine after 200 calls, and
+  # native code comes later still, so a test that calls something a few times
+  # never runs that code. With MUTSU_SPEC_EAGER=1 a body is compiled from its
+  # second call, native code and inlining follow two runs later, and a loop is
+  # compiled after its first iteration. A file that fails here and passes with
+  # MUTSU_SPEC_TIER=off shows a wrong answer of the compiled code.
+  spec-eager:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MUTSU_SPEC_EAGER: "1"
+      # Compiling everything takes a multiple of a short test's run time.
+      MUTSU_ROAST_TIMEOUT_SCALE: "2"
+      # Absolute, so every mutsu in the process tree uses (and the clean step
+      # below empties) the one cache.
+      XDG_CACHE_HOME: ${{ github.workspace }}/tmp/spec-eager-cache
+      MUTSU_CRASH_DIR: ${{ github.workspace }}/tmp/crash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - name: Download the release binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutsu-release-binary
+          path: target/release
+
+      - name: Restore the binary
+        # See `gc-stress-roast`'s step of the same name.
+        run: |
+          set -euo pipefail
+          chmod +x target/release/mutsu
+          target/release/mutsu --version
+
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
+      # and for why the apt mirror pin sits inside the fallback branch.
+      - name: Ensure prove is available
+        run: |
+          if ! command -v prove >/dev/null; then
+            if [ -f /etc/apt/apt-mirrors.txt ]; then
+              echo 'http://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt
+            fi
+            sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/sources.list 2>/dev/null || true
+            sudo apt-get update && sudo apt-get install -y perl
+          fi
+          prove --version | head -1
+
+      - name: Clean precomp cache and restore roast files
+        run: |
+          rm -rf "$XDG_CACHE_HOME"
+          git checkout -- roast/
+
+      - name: TAP tests (prove t/, spec eager)
+        run: |
+          set -o pipefail
+          mkdir -p tmp
+          prove -r -j4 --merge -e 'scripts/run-t-test.sh' t/ 2>&1 | tee tmp/spec-eager-t.log
+        env:
+          MUTSU_BIN: target/release/mutsu
+          MUTSU_T_TIMEOUT: "60"
+
+      - name: Roast tests (make roast, spec eager)
+        if: always()
+        run: |
+          set -o pipefail
+          prove -j4 --merge -e 'scripts/run-roast-test.sh' \
+            $(cat roast-whitelist.txt) 2>&1 | tee tmp/spec-eager-roast.log
+        env:
+          MUTSU_BIN: target/release/mutsu
+
+      - name: Flaky quarantine retries used (spec eager)
+        if: always()
+        run: scripts/report-flaky-retries.sh
+
+      - name: Crash reports (fatal signals, spec eager)
+        if: always()
+        run: scripts/report-crash-reports.sh
+
+      - name: Upload spec eager logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spec-eager-logs
+          path: tmp/spec-eager-*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
   # A red nightly run must reach a person: nobody watches a scheduled run's
   # checks. Open the `ci:stress` tracking issue, or comment on it if one is
   # already open, naming the failed jobs and the run. On-demand runs report to
   # whoever started them and file nothing.
   report:
-    needs: [build, gc-stress-tap, gc-stress-roast, jit-stress-tap, jit-stress-roast, precomp-verify, call-frames]
+    needs: [build, gc-stress-tap, gc-stress-roast, jit-stress-tap, jit-stress-roast, precomp-verify, call-frames, spec-eager]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -851,6 +945,7 @@ jobs:
             jit-stress-roast=${{ needs.jit-stress-roast.result }}
             precomp-verify=${{ needs.precomp-verify.result }}
             call-frames=${{ needs.call-frames.result }}
+            spec-eager=${{ needs.spec-eager.result }}
         run: |
           set -euo pipefail
           failed=""

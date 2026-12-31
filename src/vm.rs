@@ -538,6 +538,8 @@ mod vm_jit_concat_step;
 #[cfg(feature = "jit")]
 mod vm_jit_dump;
 #[cfg(feature = "jit")]
+mod vm_jit_element_bind;
+#[cfg(feature = "jit")]
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
 mod vm_jit_engine;

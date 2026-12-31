@@ -3,7 +3,7 @@ use Test;
 # An assignment inside an expression checks the type of a variable that the
 # enclosing routine declares, as a statement does (#25795).
 
-plan 22;
+plan 25;
 
 sub list-assign { my Int $k = 1; my $l; my sub f { ($k, $l) = "x", 6 }; f(); $k }
 throws-like { list-assign() }, X::TypeCheck::Assignment, 'a list assignment in a nested sub';
@@ -82,4 +82,18 @@ is default(), 42, 'the default of the variable';
     my Int $k is default(4) := $o;
     $o = "s";
     is $o, 's', 'a bound variable leaves the type of the other one alone';
+}
+
+{
+    my $o = 50;
+    my Int $k is default(4) = 2;
+    sub writes { $k = "x"; 1 }
+    throws-like { writes }, X::TypeCheck::Assignment, 'the type holds before a rebind';
+    $k := $o;
+    writes;
+    is $o, 'x', 'and not after it';
+    my @o = 1, 2;
+    $k := @o[0];
+    { $k = "y" }();
+    is-deeply @o, ["y", 2], 'nor for an element';
 }

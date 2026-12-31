@@ -333,7 +333,7 @@ fn build_in(
     let mut open = true;
     // The op just emitted together with the one before it (a fused
     // element store and its sink): skip it.
-    let mut fused_next = false;
+    let mut fused_ops = 0usize;
     // The fast tier batches straight-line runs into one `step_run` call
     // (`vm_jit_step_run`); the ops before this index were part of one. Not
     // under an armed profiler, whose per-line hooks sit between ops.
@@ -350,7 +350,8 @@ fn build_in(
         if i < run_until {
             continue;
         }
-        if std::mem::take(&mut fused_next) {
+        if fused_ops > 0 {
+            fused_ops -= 1;
             continue;
         }
         if let Some(&blk) = block_at.get(&i) {
@@ -1132,7 +1133,20 @@ fn build_in(
                     let status =
                         call_helper(&mut b, sigs.s_call, helper, &[interp, codep, opidx, fnsp])?;
                     check_status(&mut b, status);
-                    fused_next = sunk;
+                    fused_ops = usize::from(sunk);
+                } else if let Some(len) = super::vm_jit_element_bind::element_bind_at(code, i, end)
+                    && !(i + 1..i + len).any(|at| block_at.contains_key(&at))
+                {
+                    // An element bind statement, as one shim.
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let status = call_helper(
+                        &mut b,
+                        sigs.s_call,
+                        super::vm_jit_element_bind::element_bind_sunk as *const () as usize,
+                        &[interp, codep, opidx, fnsp],
+                    )?;
+                    check_status(&mut b, status);
+                    fused_ops = len - 1;
                 } else if super::vm_jit_element_step::sunk_element_store_at(code, i, end)
                     && !block_at.contains_key(&(i + 1))
                 {
@@ -1145,7 +1159,7 @@ fn build_in(
                         &[interp, codep, opidx, fnsp],
                     )?;
                     check_status(&mut b, status);
-                    fused_next = true;
+                    fused_ops = 1;
                 } else if matches!(op, OpCode::GetBareWord(..)) {
                     // A bare word: its site memo's hit without the
                     // interpreter dispatch, else the generic op.

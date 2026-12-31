@@ -516,10 +516,14 @@ impl super::Interpreter {
     pub(crate) fn enter_replay_context(&mut self, base: Symbol) -> ReplayContextSave {
         let amp = crate::runtime::dispatch_key::amp_sym(base);
         let own_callable = self.env.get_sym(amp).filter(|value| {
-            let callable = value.deref_container();
-            matches!(callable.view(), ValueView::Sub(sub)
-                if sub.name.as_str().is_empty() || sub.name != base)
-                || matches!(callable.view(), ValueView::Routine { name, .. } if name != base)
+            // Anything but the family's own routine, a block with a role mixed
+            // in and an object with a `CALL-ME` included.
+            match value.deref_container().view() {
+                ValueView::Sub(sub) => sub.name != base,
+                ValueView::Routine { name, .. } => name != base,
+                ValueView::Nil => false,
+                _ => true,
+            }
         });
         ReplayContextSave {
             own_callable: own_callable.map(|value| (amp, value.clone())),

@@ -274,13 +274,6 @@ impl Interpreter {
             self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &new, &pending.name);
             return;
         }
-        // A variable with a non-boxable type constraint must stay unboxed (see
-        // `type_constrained_unboxable`); drop the seeded entry so the sub keeps
-        // the in-sequence capture's (skip) behavior rather than a stale `Any`.
-        if self.type_constrained_unboxable_at(code, slot, &pending.name) {
-            self.lexicals.drop_hoist_store_entry(&pending);
-            return;
-        }
         Value::store_through_cell(&pending.cell, &new);
         // A sigilless term bound to a value: the cell is no container of the
         // program (`cell_of_captured_local`).
