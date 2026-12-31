@@ -51,6 +51,20 @@ impl Compiler {
         }
     }
 
+    /// A declaration is compiled here, apart from the package bodies it is
+    /// written in (`hoist_nested_types.rs`): `homes` are their variables.
+    // Cost: O(1).
+    pub(super) fn enter_shell_homes(
+        &mut self,
+        homes: HashMap<String, Symbol>,
+    ) -> AroundPackageBody {
+        AroundPackageBody {
+            homes: self.package_homes.replace(Rc::new(homes)),
+            own: std::mem::take(&mut self.package_own_lexicals),
+            body_frame: self.package_body_frame.replace(self.local_scopes.len()),
+        }
+    }
+
     // Cost: O(1).
     pub(super) fn leave_package_homes(&mut self, around: AroundPackageBody) {
         self.package_homes = around.homes;

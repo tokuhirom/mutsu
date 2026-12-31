@@ -1450,6 +1450,7 @@ impl Compiler {
     pub(super) fn enter_type_shells(stmts: &[Stmt]) -> Option<Stmt> {
         let shells: Vec<_> = Self::enter_scope_types(stmts)
             .map(|decl| crate::ast::NestedTypeShell {
+                homes: Vec::new(),
                 packages: Vec::new(),
                 decl: decl.clone(),
             })

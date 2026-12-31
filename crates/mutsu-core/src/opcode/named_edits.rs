@@ -39,6 +39,12 @@ impl CompiledCode {
                         target_slot: None,
                         ..
                     } => *target_name_idx,
+                    // `@z = …` refills the container it finds.
+                    OpCode::SetGlobal(name_idx, _)
+                        if self.const_sym(*name_idx).as_str().starts_with(['@', '%']) =>
+                    {
+                        *name_idx
+                    }
                     // `for $z.list { … }` spells a scalar with its sigil.
                     OpCode::TagContainerRef(idx, _) | OpCode::TagContainerRefReversed(idx, _) => {
                         let sym = self.const_sym(*idx);
