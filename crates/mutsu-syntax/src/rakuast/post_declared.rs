@@ -65,7 +65,8 @@ struct PostDeclared<'n> {
     /// Set while entering a class, role, grammar or package: the next list is
     /// its body.
     next_list_is_type_body: bool,
-    /// The names a sigilless parameter (`-> \Bla { Bla.new }`) binds as a term.
+    /// The names a sigilless parameter (`-> \Bla { Bla.new }`) binds as a term
+    /// and those a type capture (`role R[::T]`, `sub f(::T $x)`) binds.
     /// Such a name in its body is that term, not the type a later statement of
     /// the unit declares; a name once bound this way is never judged (the
     /// scope is not tracked, so this errs towards accepting).
@@ -183,6 +184,10 @@ impl<'ast> Visit<'ast> for PostDeclared<'_> {
         if param.sigilless && !param.name.is_empty() {
             self.terms.insert(param.name.to_string());
         }
+        // `::T`, of a routine or a role, names a type of its scope.
+        if let Some(captured) = param.captured_type_name() {
+            self.terms.insert(captured.to_string());
+        }
         walk_param(self, param);
     }
 
@@ -222,6 +227,12 @@ mod tests {
         // an outer declaration already visible at the use wins over a later
         // declaration of the same name in a nearer list
         assert!(!verdict("for 1, 2 -> \\A { say A }; class A { }"));
+        assert!(!verdict("role R[::T] { method m { T.new } }; class T { }"));
+        assert!(!verdict(
+            "role R[::T] { my class C { method m { T } } }; class T { }"
+        ));
+        assert!(!verdict("sub f(::T $x) { T.new }; class T { }"));
+        assert!(!verdict("sub f(::T:D $x) { T.new }; class T { }"));
         assert!(!verdict("class A {...}; sub f { A.new; class A { } }"));
         assert!(!verdict("class A {...}; sub f { A.new; { class A { } } }"));
         assert!(!verdict("say Set; class Set {}"));
