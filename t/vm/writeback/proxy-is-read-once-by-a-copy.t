@@ -3,7 +3,7 @@ use Test;
 # A `Proxy` handed to something that keeps a value of its own is read there:
 # later writes go to the copy, and what is restored is what the Proxy read.
 
-plan 31;
+plan 45;
 
 my $s = 3;
 my $p := Proxy.new(FETCH => { $s }, STORE => -> $, $v { $s = $v });
@@ -105,4 +105,42 @@ is $s, 3, 'grep';
     (p(), @b[0]) = (@b[0], p());
     is @b[0], 3, 'a swap with an element';
     is $s, 1, '... and the Proxy';
+}
+
+# A FETCH that fails, one that answers a junction, and the object itself.
+{
+    my $bad := Proxy.new(FETCH => method () { die "no" }, STORE => method ($v) { });
+    sub flat(*@a) { @a.elems }
+    sub one(+@a) { @a.elems }
+    class S {
+        method flat(*@a) { @a.elems }
+        method one(+@a) { @a.elems }
+        method lol(**@a) { @a.elems }
+    }
+    my &block = -> *@a { @a.elems };
+    for { flat($bad) }, { flat(1, $bad) }, { one($bad) }, { block($bad) },
+        { S.flat($bad) }, { S.one($bad) }, { S.lol($bad, 2) } -> &call {
+        throws-like &call, X::AdHoc, 'a slurpy lets the error of a FETCH out', message => 'no';
+    }
+
+    my $any := Proxy.new(FETCH => method () { 1 | 2 }, STORE => method ($v) { });
+    sub untyped($x) { "s$x" }
+    sub typed(Int $x) { "s$x" }
+    sub named(:$x) { "s$x" }
+    is untyped($any).gist, 'any(s1, s2)', 'a junction that a FETCH answers threads the call';
+    is typed($any).gist, 'any(s1, s2)', 'also with a type';
+    is named(x => $any).gist, 'any(s1, s2)', 'and a named argument';
+
+    my $s = 2;
+    my $p := Proxy.new(FETCH => method () { $s }, STORE => method ($v) { $s = $v });
+    sub object(:$x) { $x ~~ Proxy }
+    ok object(x => $p.VAR), 'a named parameter takes the Proxy object that .VAR answers';
+    sub object-copy(:$x is copy) { $x ~~ Int }
+    ok object-copy(x => $p.VAR), 'a copy of it is what it reads';
+
+    class R { method m(:y($x)) { my $before = $x; $s = 7; ($before, $x) } }
+    is R.m(y => $p), '2 2', 'a renamed parameter of a method reads it once';
+    $s = 2;
+    my &renamed = -> :y($x) { my $before = $x; $s = 7; ($before, $x) };
+    is renamed(y => $p), '2 2', 'and one of a pointy block';
 }

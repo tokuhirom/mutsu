@@ -947,6 +947,14 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
             interpreter.lexicals.mark_readonly(bind_name);
         }
     };
+    // The leaf holds what a `Proxy` reads, unless it is the container.
+    let fetched;
+    let value = if wrapper_traits.iter().any(|t| t == "rw" || t == "raw") {
+        value
+    } else {
+        fetched = interpreter.fetched_copy(value.clone())?;
+        &fetched
+    };
     for sub_pd in sub_params {
         if sub_pd.is_variadic() {
             continue;

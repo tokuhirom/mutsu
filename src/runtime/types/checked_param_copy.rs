@@ -41,7 +41,7 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        let value = self.fetched_copy(value)?;
+        let value = self.read_copy(value)?;
         let sigil = match name.chars().next() {
             Some(sigil @ ('@' | '%')) => sigil,
             _ => return Ok(value),
@@ -56,8 +56,21 @@ impl Interpreter {
         })
     }
 
-    /// What an `is copy` or read-only parameter holds for the argument `value` when that is
-    /// a `Proxy`: the value it reads. Any other argument is answered as it is.
+    /// What an `is copy` parameter holds for the argument `value`: a `Proxy`
+    /// is read, also when it came as the object it is (`f($p.VAR)`).
+    // Cost: O(1), plus the FETCH of a `Proxy`.
+    pub(crate) fn read_copy(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if value.is_proxy_value()
+            || (value.is_container_ref() && value.deref_container().is_proxy_value())
+        {
+            return Ok(self.auto_fetch_proxy(&value)?.into_deref());
+        }
+        Ok(value)
+    }
+
+    /// What a read-only parameter holds for the argument `value` when that is a
+    /// `Proxy`: the value it reads. Any other argument is answered as it is,
+    /// the `Proxy` object itself (`$p.VAR`) too.
     // Cost: O(1), plus the FETCH of a `Proxy`.
     pub(crate) fn fetched_copy(&mut self, value: Value) -> Result<Value, RuntimeError> {
         let fetches = |value: &Value| value.is_proxy_value() && !value.is_proxy_object();

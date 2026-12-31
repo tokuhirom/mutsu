@@ -6,3 +6,5 @@ ones, wrote through a `Proxy` they were given; they now copy what it reads.
 `Proxy` restore the value it had. A read-only parameter reads the `Proxy` once,
 when it is bound, and an `Int :$x` accepts one. A slurpy array can be written
 after it took a `Proxy`, and `($a, p()) = (p(), $a)` swaps the two values.
+
+An error of the `FETCH` leaves a call with a `*@a` parameter now, and a `FETCH` that answers a junction threads the call.

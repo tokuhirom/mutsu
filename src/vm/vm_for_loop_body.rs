@@ -1082,7 +1082,7 @@ impl Interpreter {
                 // parameter would (`for (1..2, 3..4) -> @p is copy`).
                 // A copy holds what a `Proxy` reads, and does not write through it.
                 let item = match param_is_copy {
-                    true => self.fetched_copy(item)?,
+                    true => self.read_copy(item)?,
                     false => item,
                 };
                 let mut item = match param_name.as_deref() {

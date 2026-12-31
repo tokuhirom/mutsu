@@ -671,15 +671,17 @@ impl Interpreter {
             let v = crate::vm::vm_call_light::arg_binding_value(v)
                 .into_owned()
                 .into_deref();
-            let v = match v.is_proxy_value() {
-                true => match self.auto_fetch_proxy(&v) {
-                    Ok(fetched) => fetched.into_deref(),
-                    Err(e) => {
-                        bind_err = Some(e);
-                        break 'bind;
-                    }
-                },
-                false => v,
+            let copied = cf.param_defs[i].traits.iter().any(|t| t == "copy");
+            let read = match copied {
+                true => self.read_copy(v),
+                false => self.fetched_copy(v),
+            };
+            let v = match read {
+                Ok(fetched) => fetched,
+                Err(e) => {
+                    bind_err = Some(e);
+                    break 'bind;
+                }
             };
             // An untyped named parameter is implicitly `Any` too (#10878).
             if matches!(

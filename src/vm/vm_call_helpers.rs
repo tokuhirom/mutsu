@@ -30,7 +30,7 @@ impl Interpreter {
     /// the parameter). Every other argument is FETCHed as before.
     // Cost: O(n) for the n arguments; the routine lookup runs only when some
     // argument is a Proxy.
-    pub(super) fn auto_fetch_proxy_args_for_callee(
+    pub(crate) fn auto_fetch_proxy_args_for_callee(
         &mut self,
         name: &str,
         args: Vec<Value>,
