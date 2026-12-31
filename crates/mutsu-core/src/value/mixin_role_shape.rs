@@ -52,9 +52,15 @@ impl MixinOverrides {
                     return None;
                 }
                 sole = Some(role);
-            } else if ![MetaNs::RoleSeq, MetaNs::RoleId, MetaNs::Attr]
-                .iter()
-                .any(|ns| key.starts_with(ns.prefix()))
+            } else if ![
+                MetaNs::RoleSeq,
+                // Which `but` or `does` applied the role: it orders roles.
+                MetaNs::RoleGroup,
+                MetaNs::RoleId,
+                MetaNs::Attr,
+            ]
+            .iter()
+            .any(|ns| key.starts_with(ns.prefix()))
             {
                 return None;
             }
@@ -86,7 +92,11 @@ mod tests {
     #[test]
     fn one_role_has_one_shape() {
         let one = composition(&["__mutsu_role__R", "__mutsu_attr__a"]);
-        let other = composition(&["__mutsu_role__R", "__mutsu_role_seq__R"]);
+        let other = composition(&[
+            "__mutsu_role__R",
+            "__mutsu_role_seq__R",
+            "__mutsu_role_group__R",
+        ]);
         assert!(one.sole_role_shape().is_some());
         assert_eq!(one.sole_role_shape(), other.sole_role_shape());
         let second = composition(&["__mutsu_role__S"]);

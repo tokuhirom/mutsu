@@ -66,8 +66,8 @@ pub(crate) struct RoleMethod {
 
 /// Whether `method` is a built-in method of a plain value that only computes
 /// a new value from it. A method that may answer the invocant itself (a
-/// coercion to the type it has, `.item`, `.floor` of an Int) or that reads it as a list has to see
-/// the value with its role.
+/// coercion to the type it has, `.item`, `.floor` of an Int) or that reads it as
+/// a list has to see the value with its role.
 // Cost: O(1).
 fn reads_the_value_alone(method: Symbol) -> bool {
     crate::sym_in!(
@@ -407,7 +407,10 @@ impl Interpreter {
             || site_name_excluded(method)
             || mixin_answers_itself(method)
             || super::vm_call_method_mut_ops::scalar_early_lane_skips(name)
-            || super::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(name)
+            // (Of the names of that list, a full call reads these two only for
+            // a type object or `Nil`, which has no site here.)
+            || (super::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(name)
+                && !matches!(name, "add" | "remove"))
             || self.types.method_wrapped_on(Symbol::intern(role), method)
             || self
                 .types

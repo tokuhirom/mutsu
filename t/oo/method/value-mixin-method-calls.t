@@ -4,7 +4,7 @@ use Test;
 # a call is remembered per role and method, so each call runs many times, on
 # several values of the role, and beside what must not be remembered.
 
-plan 46;
+plan 50;
 
 role R {
     has $.a = 3;
@@ -126,4 +126,17 @@ sub many(&code) { my $last; $last = code() for ^50; $last }
         $answers ~= .k;
     }
     is $answers, '7other7', 'one call site, several roles';
+}
+
+# `add` and `remove` are names the full path looks at first.
+{
+    my role Keeper { method add($x) { $x + 1 }; method remove($x) { $x - 1 } }
+    my role Bare { method k { 1 } }
+    my $x = 5 but Keeper;
+    is many({ $x.add(2) }), 3, 'add of a role';
+    is many({ $x.remove(2) }), 1, 'remove of a role';
+    my $set = SetHash.new('a') but Keeper;
+    is many({ $set.add(2) }), 3, 'on a SetHash';
+    my $plain = 5 but Bare;
+    is many({ try { $plain.add(2) }; $!.^name }), 'X::Method::NotFound', 'a role without it';
 }
