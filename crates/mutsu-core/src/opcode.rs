@@ -4907,6 +4907,9 @@ pub enum OpCode {
         name_idx: u32,
         op: CompoundBaseOp,
         identity: Option<crate::token_kind::MetaAssignIdentity>,
+        /// Under `use fatal` or in a `try`: a Failure that the operator answers
+        /// is thrown before the store.
+        fatal: bool,
     },
     /// Nested index assignment: `var[outer][inner] = value` (sigil included in name).
     /// `outer_positional` is true if the outer subscript was `[...]` (positional),
