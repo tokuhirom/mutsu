@@ -270,7 +270,9 @@ impl Interpreter {
         storage: &str,
         final_val: &Value,
     ) -> bool {
-        if !Self::is_sigilless_assignable_aggregate(final_val) {
+        // A List (`my @l := (1, 2)`) is not replaced either: writing it back
+        // through the `@` name would turn the caller's List into an Array.
+        if !Self::sigilless_store_goes_into(final_val) {
             return false;
         }
         let hop_of = |interp: &Self, name: &str| {

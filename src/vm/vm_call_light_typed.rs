@@ -897,11 +897,27 @@ impl Interpreter {
                 }
                 continue;
             }
-            if !pd.name.is_empty()
-                && !pd.sigilless
-                && !pd.name.starts_with('!')
-                && !pd.name.starts_with('.')
-            {
+            // A `\x`, admitted above for a value or an aggregate: its verdict
+            // is recorded as on the positional-light path.
+            if pd.sigilless {
+                let sym = match cf.param_name_syms.get(i) {
+                    Some(&sym) => sym,
+                    None => Symbol::intern(&pd.storage_name()),
+                };
+                if !write_all_params
+                    && let Some(crate::opcode::LightParamBind::Positional(ppb)) = plan.params.get(i)
+                    && !ppb.needs_env
+                    && let Some(slot) = ppb.slot
+                    && cf.code.lean_sigilless_param_slot(slot)
+                    && self.record_sigilless_slot_verdict(&cf.code, slot, true)
+                {
+                    self.unshadow_light_sigilless_alias(sym);
+                } else {
+                    self.mark_light_sigilless_param(sym, false);
+                }
+                continue;
+            }
+            if !pd.name.is_empty() && !pd.name.starts_with('!') && !pd.name.starts_with('.') {
                 // `param_name_syms` is `param_defs[i].name` pre-interned; fall
                 // back to interning for a chunk that never precomputed it.
                 let kind = self.compiled_param_readonly_kind(cf, i);
