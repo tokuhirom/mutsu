@@ -38,7 +38,7 @@ impl Interpreter {
         self.exec_set_compare_op(["infix:<(<=)>", "infix:<⊆>"], |_, l, r| {
             Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
                 &l, &r,
-            )))
+            )?))
         })
     }
 
@@ -46,14 +46,14 @@ impl Interpreter {
         self.exec_set_compare_op(["infix:<(>=)>", "infix:<⊇>"], |_, l, r| {
             Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
                 &r, &l,
-            )))
+            )?))
         })
     }
 
     pub(super) fn exec_set_strict_subset_op(&mut self) -> Result<(), RuntimeError> {
         self.exec_set_compare_op(["infix:<(<)>", "infix:<⊂>"], |_, l, r| {
             Ok(Value::truth(
-                crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r),
+                crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r)?,
             ))
         })
     }
@@ -61,7 +61,7 @@ impl Interpreter {
     pub(super) fn exec_set_strict_superset_op(&mut self) -> Result<(), RuntimeError> {
         self.exec_set_compare_op(["infix:<(>)>", "infix:<⊃>"], |_, l, r| {
             Ok(Value::truth(
-                crate::vm::vm_set_ops::quant_hash_strict_subset(&r, &l),
+                crate::vm::vm_set_ops::quant_hash_strict_subset(&r, &l)?,
             ))
         })
     }

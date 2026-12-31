@@ -93,7 +93,13 @@ impl Interpreter {
                 .collect();
         }
         if let Some(is_min) = extreme_infix(&callable) {
-            return self.extreme_prefixes(is_min, &items);
+            let mut out = self.extreme_prefixes(is_min, &items)?;
+            // The operator of one list is that list's own extreme.
+            if let Some(first) = out.first_mut() {
+                let op = if is_min { "min" } else { "max" };
+                *first = self.extreme_of_one(op, first.clone())?;
+            }
+            return Ok(out);
         }
         if items.len() == 1 {
             return Ok(vec![items[0].clone()]);

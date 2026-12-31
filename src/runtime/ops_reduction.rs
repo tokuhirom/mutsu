@@ -581,7 +581,7 @@ impl Interpreter {
             "===" => Ok(Value::truth(super::values_identical(left, right))),
             "!===" => Ok(Value::truth(!super::values_identical(left, right))),
             // ADR-0021 I2: data-minted pairs default positional.
-            "=>" => Ok(Value::value_pair(left.clone(), right.clone())),
+            "=>" => Ok(Value::value_pair(left.clone().deitemize_element(), right.clone())),
             "&" => {
                 let mut vals = match left.view() {
                     ValueView::Junction {
