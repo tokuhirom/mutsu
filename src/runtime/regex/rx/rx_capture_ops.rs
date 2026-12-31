@@ -15,6 +15,16 @@ use crate::runtime::Interpreter;
 use crate::runtime::regex_types::{RegexAtom, RegexCaptures, RegexPattern};
 use crate::symbol::Symbol;
 
+/// Is `pattern` nothing but the call of a rule with arguments, as the body of
+/// `<?name(ARGS)>` is?
+// Cost: O(1).
+fn calls_with_arguments(pattern: &RegexPattern) -> bool {
+    matches!(
+        pattern.tokens.as_slice(),
+        [token] if matches!(&token.atom, RegexAtom::Named(name) if !name.spec().arg_exprs.is_empty())
+    )
+}
+
 impl Interpreter {
     /// Run one capture op at `pos`: the new position, or `None` on failure.
     /// Only `CapAtom` can move the cursor; it, `Look`, `GoalFail`,
@@ -144,6 +154,10 @@ impl Interpreter {
                     return None;
                 };
                 let mut vars = levels.top().lexicals();
+                // The arguments of `<?name(ARGS)>` belong to the regex around
+                // it and see its captures (#25914).
+                let around = calls_with_arguments(pattern)
+                    .then(|| super::rx_levels::inline_level_caps(levels.top().caps(), None, None));
                 // The body is a cursor of its own (rakudo): its `$/` starts
                 // where it does and holds none of the enclosing captures, but
                 // its code reads and writes the enclosing `:my` lexicals.
@@ -158,10 +172,8 @@ impl Interpreter {
                         let Some(found) = found else { return false };
                         return end.is_none_or(|end| end == found);
                     }
-                    let mut seed = RegexCaptures {
-                        match_from: from,
-                        ..Default::default()
-                    };
+                    let mut seed = around.clone().unwrap_or_default();
+                    seed.match_from = from;
                     seed.set_regex_vars_shared(vars.clone());
                     // Found or not, negated or not, the writes its code made
                     // to those lexicals are real.
