@@ -2832,7 +2832,8 @@ pub struct NestedTypeShell {
     pub packages: Vec<String>,
     /// The `my` variables of those packages' bodies that code of the
     /// declaration may name, each with the number of `packages` that spell its
-    /// body's own one.
+    /// body's own one: one more than there are for the declaration's own body,
+    /// when `decl` holds its routines alone.
     pub homes: Vec<(String, u32)>,
     /// The package variables of the declaration and of those packages that
     /// such code means, whatever the declaration's surroundings have under the

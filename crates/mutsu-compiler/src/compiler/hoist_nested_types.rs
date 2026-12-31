@@ -143,6 +143,12 @@ impl NestedTypeDecls {
             }
             stored
         });
+        // The routines taken from `decl` stand apart from its variables.
+        if !std::ptr::eq(stmt, decl) {
+            let own = body_variables(decl).filter(|(_, ours)| !ours);
+            let depth = self.packages.len() as u32 + 1;
+            homes.extend(own.map(|(name, _)| (name.to_string(), depth)));
+        }
         self.found.push(NestedTypeShell {
             packages: self.packages.clone(),
             homes,
@@ -436,6 +442,19 @@ impl Compiler {
                 let home = package.as_deref().unwrap_or_default();
                 homes.insert(name.clone(), crate::symbol::Symbol::intern(home));
             }
+        }
+        // The declaration's own, which its routines mean.
+        let depth = shell.packages.len() + 1;
+        let mut own = shell.homes.iter().filter(|(_, n)| *n as usize == depth);
+        if let Stmt::Package { name, .. } = &shell.decl
+            && let Some((first, _)) = own.next()
+        {
+            let home = match &package {
+                Some(outer) => crate::symbol::Symbol::intern(&format!("{outer}::{name}")),
+                None => crate::symbol::Symbol::intern(&self.qualify_package_name(name.as_str())),
+            };
+            homes.insert(first.clone(), home);
+            homes.extend(own.map(|(name, _)| (name.clone(), home)));
         }
         let around = (!homes.is_empty()).then(|| self.enter_shell_homes(homes));
         let ours = (self.local_scopes.len(), shell.ours.clone());
