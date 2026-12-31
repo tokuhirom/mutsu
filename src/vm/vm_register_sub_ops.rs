@@ -518,19 +518,22 @@ impl Interpreter {
                 // writes nothing at all (ADR-0041 §8).
                 self.mark_hoisted_decl_reached(&resolved_name, *multi, *site_fp);
             }
-            if preregistered {
-                // The prepass compiled the body apart from the scopes it is
-                // written in (#25416).
+            let settle_bodies = |interp: &mut Self| {
                 if compiled_routine_keys.len() == 1 + alternate_metadata.len() {
                     let fingerprints = std::iter::once(routine_metadata)
                         .chain(alternate_metadata)
                         .map(|metadata| metadata.body_fingerprint);
                     for (key, fingerprint) in compiled_routine_keys.iter().zip(fingerprints) {
                         if let Some(compiled) = compiled_fns.get_lazy(key) {
-                            self.settle_package_sub(&resolved_name, fingerprint, compiled);
+                            interp.settle_package_sub(&resolved_name, fingerprint, compiled);
                         }
                     }
                 }
+            };
+            if preregistered {
+                // The prepass compiled the body apart from the scopes it is
+                // written in (#25416).
+                settle_bodies(self);
                 // The CHECK-time prepass installed the routine of a package
                 // body ahead of the body: a BEGIN of the body above the
                 // declaration does not see it (#9927).
@@ -668,6 +671,12 @@ impl Interpreter {
                     .filter_map(|k| routines.function_def(*k).map(|d| (*k, d)))
                     .collect::<Vec<_>>()
             });
+            // An `our sub` in a block of a package body: the prepass has
+            // registered it, from a body that does not know the block either,
+            // and a copy of that definition may outlive this registration.
+            if *scope == crate::ast::SubScope::Our {
+                settle_bodies(self);
+            }
             let outcome = if let Some(multi_keys) = reused_twin {
                 self.note_declared_callable_id(&self.current_package(), &resolved_name, *pass);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }

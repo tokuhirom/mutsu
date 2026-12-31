@@ -12,6 +12,14 @@ use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl CompiledCode {
+    /// Whether the free variable `name` of this code is that of a block which
+    /// stands in a package body with a variable of the name too
+    /// (`body_block_free`): the package store holds the body's.
+    // Cost: O(1) for most code; else O(n), n = such names.
+    pub fn means_block_in_package_body(&self, name: Symbol) -> bool {
+        self.body_block_free.contains(&name)
+    }
+
     /// The free variables that this body, or a closure in it, edits in place
     /// by name; sorted by name.
     // Cost: O(1) once settled; the first ask O(n + c), n = ops of the body and
@@ -31,9 +39,14 @@ impl CompiledCode {
                         target_slot: None,
                         ..
                     } => *target_name_idx,
-                    OpCode::TagContainerRef(idx, _)
-                    | OpCode::TagContainerRefReversed(idx, _)
-                    | OpCode::DeleteIndexNamed(idx, ..)
+                    // `for $z.list { … }` spells a scalar with its sigil.
+                    OpCode::TagContainerRef(idx, _) | OpCode::TagContainerRefReversed(idx, _) => {
+                        let sym = self.const_sym(*idx);
+                        let name = sym.as_str();
+                        edits.push(name.strip_prefix('$').map_or(sym, Symbol::intern));
+                        continue;
+                    }
+                    OpCode::DeleteIndexNamed(idx, ..)
                     | OpCode::PostIncrementIndex(idx, ..)
                     | OpCode::PostDecrementIndex(idx, ..)
                     | OpCode::PreIncrementIndex(idx, ..)

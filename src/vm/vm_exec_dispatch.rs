@@ -2656,6 +2656,21 @@ impl Interpreter {
                         *ip += 1;
                         return Ok(());
                     }
+                    // A block `my` lexical captured by an escaped `our` sub: reads
+                    // resolve through the persisted shared cell (`escaping_our_read`
+                    // short-circuits env), so a plain assignment must reach the SAME
+                    // cell — a by-name env write would land only on this call's env
+                    // copy (or a stale leaked entry) and be dropped on return.
+                    if let Some(cell_val) = self.escaping_our_write_cell(code, &name)
+                        && let ValueView::ContainerRef(arc) = cell_val.view()
+                    {
+                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                            &name, &arc, &val,
+                        );
+                        *ip += 1;
+                        return Ok(());
+                    }
                     // Check env directly (not through alias resolution to avoid circular lookups)
                     if !is_attr_twigil
                         && let Some(cell_val) = self.env().get(&name).cloned()
@@ -2704,21 +2719,6 @@ impl Interpreter {
                         {
                             self.set_our_var(name.clone(), arc.load().into_deref());
                         }
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    // A block `my` lexical captured by an escaped `our` sub: reads
-                    // resolve through the persisted shared cell (`escaping_our_read`
-                    // short-circuits env), so a plain assignment must reach the SAME
-                    // cell — a by-name env write would land only on this call's env
-                    // copy (or a stale leaked entry) and be dropped on return.
-                    if let Some(cell_val) = self.escaping_our_write_cell(code, &name)
-                        && let ValueView::ContainerRef(arc) = cell_val.view()
-                    {
-                        let val = self.coerce_container_cell_store(&arc, val)?;
-                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                            &name, &arc, &val,
-                        );
                         *ip += 1;
                         return Ok(());
                     }

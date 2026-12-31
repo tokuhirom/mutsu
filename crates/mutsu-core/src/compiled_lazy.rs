@@ -32,6 +32,9 @@ pub struct LazyFn {
     /// Recorded beside the encoded body. `None` for a routine that was never
     /// encoded: its answers are read off the body.
     facts: Option<BodyFacts>,
+    /// Compiled ahead of the unit, apart from the scopes the routine is
+    /// written in; the unit's own body replaces it ([`RoutineBody::settle`]).
+    ahead: bool,
 }
 
 /// What registration asks of a routine body, recorded beside its encoding so
@@ -73,6 +76,7 @@ impl LazyFn {
             cell,
             raw: None,
             facts: None,
+            ahead: false,
         }
     }
 
@@ -80,6 +84,15 @@ impl LazyFn {
     // Cost: O(1).
     pub fn owned(cf: Arc<CompiledFunction>) -> Arc<Self> {
         Arc::new(Self::ready(cf))
+    }
+
+    /// [`Self::owned`] for a body compiled ahead of the unit it is part of.
+    // Cost: O(1).
+    pub fn ahead_of_unit(cf: Arc<CompiledFunction>) -> Arc<Self> {
+        Arc::new(Self {
+            ahead: true,
+            ..Self::ready(cf)
+        })
     }
 
     /// A slot that decodes `bytes` (written by `encode_nested`) on first use.
@@ -96,6 +109,7 @@ impl LazyFn {
                 symbols,
             }),
             facts: Some(facts),
+            ahead: false,
         }
     }
 
@@ -281,7 +295,7 @@ impl RoutineBody {
     /// copy of the def shares this body. The first `source` stays.
     // Cost: O(1) plus the clone of the adapt inputs.
     pub fn settle(&self, source: &Arc<LazyFn>) {
-        if self.in_place.get().is_some() || Arc::ptr_eq(&self.source, source) {
+        if !self.source.ahead || self.in_place.get().is_some() {
             return;
         }
         let _ = self.in_place.set(Box::new(Self {

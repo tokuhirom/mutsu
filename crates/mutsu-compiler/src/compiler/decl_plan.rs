@@ -889,7 +889,14 @@ impl Compiler {
                 &body_lexicals,
                 Some((package_name, is_hidden)),
             );
-            chunk_compiler.body_statement_is_block = matches!(raw, Stmt::Block(_));
+            chunk_compiler.body_statement_declares = (!matches!(raw, Stmt::Block(_))).then(|| {
+                crate::ast::scope_members(std::slice::from_ref(raw))
+                    .filter_map(|stmt| match stmt {
+                        Stmt::VarDecl { name, .. } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            });
             // The topic of the next statement is the one around the class, not
             // the value of this one.
             chunk_compiler.unit_tail_discards = true;

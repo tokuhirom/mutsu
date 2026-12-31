@@ -396,6 +396,14 @@ impl Interpreter {
             if code.is_routine_scoped_free(name) || code.our_over_my.contains(&name) {
                 continue;
             }
+            // A block of the body has its own, in the cell the sub took along.
+            if code.means_block_in_package_body(name) {
+                if let Some(own) = self.escaping_our_write_cell(code, name.as_str()) {
+                    saved.push((name, self.env().get_sym(name).cloned()));
+                    self.env_mut().insert_sym_noting(name, own);
+                }
+                continue;
+            }
             let Some(shown) = self.env().get_sym(name) else {
                 continue;
             };

@@ -114,6 +114,52 @@ impl Compiler {
         };
     }
 
+    /// Hand a nested body's compiler the names that a block standing in a
+    /// package body declares around it, of those the package's body declares
+    /// too: the package store holds the body's variable, which the nested code
+    /// does not mean (`CompiledCode::body_block_free`).
+    // Cost: O(d), d = the names declared around the site; O(1) outside a
+    // package body.
+    pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
+        sub.body_block_names.extend(self.body_block_names.clone());
+        // An `our` or a constant of the block is in the store itself.
+        let ours = self.unit_our_names.as_deref();
+        let mut add = |name: &String| {
+            if !ours.is_some_and(|ours| ours.contains(name)) {
+                sub.body_block_names.insert(name.clone());
+            }
+        };
+        if let Some(at) = self.package_body_frame {
+            let mut scopes = self.local_scopes.iter().skip(at);
+            let Some(body) = scopes.next() else {
+                return;
+            };
+            for name in scopes.flat_map(|frame| frame.all_declared_names()) {
+                if body.declares(name) {
+                    add(name);
+                }
+            }
+        } else if self.body_statement_unit {
+            // The scopes of one statement of a class body.
+            let block = self.body_statement_declares.is_none();
+            self.local_map
+                .keys()
+                .filter(|_| block)
+                .chain(
+                    self.local_scopes
+                        .iter()
+                        .flat_map(|frame| frame.all_declared_names()),
+                )
+                .filter(|name| self.package_body_lexicals.contains(name.as_str()))
+                .filter(|name| {
+                    self.body_statement_declares
+                        .as_ref()
+                        .is_none_or(|own| !own.contains(name.as_str()))
+                })
+                .for_each(add);
+        }
+    }
+
     /// The table for a signature expression (a default, a `where`) of a
     /// routine declared here, whose signature declares `bound`.
     // Cost: as `inherit_package_homes`, plus O(h * b), h = the table, b = |bound|.

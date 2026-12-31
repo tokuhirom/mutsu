@@ -1988,11 +1988,11 @@ pub struct Compiler {
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
     pub body_statement_unit: bool,
-    /// That statement is a bare block, whose own declarations hide those of
-    /// the class body (`body_block_names_here`).
-    pub body_statement_is_block: bool,
-    /// See `body_block_names_here`, for the code around this one.
-    body_block_names: std::collections::HashSet<String>,
+    /// The names that statement itself declares for the class body; `None`
+    /// for a bare block, whose own declarations hide those of the body.
+    pub body_statement_declares: Option<HashSet<String>>,
+    /// See `inherit_body_block_names`, for the code around this one.
+    pub(super)     body_block_names: std::collections::HashSet<String>,
     /// Whether the enclosing lexical scope contains a routine (sub/method).
     /// Used to decide whether `return` in a non-routine block should perform
     /// a non-local return (via CX::Return) or throw X::ControlFlow::Return.
@@ -3089,7 +3089,7 @@ impl Compiler {
             stmt_unsunk: false,
             for_modifier_call: false,
             body_statement_unit: false,
-            body_statement_is_block: false,
+            body_statement_declares: Some(HashSet::new()),
             body_block_names: std::collections::HashSet::new(),
             in_closure_body: false,
             topic_is_outer: false,
@@ -4482,8 +4482,7 @@ impl Compiler {
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
             .extend(self.routine_scoped_names_here().cloned());
-        sub.body_block_names
-            .extend(self.body_block_names_here().cloned());
+        self.inherit_body_block_names(sub);
         // What the statement of a package body sees around it, a closure in
         // the statement sees too.
         sub.package_body_lexicals
@@ -4569,33 +4568,6 @@ impl Compiler {
         self.routine_scoped_names
             .iter()
             .chain(own_scopes.into_iter().flatten())
-    }
-
-    /// The names that a block standing in a class body declares around code
-    /// nested here, of those the body declares too: the package store holds the
-    /// body's variable (`CompiledCode::body_block_free`).
-    // Cost: O(n), n = the names declared around the site; O(1) outside such a
-    // block.
-    fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
-        let own = self.body_statement_is_block.then(|| {
-            self.local_map
-                .keys()
-                .chain(
-                    self.local_scopes
-                        .iter()
-                        .flat_map(|frame| frame.all_declared_names()),
-                )
-                .filter(|name| self.package_body_lexicals.contains(name.as_str()))
-                // An `our` or a constant of the block is in the store itself.
-                .filter(|name| {
-                    self.unit_our_names
-                        .as_ref()
-                        .is_none_or(|ours| !ours.contains(name.as_str()))
-                })
-        });
-        self.body_block_names
-            .iter()
-            .chain(own.into_iter().flatten())
     }
 
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the

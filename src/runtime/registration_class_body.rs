@@ -673,6 +673,11 @@ impl Interpreter {
         stmts: &[Stmt],
     ) -> Result<(), RuntimeError> {
         if let Some(chunk) = chunk {
+            // The program's start collected these names from the code it holds,
+            // which does not include a class body's.
+            if !chunk.code.needs_cell_escaping_our_sub.is_empty() {
+                self.collect_escaping_our_lexical_names(&chunk.code);
+            }
             return self.run_compiled_block_raw(&chunk.code, &chunk.fns);
         }
         self.run_block_raw(stmts)

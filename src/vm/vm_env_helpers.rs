@@ -697,6 +697,12 @@ impl Interpreter {
         {
             return None;
         }
+        // A block that stands in the package's body has one of the name too.
+        if !code.body_block_free.is_empty()
+            && code.means_block_in_package_body(crate::qualified::known_symbol(name))
+        {
+            return None;
+        }
         // The variable of a package body around the running package's: `code`
         // can be a default of a routine that is not running yet.
         if let Some(home) = code
@@ -813,7 +819,8 @@ impl Interpreter {
         }
         // Nor does the body answer for a variable of a block standing in it.
         if self.running_code().is_some_and(|code| {
-            !code.body_block_free.is_empty() && code.body_block_free.contains(&Symbol::intern(name))
+            !code.body_block_free.is_empty()
+                && code.means_block_in_package_body(Symbol::intern(name))
         }) {
             return None;
         }
@@ -1589,6 +1596,12 @@ impl Interpreter {
             && self
                 .frame_authoritative
                 .contains(&crate::qualified::unqualified_part(name_sym))
+        {
+            return false;
+        }
+        if self
+            .running_code()
+            .is_some_and(|code| code.means_block_in_package_body(name_sym))
         {
             return false;
         }

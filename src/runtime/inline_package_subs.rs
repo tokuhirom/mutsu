@@ -247,7 +247,7 @@ impl Interpreter {
                     &traits,
                     Some(site_fingerprint),
                     &metadata,
-                    Some(&crate::compiled_lazy::LazyFn::owned(compiled.clone())),
+                    Some(&crate::compiled_lazy::LazyFn::ahead_of_unit(compiled.clone())),
                     None,
                 );
 
@@ -319,7 +319,7 @@ impl Interpreter {
                             crate::ast::DeclPass::default(),
                             &traits,
                             Some(&alt_metadata),
-                            Some(&crate::compiled_lazy::LazyFn::owned(alt_compiled.clone())),
+                            Some(&crate::compiled_lazy::LazyFn::ahead_of_unit(alt_compiled.clone())),
                         )?;
                         if multi
                             && !self.module.suppress_exports
