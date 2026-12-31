@@ -121,6 +121,15 @@ impl Value {
         }
     }
 
+    /// Whether [`Self::gc_trace`] yields any node: the value is one, or an
+    /// inline wrapper of this value alone holds one.
+    // Cost: O(1) for a node or plain data; O(e), e = the elements of a wrapper.
+    pub fn holds_gc_edge(&self) -> bool {
+        let mut found = false;
+        self.gc_trace(&mut |_| found = true);
+        found
+    }
+
     /// [`Self::gc_trace`] for a value that may hold edges.
     #[inline(never)]
     fn gc_trace_edges(&self, visit: &mut dyn FnMut(&ErasedGc)) {

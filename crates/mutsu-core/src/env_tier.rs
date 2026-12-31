@@ -96,6 +96,9 @@ pub struct Tier {
     /// ([`flags::CAPTURE_VOLATILE`], whose value the memo does not hold) leaves
     /// it alone. See [`CaptureSys`].
     capture_sys: OnceLock<Arc<CaptureSys>>,
+    /// Memo of [`Self::frame_capture_sys`], [`Self::capture_sys`] for a call
+    /// frame's tier. Dropped with it.
+    frame_capture_sys: OnceLock<Arc<CaptureSys>>,
     /// Memo of [`Self::plan_key_index`]: this tier's keys grouped the way an
     /// inline map/grep plan selects them. A function of the key set, reset
     /// with the other key-set memos.
@@ -169,6 +172,10 @@ pub struct CaptureSys {
     /// A capture reads their live values by name, so this records keys only,
     /// as a superset (a removal does not prune it).
     pub volatile: Box<[Symbol]>,
+    /// The non-volatile system names a capture of a call frame copies instead
+    /// of sharing ([`Tier::frame_capture_sys`]): those whose value the cycle
+    /// collector traces. Empty in [`Tier::capture_sys`].
+    pub copied: Box<[Symbol]>,
 }
 
 impl Clone for Tier {
@@ -180,6 +187,7 @@ impl Clone for Tier {
             capture_asked: AtomicBool::new(self.capture_asked.load(Ordering::Relaxed)),
             container_ref_keys: self.container_ref_keys.clone(),
             capture_sys: self.capture_sys.clone(),
+            frame_capture_sys: self.frame_capture_sys.clone(),
             plan_keys: self.plan_keys.clone(),
             static_link: self.static_link.clone(),
             program_scope_capture: self.program_scope_capture,
@@ -302,6 +310,7 @@ impl Tier {
             capture_asked: AtomicBool::new(false),
             container_ref_keys: OnceLock::new(),
             capture_sys: OnceLock::new(),
+            frame_capture_sys: OnceLock::new(),
             plan_keys: OnceLock::new(),
             static_link: None,
             program_scope_capture: false,
@@ -395,17 +404,40 @@ impl Tier {
     // Cost: O(1) when memoized; a build is O(c), c = the tier's candidate keys
     // (O(n) map entries for a tier too narrow to index its candidates).
     pub fn capture_sys(&self) -> &Arc<CaptureSys> {
-        if let Some(memo) = self.capture_sys.get() {
-            return memo;
-        }
+        self.capture_sys
+            .get_or_init(|| Arc::new(self.build_capture_sys(false)))
+    }
+
+    /// [`Self::capture_sys`] for a tier of a call frame: a name whose value
+    /// holds a collector node is listed in [`CaptureSys::copied`] and left out
+    /// of the shared tier.
+    ///
+    /// A shared tier has several holders, so the collector counts what it
+    /// holds as held from outside (`value_gc`). Two closures of one activation
+    /// that share a tier holding a cell of that activation (a nested sub's
+    /// captured variable, the nested sub itself) and are reachable from the
+    /// cell kept each other alive for the rest of the program. The program
+    /// scope's own tier lives that long anyway and goes on being shared whole.
+    // Cost: as `capture_sys`.
+    pub fn frame_capture_sys(&self) -> &Arc<CaptureSys> {
+        self.frame_capture_sys
+            .get_or_init(|| Arc::new(self.build_capture_sys(true)))
+    }
+
+    // Cost: O(c), c = the tier's candidate keys (O(n) map entries for a tier
+    // too narrow to index its candidates).
+    fn build_capture_sys(&self, copy_nodes: bool) -> CaptureSys {
         let mut sys = SymMap::default();
         let mut volatile = Vec::new();
+        let mut copied = Vec::new();
         let mut take = |k: Symbol, v: &Value| {
             if capture_walk_skips(k) {
                 return;
             }
             if k.flags() & flags::CAPTURE_VOLATILE != 0 {
                 volatile.push(k);
+            } else if copy_nodes && v.holds_gc_edge() {
+                copied.push(k);
             } else {
                 sys.insert(k, v.clone());
             }
@@ -421,23 +453,33 @@ impl Tier {
                 }
             }
         }
-        let built = Arc::new(CaptureSys {
+        CaptureSys {
             sys: Arc::new(Tier::new(sys)),
             volatile: volatile.into_boxed_slice(),
-        });
-        self.capture_sys.get_or_init(|| built)
+            copied: copied.into_boxed_slice(),
+        }
     }
 
-    /// Drop the [`Self::capture_sys`] memo if a write to `key` can change what
-    /// it holds. `new_key` says whether the write added `key`.
+    /// Drop the [`Self::capture_sys`] memos.
+    // Cost: O(1).
+    #[inline(always)]
+    fn drop_capture_sys(&mut self) {
+        self.capture_sys.take();
+        self.frame_capture_sys.take();
+    }
+
+    /// Drop the [`Self::capture_sys`] memos if a write to `key` can change what
+    /// they hold. `new_key` says whether the write added `key`.
     #[inline(always)]
     fn note_capture_sys_write(&mut self, key: Symbol, new_key: bool) {
-        if self.capture_sys.get_mut().is_none() || capture_walk_skips(key) {
+        let built =
+            self.capture_sys.get_mut().is_some() || self.frame_capture_sys.get_mut().is_some();
+        if !built || capture_walk_skips(key) {
             return;
         }
         // A volatile name's value is not in the memo, only its presence.
         if new_key || key.flags() & flags::CAPTURE_VOLATILE == 0 {
-            self.capture_sys.take();
+            self.drop_capture_sys();
         }
     }
 
@@ -590,7 +632,7 @@ impl Tier {
     #[cfg(test)]
     fn invalidate_all(&mut self) {
         self.capture_candidates.take();
-        self.capture_sys.take();
+        self.drop_capture_sys();
     }
 
     #[inline]
@@ -648,7 +690,7 @@ impl Tier {
 
     #[inline]
     pub fn values_mut(&mut self) -> std::collections::hash_map::ValuesMut<'_, Symbol, Value> {
-        self.capture_sys.take();
+        self.drop_capture_sys();
         // Every value becomes writable (ADR-19638).
         for key in self.map.keys() {
             crate::symbol::note_foreign_binding(*key);
@@ -660,7 +702,7 @@ impl Tier {
     #[inline]
     pub fn retain(&mut self, mut f: impl FnMut(&Symbol, &mut Value) -> bool) {
         // The predicate gets `&mut Value`, so it may write as well as drop.
-        self.capture_sys.take();
+        self.drop_capture_sys();
         self.map.retain(|key, value| {
             // A kept entry's value may have been rewritten (ADR-19638); a
             // dropped one is gone, which no lookup can mistake for a binding.
