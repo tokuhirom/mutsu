@@ -3,7 +3,7 @@ use Test;
 # What a parenthesized `temp` or `let` saves is computed once, though the
 # statement both saves it and assigns to it.
 
-plan 32;
+plan 41;
 
 my class P { has $.x is rw = 1 }
 
@@ -134,4 +134,24 @@ my class P { has $.x is rw = 1 }
         is "$calls $o.h()<a>", '1 5', 'an element of what an accessor of a call answers';
     }
     is $o.h<a>, 1, '... is restored';
+}
+
+# An array in a scalar, with a computed subscript.
+{
+    my $r = [5, 6, 7];
+    my $i = 0;
+    { temp $r[$i+1] += 7; is-deeply $r, $[5, 13, 7], 'temp $r[$i+1] += 7' }
+    is-deeply $r, $[5, 6, 7], '... is taken back';
+    { (temp $r[$i+1]) += 7; is-deeply $r, $[5, 13, 7], '(temp $r[$i+1]) += 7' }
+    { temp $r[$i++] .= succ; is-deeply $r, $[6, 6, 7], 'temp $r[$i++] .= succ' }
+    is $i, 1, '... computes the subscript once';
+    { my $y; ((temp $r[$i+1]), $y) = 8, 9; is-deeply $r, $[5, 6, 8], 'in a list assignment' }
+    is-deeply $r, $[5, 6, 7], '... is taken back';
+
+    my $h = { a => 5 };
+    my $k = 'a';
+    { (temp $h{$k ~ ''}) += 7; is-deeply $h, ${ a => 12 }, 'a hash in a scalar' }
+
+    my class A { has $.r = [5, 6]; method m($i) { temp $!r[$i+1] += 5; $!r.join(' ') } }
+    is A.new.m(0), '5 11', 'an array in an attribute';
 }
