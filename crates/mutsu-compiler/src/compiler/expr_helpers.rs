@@ -147,7 +147,8 @@ impl Compiler {
         self.compile_expr(right);
         // After the RHS, as for the unfused assignment.
         if let Some((name_idx, modifies)) = check_read_only {
-            self.code.emit(Self::read_only_check_op(name_idx, modifies));
+            let check = self.read_only_check_op(name_idx, modifies);
+            self.code.emit(check);
         }
         self.emit_lex_import_builtin_op(&OpCode::Concat);
         self.code.emit(OpCode::ConcatAssignLocal(slot, seed));
@@ -164,10 +165,14 @@ impl Compiler {
     }
 
     /// The read-only check of an assignment to the name at `name_idx`:
-    /// `CheckReadOnlyModify` for a read-modify-write (#18986).
+    /// `CheckReadOnlyModify` for a read-modify-write (#18986). That of a
+    /// constant is refused as a plain assignment is.
     // Cost: O(1).
-    pub(super) fn read_only_check_op(name_idx: u32, modifies: bool) -> OpCode {
-        if modifies {
+    pub(super) fn read_only_check_op(&self, name_idx: u32, modifies: bool) -> OpCode {
+        let name = self.code.constants.get(name_idx as usize);
+        let constant = matches!(name.map(Value::view), Some(ValueView::Str(name))
+            if self.unit_constants.contains(name.as_str()));
+        if modifies && !constant {
             OpCode::CheckReadOnlyModify(name_idx)
         } else {
             OpCode::CheckReadOnly(name_idx)
@@ -238,8 +243,8 @@ impl Compiler {
         // `AtomicCompoundVar` checks a term of an enclosing scope itself.
         if let Some((check_idx, modifies)) = check_read_only.filter(|_| !self.names_free_term(name))
         {
-            self.code
-                .emit(Self::read_only_check_op(check_idx, modifies));
+            let check = self.read_only_check_op(check_idx, modifies);
+            self.code.emit(check);
         }
         let name_idx = self.variable_name_constant(name);
         self.emit_lex_import_builtin_compound(compound_op);

@@ -179,6 +179,7 @@ impl Compiler {
         match crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) {
             Stmt::VarDecl {
                 name,
+                is_state,
                 is_our: false,
                 is_dynamic: false,
                 constant: None,
@@ -186,7 +187,8 @@ impl Compiler {
                 type_constraint,
                 custom_traits,
                 ..
-            } if custom_traits.is_empty()
+            } if Self::only_default_traits(custom_traits)
+                && (custom_traits.is_empty() || !is_state)
                 // A native (`my int $x`) has no Scalar to hold.
                 && type_constraint
                     .as_deref()
@@ -3090,11 +3092,17 @@ impl Compiler {
                             self.code.emit(OpCode::CaptureRwArgCell);
                             None
                         } else {
+                            // A readonly parameter is a value: the site hands
+                            // out no container for it.
                             self.take_named_value_tail(before, right)
+                                .filter(|_| !self.is_readonly_param_operand(right))
                         };
                         // ADR-0067's argument producer for a named argument
                         // (`f(:$!a)` into `:$a! is rw`, #20421).
-                        if accessor_ref_invocant.is_none() && Self::may_hand_out_container(right) {
+                        if accessor_ref_invocant.is_none()
+                            && (Self::may_hand_out_container(right)
+                                || Self::is_element_method_call(right))
+                        {
                             self.mark_arg_as_rw_container_candidate(
                                 name.as_str(),
                                 crate::opcode::RWARG_NAMED,

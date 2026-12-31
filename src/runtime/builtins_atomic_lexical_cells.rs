@@ -72,6 +72,19 @@ impl Interpreter {
         if let Some(slot) = slot.and_then(|slot| self.own_local_slot(name, slot)) {
             return self.atomic_local_slot_cell(name, slot, true);
         }
+        // A variable of the packages around the routine, which a read of the
+        // name answers too: the env can show the caller's.
+        if !name.starts_with(['@', '%', '&', '!', '.']) {
+            let bare = name.trim_start_matches('$');
+            if let Some((_, cell)) = self.our_package_scalar_cell(bare) {
+                return Some(cell);
+            }
+            if self.package_lexical_home(bare).is_some()
+                && let Some(cell) = self.box_package_scope_lexical_cell(bare)
+            {
+                return Some(cell);
+            }
+        }
         if let Some(cell) = self.scalar_cell_target(name) {
             return Some(cell);
         }
@@ -284,7 +297,8 @@ impl Interpreter {
         if crate::qualified::is_global_package(self.current_package_sym()) {
             return None;
         }
-        let pkg = self.current_package();
+        let home = self.package_lexical_home(bare);
+        let pkg = home.map_or_else(|| self.current_package(), |home| home.resolve());
         let cur = self.lexicals.package_lexicals.read().get(&pkg)?.get(bare)?.clone();
         if let ValueView::ContainerRef(c) = cur.view() {
             return Some(c.clone());

@@ -264,9 +264,11 @@ impl Interpreter {
         let needs = DeferralSiteNeeds {
             context_free: params.clone().all(param_match_is_context_free),
             containers: candidates.len() > 1
-                && params.any(|pd| {
+                && (params.any(|pd| {
                     !pd.is_invocant && (pd.binds_caller_container() || pd.collects_containers())
-                }),
+                }) || candidates.iter().any(|(_, def)| {
+                    crate::runtime::rw_arg_container::named_binds_container(&def.param_defs)
+                })),
         };
         self.caches.deferral_site_needs.insert(key, needs);
         needs

@@ -177,6 +177,13 @@ impl Interpreter {
         }
         let installed_compiled_code = matched_compiled_fn.map(|cf| cf.code.clone());
         let installed_compiled_fns = matched_compiled_fn.and_then(|cf| cf.compiled_fns.clone());
+            crate::ast::slurpy_elems::mark_implicit_named(
+            &mut effective_param_defs,
+            &decl.body,
+            installed_compiled_code
+                .as_ref()
+                .is_none_or(|code| code.may_observe_named_slurpy),
+        );
         // A method hoisted out of a nested block of the body closes over that
         // block's lexicals; the block filed the capture when it ran (see
         // `vm_nested_method_capture`). A block that never ran leaves none, and

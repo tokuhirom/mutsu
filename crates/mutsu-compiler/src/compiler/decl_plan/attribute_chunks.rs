@@ -41,6 +41,9 @@ impl Compiler {
         lexicals
             .names
             .extend(params.iter().map(|param| param.name.clone()));
+        let homes = self.homes_around_type_body(&lexicals);
+        let around_homes = std::mem::replace(&mut self.package_homes, homes);
+        let around_own = std::mem::replace(&mut self.package_own_lexicals, lexicals.own.into());
         let around_names = std::mem::replace(&mut self.package_body_lexicals, lexicals.names);
         let around_ours = std::mem::replace(&mut self.enclosing_package_ours, lexicals.ours);
         let around = std::mem::replace(&mut self.current_package, package.clone());
@@ -50,6 +53,8 @@ impl Compiler {
         self.current_package = around;
         self.enclosing_package_ours = around_ours;
         self.package_body_lexicals = around_names;
+        self.package_own_lexicals = around_own;
+        self.package_homes = around_homes;
         result
     }
 

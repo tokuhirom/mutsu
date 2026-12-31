@@ -2317,12 +2317,15 @@ impl Interpreter {
                         // A `my` of a class body or a package block has its
                         // store: the routine gives it the container there, with
                         // the decision that it is writable now.
-                        if !is_rebind
-                            || !self.package_scope_lexical_rebind(&name, &container, source_kind)
-                        {
+                        let in_package_store = is_rebind
+                            && self.package_scope_lexical_rebind(&name, &container, source_kind);
+                        if !in_package_store {
+                            if is_rebind {
+                                self.bind_our_var_of_package(name_sym, &container);
+                            }
                             self.set_env_with_main_alias(&name, container.clone());
                         }
-                        if let Some(cell) = binding_cell.clone() {
+                        if let Some(cell) = binding_cell.clone().filter(|_| !in_package_store) {
                             self.reseat_env_binding_cell(name_sym, cell, source_kind);
                         }
                         let source_is_unit_lexical =
@@ -2616,14 +2619,17 @@ impl Interpreter {
                     && !is_rebind
                     && !fresh_binding_decl
                     && bind_source.is_none()
-                    && self.our_package_scalar_write(&name, &val)
+                    && (self.our_package_scalar_write(&name, &val)
+                        || self.our_container_write_over_my(code, &name, name_sym, &val))
                 {
                     *ip += 1;
                     return Ok(());
                 }
                 // (A constant that a routine or its pattern code declares is not
                 // the mainline variable of the name, #25706.)
+                // Nor is the variable of a package body.
                 if !constant_decl
+                    && code.package_home(name_sym).is_none()
                     && self.unit_scope_lexical_checked_write(
                         &name,
                         name_sym,
@@ -2667,6 +2673,25 @@ impl Interpreter {
                     if !is_bind_ctx
                         && bind_source.is_none()
                         && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
+                    {
+                        let val = if converted_to_failure {
+                            val
+                        } else {
+                            self.coerce_container_cell_store(&arc, val)?
+                        };
+                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                            &name, &arc, &val,
+                        );
+                        *ip += 1;
+                        return Ok(());
+                    }
+                    // A block `my` lexical captured by an escaped `our` sub: reads
+                    // resolve through the persisted shared cell (`escaping_our_read`
+                    // short-circuits env), so a plain assignment must reach the SAME
+                    // cell — a by-name env write would land only on this call's env
+                    // copy (or a stale leaked entry) and be dropped on return.
+                    if let Some(cell_val) = self.escaping_our_write_cell(code, &name)
+                        && let ValueView::ContainerRef(arc) = cell_val.view()
                     {
                         let val = if converted_to_failure {
                             val
@@ -2731,25 +2756,6 @@ impl Interpreter {
                         {
                             self.set_our_var(name.clone(), arc.load().into_deref());
                         }
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    // A block `my` lexical captured by an escaped `our` sub: reads
-                    // resolve through the persisted shared cell (`escaping_our_read`
-                    // short-circuits env), so a plain assignment must reach the SAME
-                    // cell — a by-name env write would land only on this call's env
-                    // copy (or a stale leaked entry) and be dropped on return.
-                    if let Some(cell_val) = self.escaping_our_write_cell(code, &name)
-                        && let ValueView::ContainerRef(arc) = cell_val.view()
-                    {
-                        let val = if converted_to_failure {
-                            val
-                        } else {
-                            self.coerce_container_cell_store(&arc, val)?
-                        };
-                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                            &name, &arc, &val,
-                        );
                         *ip += 1;
                         return Ok(());
                     }

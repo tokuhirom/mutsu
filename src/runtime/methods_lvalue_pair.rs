@@ -99,6 +99,16 @@ impl Interpreter {
                     let repr = guard.to_string_value();
                     return Err(RuntimeError::assignment_ro_typename(&type_name, &repr));
                 }
+                // The entry of a `*%h` for an element that does not exist yet
+                // (`f(k => %g<x>)`): the first store makes the element.
+                if let Some(terminal) = Self::value_cell_of(&cell).load().hash_entry_terminal() {
+                    let item = Self::itemize_scalar_store_value(value);
+                    if !self.materialize_entry_in_cell(&cell, &terminal, item.clone())? {
+                        // Something else has made it since.
+                        terminal.insert(item.clone());
+                    }
+                    return Ok(Some(item));
+                }
                 // An `@`/`%` variable's own cell takes the list; a scalar one
                 // holds it as one item, and resets on a `Nil`.
                 let aggregate = cell.load().with_deref(|held| match held.view() {

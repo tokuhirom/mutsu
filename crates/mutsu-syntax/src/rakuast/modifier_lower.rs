@@ -53,6 +53,8 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
     // `our` one does with the unit's.
     if is_lexical_class(&stmt) && (condition.is_some() || loop_.is_some()) {
         let shell = Stmt::NestedTypeShells(vec![crate::ast::NestedTypeShell {
+            homes: Vec::new(),
+            ours: Vec::new(),
             packages: Vec::new(),
             decl: stmt.clone(),
         }]);

@@ -440,11 +440,12 @@ impl Interpreter {
         {
             return Some(v.clone());
         }
+        let home = self.package_lexical_home(name.as_str()).unwrap_or(cur);
         if let Some(v) = self
             .lexicals
             .package_lexicals
             .read()
-            .get(cur.as_str())
+            .get(home.as_str())
             .and_then(|m| m.get(name.as_str()))
         {
             return Some(v.clone());
@@ -697,13 +698,30 @@ impl Interpreter {
         {
             return None;
         }
-        // `code` may run in a lane that enters no frame for it.
+        // A block that stands in the package's body has one of the name too.
         if !code.body_block_free.is_empty()
-            && code
-                .body_block_free
-                .contains(&crate::qualified::known_symbol(name))
+            && code.means_block_in_package_body(crate::qualified::known_symbol(name))
         {
             return None;
+        }
+        // `code` can be a default of a routine that is not running yet.
+        if !code.our_over_my.is_empty() {
+            let sym = crate::qualified::known_symbol(name);
+            if code.our_over_my.contains(&sym) && !self.records_constant_of(code, sym, name) {
+                return None;
+            }
+        }
+        // The variable of a package body around the running package's: `code`
+        // can be a default of a routine that is not running yet.
+        if let Some(home) = code
+            .package_homes
+            .first()
+            .and_then(|_| code.package_home(crate::qualified::known_symbol(name)))
+        {
+            let table = self.lexicals.package_lexicals.read();
+            if let Some(held) = table.get(home.as_str()).and_then(|names| names.get(name)) {
+                return Some(held.clone());
+            }
         }
         self.package_scope_lexical(name)
     }
@@ -753,6 +771,19 @@ impl Interpreter {
             }
         }
         table.get(cur).and_then(|m| m.get(key.as_ref()).cloned())
+    }
+
+    /// [`Self::records_package_constant`] for the package whose variable `code`
+    /// means by the free `name`.
+    // Cost: O(h) + as `records_package_constant`, h = `code.package_homes`.
+    pub(super) fn records_constant_of(
+        &self,
+        code: &crate::opcode::CompiledCode,
+        sym: Symbol,
+        name: &str,
+    ) -> bool {
+        let home = code.package_home(sym);
+        self.records_package_constant(home.unwrap_or_else(|| self.current_package_sym()), name)
     }
 
     /// Whether the record of `name` in the body of `package` is that of its
@@ -822,7 +853,8 @@ impl Interpreter {
         }
         // Nor does the body answer for a variable of a block standing in it.
         if self.running_code().is_some_and(|code| {
-            !code.body_block_free.is_empty() && code.body_block_free.contains(&Symbol::intern(name))
+            !code.body_block_free.is_empty()
+                && code.means_block_in_package_body(Symbol::intern(name))
         }) {
             return None;
         }
@@ -876,7 +908,22 @@ impl Interpreter {
             } else {
                 std::borrow::Cow::Borrowed(name)
             };
-        Some((cur, key))
+        // The variable of a package body around the running package's.
+        let home = self.package_lexical_home(&key);
+        Some((home.map_or(cur, |package| package.as_str()), key))
+    }
+
+    /// The package whose body declares the running code's free variable `name`
+    /// when that is not the package the code runs in.
+    // Cost: O(1) for code in no nested package; else as
+    // `CompiledCode::package_home`.
+    #[inline]
+    pub(crate) fn package_lexical_home(&self, name: &str) -> Option<Symbol> {
+        let code = self.running_code()?;
+        if code.package_homes.is_empty() {
+            return None;
+        }
+        code.package_home(Symbol::intern(name))
     }
 
     /// Outer-lexical fallback for auto-qualified `@`/`%` reads, mirroring the
@@ -1160,8 +1207,11 @@ impl Interpreter {
         if !self.lexicals.unit_lexicals_may_hold(name, name_sym) {
             return None;
         }
-        // An enclosing routine's own binding shadows the file-scope one.
-        if self.running_code_routine_scoped(name, name_sym) {
+        // An enclosing routine's own binding shadows the file-scope one, and
+        // so does the variable of a package body.
+        if self.running_code_routine_scoped(name, name_sym)
+            || self.package_lexical_home(name).is_some()
+        {
             return None;
         }
         // See `unit_lexical_slot_mut`: the frame's own same-named variable.
@@ -1586,12 +1636,21 @@ impl Interpreter {
         {
             return false;
         }
-        // Nor is the variable of a block in a class body.
-        if self.running_code_means_block_variable(name_sym) {
+        if self
+            .running_code()
+            .is_some_and(|code| code.means_block_in_package_body(name_sym))
+        {
             return false;
         }
-        if let Some(candidate) = package_qualified_candidate(name_sym, cur_sym)
-            && self.has_our_var(candidate.as_str())
+        let own = package_qualified_candidate(name_sym, cur_sym)
+            .filter(|candidate| self.has_our_var(candidate.as_str()))
+            .or_else(|| {
+                // A lexical package (`my class C { module M { our @a } }`)
+                // keeps it under another spelling, which a read finds.
+                self.our_package_container_key(name)
+                    .map(|key| Symbol::intern(&key))
+            });
+        if let Some(candidate) = own
             && !self.running_code_means_enclosing_my(name_sym)
         {
             // A plain `our $x` keeps its value in ONE shared cell that the
@@ -1638,7 +1697,12 @@ impl Interpreter {
         // Outer` writes `Outer`'s class-body `my $s`, as its reads already
         // resolve it (`package_chain_var_fallback`); writing only the current
         // package's store left the enclosing class's own methods on the old value.
-        let owner: Symbol = if holds(cur) {
+        let owner: Symbol = if let Some(home) = self
+            .package_lexical_home(name)
+            .filter(|home| holds(home.as_str()))
+        {
+            home
+        } else if holds(cur) {
             cur_sym
         } else if crate::qualified::is_global_package(cur_sym)
             || crate::qualified::is_routine_scoped_package(cur_sym)
@@ -3270,6 +3334,20 @@ impl Interpreter {
         self.apply_pending_rw_writeback(code);
     }
 
+    /// Whether the scalar `name` means a variable of a package body or a
+    /// package variable in the running code, and neither one of the running
+    /// frame nor of a routine around it.
+    // Cost: O(1) while no package has one of the name; else as
+    // `package_scope_lexical_in` and `our_package_scalar_cell`.
+    pub(crate) fn means_package_variable(&self, name: &str) -> bool {
+        !self.running_frame_declares(Symbol::intern(name))
+            && self.running_code().is_some_and(|code| {
+                self.package_scope_lexical_in(code, name).is_some()
+                    || (!code.is_routine_scoped_free(Symbol::intern(name))
+                        && self.our_package_scalar_cell(name).is_some())
+            })
+    }
+
     /// Box each captured-outer scalar that a carrier body (`EVAL`, an embedded
     /// regex `{...}` block) WRITES into a `ContainerRef` cell shared across the
     /// live `env` and every saved call frame's `saved_env`, so the carrier's
@@ -3311,6 +3389,11 @@ impl Interpreter {
                 .get_sym(MetaNs::SigillessAlias.key_for_str(&name))
                 .is_some()
             {
+                continue;
+            }
+            // The variable of a package body, or an `our`, is written through
+            // its own store: what the env has under the name is another one.
+            if self.means_package_variable(&name) {
                 continue;
             }
             let cur = match self.env().get(&name) {

@@ -9,6 +9,9 @@
 
 use super::*;
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::compiler::signature_code::{
+    body_with_own_signature_code, params_with_own_signature_code,
+};
 use crate::meta_ns::MetaNs;
 
 /// Whether any `InlinePackageSub` pre-registration marker was ever written in
@@ -204,11 +207,17 @@ impl Interpreter {
                 is_raw,
                 Default::default(),
             );
+            // The unit's own compile knows the scopes around the declaration,
+            // which its signature's defaults and `where`s read: this one must
+            // not leave its code for them in the shared parameters.
+            let own_defs = params_with_own_signature_code(&param_defs);
+            // Nor in those of a routine declared in the body.
+            let own_body = body_with_own_signature_code(&body);
             let compiled = self.compile_forward_declared_sub(
                 name,
                 &params,
-                &param_defs,
-                &body,
+                &own_defs,
+                own_body.as_deref().unwrap_or(&body),
                 is_rw,
                 is_raw,
                 &unit_import_sets,
@@ -292,7 +301,7 @@ impl Interpreter {
                             name,
                             alt_params,
                             alt_param_defs,
-                            &body,
+                            own_body.as_deref().unwrap_or(&body),
                             is_rw,
                             is_raw,
                             &unit_import_sets,
@@ -375,12 +384,14 @@ impl Interpreter {
     /// registered, the one whose body has the fingerprint `body`, the code
     /// `compiled` that the unit has for it. That code knows the scopes the
     /// routine is written in: the types it names are not those of its caller.
+    /// With `only_apart` a routine that has such code already keeps it.
     // Cost: O(k), k = the registered candidates of the name.
     pub(crate) fn settle_package_sub(
         &mut self,
         name: &str,
         body: u64,
         compiled: &Arc<crate::compiled_lazy::LazyFn>,
+        only_apart: bool,
     ) {
         use crate::compiled_lazy::RoutineBodySlot;
         let single = self.current_package_qualified(name).to_string();
@@ -396,7 +407,11 @@ impl Interpreter {
                 && def.body_fingerprint() == body
                 && let Some(installed) = def.routine_body()
             {
-                installed.settle(compiled);
+                if only_apart {
+                    installed.settle_if_apart(compiled);
+                } else {
+                    installed.settle(compiled);
+                }
             }
         }
     }

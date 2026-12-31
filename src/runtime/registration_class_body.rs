@@ -675,10 +675,21 @@ impl Interpreter {
         chunk: Option<&crate::opcode::CompiledDeclExpr>,
         stmts: &[Stmt],
     ) -> Result<(), RuntimeError> {
-        if let Some(chunk) = chunk {
-            return self.run_compiled_block_raw(&chunk.code, &chunk.fns);
-        }
-        self.run_block_raw(stmts)
+        // The subs of the body keep their variables in the package store, as
+        // those of a module body.
+        let unit_keys = self.module.enter_package_of_unit();
+        let result = if let Some(chunk) = chunk {
+            // The program's start collected these names from the code it holds,
+            // which does not include a class body's.
+            if !chunk.code.needs_cell_escaping_our_sub.is_empty() {
+                self.collect_escaping_our_lexical_names(&chunk.code);
+            }
+            self.run_compiled_block_raw(&chunk.code, &chunk.fns)
+        } else {
+            self.run_block_raw(stmts)
+        };
+        self.module.leave_package_of_unit(unit_keys);
+        result
     }
 
     /// `our &baz ::= &bar` in a class body — alias a method under a new name.

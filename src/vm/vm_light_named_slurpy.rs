@@ -132,22 +132,20 @@ impl Interpreter {
 
 /// The Hash a `*%o` binds for a call [`Interpreter::light_named_slurpy_args_admitted`] let
 /// through. `exposed` (`ParamDef::elems_exposed`) makes the values that are in
-/// no container read-only elements, all of them when the call passes
-/// `all_bare` ([`crate::runtime::types::bare_named_entries`]).
+/// no container read-only elements.
 // Cost: O(a * (s + p)) as `leftover_named`.
 pub(super) fn light_named_slurpy_value(
     plan: &NamedCallPlan,
     args: &[Value],
     named_spec: Option<&NamedArgsSpec>,
     exposed: bool,
-    all_bare: bool,
 ) -> Value {
     let mut items = crate::value::ValueMap::default();
     for (_, key, value) in leftover_named(plan, args, named_spec) {
         items.insert(key.to_string(), value.clone());
     }
     if exposed {
-        crate::runtime::types::bare_named_entries(&mut items, all_bare);
+        crate::runtime::types::bare_named_values(&mut items);
     }
     Value::hash_bare_values(items)
 }

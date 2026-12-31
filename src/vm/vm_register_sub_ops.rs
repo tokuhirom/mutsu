@@ -518,19 +518,27 @@ impl Interpreter {
                 // writes nothing at all (ADR-0041 §8).
                 self.mark_hoisted_decl_reached(&resolved_name, *multi, *site_fp);
             }
-            if preregistered {
-                // The prepass compiled the body apart from the scopes it is
-                // written in (#25416).
+            let settle_bodies = |interp: &mut Self, only_apart: bool| {
                 if compiled_routine_keys.len() == 1 + alternate_metadata.len() {
                     let fingerprints = std::iter::once(routine_metadata)
                         .chain(alternate_metadata)
                         .map(|metadata| metadata.body_fingerprint);
                     for (key, fingerprint) in compiled_routine_keys.iter().zip(fingerprints) {
                         if let Some(compiled) = compiled_fns.get_lazy(key) {
-                            self.settle_package_sub(&resolved_name, fingerprint, compiled);
+                            interp.settle_package_sub(
+                                &resolved_name,
+                                fingerprint,
+                                compiled,
+                                only_apart,
+                            );
                         }
                     }
                 }
+            };
+            if preregistered {
+                // The prepass compiled the body apart from the scopes it is
+                // written in (#25416).
+                settle_bodies(self, false);
                 // The CHECK-time prepass installed the routine of a package
                 // body ahead of the body: a BEGIN of the body above the
                 // declaration does not see it (#9927).
@@ -668,6 +676,17 @@ impl Interpreter {
                     .filter_map(|k| routines.function_def(*k).map(|d| (*k, d)))
                     .collect::<Vec<_>>()
             });
+            // An `our sub` in a block of a package body: the prepass has
+            // registered it, from a body that does not know the block either,
+            // and a copy of that definition may outlive this registration. One
+            // that has the unit's code keeps it: calls find that code, and a
+            // class records the variables its subs take along for it. (Of
+            // an `EVAL`ed package, each activation of the block has its own
+            // code object, which reads its variables by name.)
+            if *scope == crate::ast::SubScope::Our && self.module.eval_package_capture_key.is_none()
+            {
+                settle_bodies(self, true);
+            }
             let outcome = if let Some(multi_keys) = reused_twin {
                 self.note_declared_callable_id(&self.current_package(), &resolved_name, *pass);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
@@ -941,6 +960,15 @@ impl Interpreter {
                     .lexicals
                     .escaping_our_lexical_names
                     .iter()
+                    // The variable of a package body around the sub's package
+                    // is in the package store.
+                    .filter(|name| {
+                        !primary_compiled.is_some_and(|compiled| {
+                            let sub = &compiled.get().code;
+                            !sub.package_homes.is_empty()
+                                && sub.package_home(Symbol::intern(name)).is_some()
+                        })
+                    })
                     .filter(|name| {
                         !in_eval_package_body
                             || code
@@ -959,12 +987,25 @@ impl Interpreter {
                     // loses a variable: a name without a cell is no capture of
                     // this sub, but another sub's of the same variable name,
                     // and is read as usual.
-                    self.lexicals
+                    let held = self
+                        .lexicals
                         .escaped_our_lexical_cells
                         .entry(routine)
                         .or_default();
+                    // The registration ahead of the body can have taken the
+                    // variable around the package.
+                    if !held.is_empty()
+                        && let Some(compiled) = primary_compiled
+                    {
+                        for (name, _) in &compiled.get().code.package_homes {
+                            held.remove(name.as_str());
+                        }
+                    }
                 }
                 for name in names {
+                    if self.package_declares_later(code, free_var_decl_slots, &name) {
+                        continue;
+                    }
                     // The declaring slot, where this code declares the variable:
                     // the env may show the one around it.
                     let declared = free_var_decl_slots
@@ -972,13 +1013,25 @@ impl Interpreter {
                         .find(|(sym, _)| sym.as_str() == name)
                         .map(|(_, slot)| *slot as usize)
                         .filter(|slot| code.locals.get(*slot).is_some_and(|n| *n == name))
+                        // Unless the parameter of a running `for` is nearer.
+                        .filter(|_| !self.topic_state.name_bound_by_loop_param(&name))
                         .and_then(|slot| self.locals.get(slot))
                         .filter(|held| held.is_container_ref())
                         .cloned();
                     let Some(cur) = declared.or_else(|| self.env().get(&name).cloned()) else {
                         continue;
                     };
-                    let cell = if cur.is_container_ref() {
+                    let constant = free_var_decl_slots
+                        .iter()
+                        .find(|(s, _)| s.as_str() == name)
+                        .map(|(_, slot)| *slot as usize)
+                        .filter(|slot| {
+                            !is_hoisted_pass && code.our_locals.iter().any(|(s, _)| s == slot)
+                        })
+                        .and_then(|slot| self.constant_slot_cell(slot, &name));
+                    let cell = if let Some(constant) = constant {
+                        constant
+                    } else if cur.is_container_ref() {
                         cur
                     } else if self.lexicals.escaping_our_env_param_names.contains(&name)
                         && !cur.is_nil()
@@ -991,6 +1044,16 @@ impl Interpreter {
                         self.env_mut().insert(name.clone(), boxed.clone());
                         boxed
                     } else {
+                        // The registration ahead of the body can have taken the
+                        // variable around the type whose body declares this one.
+                        if !free_var_decl_slots
+                            .iter()
+                            .any(|(sym, _)| sym.as_str() == name)
+                            && let Some(held) =
+                                self.lexicals.escaped_our_lexical_cells.get_mut(&routine)
+                        {
+                            held.remove(&name);
+                        }
                         continue;
                     };
                     // A name this sub rebinds with `:=` needs a binding cell, as
@@ -1248,6 +1311,14 @@ impl Interpreter {
                     // variable rather than a type, which is all the lowercase
                     // rule of `is_plain_user_lexical` was guessing at.
                     if !crate::env::is_user_variable_key(&name) {
+                        continue;
+                    }
+                    // The variable of a package body around the sub's package
+                    // is in the package store.
+                    if of_eval_package
+                        && primary_compiled
+                            .is_some_and(|compiled| compiled.get().code.package_home(sym).is_some())
+                    {
                         continue;
                     }
                     // A variable of the code that called the `EVAL`. Of a

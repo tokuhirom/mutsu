@@ -70,95 +70,6 @@ pub(crate) fn not_parametric_error(name: Symbol) -> RuntimeError {
     )
 }
 
-/// The built-in types that take no type argument: `Int[0]` and `Seq[Int]`
-/// are X::NotParametric in rakudo.
-// Cost: O(1).
-pub(crate) fn is_non_parametric_builtin_type_name(name: &str) -> bool {
-    matches!(
-        name,
-        "Any"
-            | "Mu"
-            | "Cool"
-            | "Int"
-            | "int"
-            | "num"
-            | "str"
-            | "UInt"
-            | "Num"
-            | "Rat"
-            | "FatRat"
-            | "Complex"
-            | "Str"
-            | "Bool"
-            | "IntStr"
-            | "NumStr"
-            | "RatStr"
-            | "ComplexStr"
-            | "Allomorph"
-            | "Pair"
-            | "Map"
-            | "List"
-            | "Slip"
-            | "Seq"
-            | "HyperSeq"
-            | "RaceSeq"
-            | "Range"
-            | "Capture"
-            | "Junction"
-            | "Order"
-            | "Unicode"
-            | "Version"
-            | "Regex"
-            | "Match"
-            | "Grammar"
-            | "Code"
-            | "Block"
-            | "WhateverCode"
-            | "Routine"
-            | "Sub"
-            | "Method"
-            | "Submethod"
-            | "Macro"
-            | "Signature"
-            | "Parameter"
-            | "Attribute"
-            | "Variable"
-            | "Scalar"
-            | "Proxy"
-            | "Whatever"
-            | "HyperWhatever"
-            | "ObjAt"
-            | "ValueObjAt"
-            | "Label"
-            | "Failure"
-            | "Exception"
-            | "Backtrace"
-            | "Date"
-            | "DateTime"
-            | "Instant"
-            | "Duration"
-            | "Promise"
-            | "Supply"
-            | "Supplier"
-            | "Channel"
-            | "Tap"
-            | "Cancellation"
-            | "Thread"
-            | "Lock"
-            | "Lock::Async"
-            | "Semaphore"
-            | "ThreadPoolScheduler"
-            | "Proc"
-            | "Proc::Async"
-            | "IO::Path"
-            | "IO::Handle"
-            | "IO::CatHandle"
-            | "IO::Special"
-            | "IO::Socket::INET"
-            | "IO::Notification"
-    )
-}
-
 impl Interpreter {
 
     /// The registry key a *bare* type name resolves to, when it is not already
@@ -306,7 +217,7 @@ impl Interpreter {
         !is_parametric_builtin_type_name(name)
             && !self.types.is_role(name)
             && !self.is_parametric_container_subclass(name)
-            && (is_non_parametric_builtin_type_name(name)
+            && (crate::known_types::is_non_parametric_builtin_type_name(name)
                 || self.types.has_class(name)
                 || self.is_declared_package(name))
     }
@@ -696,7 +607,10 @@ impl Interpreter {
     }
 
     /// Put back the bindings [`Self::inject_class_body_statics_saving`]
-    /// displaced, last write first.
+    /// displaced, last write first. `None` for a name that the env had no
+    /// binding of its own for: the one of a frame further out, if any, shows
+    /// again. Put into the env here, it would hide a variable of the calling
+    /// frame that is in its slot alone.
     // Cost: O(s), s = |saved|.
     pub(crate) fn restore_class_body_statics(
         &mut self,
@@ -705,7 +619,7 @@ impl Interpreter {
         for (name, previous) in saved.rev() {
             match previous {
                 Some(v) => self.env_mut().insert_sym(name, v),
-                None => self.env_mut().remove_sym(name),
+                None => self.env_mut().remove_overlay_sym(name),
             };
         }
     }

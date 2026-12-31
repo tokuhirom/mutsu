@@ -215,7 +215,10 @@ impl Interpreter {
             if !crate::env::is_user_variable_key(variable) || crate::qualified::is_qualified(sym) {
                 continue;
             }
-            if own.vars.contains(&sym) || own.ours.contains(&sym) {
+            if own.vars.contains(&sym)
+                || own.ours.contains(&sym)
+                || body.code.package_home(sym).is_some()
+            {
                 continue;
             }
             let slot = around.iter().find(|(outer, _)| *outer == sym);
