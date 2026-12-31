@@ -15,7 +15,7 @@ use super::meta_bracket::{
     BracketInfix, block_newline_terminates, parse_bracket_infix_op, parse_meta_op,
 };
 use super::reverse_assoc::{
-    ReverseLevel, Shifted, declared_after, reversed_between, reversed_infix,
+    ReverseLevel, Shifted, declared_after, is_left_power_infix, reversed_between, reversed_infix,
 };
 use crate::parser::expr::precedence::{non_associative_pair_error, with_declared_between};
 
@@ -840,16 +840,24 @@ fn power_expr_loop<'a>(
             rest = r;
             continue;
         }
+        let groups_left = is_left_power_infix(r);
         if let Some(new_rest) = reversed_infix(
             r,
             &mut base,
             false,
             &mut Shifted::default(),
             ReverseLevel::Power,
-            &prefix_expr,
+            &|s| {
+                if groups_left {
+                    operand_above_power(s)
+                } else {
+                    prefix_expr(s)
+                }
+            },
         )? {
             rest = new_rest;
             base_is_own_chain = false;
+            base_is_declared |= groups_left;
             continue;
         }
         // Leave the compound-assignment form `**=` for the assignment parser so

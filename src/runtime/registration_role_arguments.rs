@@ -181,6 +181,47 @@ impl Interpreter {
         }
     }
 
+    /// Give the methods of the classes that earlier compositions made of the
+    /// declaration `base` (`R::K[Int]`) the arguments of the newest one,
+    /// `newest`: Rakudo has one class for them all.
+    // Cost: O(c), c = registered classes, plus O(m) for each such class with m
+    // methods. Only a class declared in a role with type parameters asks.
+    pub(super) fn renew_sibling_compositions(&mut self, base: &str, newest: Symbol) {
+        let mut registry = self.types.registry_mut();
+        let siblings: Vec<Symbol> = registry
+            .classes
+            .keys()
+            .filter(|name| {
+                name.strip_prefix(base).is_some_and(|rest| rest.starts_with('['))
+                    && name.as_str() != newest.as_str()
+            })
+            .map(|name| Symbol::intern(name))
+            .collect();
+        if siblings.is_empty() {
+            return;
+        }
+        let own = |def: &MethodDef| {
+            def.declaring_role()
+                .is_none()
+                .then(|| def.role_param_bindings.clone())
+                .flatten()
+        };
+        let arguments = registry
+            .owner_method_names(newest.as_str())
+            .into_iter()
+            .find_map(|name| registry.user_methods(newest, name)?.iter().find_map(own));
+        let Some(arguments) = arguments else {
+            return;
+        };
+        for sibling in siblings {
+            registry.map_user_methods_in_place(sibling, |def| {
+                if def.declaring_role().is_none() {
+                    def.role_param_bindings = Some(arguments.clone());
+                }
+            });
+        }
+    }
+
     /// The type object the `is default(...)` argument `arg` of a role's
     /// attribute names when the role is composed with `values` for its
     /// parameters `names`. `None` when the argument is anything else, which

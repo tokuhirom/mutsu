@@ -3,7 +3,7 @@ use Test;
 # The `R` and the hyper form of an operator declared `is tighter` or `is looser`
 # keep its level (#25830). What rakudo 2026.11 answers.
 
-plan 57;
+plan 60;
 
 {
     sub infix:<op>($a, $b) is tighter(&infix:<+>) { $a * 10 + $b }
@@ -130,4 +130,10 @@ plan 57;
     is 1 zz -2, '(1 zz -2)', 'after an operator at the level of **';
     is 1 Rzz -2, '(-2 zz 1)', '... and its R form';
     is 1 zz -2 ** 2, '(1 zz -4)', '... with a ** in the operand';
+}
+{
+    sub infix:<zz>(\a, \b) is equiv(&infix:<**>) { "(" ~ a ~ "z" ~ b ~ ")" }
+    is (1 RRzz 2 RRzz 3), '((1z2)z3)', 'an operator at the level of ** groups to the left under RR';
+    is (1 RRzz 2 zz 3), '((1z2)z3)', '... before the plain one';
+    is (1 Rzz 2 Rzz 3), '((3z2)z1)', '... and to the right under R';
 }

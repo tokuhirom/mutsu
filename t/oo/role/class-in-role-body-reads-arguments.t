@@ -4,7 +4,7 @@ use Test;
 # Rakudo has one such class for all compositions of the role, and its methods
 # close over the arguments of the last one. What Rakudo 2026.11 answers.
 
-plan 24;
+plan 27;
 
 {
     my role P[$n] { my class K { method k { $n } }; method m { K.k }; method t { K } }
@@ -100,4 +100,23 @@ plan 24;
     my $n = 7;
     is A.new.m, 5, 'variables of that name around';
     is A.new.n, 9, "... and in the composing class";
+}
+# A role with type parameters too: one class for the compositions, whatever the
+# number of their arguments.
+{
+    my role R[::T, $k = 3] {
+        my class C { method m { T.^name ~ $k } }
+        has $.o = C.new;
+        method go { $!o.m }
+    }
+    my class A does R[Int] { }
+    my class B does R[Str, 6] { }
+    is B.new.go, 'Str6', 'a type and a value argument';
+    is A.new.go, 'Str6', '... which the first composition sees too';
+}
+{
+    my role R[::T] { my class C { method m { T.^name } }; method go { C.m } }
+    my class A does R[Int] { }
+    my class B does R[Str] { }
+    is A.new.go ~ B.new.go, 'StrStr', 'a type argument alone';
 }

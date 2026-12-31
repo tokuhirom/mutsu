@@ -271,6 +271,7 @@ impl Interpreter {
             .insert(new_name.clone(), Value::package(Symbol::intern(&new_name)));
         // Prime the MRO for the new name.
         self.types.class_mro(&new_name);
+        self.renew_sibling_compositions(&base, new_owner);
         Some(new_name)
     }
 
