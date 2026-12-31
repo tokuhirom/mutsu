@@ -17,6 +17,10 @@
 //! ([`Interpreter::pick_method_call_plan`]); when none holds it takes the full
 //! path, which plans the new winner onto the chain.
 //!
+//! An only method has one path: its own `where` clauses hold
+//! (`only_method_where_guard`). A call they refuse takes the full path, which
+//! raises the error.
+//!
 //! # Why a guarded replay is the full dispatch's answer
 //!
 //! * The guard holds the same `where` outcomes the full resolution would

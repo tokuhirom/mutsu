@@ -257,7 +257,7 @@ impl Interpreter {
             captured_env: nested_capture,
             capture_cell: None,
             source_file: self.current_source_file(),
-            role_param_bindings: None,
+            role_param_bindings: self.lexicals.role_body_arguments.clone(),
             nested_capture_index: decl.nested_capture_index,
             captured_readonly: Some(self.lexicals.capture_declaring_readonly_state()),
             routine_cell: method_cell.clone(),
