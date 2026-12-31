@@ -3,7 +3,7 @@ use Test;
 # The parameters of a role belong to the role's body, the `my` variables of a
 # class to the class's: neither answers for the other when they share a name.
 
-plan 23;
+plan 24;
 
 role W[$k] { method m { $k } }
 
@@ -58,6 +58,12 @@ is WithAttr.new.a ~ WithAttr.kk ~ WithAttr.m, 'atclsat', 'the default of an attr
 role Closed[$k] { method c { -> { $k } } }
 class WithClosure does Closed["cl"] { my $k = "cls"; method c2 { -> { $k } } }
 is WithClosure.c.() ~ WithClosure.c2.(), 'clcls', 'closures made in the methods';
+
+{
+    my $of-role = WithClosure.c;
+    $of-role();
+    is WithClosure.c2.(), 'cls', 'a call of the closure of the role leaves the variable of the class';
+}
 
 class Tweaked does W["t"] { my $k = "cls"; has $.seen; submethod TWEAK { $!seen = $k } }
 is Tweaked.new.seen ~ Tweaked.m, 'clst', 'TWEAK of the class';

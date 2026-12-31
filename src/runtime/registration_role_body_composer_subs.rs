@@ -416,18 +416,31 @@ impl Interpreter {
     /// Give `role`'s body a composition scope of its own in `class` when the
     /// class's body declares a variable of the name of one of the role's
     /// parameters `params`: the role's methods run in that scope, and read
-    /// their parameter instead of the class's variable.
+    /// their parameter instead of the class's variable. The scope holds the
+    /// parameters as its statics, over the class's, for the code that reads
+    /// them there (attribute defaults, `TWEAK`, closures).
     // Cost: O(p * b), p = `params`, b = the variables of `class_body`.
     pub(super) fn scope_role_parameters_beside<'a>(
         &mut self,
         class: &str,
         role: &str,
         class_body: &crate::opcode::ClassBodyNames,
-        mut params: impl Iterator<Item = &'a String>,
+        params: impl Iterator<Item = (&'a String, &'a Value)>,
     ) {
-        if class_body.vars.is_empty()
-            || !params.any(|name| class_body.vars.iter().any(|var| var.as_str() == name))
-        {
+        let shadowed: Vec<(String, Value)> = params
+            .filter(|(name, _)| class_body.vars.iter().any(|var| var.as_str() == *name))
+            .map(|(name, value)| {
+                // A cell of its own: a write by name would go through to the
+                // cell of the class's variable otherwise.
+                let cell = crate::runtime::registration_class_body_exit::share_body_static_scalar(
+                    name,
+                    value.clone(),
+                    Some(crate::ast::ReadonlyKind::Alias),
+                );
+                (name.clone(), cell)
+            })
+            .collect();
+        if shadowed.is_empty() {
             return;
         }
         let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
@@ -435,6 +448,7 @@ impl Interpreter {
             Symbol::intern(role),
         );
         self.types.registry_mut().role_composition_scopes.insert(scope);
+        self.lexicals.hold_scope_statics(scope.as_str(), shadowed);
     }
 
     /// The package that holds the lexicals `role`'s body leaves in `class`:
@@ -513,17 +527,18 @@ impl crate::runtime::lexical_state::LexicalState {
         if shared.is_empty() {
             return;
         }
-        self.class_body_static_names.write(|t| {
-    let marks = t.entry(scope.to_string()).or_default();
-    for (name, _) in &shared {
-        marks.insert(name.clone());
+        self.hold_scope_statics(scope, shared);
     }
-});
+
+    /// Make `statics` statics of the composition scope `scope`.
+    // Cost: O(v), v = `statics`.
+    fn hold_scope_statics(&mut self, scope: &str, statics: Vec<(String, Value)>) {
+        self.class_body_static_names.write(|t| {
+            let marks = t.entry(scope.to_string()).or_default();
+            marks.extend(statics.iter().map(|(name, _)| name.clone()));
+        });
         self.package_lexicals_write(|table| {
-            let store = table.entry(scope.to_string()).or_default();
-            for (name, value) in shared {
-                store.insert(name, value);
-            }
+            table.entry(scope.to_string()).or_default().extend(statics);
         });
     }
 }
