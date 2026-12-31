@@ -731,6 +731,7 @@ impl Interpreter {
             layout,
             ctor_kernels: Default::default(),
             ctor_kernel_class_ok: std::sync::OnceLock::new(),
+            proxy_slots: std::sync::OnceLock::new(),
         });
         // Don't freeze a plan for a class that is not (yet) registered: e.g. a
         // role punned to a class on first use would otherwise keep a stale
