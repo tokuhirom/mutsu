@@ -1475,7 +1475,9 @@ fn raku_value_node(v: &Value) -> String {
             // the inner value's `.raku`. A non-allomorphic mixin falls back to its
             // inner value's `.raku`.
             if let Some(name) = crate::value::types::allomorph_type_name(inner, mixins) {
-                let str_repr = crate::value::types::allomorph_text(mixins)
+                // `self.Str`, which a string mixed in replaces.
+                let str_repr = mixins
+                    .get("Str")
                     .map(raku_value)
                     .unwrap_or_else(|| "\"\"".to_string());
                 let name = match crate::value::types::role_mixin_suffix_excluding(mixins, &name) {
