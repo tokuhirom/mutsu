@@ -2,7 +2,7 @@ use Test;
 
 # `samewith` hands its variables on: a term or `is rw` parameter of the next
 # activation stores into them.
-plan 24;
+plan 26;
 
 multi p(\h)     { samewith(h, 5) }
 multi p(\h, $z) { h = h + $z }
@@ -85,3 +85,24 @@ sub named($x, :$z) { $z.defined ?? "$x $z" !! samewith($x, :z($x)) }
 is named(4), '4 4', 'a named argument';
 sub cap(|c) { c.elems > 1 ?? c.raku !! do { my $l = 3; samewith($l, 1) } }
 is cap(1), '\(3, 1)', 'a capture';
+
+# A store into an attribute or a dynamic variable handed on by a lone method
+# arrives there, or is refused; it is never lost without a word.
+class HandsOnPlaces {
+    has $.v = 3;
+    method attribute(\a, $n = 0) { $n ?? (a = a + 1) !! samewith(self, $!v, 1) }
+    method dynamic(\a, $n = 0) {
+        my $*D = 7;
+        return a = a + 1 if $n;
+        samewith(self, $*D, 1);
+        $*D
+    }
+}
+{
+    my $o = HandsOnPlaces.new;
+    my $z = 5;
+    my $stored = try { $o.attribute($z); True };
+    ok !$stored || $o.v == 4, 'an attribute: stored, or refused';
+    my $seen = try $o.dynamic($z);
+    ok !$seen.defined || $seen == 8, 'a dynamic variable: stored, or refused';
+}

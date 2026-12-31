@@ -185,11 +185,7 @@ impl Interpreter {
         let sources = self.dispatch.pending_call_arg_sources()?;
         let named = |i: usize, arg: &Value| {
             let source = sources.get(i)?.as_deref()?;
-            let plain = source != "_"
-                && source.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '\\')
-                && !source.starts_with("__mutsu_")
-                && !source.contains(['=', ':']);
-            (plain && !arg.is_varref() && !arg.is_any_pair_value())
+            (names_plain_variable(source) && !arg.is_varref() && !arg.is_any_pair_value())
                 .then(|| crate::symbol::Symbol::intern(source))
         };
         let names: Vec<_> = args.iter().enumerate().map(|(i, a)| named(i, a)).collect();
@@ -247,7 +243,14 @@ impl Interpreter {
                 {
                     // The names the site gave count the invocant.
                     let sources = self.dispatch.take_pending_call_arg_sources();
-                    let of_rest = sources.map(|names| names.into_iter().skip(1).collect());
+                    // An attribute or a dynamic variable is handed on by value:
+                    // the binder would alias a variable of that name instead,
+                    // and a store would be lost.
+                    let of_rest = sources.map(|names| {
+                        let rest = names.into_iter().skip(1);
+                        rest.map(|name| name.filter(|name| names_plain_variable(name)))
+                            .collect()
+                    });
                     self.dispatch.set_pending_call_arg_sources(of_rest);
                     let result =
                         self.call_method_with_values(first.clone(), &ctx.name, rest.to_vec());
@@ -2752,4 +2755,15 @@ impl crate::runtime::dispatch_state::DispatchState {
             self.pop_samewith_context();
         }
     }
+}
+
+/// Whether the source name a call site gives for an argument is that of a `$`
+/// variable or a term: no topic, attribute, dynamic variable, array or hash,
+/// named argument or name made up by the compiler.
+// Cost: O(n), n = length of `source`.
+fn names_plain_variable(source: &str) -> bool {
+    source != "_"
+        && source.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '\\')
+        && !source.starts_with("__mutsu_")
+        && !source.contains(['=', ':'])
 }
