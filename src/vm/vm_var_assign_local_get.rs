@@ -325,7 +325,6 @@ impl Interpreter {
             .flatten();
         if !crate::env::is_user_variable_key(name)
             || name.starts_with(['@', '%', '&', '\\', '*'])
-            || !undefined && self.type_constrained_unboxable(name)
             || undefined && !holds_its_undefined_value(typed.as_deref(), &held)
         {
             return;
@@ -384,7 +383,6 @@ impl Interpreter {
             && !code.our_locals.iter().any(|(s, _)| *s == slot)
             // The container carries the variable's type, which the later store
             // makes the Array or Hash of.
-            && (undefined || !self.type_constrained_unboxable(name))
             && (!undefined
                 || holds_its_undefined_value(
                     self.held_slot_scalar_type(code, slot, name).as_deref(),

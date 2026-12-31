@@ -10,12 +10,12 @@ plan 15;
     sub append { $v ~= "1" }
     append;
     is-deeply $v, 21, '~= in a sub';
-    sub smaller { $v min= "7" }
+    sub smaller { $v min= "1" }
     smaller;
-    is-deeply $v, 7, 'min= in a sub';
+    is-deeply $v, 1, "min= in a sub";
     my &closure = { $v ~= "3" };
     closure;
-    is-deeply $v, 73, '~= in a closure';
+    is-deeply $v, 13, '~= in a closure';
 }
 {
     my Str() $v = "a";

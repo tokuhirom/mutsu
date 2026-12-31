@@ -1335,11 +1335,6 @@ impl Interpreter {
                             }
                         }
                     };
-                    if Self::binding_cell_of(&self.locals[slot_idx]).is_none()
-                        && self.type_constrained_unboxable_at(code, slot_idx, &name)
-                    {
-                        continue;
-                    }
                     // The hoisted pass runs before a declaration in the sub's
                     // own scope has: seed the cell that declaration adopts, so
                     // a call made before the in-sequence registration (even
