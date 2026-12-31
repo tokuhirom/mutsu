@@ -60,6 +60,15 @@ impl Interpreter {
         {
             return Some(cell);
         }
+        // What a closure captured is what it reads, also after the routine that
+        // made it is gone (`our sub f { @a.map({ $z }) }`).
+        if !code.is_routine
+            && let Some(j) = code.upvalue_syms.iter().position(|s| *s == sym)
+            && let Some(Some(captured)) = self.upvalues.get(j)
+            && captured.is_container_ref()
+        {
+            return Some(captured.clone());
+        }
         if let Some(stored) = self.package_scope_lexical(name) {
             if stored.is_container_ref() {
                 return Some(stored);

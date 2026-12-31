@@ -328,7 +328,7 @@ impl Interpreter {
             self.box_supply_container_captures(code, compiled_code);
         }
         let owned_captures = self.compute_owned_captures(compiled_code);
-        let (authoritative_captures, own_cell_captures) =
+        let (mut authoritative_captures, mut own_cell_captures) =
             self.compute_authoritative_captures(code, compiled_code);
         let mut upvalues = self.capture_upvalues(code, compiled_code);
         let lexsub_bindings = match &compiled_code {
@@ -353,6 +353,50 @@ impl Interpreter {
                 env.remove_sym(crate::symbol::well_known::return_type());
                 env
             });
+        // The variables of a block in a package body that the running `our sub`
+        // reads: whatever runs the closure, also from a chunk compiled apart
+        // from it (`.map`), finds the block's, not the body's.
+        if let Some(cc) = &compiled_code {
+            for &name in &cc.body_block_free {
+                if let Some(cell) = self.body_block_cell(code, name) {
+                    env.insert_sym(name, cell);
+                    if !own_cell_captures.contains(&name) {
+                        own_cell_captures.push(name);
+                    }
+                } else if let Some(held) = self.body_block_value(code, name) {
+                    env.insert_sym(name, held);
+                    if !authoritative_captures.contains(&name) {
+                        authoritative_captures.push(name);
+                    }
+                }
+            }
+        }
+        // The same in a module body, whose blocks record them per `our sub`.
+        if let Some(cc) = &compiled_code
+            && code.is_routine
+            && !self.lexicals.escaping_our_lexical_names.is_empty()
+        {
+            for &name in &cc.free_var_syms {
+                if !code.local_slots_of(name).is_empty() || code.is_routine_scoped_free(name) {
+                    continue;
+                }
+                let Some(held) = self
+                    .escaping_our_read(name.as_str())
+                    .filter(|held| !held.is_nil())
+                else {
+                    continue;
+                };
+                let vouched = if held.is_container_ref() {
+                    &mut own_cell_captures
+                } else {
+                    &mut authoritative_captures
+                };
+                if !vouched.contains(&name) {
+                    vouched.push(name);
+                }
+                env.insert_sym(name, held);
+            }
+        }
         for (sym, val) in lexsub_bindings {
             env.insert_sym(sym, val);
         }

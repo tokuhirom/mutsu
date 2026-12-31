@@ -1968,6 +1968,12 @@ impl Interpreter {
                 // captured cell, then own local slot, then the enclosing env.
                 // Whether `resolved` is this frame's own slot of `sym`.
                 let mut from_own_slot = false;
+                // A block's variable in a package body that no code assigns to
+                // again has no cell; found by name, once the routine is gone,
+                // it would be the body's.
+                if let Some(held) = self.body_block_value(code, *sym) {
+                    return Some(held);
+                }
                 // The variable of the package body that the creating routine is
                 // declared in, as the routine itself reads it: the env may show
                 // the caller's of the name.
@@ -1978,6 +1984,7 @@ impl Interpreter {
                             // Declared in an inner block of the body, it is
                             // nearer than the body's.
                             self.escaping_our_write_cell(code, sym.as_str())
+                                .or_else(|| self.body_block_cell(code, *sym))
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
                                 .or_else(|| self.our_scalar_of_routine(code, *sym))
                         })
