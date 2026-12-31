@@ -32,6 +32,10 @@ impl Interpreter {
         caller_code: Option<&CompiledCode>,
         callee: &CompiledCode,
     ) -> Option<LightSigillessBind> {
+        // Only a parameter: a capture (`|c`) keeps the variable.
+        if self.is_native_variable_arg(arg) {
+            return Some(LightSigillessBind::NativeValue);
+        }
         if pd.sigilless {
             return self.light_sigilless_bind(arg, caller_code, callee);
         }
@@ -45,7 +49,7 @@ impl Interpreter {
         let bind = self.light_sigilless_bind(arg, caller_code, callee)?;
         match bind {
             LightSigillessBind::TopicValue => None,
-            LightSigillessBind::Readonly => Some(bind),
+            LightSigillessBind::Readonly | LightSigillessBind::NativeValue => Some(bind),
             // A container that holds an aggregate no Scalar wraps is
             // read-only by the general binder's rule.
             _ => {
