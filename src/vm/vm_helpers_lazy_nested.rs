@@ -111,6 +111,23 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Read what `value` holds unread, for a reader that goes on without the
+    /// elements that cannot be read. No `CATCH` of the program sees such an
+    /// error. Of an endless gather only a prefix is read, as `.gist` does.
+    // Cost: as `reify_for_pure_text`.
+    pub(crate) fn reify_dropping_errors(&mut self, value: &Value) {
+        if !Self::holds_elements(value) && !value.with_deref(Value::holds_seq_body) {
+            return;
+        }
+        let handlers = std::mem::take(&mut self.control.catch_handlers);
+        let mut seen = SeenNodes {
+            for_gist: true,
+            ..SeenNodes::default()
+        };
+        let _ = self.reify_nested_map_grep_for_read_inner(value, true, &mut seen);
+        self.control.catch_handlers = handlers;
+    }
+
     /// Whether the built-in methods of `target` read a list they are given as
     /// its text: those of a string or a number, of a file, and of a process.
     /// A list or a hash keeps what it is given.
@@ -239,10 +256,13 @@ impl Interpreter {
         if !Self::reads_lists_as_text(name) {
             return Ok(());
         }
-        match self.reify_elements_of_args(args) {
-            Err(_) if Self::keys_by_elements(name) => Ok(()),
-            read => read,
+        if Self::keys_by_elements(name) {
+            for arg in args.iter().filter(|arg| Self::holds_elements(arg)) {
+                self.reify_dropping_errors(arg);
+            }
+            return Ok(());
         }
+        self.reify_elements_of_args(args)
     }
 
     /// Read what the lists and hashes among `args` hold unread, for a built-in
