@@ -60,6 +60,16 @@ impl Interpreter {
         })
     }
 
+    /// Whether `held` is a List or a Seq, whose items cannot be replaced.
+    // Cost: O(1).
+    fn is_immutable_items(held: &Value) -> bool {
+        held.with_deref(|held| match held.descalarize().view() {
+            ValueView::Array(_, kind) => kind.is_immutable_list(),
+            ValueView::Seq(_) => true,
+            _ => false,
+        })
+    }
+
     /// The container that is item `at` of the immutable List `list`; `None`
     /// for another value, or an item that is a plain value.
     // Cost: O(1).
@@ -330,6 +340,11 @@ impl Interpreter {
         {
             stored?;
             return Ok(value);
+        }
+        // Any other item of a List or a Seq is no container.
+        if !is_bind && positional && Self::is_immutable_items(&current) {
+            let list = current.deref_container().descalarize().clone();
+            return Err(self.assignment_ro_error_for(list));
         }
         // An element that IS a `Proxy` (`@bound[1] := item(...)`) mediates its
         // own store, whatever handed the aggregate back.

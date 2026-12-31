@@ -72,7 +72,7 @@ pub(crate) use binding_signature::param_display_name;
 pub(crate) use binding_signature::{read_assigned_slurpy_item, read_slurpy_item};
 pub(crate) use param_mismatch::named_param;
 pub(crate) use binding_signature::surplus_positional_error;
-pub(crate) use binding_signature::bare_named_entries;
+pub(crate) use binding_signature::bare_named_values;
 pub(crate) use binding_signature::{ArgSourcesFrom, CalleeArgsUsage};
 pub(crate) use coercion::{
     coerce_impossible_error, coerce_value, coercion_method_absent, diagnostic_type_name, is_coercion_constraint,

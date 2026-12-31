@@ -158,3 +158,13 @@ pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
         pd.elems_slipped = exposed.slipped.contains(&pd.name);
     }
 }
+
+/// Whether `body`, a method's, may write or hand out an element of `%_`.
+// Cost: O(b), b = size of the body.
+pub fn exposes_implicit_named(body: &[Stmt]) -> bool {
+    let mut exposed = Exposed::default();
+    for stmt in body {
+        exposed.visit_stmt(stmt);
+    }
+    exposed.names.iter().any(|name| name == "%_")
+}

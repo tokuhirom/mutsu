@@ -1292,7 +1292,10 @@ impl Compiler {
         arg: &Expr,
     ) {
         let arg = Self::peel_assign_parens(arg);
-        if !Self::may_hand_out_container(arg) {
+        // `f(k => @a.AT-POS(0))`; a positional one has its own way there.
+        let names_element =
+            positional == crate::opcode::RWARG_NAMED && Self::is_element_method_call(arg);
+        if !names_element && !Self::may_hand_out_container(arg) {
             return;
         }
         // A `__mutsu_*` helper is not a user routine and has no registered

@@ -3093,11 +3093,17 @@ impl Compiler {
                             self.code.emit(OpCode::CaptureRwArgCell);
                             None
                         } else {
+                            // A readonly parameter is a value: the site hands
+                            // out no container for it.
                             self.take_named_value_tail(before, right)
+                                .filter(|_| !self.is_readonly_param_operand(right))
                         };
                         // ADR-0067's argument producer for a named argument
                         // (`f(:$!a)` into `:$a! is rw`, #20421).
-                        if accessor_ref_invocant.is_none() && Self::may_hand_out_container(right) {
+                        if accessor_ref_invocant.is_none()
+                            && (Self::may_hand_out_container(right)
+                                || Self::is_element_method_call(right))
+                        {
                             self.mark_arg_as_rw_container_candidate(
                                 name.as_str(),
                                 crate::opcode::RWARG_NAMED,

@@ -552,6 +552,23 @@ impl Interpreter {
             self.stack.push(cell);
             return Ok(());
         }
+        // `f(k => $buf[0])` may write its `$k`. The container holds the
+        // element's value; a write of it does not reach the Buf.
+        if terminal
+            && !raw_list_elem
+            && is_positional
+            && let [.., target, index] = self.stack.as_slice()
+            && matches!(index.view(), ValueView::Int(_))
+            && Self::is_mutable_buf(target)
+        {
+            self.exec_index_op_with_positional(true)?;
+            if let Some(element) = self.stack.last_mut()
+                && matches!(element.view(), ValueView::Int(_) | ValueView::Num(_))
+            {
+                *element = std::mem::replace(element, Value::NIL).into_container_ref();
+            }
+            return Ok(());
+        }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
         // `for @a.head(2)[0, 1]`: a slice of the Seq holds the containers the

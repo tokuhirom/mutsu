@@ -306,6 +306,8 @@ impl Compiler {
             return_type,
         );
         self.absorb_outer_captures(&cc);
+        cc.exposes_named_slurpy =
+            cc.may_observe_named_slurpy && crate::ast::slurpy_elems::exposes_implicit_named(body);
         cc.compute_may_capture_outer_vars();
         cc.compute_needs_env_sync();
         cc.written_packages = method_compiler.written_packages(&cc);

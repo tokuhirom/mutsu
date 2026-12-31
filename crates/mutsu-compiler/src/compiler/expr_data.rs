@@ -1326,7 +1326,10 @@ impl Compiler {
         // Special case: %*ENV<key> compiles to GetEnvIndex
         if let Expr::HashVar(name) = target {
             if name == "*ENV" {
-                if let Expr::Literal(lit) = index
+                // A place that takes the element's container
+                // (`my $r := %*ENV<HOME>`) reads it as of any Hash.
+                if !use_autovivify
+                    && let Expr::Literal(lit) = index
                     && let crate::ast::LitView::Str(key) = lit.view()
                 {
                     let key_idx = self.code.add_constant(Value::str_from(key));

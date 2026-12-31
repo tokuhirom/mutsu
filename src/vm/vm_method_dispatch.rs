@@ -1664,7 +1664,7 @@ impl Interpreter {
                 pd.filter(|pd| crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd))
             {
                 named_slurpy_bind = Some(param_values.len());
-                let value = self.method_named_slurpy_value(method_def, pd, &args);
+                let value = Self::method_named_slurpy_value(method_def, pd, &args);
                 param_values.push_at(idx, (binding_name, binding_sym, value));
                 continue;
             }
@@ -2207,10 +2207,13 @@ impl Interpreter {
                 .iter()
                 .any(|pd| pd.slurpy && pd.name == "%_")
         {
-            Some(Self::implicit_method_named_slurpy(
-                &method_def.param_defs,
-                &args,
-            ))
+            Some(if cc.exposes_named_slurpy {
+                let mut entries = Self::method_named_slurpy_entries(&method_def.param_defs, &args);
+                crate::runtime::types::bare_named_values(&mut entries);
+                Value::hash_bare_values(entries)
+            } else {
+                Self::implicit_method_named_slurpy(&method_def.param_defs, &args)
+            })
         } else {
             None
         };

@@ -199,6 +199,7 @@ impl Encode for CompiledCode {
             eval_mainline_closure,
             uses_dispatcher,
             may_observe_named_slurpy,
+            exposes_named_slurpy,
             reads_routine_magical,
             names_enclosing_scope,
             is_supply_block_body,
@@ -443,6 +444,7 @@ impl Encode for CompiledCode {
         eval_mainline_closure.encode(encoder)?;
         uses_dispatcher.encode(encoder)?;
         may_observe_named_slurpy.encode(encoder)?;
+        exposes_named_slurpy.encode(encoder)?;
         reads_routine_magical.encode(encoder)?;
         names_enclosing_scope.encode(encoder)?;
         is_supply_block_body.encode(encoder)?;
@@ -655,6 +657,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             eval_mainline_closure: Decode::decode(decoder)?,
             uses_dispatcher: Decode::decode(decoder)?,
             may_observe_named_slurpy: Decode::decode(decoder)?,
+            exposes_named_slurpy: Decode::decode(decoder)?,
             reads_routine_magical: Decode::decode(decoder)?,
             names_enclosing_scope: Decode::decode(decoder)?,
             is_supply_block_body: Decode::decode(decoder)?,

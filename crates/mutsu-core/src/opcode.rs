@@ -10321,6 +10321,9 @@ pub struct CompiledCode {
     /// only to throw it away. Over-approximating is always safe: a false
     /// positive just keeps the old behaviour.
     pub may_observe_named_slurpy: bool,
+    /// Whether the body of this method may write or hand out an element of its
+    /// implicit `*%_` (`slurpy_elems::exposes_implicit_named`).
+    pub exposes_named_slurpy: bool,
     /// True if this code, or a closure nested in it, reads `&?ROUTINE`. The
     /// creating frame then binds the enclosing routine into the closure it
     /// builds (`build_closure`), because `&?ROUTINE` is a lexical: a block that
@@ -11696,6 +11699,7 @@ impl CompiledCode {
             eval_mainline_closure: false,
             uses_dispatcher: false,
             may_observe_named_slurpy: false,
+            exposes_named_slurpy: false,
             reads_routine_magical: false,
             names_enclosing_scope: false,
             source_line: None,

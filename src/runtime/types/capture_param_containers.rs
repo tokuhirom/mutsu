@@ -191,6 +191,9 @@ impl Interpreter {
         let cell = match self.env.get(&source).cloned() {
             Some(existing) if matches!(existing.view(), ValueView::ContainerRef(_)) => existing,
             Some(existing) if matches!(existing.view(), ValueView::Proxy { .. }) => return value,
+            // A sigilless term owns no container: it is the value it was bound
+            // to (`my \t = 4; f(k => t)`), or the cell found above.
+            _ if crate::runtime::term_names::term_spelling(&source).is_some() => return value,
             _ => {
                 let fresh = crate::gc::Gc::new(crate::value::ContainerCell::new(value));
                 // The caller's baked slot writes no type record for a later
@@ -273,6 +276,17 @@ impl Interpreter {
             || source
                 .split_once('=')
                 .is_some_and(|(_, var)| self.name_is_readonly_binding(var))
+    }
+
+    /// Whether a named argument's source descriptor (`key=var`) names a `$`
+    /// variable that may be assigned. A sigilless term owns no container.
+    // Cost: O(k), k = descriptor length.
+    pub(crate) fn names_writable_variable(&self, source: &str) -> bool {
+        source.split_once('=').is_some_and(|(_, var)| {
+            !var.starts_with(['@', '%', '&'])
+                && crate::runtime::term_names::term_spelling(var).is_none()
+                && !self.name_is_readonly_binding(var)
+        })
     }
 
     /// Whether the frame that issued the call being bound declares a local

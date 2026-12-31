@@ -115,17 +115,13 @@ impl Interpreter {
     /// them.
     // Cost: O(a * p), a = arguments, p = parameters.
     pub(super) fn method_named_slurpy_value(
-        &self,
         method_def: &crate::runtime::MethodDef,
         pd: &crate::ast::ParamDef,
         args: &[Value],
     ) -> Value {
         let mut entries = Self::method_named_slurpy_entries(&method_def.param_defs, args);
         if pd.elems_exposed {
-            crate::runtime::types::bare_named_entries(
-                &mut entries,
-                self.dispatch.call_site_bare_args.named,
-            );
+            crate::runtime::types::bare_named_values(&mut entries);
         }
         Value::hash_bare_values(entries)
     }
