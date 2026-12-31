@@ -688,10 +688,17 @@ impl Interpreter {
                 0
             };
             at += super::vm_loop_kernel_compile::words(kind);
-            if iterations == 0 && !shape.in_condition(decl_ip as usize) {
+            let in_condition = shape.in_condition(decl_ip as usize);
+            if iterations == 0 && !in_condition {
                 continue;
             }
-            self.kernel_declare(code, decl_ip as usize)?;
+            // The condition's variables are the enclosing scope's: the loop's
+            // exit does not take them back (`loop_cond_active`).
+            let was_condition =
+                std::mem::replace(&mut self.topic_state.loop_cond_active, in_condition);
+            let declared = self.kernel_declare(code, decl_ip as usize);
+            self.topic_state.loop_cond_active = was_condition;
+            declared?;
             // A declaration is an `Int`, a `Num` or a `Rat`
             // (`SetLocalDecl`'s value kind), never an append-only `Str`.
             self.stack.push(match kind {

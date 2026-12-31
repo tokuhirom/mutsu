@@ -4,7 +4,7 @@ use Test;
 # A loop's own variables end with it and keep their own type, however long the
 # loop ran (loops of 16 iterations and more run in native code).
 
-plan 20;
+plan 24;
 
 sub refused(&store) { try { store(); return False }; True }
 
@@ -70,3 +70,15 @@ skipped(1, 1, 1000) for ^40;
 is (skipped(0, 5, 3) for ^20).unique.join(' '), 'none', 'a declaration that the condition skipped';
 is (skipped(1, 5, 3) for ^20).unique.join(' '), '5', 'and one it reached';
 is (other-way(300, 5) for ^20).unique.join(' '), '5', 'one it reached last';
+
+# The same with an outer variable of that name, in a program whose variables
+# can also be read by name.
+sub reads-by-name($code) { EVAL $code, context => CALLER::CALLER:: }
+my $cond = 0;
+is EVAL('sub g { while my $cond = 1 { last }; $cond }; (g() xx 40).join'), '1' x 40,
+    'a `while` condition hides an outer variable after the loop too';
+is EVAL('sub g { my $k = 0; loop (; (my $cond = $k) < 5; ) { $k++ }; $cond }; (g() xx 40).join'), '5' x 40,
+    'a `loop` condition too';
+is EVAL('sub g { my $k = 0; while $k < 5 { my $cond = $k++ }; $cond }; (g() xx 40).join'), '0' x 40,
+    'but not a variable of the body';
+is $cond, 0, 'and the outer variable is unchanged';

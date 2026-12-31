@@ -14,8 +14,11 @@ had run often enough:
 - `while (my $x = f) < 3 { }` left `$x` undefined when the condition was false
   at once and the loop had been long before. `&&` and `||` around such a
   declaration left 0 in a variable that was never reached.
+- In a program with `EVAL $code, context => CALLER::CALLER::` somewhere (the
+  spec suite's `Test::Util` has it), `while my $x = f { }` gave `$x` the value of
+  an outer `$x` after the loop, from the 16th run of the loop.
 - In a class that is a `List` or does `Iterable`, a method `{ my $x = self; $x }`
   answered a list to spread instead of one item, and a method `{ self }` called on
   a variable answered one item instead of the object.
 
-mutsu 2.1.0 has the first three, 2.0.0 the first one.
+mutsu 2.1.0 has the first four, 2.0.0 the first one.
