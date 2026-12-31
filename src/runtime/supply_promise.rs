@@ -287,11 +287,15 @@ impl Interpreter {
             .then(|| crate::runtime::whenever_end::whenever_end_marker_of(&tap))
             .flatten();
         let loop_handler = stamped.then(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
+        // A bare `done` in a routine the body calls completes the block too.
+        let done_handler =
+            stamped.then(crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new);
         let topic = args.first().cloned().unwrap_or(Value::NIL);
         let res = self
             .call_sub_value(tap, args)
             .and_then(|value| self.sink_callback_value(&value).map(|()| value));
         drop(loop_handler);
+        drop(done_handler);
         if emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
         }
@@ -300,6 +304,13 @@ impl Interpreter {
             Err(err) if err.is_last() && err.label.is_none() => {
                 if let Some(marker) = end_marker {
                     self.end_whenever_by_last(&marker, &topic)?;
+                }
+                Err(err)
+            }
+            // The act loop sees this one as well.
+            Err(err) if stamped && err.is_react_done() => {
+                if let Some(emitter) = emitter {
+                    self.call_method_with_values(emitter, "done", vec![])?;
                 }
                 Err(err)
             }
