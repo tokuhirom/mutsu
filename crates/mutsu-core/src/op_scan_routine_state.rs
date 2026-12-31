@@ -54,6 +54,13 @@ impl CompiledCode {
     /// and a stray literal spelled the same only costs a frame root.
     // Cost: O(ops + constants), once per chunk at finalization.
     pub fn scan_routine_state(&self) -> (bool, bool) {
+        let sets = self.sets_routine_state_itself();
+        (sets || self.reads_routine_state(), sets)
+    }
+
+    /// The write half of [`Self::scan_routine_state`].
+    // Cost: O(ops).
+    fn sets_routine_state_itself(&self) -> bool {
         let sets_match = |idx: u32| -> bool {
             matches!(self.constants.get(idx as usize).map(Value::view),
                 Some(ValueView::Str(s)) if MATCH_SETTING_METHODS.contains(&s.as_str()))
@@ -68,7 +75,7 @@ impl CompiledCode {
                     Some(OpCode::GetLocal(_) | OpCode::GetUpvalue { .. } | OpCode::GetGlobal(..))
                 )
         };
-        let sets = self.ops.iter().enumerate().any(|(ip, op)| match op {
+        self.ops.iter().enumerate().any(|(ip, op)| match op {
             OpCode::SmartMatchExpr {
                 rhs_pure_regex,
                 rhs_is_match_regex,
@@ -82,7 +89,15 @@ impl CompiledCode {
                 sets_match(*name_idx)
             }
             _ => false,
-        });
+        })
+    }
+
+    /// Whether this chunk, or a block nested in it, may read `$/`, a capture
+    /// view or `$!`. A nested block that only sets them counts too. What
+    /// reads them through a reflective name (`CALLER::`, an `EVAL`) is not
+    /// told.
+    // Cost: O(ops + constants).
+    pub fn reads_routine_state(&self) -> bool {
         // A call's modifier (the `!` of `self!m`) is a constant of its own
         // (the compiler adds it unshared), never a variable name.
         let modifiers: Vec<u32> = self
@@ -116,7 +131,22 @@ impl CompiledCode {
             .closure_compiled_codes
             .iter()
             .any(|c| c.uses_routine_state && !c.is_routine);
-        (sets || reads || nested, sets)
+        reads || nested
+    }
+
+    /// Whether this routine's own `$/` stays unread: no op of it or of a
+    /// block in it names `$/` or a capture view, no local is one, and it
+    /// holds no `EVAL`. The caller asks the process flags about readers in
+    /// other frames (`CALLER::`, `callframe`).
+    // Cost: O(ops + constants + locals).
+    pub fn leaves_match_unread(&self) -> bool {
+        self.is_routine
+            && !self.needs_reflective_capture
+            && !self
+                .locals
+                .iter()
+                .any(|name| names_routine_state(name.as_str()))
+            && !self.reads_routine_state()
     }
 
     /// Whether no op of this chunk reads a variable by name: every op is a

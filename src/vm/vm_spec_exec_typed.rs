@@ -118,6 +118,11 @@ impl Interpreter {
                 let m = super::vm_spec_body_ladder::literal_matches(topic, literal)?;
                 stack.push(Value::truth(m))?;
             }
+            SOp::MatchTruth { at, negate } => {
+                let left = stack.peek(0)?.deref_container();
+                let matched = self.spec_match_truth(body, usize::from(at), &left)?;
+                stack.set_top(Value::truth(matched != negate))?;
+            }
             SOp::MatchNums { at, negate } => {
                 // `Num.ACCEPTS` / `Int.ACCEPTS` of a number: `NaN` accepts
                 // `NaN`, anything else accepts what is `==` to it.

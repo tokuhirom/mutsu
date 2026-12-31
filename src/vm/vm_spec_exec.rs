@@ -1103,6 +1103,7 @@ impl Interpreter {
             SOp::TypeCheck { .. }
             | SOp::TypeMatch { .. }
             | SOp::MatchNums { .. }
+            | SOp::MatchTruth { .. }
             | SOp::LitMatch(..)
             | SOp::AttrElems(_)
             | SOp::NumMethod(_)

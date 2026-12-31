@@ -50,6 +50,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::TypeCheck { .. }
         | SOp::TypeMatch { .. }
         | SOp::MatchNums { .. }
+        | SOp::MatchTruth { .. }
         | SOp::NumMethod(_)
         | SOp::Itemize
         | SOp::Fatalize { .. }

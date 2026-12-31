@@ -109,6 +109,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::IndexUpvalue { .. }
         | SOp::Unscalar
         | SOp::MatchNums { .. }
+        | SOp::MatchTruth { .. }
         | SOp::LitMatch(..)
         | SOp::NamedPair
         | SOp::MakeHash(_)
@@ -275,6 +276,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::KeyUpvalue { .. }
             | SOp::IndexUpvalue { .. }
             | SOp::MatchNums { .. }
+            | SOp::MatchTruth { .. }
             | SOp::LitMatch(..)
             | SOp::NamedPair
             | SOp::MakeHash(_)

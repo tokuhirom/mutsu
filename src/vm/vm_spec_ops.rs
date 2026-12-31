@@ -592,6 +592,10 @@ pub(super) enum SOp {
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.
     MatchNums { at: u16, negate: bool },
+    /// The `SmartMatchExpr` at body op `at` whose right side is a regex
+    /// literal, in a routine that never reads its `$/` and asks the result
+    /// only for its truth (`vm_spec_match_truth`).
+    MatchTruth { at: u16, negate: bool },
     /// `when 1` / `when 'a'` of a `given` ladder: whether the topic, `my`
     /// `.0`, matches the literal, constant `.1` (`vm_spec_body_ladder`).
     LitMatch(u8, u16),
