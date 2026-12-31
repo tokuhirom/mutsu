@@ -271,7 +271,7 @@ impl Interpreter {
             .and_then(|n| self.env.get(&n).cloned())
             .or_else(|| self.env.get(binding_name).cloned())
             .unwrap_or(Value::NIL);
-        let ok = self.where_clause_holds(pd, where_expr, &bound_val, true, TopicCall::Truth);
+        let ok = self.where_clause_holds(pd, where_expr, &bound_val, true);
         if !ok? {
             return Err(parameter_where_binding_error(
                 pd,
@@ -296,7 +296,7 @@ impl Interpreter {
         let Some(where_expr) = &pd.where_constraint else {
             return Ok(());
         };
-        let ok = self.where_clause_holds(pd, where_expr, value, true, TopicCall::Smartmatch);
+        let ok = self.where_clause_holds(pd, where_expr, value, true);
         if !ok? {
             return Err(parameter_where_binding_error(
                 pd,
@@ -2120,7 +2120,7 @@ impl Interpreter {
                     // under `pd.name`; evaluate the predicate with that name (and
                     // `$_`) set to the capture value.
                     if let Some(where_expr) = &pd.where_constraint {
-                        let ok = self.where_clause_holds(pd, where_expr, &capture_value, false, TopicCall::Smartmatch);
+                        let ok = self.where_clause_holds(pd, where_expr, &capture_value, false);
                         if !ok? {
                             return Err(parameter_where_binding_error(
                                 pd,
@@ -2674,7 +2674,7 @@ impl Interpreter {
                     }
                     // Check where constraint for slurpy params
                     if let Some(where_expr) = &pd.where_constraint {
-                        let ok = self.where_clause_holds(pd, where_expr, &slurpy_value, false, TopicCall::Smartmatch);
+                        let ok = self.where_clause_holds(pd, where_expr, &slurpy_value, false);
                         if !ok? {
                             return Err(parameter_where_binding_error(
                                 pd,

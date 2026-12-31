@@ -6,15 +6,6 @@
 use super::*;
 use crate::param_code::ParamChunks;
 
-/// How a clause that is a method call on the topic (`where .so`) answers.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::runtime) enum TopicCall {
-    /// By the truth of its result, like a block.
-    Truth,
-    /// By a smartmatch against its result, like any other expression.
-    Smartmatch,
-}
-
 impl Interpreter {
     /// Whether `value` satisfies the `where` clause of `pd`, asked with `$_`
     /// and the clause's placeholders bound to it. A clause that throws
@@ -33,19 +24,12 @@ impl Interpreter {
         where_expr: &Expr,
         value: &Value,
         record_free_var_writes: bool,
-        topic_call: TopicCall,
     ) -> Result<bool, RuntimeError> {
         let topic = crate::symbol::wk::topic();
         let saved_topic = self.env.get_sym(topic).cloned();
         self.env.insert_sym(topic, value.clone());
-        let by_truth = match where_expr {
-            Expr::AnonSub { .. } => true,
-            Expr::MethodCall { target, .. } => {
-                topic_call == TopicCall::Truth
-                    && matches!(target.as_ref(), Expr::Var(name) if name == "_")
-            }
-            _ => false,
-        };
+        // A block answers by its truth, any other expression by a smartmatch.
+        let by_truth = matches!(where_expr, Expr::AnonSub { .. });
         let placeholders = self
             .param_chunks(pd)
             .map_or(&[][..], |chunks| &chunks.where_placeholders);
@@ -97,8 +81,7 @@ impl Interpreter {
                 where_expr,
                 value,
                 record_free_var_writes,
-                TopicCall::Truth,
-            );
+                );
         }
         let saved = self.env.get_sym(name_sym).cloned();
         self.bind_param_value_sym(binding_name, name_sym, value.clone());
@@ -107,7 +90,6 @@ impl Interpreter {
             where_expr,
             value,
             record_free_var_writes,
-            TopicCall::Truth,
         );
         match saved {
             Some(previous) => {
