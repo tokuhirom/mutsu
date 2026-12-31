@@ -62,7 +62,11 @@ impl Interpreter {
         // redundant `current_package` writes gone, this substring scan over
         // the declaring package name was all that remained of this function's
         // cost -- see `CompiledFunction::package_is_routine_scoped`.
-        if cf.package_is_routine_scoped() {
+        // A role body's scope in a class (`C::&role:R`) reads like one too, but
+        // it is the package of the body's own subs, `my` statics included.
+        if cf.package_is_routine_scoped()
+            && !(cf.code.declared_in_role && self.is_composition_scope(cf.package_sym()))
+        {
             return RoutinePackageSave::default();
         }
         let saved = self.current_package_sym();
@@ -74,11 +78,12 @@ impl Interpreter {
              agree (see #7576)"
         );
         let target = cf.package_sym();
-        // Called from its composition scope, it stays there.
-        if target != saved && self.composition_scope_of(cf, saved).is_some() {
-            return RoutinePackageSave::default();
-        }
-        if target != saved {
+        // Called from its composition scope, it stays there, and the role
+        // body's `my` variables are that scope's statics.
+        let scope = (target != saved)
+            .then(|| self.composition_scope_of(cf, saved))
+            .flatten();
+        if target != saved && scope.is_none() {
             self.set_current_package_sym(target);
         }
         // A class-body `my` static is the whole scope of its name for the
@@ -87,7 +92,8 @@ impl Interpreter {
         // flattened) must not shadow it, as it must not for a method (see
         // `inject_class_body_statics`). The previous bindings are handed back
         // for `leave_routine_package` to restore.
-        let statics = if self.lexicals.class_has_package_lexicals(&cf.package) {
+        let home = scope.map_or(cf.package.as_str(), |scope| scope.as_str());
+        let statics = if self.lexicals.class_has_package_lexicals(home) {
             let mut shadowed = Vec::new();
             // The parameters are bound already, and are nearer; so are the
             // leaves of a rename or a sub-signature (`:l(:$low)`).
@@ -96,13 +102,13 @@ impl Interpreter {
             } else {
                 std::borrow::Cow::Borrowed(&cf.param_name_syms[..])
             };
-            self.inject_class_body_statics_saving_except(&cf.package, &mut shadowed, &bound);
+            self.inject_class_body_statics_saving_except(home, &mut shadowed, &bound);
             Some(shadowed.into_boxed_slice())
         } else {
             None
         };
         RoutinePackageSave {
-            package: Some(saved),
+            package: scope.is_none().then_some(saved),
             statics,
             view: Default::default(),
         }

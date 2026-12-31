@@ -253,6 +253,18 @@ pub(super) fn types_of_body(body: &[Stmt], package: Option<&str>) -> ClassBodyTy
                 .or_insert_with(|| ClassBodyType::mark(None, u64::from(is_my)));
             continue;
         }
+        if let Stmt::EnumDecl { name, variants, .. } = stmt
+            && name.as_str().is_empty()
+        {
+            // The keys of a nameless enum are bound in the body; the compiler
+            // does not know the full names.
+            for (key, _) in variants {
+                types
+                    .entry(enum_key_entry(key))
+                    .or_insert_with(|| ClassBodyType::mark(None, 0));
+            }
+            continue;
+        }
         let Some((spelled, registered, decl_id)) = declared(stmt, package) else {
             continue;
         };
@@ -298,7 +310,17 @@ impl Compiler {
         package: Option<&str>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let saved = self.enter_types_of_body(types_of_body(body, package));
+        let mut types = types_of_body(body, package);
+        if self.in_role_body {
+            // A method of a role does not find the key of a nameless enum of
+            // the role by its bare name: only the named ones count.
+            types.retain(|name, entry| {
+                entry.registered.is_some()
+                    || !name.starts_with('\u{0}')
+                    || name.starts_with(&qualified_entry(""))
+            });
+        }
+        let saved = self.enter_types_of_body(types);
         let result = f(self);
         self.class_body_types = saved;
         result
@@ -439,6 +461,15 @@ impl Compiler {
         matches!(self.class_body_type(name), Some(None)).then_some(name)
     }
 
+    /// Whether a class or role body around the code declares an enum with a
+    /// name of its own that has the key `key`.
+    // Cost: O(|key|).
+    pub(super) fn class_body_names_enum_key(&self, key: &str) -> bool {
+        self.class_body_types
+            .get(&enum_key_entry(key))
+            .is_some_and(|declared| declared.registered.is_some())
+    }
+
     /// The exception for the bare word `name` when two enums of the class or
     /// role body around it have a key of that name.
     // Cost: O(s), s = scope frames.
@@ -479,6 +510,7 @@ impl Compiler {
             .local_scopes
             .iter()
             .rev()
+            .chain(self.enclosing_scopes.iter().rev())
             .find(|frame| frame.enum_key(name).is_some() || hides(frame))
             .filter(|frame| frame.enum_key_ahead(name))
             .and_then(|frame| registered_enum_key(frame, name));
@@ -492,8 +524,10 @@ impl Compiler {
                 &[]
             };
             // A method has none of the scopes around the type: all of its own
-            // are nearer than the body.
-            let outer = if around.len() + self.enclosing_scopes.len() < declared.frames_around {
+            // are nearer than the body. The body itself has them as its own.
+            let outer = if self.lexically_in_method
+                && around.len() + self.enclosing_scopes.len() < declared.frames_around
+            {
                 0
             } else {
                 declared.frames_around
@@ -501,12 +535,11 @@ impl Compiler {
             let nearer = around
                 .iter()
                 .chain(self.enclosing_scopes.iter())
-                .map(|frame| (frame, false))
-                .chain(self.local_scopes.iter().map(|frame| (frame, true)))
+                .chain(self.local_scopes.iter())
                 .skip(outer)
-                .any(|(frame, own)| {
+                .any(|frame| {
                     let key = frame.enum_key(name).is_some();
-                    (key && !(own && frame.enum_key_ahead(name))) || hides(frame)
+                    (key && !frame.enum_key_ahead(name)) || hides(frame)
                 });
             if !nearer {
                 return ahead.or_else(|| {
@@ -519,9 +552,9 @@ impl Compiler {
             .local_scopes
             .iter()
             .rev()
-            .filter(|frame| !frame.enum_key_ahead(name))
             .chain(self.enclosing_scopes.iter().rev())
             .chain(self.declaring_scopes.iter().rev())
+            .filter(|frame| !frame.enum_key_ahead(name))
         {
             if frame.enum_key(name).is_some() {
                 return ahead.or_else(|| registered_enum_key(frame, name));

@@ -15275,11 +15275,29 @@ impl CompiledCode {
     /// `$x++`, `@x.push(...)` or `bump($x)` after `{ my $x }` for a use of that
     /// local, and the write would never reach the enclosing variable.
     // Cost: O(1) for a chunk without such a block; else O(p * r), p = ops,
-    // r = `block_shadow_ranges`.
+    // r = `block_shadow_ranges` and the body's own declarations of their names.
     fn force_shadowed_outer_captures(&mut self) {
-        let ranges = std::mem::take(&mut self.block_shadow_ranges);
+        let mut ranges = std::mem::take(&mut self.block_shadow_ranges);
         if ranges.is_empty() {
             return;
+        }
+        // A `my $x` of the body itself, beside the block's: from there on the
+        // name is that one's.
+        let end = self.ops.len() as u32;
+        for (pos, op) in self.ops.iter().enumerate() {
+            let pos = pos as u32;
+            if let OpCode::SetVarDynamic { name_idx, .. } = op
+                && let Some(ValueView::Str(name)) =
+                    self.constants.get(*name_idx as usize).map(Value::view)
+            {
+                let sym = Symbol::intern(name.as_str());
+                let mut blocks = ranges.iter().filter(|r| r.0 == sym).peekable();
+                if blocks.peek().is_some()
+                    && !blocks.any(|&(_, start, end)| (start..end).contains(&pos))
+                {
+                    ranges.push((sym, pos, end));
+                }
+            }
         }
         let mut reads: Vec<Symbol> = Vec::new();
         let mut writes: Vec<Symbol> = Vec::new();

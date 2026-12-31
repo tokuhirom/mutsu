@@ -81,6 +81,8 @@ pub(crate) fn retype(receiver: &Value, method: &str, answer: Value) -> Value {
     // `values` (and `cache`) is the elements as a plain `List`, not a native array; they are
     // the receiver's own, whatever (possibly lazy) view the full path answered.
     if matches!(method, "values" | "cache") {
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, &receiver);
         let items = data.items().iter().map(|v| v.deref_container().clone());
         return Value::array_with_kind(
             crate::gc::Gc::new(ArrayData::new(items.collect())),

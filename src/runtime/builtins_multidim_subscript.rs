@@ -841,7 +841,11 @@ impl Interpreter {
             // `Package` slot stays distinguishable from a real type object even
             // after the array crosses scopes/closures. The snapshot is taken
             // before the `:delete` companion below mutates the live binding.
-            let data_snap: ArrayData = ArrayData::clone(&**items);
+            let data_snap: ArrayData = {
+                let _structure =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, &target);
+                ArrayData::clone(&**items)
+            };
             // The missing-element default comes from the array's *element type*.
             // Read it from the container value itself (embedded metadata /
             // `is default`) FIRST so it survives rebinding — e.g.

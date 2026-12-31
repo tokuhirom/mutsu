@@ -28,7 +28,11 @@ pub(crate) fn iterator_live_tail(attrs: &crate::value::AttrMap, held: usize) -> 
         return Vec::new();
     };
     let len = match array.view() {
-        ValueView::Array(items, _) => items.len(),
+        ValueView::Array(items, _) => {
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+            items.len()
+        }
         _ => 0,
     };
     (held..len)
@@ -106,6 +110,8 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
         // context, which `value_to_list` below models by returning the array as
         // one opaque item (that made `pull-one` yield the whole array once;
         // Text::CSV's `CSV::Diag.iterator` returns `$[...].iterator`).
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
         arr.iter().cloned().collect()
     } else if let Some(bytes) = blob_elements(target) {
         // A Buf/Blob is an Instance holding its elements in a `bytes` attribute,
@@ -120,7 +126,9 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
         // the Pair `:a(1)`, not the whole Hash. `value_to_list` answers "does
         // this flatten as an ELEMENT of another container" (ADR-0040), which is
         // a different question; the receiver-decomposition twin answers this one.
-        crate::runtime::utils::value_to_list_for_receiver(target)
+        crate::runtime::utils::value_to_list_for_receiver(
+            &crate::value::container_read::read_operand(target.clone()),
+        )
     };
     let mut attrs = HashMap::new();
     attrs.insert("items".to_string(), Value::array(items));
