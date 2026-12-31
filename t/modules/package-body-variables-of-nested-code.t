@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # Routines of nested packages and blocks mean the variables around them (#25789).
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 191;
+plan 228;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -114,10 +114,20 @@ shows Q«class C45 { my $z = 4; { my $z = 7; our sub h45 { $z } } }; say C45::h4
     "7\n";
 shows Q«class C46 { my $z = 4; { my $z = 7; our sub h46 { $z } }; say $z }; say C46::h46»,
     "4\n7\n";
+shows Q«class C47 { my $z = 4; method f { $z }; if 1 { my $z = 7; our sub h47 { $z++ } } }; C47::h47; say C47.f, C47::h47»,
+    "48\n";
 shows Q«role C48 { my $z = 4; method f { $z }; { my $z = 7; method h { $z++ } } }; C48.h; say C48.f, C48.h»,
     "48\n";
+shows Q«module C49 { my $z = 4; { my $z = 7; sub h { $z++ }; h; say $z }; say $z }»,
+    "8\n4\n";
 shows Q«module C50 { my $z = 4; our sub f50 { $z }; { my $z = 7; sub h { $z++ }; h; say $z; say f50 }; say $z }; say C50::f50»,
     "8\n4\n4\n4\n";
+shows Q«class C51 { my $z = 4; our sub f51 { $z }; { my $z = 7; sub h { $z++ }; h; say $z; }; say $z }; say C51::f51»,
+    "8\n4\n4\n";
+shows Q«class C52 { my $z = 4; { my $z = 7; sub h { $z++ }; h; say $z; }; say $z }»,
+    "8\n4\n";
+shows Q«class C53 { my @z = 4; { my @z = 7; sub h { @z.push: 3 }; h; say @z; }; say @z }»,
+    "[7 3]\n[4]\n";
 shows Q«class C54 { my $z = 4; if 1 { my $z = 7; my $c = 1; our sub h54 { $z } }; say $z }; say C54::h54»,
     "4\n7\n";
 shows Q«module M55 { my $z = 4; module N55 { our sub f55 { $z } }; our sub g55 { N55::f55 } }; my $z = 9; say M55::g55, M55::N55::f55»,
@@ -142,26 +152,86 @@ shows Q«module M65 { my $z = 4; module N65 { our sub f65 { my &c = { $z }; c } 
     "4\n";
 shows Q«module M66 { my $z = 4; module N66 { our sub f66 { (1..2).map({ $z + $_ }) } } }; my $z = 9; say M66::N66::f66»,
     "(5 6)\n";
+shows Q«module M67 { my $z = 4; class N67 { method f { $z } } }; my $z = 9; say M67::N67.f»,
+    "4\n";
+shows Q«module M68 { my $z = 4; class N68 { method f { $z++; $z } } }; my $z = 9; say M68::N68.f, $z»,
+    "59\n";
+shows Q«class M69 { my $z = 4; module N69 { our sub f69 { $z } } }; my $z = 9; say M69::N69::f69»,
+    "4\n";
+shows Q«class M70 { my $z = 4; class N70 { method f { $z } } }; my $z = 9; say M70::N70.f»,
+    "4\n";
+shows Q«module M71 { my $z71 = 4; module N71 { our $z71 = 5; our sub f71 { $z71 } } }; my $z71 = 9; say M71::N71::f71»,
+    "5\n";
+shows Q«module M72 { our $z72 = 4; module N72 { our sub f72 { $z72 } } }; my $z72 = 9; say M72::N72::f72»,
+    "4\n";
+shows Q«module M73 { our $z73 = 4; module N73 { our sub f73 { $z73 = 7; $z73 } } }; my $z73 = 9; say M73::N73::f73, $M73::z73, $z73»,
+    "779\n";
 shows Q«module M74 { my $z = 4; module N74 { our sub f74 { $z = 7; $z } }; our sub g74 { $z } }; my $z = 9; say M74::N74::f74, M74::g74, $z»,
     "779\n";
+shows Q«module M75 { my $z = 4; }; module M75::N { our sub f75 { $z } }; my $z = 9; say 1»,
+    "ERR Variable '\$z' is not declared. Perhaps you forgot a 'sub' if this was";
+shows Q«my $z = 9; module M76 { my $z = 4; }; module M76::N { our sub f76 { $z } }; say M76::N::f76»,
+    "9\n";
+shows Q«my $z = 9; module M77 { { my $z = 4; module N77 { our sub f77 { $z } } } }; say M77::N77::f77»,
+    "4\n";
 shows Q«module M78 { my $z = 4; module N78 { our sub f78 { EVAL q[$z] } } }; my $z = 9; say M78::N78::f78»,
     "4\n";
 shows Q«module M79 { my &h = { 4 }; module N79 { our sub f79 { h() } } }; my &h = { 9 }; say M79::N79::f79»,
     "4\n";
+shows Q«module M80 { my sub h { 4 }; module N80 { our sub f80 { h() } } }; my sub h { 9 }; say M80::N80::f80»,
+    "4\n";
 shows Q«module M81 { my $z = 4; module N81 { our sub f81 { "a$z" } } }; my $z = 9; say M81::N81::f81»,
     "a4\n";
+shows Q«module M82 { my $z = 4; grammar N82 { token TOP { a { make $z } } } }; my $z = 9; say M82::N82.parse("a").made»,
+    "4\n";
+shows Q«module M83 { my $z = 4; role N83 { method f { $z } } }; my $z = 9; my class C83 does M83::N83 { }; say C83.new.f»,
+    "4\n";
+shows Q«module M84 { my $z = 4; module N84 { our $f84 = { $z } } }; my $z = 9; say $M84::N84::f84()»,
+    "4\n";
 shows Q«module M85 { my $z = 4; module N85 { our sub f85($x = $z) { $x } } }; my $z = 9; say M85::N85::f85»,
+    "4\n";
+shows Q«module M86 { constant z = 4; module N86 { our sub f86 { z } } }; constant z = 9; say M86::N86::f86»,
     "4\n";
 shows Q«module M87 { my Int $z = 4; module N87 { our sub f87 { $z = "a" } } }; my $z = 9; try M87::N87::f87; say $!.^name, $z»,
     "X::TypeCheck::Assignment9\n";
+shows Q«module M88 { our @z88 = 4, 5; our sub f88 { my &c = { @z88.elems }; c } }; my @z88 = 9; say M88::f88»,
+    "2\n";
+shows Q«module M89 { our $z89 = 4; our sub f89 { (1..2).map({ $z89 + $_ }).eager } }; my $z89 = 9; say M89::f89»,
+    "(5 6)\n";
 shows Q«module M90 { our $z90 = 4; our sub f90 { my &c = { $z90 = 8; $z90 }; c } }; my $z90 = 9; say M90::f90, $z90, $M90::z90»,
     "898\n";
 shows Q«module M91 { our $z91 = 4; our sub f91 { my &c = sub { $z91 }; c() } }; my $z91 = 9; say M91::f91»,
     "4\n";
+shows Q«module M92 { our $z92 = 4; our sub f92 { my sub c { $z92 }; c } }; my $z92 = 9; say M92::f92»,
+    "4\n";
+shows Q«module M93 { our $z93 = 4; our sub f93 { if 1 { return $z93 } } }; my $z93 = 9; say M93::f93»,
+    "4\n";
+shows Q«class M94 { our $z94 = 4; method f { my &c = { $z94 }; c } }; my $z94 = 9; $M94::z94 = 6; say M94.f, $z94»,
+    "69\n";
+shows Q«my $z = 1; { my $z = 5; module M95 { our sub f95 { $z } } }; say M95::f95, $z»,
+    "51\n";
+shows Q«my $z = 1; { constant $z = 5; our sub f96 { $z } }; say f96, $z»,
+    "ERR Undeclared routine:";
+shows Q«my $z = 1; { constant $z = 5; class M97 { method f { $z } } }; say M97.f, $z»,
+    "51\n";
+shows Q«module M98 { my $z = 4; module N98 { our sub f98($z) { my &c = { $z }; c } } }; my $z = 9; say M98::N98::f98(3)»,
+    "3\n";
+shows Q«module M99 { my $z = 4; module N99 { our sub f99 { my $z = 3; my &c = { $z }; c } } }; my $z = 9; say M99::N99::f99»,
+    "3\n";
+shows Q«module M100 { my $z = 4; module N100 { our sub f100 { for 1..2 -> $z { return $z } } } }; my $z = 9; say M100::N100::f100»,
+    "1\n";
 shows Q«module M101 { my $z = 4; module N101 { our sub f101 { my sub g { $z++ }; g; g; $z } } }; my $z = 9; say M101::N101::f101, $z»,
     "69\n";
+shows Q«module M102 { my $z = 4; module N102 { { my $z = 6; our sub f102 { $z } } } }; my $z = 9; say M102::N102::f102»,
+    "6\n";
+shows Q«module M103 { module N103 { our sub f103 { $z } }; my $z = 4 }»,
+    "ERR Variable '\$z' is not declared. Perhaps you forgot a 'sub' if this was";
 shows Q«my $z = 9; module M104 { module N104 { our sub f104 { $z } }; my $z = 4 }; say M104::N104::f104»,
     "4\n";
+shows Q«module M105 { my $z = 4; module N105 { say $z; sub f { $z }; say f } }; my $z = 9»,
+    "4\n4\n";
+shows Q«my $z = 9; module M106 { my $z = 4; module N106 { say $z; sub f { $z = 5; $z }; say f }; say $z }; say $z»,
+    "4\n5\n5\n9\n";
 shows Q«module M113 { my $z = 4; module N113 { our sub f113 { start { $z } } } }; my $z = 9; say await M113::N113::f113»,
     "4\n";
 shows Q«module M114 { my $z = 4; module N114 { our sub f114 { gather { take $z } } } }; my $z = 9; say M114::N114::f114»,
@@ -402,3 +472,7 @@ shows Q«my @z = 9; module M360 { my @z = 4; if 1 { module N360 { our sub f360 {
     "[6][6][9]\n";
 shows Q«my @z = 9; module M361 { my @z = 4; module N361 { our sub f361 { @z = 6; @z } }; our sub g361 { @z } }; say M361::N361::f361, M361::g361, @z»,
     "[6][6][9]\n";
+shows Q«my $z363 = 1; class D363 { our $z363 = 2; method f { $z363 }; method g { (1,).map({ $z363 }).join } }; say D363.f, D363.g»,
+    "22\n";
+shows Q«module C374 { my $z374 = 1; class D374 { our $z374 = 2; has $.a = $z374; method f { (1,).map({ $z374 }).join } } }; my $z374 = 5; say C374::D374.new.a, C374::D374.new.f»,
+    "22\n";
