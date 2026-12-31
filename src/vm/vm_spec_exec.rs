@@ -514,6 +514,15 @@ impl Interpreter {
                     stack.set_top(Value::int(n))?;
                     return Some(Step::Next);
                 }
+                // The same of a Seq only this stack holds (`$s.words.elems`),
+                // and its ends.
+                if target.is_seq_value()
+                    && crate::sym_in!(name, "head" | "first" | "tail" | "elems")
+                    && let Some(v) = self.ready_seq_answer(name, target)
+                {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 // `.Str` of a string is the string; a list holding a Proxy
                 // renders through its FETCH, which the frame runs.
                 if name == crate::sym!("Str") {
@@ -848,6 +857,17 @@ impl Interpreter {
                 let r = super::vm_spec_exec_arith::negate(stack.peek(0)?)?;
                 stack.set_top(r)?;
             }
+            SOp::ElemOf => {
+                let holds = self.spec_elem_of(stack.peek(1)?, stack.peek(0)?)?;
+                stack.pop()?;
+                stack.set_top(Value::truth(holds))?;
+            }
+            SOp::OwnDelete(k) => {
+                self.spec_own_delete(locals.get(usize::from(k))?, stack)?;
+            }
+            SOp::AttrDelete(slot) => {
+                self.spec_attr_delete(run, slot, stack, (stores, effected))?;
+            }
             SOp::StrOf => {
                 let v = self.spec_str_of(stack.peek(0)?)?;
                 stack.set_top(v)?;
@@ -866,6 +886,9 @@ impl Interpreter {
                             return None;
                         }
                         Value::truth(super::vm_spec_order::enum_num_cmp(cmp, a, b)?)
+                    }
+                    None if a.is_junction_value() || b.is_junction_value() => {
+                        self.spec_junction_cmp(cmp, a, b)?
                     }
                     None => kv::num_cmp(cmp, &KV::of(a)?, &KV::of(b)?)?.into_value(),
                 };

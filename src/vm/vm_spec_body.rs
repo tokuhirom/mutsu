@@ -1121,6 +1121,7 @@ impl SpecBody {
                 OpCode::InfixMin { chained: false } => SOp::MinMax(true),
                 OpCode::InfixMax { chained: false } => SOp::MinMax(false),
                 OpCode::Concat => SOp::Concat,
+                OpCode::SetElem => SOp::ElemOf,
                 OpCode::StringConcat(n) => SOp::Join(u8::try_from(*n).ok()?),
                 OpCode::GetHashVar(name_idx)
                     if let Some(read) =

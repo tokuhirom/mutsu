@@ -1,6 +1,7 @@
 //! `.head`, `.first`, `.tail` and `.elems` of a `Seq` that has all its
 //! elements and that nothing but this call holds: `@l.sort.head`,
-//! `@l.sort(*.chars).elems`.
+//! `@l.sort(*.chars).elems`; and the `.elems` of a string's pieces
+//! (`$s.words.elems`), which are cut here.
 //!
 //! The by-name dispatcher takes the elements out of the `Seq`, makes a List of
 //! them and asks that. Nobody can read this `Seq` again, so one element, or
@@ -39,8 +40,10 @@ impl Interpreter {
         answered
     }
 
-    // Cost: O(1).
-    fn ready_seq_answer(&mut self, name: Symbol, target: &Value) -> Option<Value> {
+    /// `target.name` for one of the lane's four methods; `None` when `target`
+    /// is not such a `Seq` or a user's code could answer.
+    // Cost: O(1); O(n) for the `.elems` of `$s.words`, n = bytes of `$s`.
+    pub(super) fn ready_seq_answer(&mut self, name: Symbol, target: &Value) -> Option<Value> {
         if !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
             || self.accessor_ref().get()
@@ -55,11 +58,13 @@ impl Interpreter {
         let ValueView::Seq(body) = target.view() else {
             return None;
         };
+        if name == crate::sym!("elems") {
+            let n = i64::try_from(body.unread_count(1)?).ok()?;
+            crate::vm::vm_stats::record_dispatch_entry_outcome("ready-seq", name.as_str());
+            return Some(Value::int(n));
+        }
         let items = body.unread_ready_items(1)?;
         crate::vm::vm_stats::record_dispatch_entry_outcome("ready-seq", name.as_str());
-        if name == crate::sym!("elems") {
-            return Some(Value::int(i64::try_from(items.len()).ok()?));
-        }
         let item = if name == crate::sym!("tail") {
             items.last()
         } else {
