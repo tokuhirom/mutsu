@@ -28,7 +28,7 @@ impl Interpreter {
         }
         let name = Symbol::lookup(spelled)?;
         let bare = Symbol::lookup(bare)?;
-        if self.lexicals.readonly_kind_sym(name).is_some() || Self::attr_where_constraint_seen() {
+        if self.lexicals.readonly_kind_sym(name).is_some() {
             return None;
         }
         // A method of the object's class, or a block that took `self` along and
@@ -37,6 +37,12 @@ impl Interpreter {
         let object = invocant.as_instance()?;
         let owner = self.types.method_class_stack.last().map(|class| class.name);
         if owner.is_some_and(|owner| owner != object.class_name) {
+            return None;
+        }
+        if self
+            .class_attr_where_constraint(object.class_name.as_str(), bare.as_str(), '$')
+            .is_some()
+        {
             return None;
         }
         if let Some(ty) = self.self_attr_type_constraint_of(&invocant, name.as_str(), name)

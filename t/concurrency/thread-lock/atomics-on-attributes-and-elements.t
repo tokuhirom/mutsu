@@ -3,7 +3,7 @@ use Test;
 # Atomic operations on attributes and array elements, with integers from
 # literals and from other containers.
 
-plan 50;
+plan 53;
 
 class Plain {
     has $.u = 5;
@@ -46,6 +46,15 @@ for ^2 {
         'the other atomic operations on it';
     is $o.after, 41, 'the method reads what its cas stored';
     is $o.a, 40, 'and so does everyone else';
+}
+
+# An attribute with a `where`, beside one without.
+{
+    class Bounded { has Int $.w where * < 10 = 5; has Int $.x = 5; method cw($n) { cas($!w, 5, $n) }; method cx($n) { cas($!x, 5, $n) } }
+    my $o = Bounded.new;
+    throws-like { $o.cw(20) }, X::TypeCheck, 'cas keeps to the where of an attribute';
+    is $o.cw(7), 5, 'and stores what it allows';
+    is ($o.cx(20), $o.x, $o.w), (5, 20, 7), 'the other attribute takes any integer';
 }
 
 # In blocks of a method, also on other threads.
