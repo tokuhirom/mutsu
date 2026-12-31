@@ -889,6 +889,7 @@ impl Compiler {
                 &body_lexicals,
                 Some((package_name, is_hidden)),
             );
+            chunk_compiler.body_statement_is_block = matches!(raw, Stmt::Block(_));
             // The topic of the next statement is the one around the class, not
             // the value of this one.
             chunk_compiler.unit_tail_discards = true;

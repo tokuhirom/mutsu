@@ -196,6 +196,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         needs_cell_regex,
         authoritative_free_vars,
         routine_scoped_free,
+        body_block_free,
         writable_free_scalars,
         my_over_our,
         our_over_my,

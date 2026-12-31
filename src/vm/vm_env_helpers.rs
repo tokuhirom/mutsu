@@ -747,8 +747,9 @@ impl Interpreter {
     }
 
     /// Whether the record of `name` in the body of `package` is that of its
-    /// `our` constant: a constant is recorded as the body's `my` are.
-    // Cost: O(|package| + |name|), two table probes.
+    /// `our` constant, or of a package around it: a constant is recorded as the
+    /// body's `my` are.
+    // Cost: O(d * (|package| + |name|)), d = depth of the package's name.
     fn records_package_constant(&self, package: Symbol, name: &str) -> bool {
         let table = self.lexicals.package_lexicals.read();
         let recorded = table
@@ -758,9 +759,13 @@ impl Interpreter {
                 matches!(held.view(), ValueView::ContainerRef(cell) if cell.readonly_kind().is_some())
             });
         recorded.is_some_and(|held| {
-            let key = crate::qualified::qualified(package, Symbol::intern(name));
-            self.get_our_var(key.as_str())
-                .is_some_and(|ours| ours.deref_container().same_binding(&held.deref_container()))
+            let name = Symbol::intern(name);
+            let value = held.deref_container();
+            crate::qualified::package_ancestors(package)
+                .find_map(|around| {
+                    self.get_our_var(crate::qualified::qualified(around, name).as_str())
+                })
+                .is_some_and(|ours| ours.deref_container().same_binding(&value))
         })
     }
 
@@ -804,6 +809,12 @@ impl Interpreter {
         if !self.frame_authoritative.is_empty()
             && self.frame_authoritative.contains(&Symbol::intern(name))
         {
+            return None;
+        }
+        // Nor does the body answer for a variable of a block standing in it.
+        if self.running_code().is_some_and(|code| {
+            !code.body_block_free.is_empty() && code.body_block_free.contains(&Symbol::intern(name))
+        }) {
             return None;
         }
         // Nor does the body's constant answer for a `my` declared nearer.

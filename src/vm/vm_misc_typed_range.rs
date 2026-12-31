@@ -142,6 +142,8 @@ impl Interpreter {
         constraint: &str,
         value: &Value,
     ) -> RuntimeError {
+        let snapshot = crate::value::container_read::shared_snapshot(value);
+        let value = snapshot.as_ref().unwrap_or(value);
         let bad = self
             .first_array_element_mismatch(constraint, value)
             .unwrap_or_else(|| value.clone());

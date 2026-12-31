@@ -170,6 +170,7 @@ impl Encode for CompiledCode {
             needs_cell_regex,
             authoritative_free_vars,
             routine_scoped_free,
+            body_block_free,
             writable_free_scalars,
             my_over_our,
             our_over_my,
@@ -419,6 +420,7 @@ impl Encode for CompiledCode {
         needs_cell_regex.encode(encoder)?;
         authoritative_free_vars.encode(encoder)?;
         routine_scoped_free.encode(encoder)?;
+        body_block_free.encode(encoder)?;
         writable_free_scalars.encode(encoder)?;
         my_over_our.encode(encoder)?;
         our_over_my.encode(encoder)?;
@@ -629,6 +631,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             needs_cell_regex: Decode::decode(decoder)?,
             authoritative_free_vars: Decode::decode(decoder)?,
             routine_scoped_free: Decode::decode(decoder)?,
+            body_block_free: Decode::decode(decoder)?,
             writable_free_scalars: Decode::decode(decoder)?,
             my_over_our: Decode::decode(decoder)?,
             our_over_my: Decode::decode(decoder)?,

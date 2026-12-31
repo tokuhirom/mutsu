@@ -218,6 +218,32 @@ impl Interpreter {
         })
     }
 
+    /// The cell of the package block's own scalar `name`, when the running
+    /// routine means it and the name shows another variable in the env.
+    // Cost: O(1) while no package block has lexicals; else as
+    // `package_scope_lexical_in`, plus one env probe.
+    pub(super) fn hidden_package_scalar_cell(&self, name: &str) -> Option<Value> {
+        if name.starts_with(['@', '%', '&'])
+            || self.lexicals.package_lexicals.read().is_empty()
+            || !crate::env::is_plain_user_lexical(name)
+        {
+            return None;
+        }
+        let code = self.running_code()?;
+        let sym = crate::qualified::known_symbol(name);
+        if !code.local_slots_of(sym).is_empty()
+            || self.escaping_our_write_cell(code, name).is_some()
+        {
+            return None;
+        }
+        let cell = self
+            .package_scope_lexical_in(code, name)
+            .filter(Value::is_container_ref)?;
+        let named = self.env().get_sym(sym)?;
+        (!Self::bound_container(named.clone()).same_binding(&Self::bound_container(cell.clone())))
+            .then_some(cell)
+    }
+
     /// The cell a plain store of the running code to the free scalar `sym`
     /// lands in when the variable is a package block's own `my`, found in the
     /// order a by-name read looks (`get_global_chain_value`).
