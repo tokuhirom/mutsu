@@ -4560,7 +4560,9 @@ impl Compiler {
     /// The names the routines around code nested here declare: what the
     /// routines further out declare, and, when this code is itself a routine
     /// (or inside one), its own locals and the scopes open around the site.
-    // Cost: O(n), n = the names returned.
+    /// Those that a package body open here declares nearer are left out.
+    // Cost: O(n), n = the names returned; in a package body one look-up in its
+    // variables for each.
     pub fn routine_scoped_names_here(&self) -> impl Iterator<Item = &String> {
         let own = (self.is_routine || self.lexically_in_routine) && !self.is_mainline;
         let own_scopes = own.then(|| {
@@ -4573,6 +4575,7 @@ impl Compiler {
         self.routine_scoped_names
             .iter()
             .chain(own_scopes.into_iter().flatten())
+            .filter(|name| !self.package_body_has(name))
     }
 
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the

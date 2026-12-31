@@ -215,6 +215,21 @@ impl Compiler {
         Some(at..at + (wraps + 1).min(open.len()))
     }
 
+    /// Whether the body of the package being compiled, or one around it,
+    /// declares the variable `name`: a routine further out may have the name
+    /// too (`sub f { my $z; module M { my $z; our sub g { $z } } }`).
+    // Cost: O(1).
+    pub(super) fn package_body_has(&self, name: &str) -> bool {
+        let Some(body) = self.package_body_frames() else {
+            return false;
+        };
+        let homes = self.package_homes.as_deref();
+        homes.is_some_and(|homes| homes.contains_key(name))
+            || self.local_scopes[body]
+                .iter()
+                .any(|frame| frame.declares(name))
+    }
+
     /// Hand a nested body's compiler the names that a block standing in a
     /// package body declares around it, of those the package's body declares
     /// too: the package store holds the body's variable, which the nested code
