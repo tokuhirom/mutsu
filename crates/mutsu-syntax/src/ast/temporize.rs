@@ -474,3 +474,18 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
         Assigned::No => save(&name, index.as_ref(), None, is_temp),
     })
 }
+
+/// The save of a `temp`/`let` whose operand calls something (`temp g().x`),
+/// apart from the statements that hold the call's answer for it. `None`, and
+/// `stmt` as it was, when `takes` refuses the save.
+// Cost: O(s), s = those statements.
+pub fn split_held_save(
+    stmt: &mut Stmt,
+    takes: impl Fn(&Stmt) -> bool,
+) -> Option<(Vec<Stmt>, Stmt)> {
+    let Stmt::SyntheticBlock(stmts) = stmt else {
+        return None;
+    };
+    let save = stmts.pop_if(|save| matches!(save, Stmt::Let { .. }) && takes(save))?;
+    Some((std::mem::take(stmts), save))
+}

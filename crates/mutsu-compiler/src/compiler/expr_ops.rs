@@ -929,13 +929,18 @@ impl Compiler {
         // corresponding left cell and the mutated left container is written back
         // to the lvalue. The expression value is the Seq of per-op assignment
         // results (which, for `X`, differs from the mutated container).
-        if let Some(target) = Self::meta_assign_writeback_target(op, left) {
+        // A right side that names the variable (`@a X+= @a`) reads what the
+        // pairs before stored, so each is stored at once, as below.
+        if let Some(target) = Self::meta_assign_writeback_target(op, left)
+            && !super::body_scans::expr_names_variable(right, &target)
+        {
             self.compile_expr(left);
             self.compile_expr(right);
             self.code.emit(OpCode::MetaOpAssign {
                 meta: meta_kind,
                 op: Symbol::intern(op),
                 right_outer: reversed,
+                through: false,
             });
             // The MetaOpAssign pushes [result_seq, mutated_left]; store the
             // mutated container (top) back into the lvalue, leaving the Seq.
@@ -946,16 +951,13 @@ impl Compiler {
         // containers the operator assigns through (#23204).
         if op == "=" || crate::rakuast::function_meta::is_assignment_op(op) {
             self.compile_assign_targets(left, false);
-            self.code.emit(OpCode::Dup);
-            self.compile_expr(right);
+            self.compile_list_infix_operand(meta_kind, "", right);
             self.code.emit(OpCode::MetaOpAssign {
                 meta: meta_kind,
                 op: Symbol::intern(op),
                 right_outer: reversed,
+                through: true,
             });
-            self.code.emit(OpCode::AssignThroughTargets(
-                crate::opcode::ThroughSource::Meta,
-            ));
             return true;
         }
         false
