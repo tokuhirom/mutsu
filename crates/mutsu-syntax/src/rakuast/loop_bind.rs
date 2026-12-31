@@ -6,7 +6,7 @@ use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 
-use super::pointy_bind::{is_fixed_param, simple_pointy_bind};
+use super::pointy_bind::{is_fixed_param, pointy_param_bind_decl, simple_pointy_bind};
 
 /// The one expansion of a written while/until clause (`rakuast` lowers the
 /// loop family through it).
@@ -27,11 +27,27 @@ pub fn loop_pointy_clause(
         [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
         _ => true,
     });
+    // `while COND -> $_ { }`: the block's own topic, which ends with the block.
+    if let Some([def]) = defs.as_deref()
+        && is_topic_param(def)
+        && !has_loop_phaser(&body)
+    {
+        let mut param = super::lower::positional_param(&while_arg());
+        if def.traits.iter().any(|t| t == "rw" || t == "raw") {
+            param.traits.push("rw".to_string());
+        }
+        let body = topic_body(def.clone(), &param.name, body);
+        return Ok(expand_loop(cond, Some(param), body, is_until, label));
+    }
     // `while COND -> $a, $b? { }`: the block is called with the condition
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
     if let Some(defs) = defs.as_ref().filter(|defs| match defs.as_slice() {
-        [def] => collects(def) || writes_readonly_param(def, &body),
+        [def] => {
+            collects(def)
+                || checks_its_value(def) && !has_loop_phaser(&body)
+                || writes_readonly_param(def, &body)
+        }
         _ => defs.len() > 1,
     }) {
         let tmp = while_arg();
@@ -43,17 +59,23 @@ pub fn loop_pointy_clause(
     }
     let mut body = body;
     let mut param = defs.and_then(|mut defs| defs.pop());
+    // The loop runs the phasers of a body it holds itself: only the check of a
+    // type or a `where` clause is a call then.
+    if let Some(def) = param.as_ref().filter(|def| checks_its_value(def)) {
+        let mut check = def.clone();
+        check.traits.clear();
+        let value = Expr::Var(def.name.clone());
+        body.splice(0..0, call_pointy(vec![check], Vec::new(), vec![value]));
+    }
     // A closure in the body keeps the parameter of its own iteration, so the
     // body declares it. Without one the loop assigns a single variable.
-    if let Some(def) = param
-        .as_ref()
-        .filter(|def| !def.sigilless && is_plain_scalar_param(def) && creates_closure(&body))
-    {
+    if let Some(def) = param.as_ref().filter(|def| {
+        !def.sigilless
+            && (is_plain_scalar_param(def) || is_plain_copy(def))
+            && creates_closure(&body)
+    }) {
         let tmp = while_arg();
-        body.insert(
-            0,
-            simple_pointy_bind(&def.name, &Expr::Var(tmp.clone()), false),
-        );
+        body.insert(0, pointy_param_bind_decl(def, &Expr::Var(tmp.clone())));
         param = Some(super::lower::positional_param(&tmp));
     }
     Ok(expand_loop(cond, param, body, is_until, label))
@@ -133,6 +155,11 @@ pub(super) fn repeat_pointy_body(
     body: Vec<Stmt>,
 ) -> (Option<String>, Vec<Stmt>) {
     match def {
+        Some(def) if is_topic_param(&def) && !has_loop_phaser(&body) => {
+            let tmp = while_arg();
+            let body = topic_body(def, &tmp, body);
+            (Some(tmp), body)
+        }
         Some(def)
             if collects(&def) || refuses_first_pass(&def) || writes_readonly_param(&def, &body) =>
         {
@@ -161,6 +188,68 @@ pub(super) fn repeat_pointy_body(
             (Some(tmp), own)
         }
         _ => (param, body),
+    }
+}
+
+/// Whether `def` is a `$_`, whatever its type and traits.
+// Cost: O(1).
+fn is_topic_param(def: &ParamDef) -> bool {
+    def.name.trim_start_matches('$') == "_"
+        && !def.sigilless
+        && !def.named
+        && !collects(def)
+        && def.sub_signature.is_none()
+}
+
+/// The body of a loop that binds its parameter `def` as a `given` does, over the
+/// hidden lexical `arg` that holds the condition's value.
+// Cost: O(n), n = size of the body.
+fn topic_body(def: ParamDef, arg: &str, body: Vec<Stmt>) -> Vec<Stmt> {
+    let value = Expr::Var(arg.to_string());
+    vec![Stmt::Given {
+        topic: match super::pointy_bind::holds_one_item(&def) {
+            true => Expr::Itemize(Box::new(value)),
+            false => value,
+        },
+        body: super::pointy_bind::given_pointy_body(def, body, true),
+        is_statement_modifier: false,
+        with_kind: None,
+    }]
+}
+
+/// Whether `def` is a `$name` with a type or a `where` clause, which the
+/// signature binder checks.
+// Cost: O(1).
+fn checks_its_value(def: &ParamDef) -> bool {
+    !def.name.starts_with(['@', '%', '&'])
+        && !def.sigilless
+        && def.sub_signature.is_none()
+        && (def.where_constraint.is_some() || def.type_constraint.is_some())
+}
+
+/// Whether a loop over `body` runs phasers of it: only those of a body that
+/// the loop holds itself, not of a block it calls.
+// Cost: O(n), n = statements of the body.
+fn has_loop_phaser(body: &[Stmt]) -> bool {
+    use crate::ast::PhaserKind;
+    body.iter().any(|stmt| {
+        matches!(
+            stmt,
+            Stmt::Phaser {
+                kind: PhaserKind::First | PhaserKind::Next | PhaserKind::Last,
+                ..
+            }
+        )
+    })
+}
+
+/// Whether `def` is a `$name is copy` with nothing else to its signature.
+// Cost: O(1).
+fn is_plain_copy(def: &ParamDef) -> bool {
+    def.traits.as_slice() == ["copy"] && {
+        let mut plain = def.clone();
+        plain.traits.clear();
+        is_plain_scalar_param(&plain)
     }
 }
 
@@ -298,7 +387,7 @@ fn expand_loop(
                 || sigilless_tmp.is_some()
                 || param_def
                     .as_ref()
-                    .is_some_and(|def| def.traits.iter().any(|t| t == "rw")),
+                    .is_some_and(|def| def.traits.iter().any(|t| t == "rw" || t == "raw")),
         }
     } else {
         cond

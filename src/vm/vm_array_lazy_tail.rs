@@ -86,10 +86,7 @@ impl Interpreter {
             ValueView::ContainerRef(_) => target.deref_container(),
             _ => target.clone(),
         };
-        if !array
-            .with_array_inplace(|data, _| data.is_lazy())
-            .unwrap_or(false)
-        {
+        if array.read_lazy_tail(|_, _| ()).is_none() {
             return Ok(());
         }
         let index = &crate::vm::vm_positional_index_key::positional_index_as_int(index.clone());
@@ -171,8 +168,7 @@ fn lazy_tail_request(array: &Value, n: Option<usize>) -> Option<(Value, usize, u
     // Another thread may be appending to the array (`append_from_lazy_tail`).
     let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
     array
-        .with_array_inplace(|data, _| {
-            let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
+        .read_lazy_tail(|data, tail| {
             let missing = match n {
                 Some(n) => n.checked_sub(data.len()).filter(|m| *m > 0)?,
                 None => usize::MAX,
@@ -248,12 +244,8 @@ impl Interpreter {
     /// own `reify_array_to` finds it again.
     // Cost: O(n) to copy the n reified elements, plus O(1).
     pub(crate) fn lazy_array_view(array: &Value) -> Option<Value> {
-        let (prefix, source, pulled) = array
-            .with_array_inplace(|data, _| {
-                let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
-                Some((data.to_vec(), tail.source.clone(), tail.pulled))
-            })
-            .flatten()?;
+        let (prefix, source, pulled) =
+            array.read_lazy_tail(|data, tail| (data.to_vec(), tail.source.clone(), tail.pulled))?;
         let lazy_marked = matches!(source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked());
         let rest = if pulled == 0 {
             source
@@ -417,12 +409,9 @@ fn hands_out_elements(method: &str) -> bool {
 /// tail.
 // Cost: O(1).
 pub(crate) fn lazy_array_cells(array: &Value) -> Option<Value> {
-    let lazy_marked = array
-        .with_array_inplace(|data, _| {
-            let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
-            Some(matches!(tail.source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked()))
-        })
-        .flatten()?;
+    let lazy_marked = array.read_lazy_tail(
+        |_, tail| matches!(tail.source.view(), ValueView::LazyList(ll) if ll.is_lazy_marked()),
+    )?;
     let mut cells = crate::value::LazyList::new_adaptor_pipe(
         array.clone(),
         Value::NIL,
@@ -450,9 +439,10 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (lazy, done) = target
-            .with_array_inplace(|data, _| (data.is_lazy(), data.lazy_tail_done()))
-            .unwrap_or((false, false));
+        let (lazy, done) = match target.view() {
+            ValueView::Array(data, _) => (data.is_lazy(), data.lazy_tail_done()),
+            _ => (false, false),
+        };
         if done {
             return Ok(settled_lazy_array(target));
         }

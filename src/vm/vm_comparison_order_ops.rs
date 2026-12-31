@@ -61,6 +61,11 @@ impl Interpreter {
         // value: `$(Buf.new(1)) eq Buf.new(1)` compares the Blobs (#20924).
         let left = left.into_deref().into_descalarized();
         let right = right.into_deref().into_descalarized();
+        // Their strings read every element, which another thread may be
+        // restructuring.
+        let copied =
+            |side: Value| crate::value::container_tree::rendered_copy(&side, false).unwrap_or(side);
+        let (left, right) = (copied(left), copied(right));
         // `eq` and its siblings compare the operands' Str values. A lazy
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
@@ -1032,8 +1037,7 @@ impl Interpreter {
         // Both walks below run user code (a Proxy FETCH, an element's `eqv`)
         // over the operands, so a shared Array/Hash is compared as a snapshot
         // (ADR-0068 §20).
-        let left = crate::value::container_read::read_operand(left);
-        let right = crate::value::container_read::read_operand(right);
+        let (left, right) = crate::value::container_read::read_operands(left, right);
         if let Some(answer) = self.eqv_arrays_lockstep(&left, &right)? {
             return Ok(Value::truth(answer));
         }

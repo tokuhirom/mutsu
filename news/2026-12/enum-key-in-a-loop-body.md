@@ -9,4 +9,6 @@ Rakudo. Two enums of one scope that share a key still poison it (#25742).
 The enum of a method now has one type however the method is called, and its keys
 are the method's again after the block of an inner enum. A key declared further
 on in a block takes the word from the key of an outer enum, but not from a
-routine or a type.
+routine or a type. This also holds in a closure written before the
+declaration. The key of a nameless enum in a class body is nearer than that of an
+outer enum.

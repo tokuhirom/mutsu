@@ -53,6 +53,9 @@ pub struct VarMarks {
     /// (`given $x -> $v is copy { ... }`) that takes a fresh, writable copy of the topic
     /// with no write-back to the source.
     pub pointy_copy: bool,
+    /// The declaration binds the `is raw` parameter of a `given`/`with` block:
+    /// the container of the topic, or its bare value.
+    pub pointy_raw: bool,
     /// The same declaration for a native-typed parameter, which cannot use `:=`; the
     /// compiler recognizes it as the pointy parameter so `is rw` writes back.
     pub pointy_native_param: bool,
@@ -407,16 +410,40 @@ pub fn binds_plain_pointy_topic(stmt: &super::Stmt) -> bool {
         if name == "_" && is_pointy_topic_value(expr))
 }
 
+/// Whether `expr` is the hidden lexical that holds the container of the block's
+/// `$_` in `given EXPR -> $_ is copy { ... }` (`pointy_topic_bind`).
+// Cost: O(1).
+pub fn is_hidden_topic_parameter(expr: &super::Expr) -> bool {
+    matches!(expr, super::Expr::Var(name)
+        if name == crate::rakuast::pointy_bind::GIVEN_POINTY_TOPIC)
+}
+
+/// The statement that declares the parameter of a pointy `given`/`with` body
+/// whose head statement is `stmt`: that of the hidden lexical where the
+/// parameter is a `$_` with a container of its own, else `stmt`.
+// Cost: O(1).
+pub fn pointy_parameter(stmt: &super::Stmt) -> &super::Stmt {
+    match stmt {
+        super::Stmt::SyntheticBlock(stmts) => match stmts.as_slice() {
+            [parameter, super::Stmt::Assign { expr, .. }] if is_hidden_topic_parameter(expr) => {
+                parameter
+            }
+            _ => stmt,
+        },
+        _ => stmt,
+    }
+}
+
 /// Whether `stmt` binds the parameter of a pointy `given`/`with` body to the
 /// topic, which the parser puts ahead of the body's own statements.
 // Cost: O(n), n = statements of the sequence.
 pub fn binds_pointy_topic(stmt: &super::Stmt) -> bool {
-    match stmt {
+    match pointy_parameter(stmt) {
         super::sequence!(stmts) => stmts.iter().any(|stmt| match stmt {
             super::Stmt::VarDecl { expr, .. } => is_pointy_topic_value(expr),
             _ => false,
         }),
-        _ => binds_plain_pointy_topic(stmt),
+        stmt => binds_plain_pointy_topic(stmt),
     }
 }
 

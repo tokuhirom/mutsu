@@ -3,7 +3,7 @@ use Test;
 # #25742: an enum key declared in the body of a loop, an `if` or a `when`
 # shadows the key of an outer enum. Only two enums of one scope poison it.
 
-plan 17;
+plan 22;
 
 my enum G <xx yy>;
 
@@ -78,3 +78,33 @@ is-deeply N::q().List, (42, True), 'in a method called from a module';
 role R { method q { my enum H (yy => 42); if 1 { my enum I (yy => 43) }; yy.Int } }
 class D does R { }
 is D.q, 42, 'in the method of a role';
+
+# A closure or a routine written before the declaration reads the outer type.
+class tt { method Int { 5 } }
+class E {
+    method before { my &c = { tt.Int }; my enum H (tt => 42); c() }
+    method after  { my enum H (tt => 42); my &c = { tt.Int }; c() }
+    method outer  { my &c = { yy.Int }; my enum H (yy => 42); c() }
+}
+is-deeply (E.before, E.after, E.outer), (5, 42, 42), 'in a closure of a method';
+{
+    sub c { tt.Int }
+    my class K { method m { tt.Int } }
+    my enum H (tt => 42);
+    sub d { tt.Int }
+    is-deeply (c(), K.m, d()), (5, 5, 42), 'in routines of a block';
+}
+
+# The key of a class body is nearer than that of an outer enum.
+class F {
+    my enum (yy => 42);
+    @got = yy.Int, { yy.Int }();
+    has $.a = yy.Int;
+}
+is-deeply [|@got, F.new.a], [42, 42, 42], 'of a nameless enum';
+class J {
+    my enum H (yy => 43);
+    @got = ::("yy").Int, yy.Int;
+}
+is-deeply @got, [43, 43], 'looked up by its name';
+is yy.Int, 1, 'and the outer key is back after the classes';
