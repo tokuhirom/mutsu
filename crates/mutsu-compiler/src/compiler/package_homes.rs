@@ -1,0 +1,115 @@
+//! Which free variables of a package's code are the `my` variables of a
+//! package body further out.
+//!
+//! The run time keeps the variables of a package body under the package's name
+//! and looks a routine's free variable up under the package the routine runs
+//! in. In `module M { my $z; module N { sub f { $z } } }` that is `N`, and the
+//! variable is `M`'s. Whether `N` is written inside `M`'s body, and whether a
+//! nearer scope has the name too, only the compiler knows: it records the
+//! variable's package in `CompiledCode::package_homes` (#25789).
+
+use super::Compiler;
+use crate::symbol::Symbol;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// The variables of enclosing package bodies visible to some code, with the
+/// package of each. The own package of the code is not listed.
+pub(super) type PackageHomes = Option<Rc<HashMap<String, Symbol>>>;
+
+/// What entering a package body replaces, for its end.
+pub(super) struct AroundPackageBody {
+    homes: PackageHomes,
+    body_frame: Option<usize>,
+}
+
+impl Compiler {
+    /// The body of a package written here starts: `self.current_package` is
+    /// still the package around it. Called ahead of the push of the body's
+    /// scope frame.
+    // Cost: O(d), d = variables the open scopes and the enclosing package
+    // bodies declare.
+    pub(super) fn enter_package_homes(&mut self) -> AroundPackageBody {
+        let own = self.homes_with_own_package();
+        AroundPackageBody {
+            homes: std::mem::replace(&mut self.package_homes, own),
+            body_frame: self.package_body_frame.replace(self.local_scopes.len()),
+        }
+    }
+
+    // Cost: O(1).
+    pub(super) fn leave_package_homes(&mut self, around: AroundPackageBody) {
+        self.package_homes = around.homes;
+        self.package_body_frame = around.body_frame;
+    }
+
+    /// `package_homes` for a package body that starts here: the variables of
+    /// the current package's body join, and those that a scope in between
+    /// declares again leave.
+    // Cost: O(d), d as in `enter_package_homes`.
+    fn homes_with_own_package(&self) -> PackageHomes {
+        let mut homes = self.package_homes.as_deref().cloned().unwrap_or_default();
+        let package = Symbol::intern(&self.current_package);
+        // A class body's statement: the body's variables are in no frame.
+        for name in &self.package_body_lexicals {
+            homes.insert(name.clone(), package);
+        }
+        // The scopes ahead of the current package's body are in the table.
+        let from = self.package_body_frame.unwrap_or(0);
+        for (at, frame) in self.local_scopes.iter().enumerate().skip(from) {
+            for name in frame.all_declared_names() {
+                if self.package_body_frame == Some(at) && !frame.declares_our(name) {
+                    homes.insert(name.clone(), package);
+                } else {
+                    homes.remove(name);
+                }
+            }
+        }
+        (!homes.is_empty()).then(|| Rc::new(homes))
+    }
+
+    /// Hand a nested body's compiler the variables of enclosing package bodies
+    /// that no scope of this chunk declares again.
+    // Cost: O(1) outside a nested package; else O(d), d = variables this chunk
+    // declares, plus a copy of the table when one of them is in it.
+    pub(super) fn inherit_package_homes(&self, sub: &mut Compiler) {
+        let Some(homes) = &self.package_homes else {
+            return;
+        };
+        // The scopes from the current package's body on are nearer than any
+        // enclosing body's. A class body's variables are in no frame.
+        let (own_scopes, own_body) = match self.package_body_frame {
+            Some(at) => (self.local_scopes.get(at..).unwrap_or_default(), None),
+            None => (&self.local_scopes[..], Some(&self.package_body_lexicals)),
+        };
+        let hidden: Vec<&String> = own_scopes
+            .iter()
+            .flat_map(|frame| frame.all_declared_names())
+            .chain(own_body.into_iter().flatten())
+            .filter(|name| homes.contains_key(*name))
+            .collect();
+        sub.package_homes = if hidden.is_empty() {
+            Some(Rc::clone(homes))
+        } else {
+            let mut left = HashMap::clone(homes);
+            for name in hidden {
+                left.remove(name);
+            }
+            (!left.is_empty()).then(|| Rc::new(left))
+        };
+    }
+
+    /// Fill `CompiledCode::package_homes`.
+    // Cost: O(1) outside a nested package; else O(h log h), h = the table.
+    pub(super) fn record_package_homes(&mut self) {
+        let Some(homes) = &self.package_homes else {
+            return;
+        };
+        let mut homes: Vec<(&String, &Symbol)> = homes.iter().collect();
+        homes.sort_unstable_by_key(|(name, _)| *name);
+        self.code.package_homes = homes
+            .into_iter()
+            .map(|(name, package)| (Symbol::intern(name), *package))
+            .collect();
+    }
+}

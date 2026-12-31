@@ -119,6 +119,7 @@ impl Compiler {
         sub.unit_our_names.clone_from(&self.unit_our_names);
         sub.types_beside_scalars
             .clone_from(&self.types_beside_scalars);
+        self.inherit_package_homes(sub);
         sub.class_body_types.clone_from(&self.class_body_types);
         let Some(names) = self.unit_our_names.as_ref().filter(|n| !n.is_empty()) else {
             return;
@@ -214,6 +215,7 @@ impl Compiler {
     pub(super) fn record_my_over_our(&mut self) {
         self.code.my_over_our = sorted_symbols(&self.my_over_our);
         self.code.our_over_my = sorted_symbols(&self.our_over_my);
+        self.record_package_homes();
     }
 
     /// Emit `OpCode::RedeclareOurContainer` for the `our` container in `slot`

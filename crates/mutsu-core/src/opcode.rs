@@ -10115,6 +10115,10 @@ pub struct CompiledCode {
     /// The reverse: the names that mean the package variable in this code
     /// although a `my` further out has the name too (#23622).
     pub our_over_my: Vec<Symbol>,
+    /// The names that mean, in this code, a `my` variable of the body of a
+    /// package around the code's own one, with that package. Such a variable
+    /// is kept under its own package's name (#25789).
+    pub package_homes: Vec<(Symbol, Symbol)>,
     /// For the chunk of one class- or role-body statement: the body's own
     /// variables a nested scope of the statement declares again. The routines
     /// of the body, called from that scope, mean the body's (#23622).
@@ -11764,6 +11768,7 @@ impl CompiledCode {
             writable_free_scalars: Vec::new(),
             my_over_our: Vec::new(),
             our_over_my: Vec::new(),
+            package_homes: Vec::new(),
             shadowed_body_lexicals: Vec::new(),
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),
@@ -20816,6 +20821,18 @@ impl CompiledCode {
     #[inline]
     pub fn is_routine_scoped_free(&self, sym: Symbol) -> bool {
         !self.routine_scoped_free.is_empty() && self.routine_scoped_free.contains(&sym)
+    }
+
+    /// The package whose body declares the free variable `name` when that is
+    /// not the code's own one.
+    // Cost: O(1) for code in no nested package; else O(h), h = the names of
+    // `package_homes`.
+    #[inline]
+    pub fn package_home(&self, name: Symbol) -> Option<Symbol> {
+        self.package_homes
+            .iter()
+            .find(|(own, _)| *own == name)
+            .map(|(_, package)| *package)
     }
 
     /// Whether this code, or a closure nested in it, can write a lexical of

@@ -1190,6 +1190,7 @@ mod loop_condition_decls;
 mod loop_param_slots;
 mod method_body_captures;
 mod my_over_our;
+mod package_homes;
 mod pending_dynamics;
 mod phaser_state;
 pub mod readonly_return_params;
@@ -2008,6 +2009,11 @@ pub struct Compiler {
     my_over_our: std::collections::HashSet<String>,
     /// Those that mean the `our` while a `my` further out has the name too.
     our_over_my: std::collections::HashSet<String>,
+    /// The variables of the package bodies around the current package's
+    /// (`package_homes.rs`).
+    package_homes: package_homes::PackageHomes,
+    /// The index in `local_scopes` of the current package's body.
+    package_body_frame: Option<usize>,
     /// What the class body being compiled declares at its own level
     /// (`my_over_our.rs`).
     class_body_names: Option<my_over_our::ClassBodyNames>,
@@ -3085,6 +3091,8 @@ impl Compiler {
             unit_our_names: None,
             my_over_our: Default::default(),
             our_over_my: Default::default(),
+            package_homes: None,
+            package_body_frame: None,
             class_body_names: None,
             types_beside_scalars: Default::default(),
             class_body_types: Default::default(),

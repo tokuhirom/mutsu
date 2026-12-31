@@ -217,6 +217,9 @@ impl Interpreter {
     /// attribute default read (#22449).
     // Cost: O(1) plus one table probe when a role fixture is present.
     fn package_lexical_owner(&self, name: &str) -> String {
+        if let Some(home) = self.package_lexical_home(name) {
+            return home.resolve();
+        }
         let cur = self.current_package();
         if let Some(fixtures) = self.frame_fixtures()
             && fixtures.role.is_some_and(|role| role.as_str() == cur)

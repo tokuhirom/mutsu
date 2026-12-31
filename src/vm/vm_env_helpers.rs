@@ -440,11 +440,12 @@ impl Interpreter {
         {
             return Some(v.clone());
         }
+        let home = self.package_lexical_home(name.as_str()).unwrap_or(cur);
         if let Some(v) = self
             .lexicals
             .package_lexicals
             .read()
-            .get(cur.as_str())
+            .get(home.as_str())
             .and_then(|m| m.get(name.as_str()))
         {
             return Some(v.clone());
@@ -817,7 +818,22 @@ impl Interpreter {
             } else {
                 std::borrow::Cow::Borrowed(name)
             };
-        Some((cur, key))
+        // The variable of a package body around the running package's.
+        let home = self.package_lexical_home(&key);
+        Some((home.map_or(cur, |package| package.as_str()), key))
+    }
+
+    /// The package whose body declares the running code's free variable `name`
+    /// when that is not the package the code runs in.
+    // Cost: O(1) for code in no nested package; else as
+    // `CompiledCode::package_home`.
+    #[inline]
+    pub(crate) fn package_lexical_home(&self, name: &str) -> Option<Symbol> {
+        let code = self.running_code()?;
+        if code.package_homes.is_empty() {
+            return None;
+        }
+        code.package_home(Symbol::intern(name))
     }
 
     /// Outer-lexical fallback for auto-qualified `@`/`%` reads, mirroring the
@@ -1575,7 +1591,12 @@ impl Interpreter {
         // Outer` writes `Outer`'s class-body `my $s`, as its reads already
         // resolve it (`package_chain_var_fallback`); writing only the current
         // package's store left the enclosing class's own methods on the old value.
-        let owner: Symbol = if holds(cur) {
+        let owner: Symbol = if let Some(home) = self
+            .package_lexical_home(name)
+            .filter(|home| holds(home.as_str()))
+        {
+            home
+        } else if holds(cur) {
             cur_sym
         } else if crate::qualified::is_global_package(cur_sym)
             || crate::qualified::is_routine_scoped_package(cur_sym)

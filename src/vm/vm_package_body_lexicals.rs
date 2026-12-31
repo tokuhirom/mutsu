@@ -104,7 +104,9 @@ impl Interpreter {
         if table.is_empty() {
             return None;
         }
-        let bound = table.get(self.current_package_sym().as_str())?.get(name)?;
+        let package = self.package_lexical_home(name);
+        let package = package.unwrap_or_else(|| self.current_package_sym());
+        let bound = table.get(package.as_str())?.get(name)?;
         let ValueView::ContainerRef(cell) = bound.view() else {
             return None;
         };
@@ -131,8 +133,9 @@ impl Interpreter {
         if self.lexicals.package_lexicals.read().is_empty() {
             return false;
         }
-        let cur_sym = self.current_package_sym();
-        let cur: &str = cur_sym.as_str();
+        let package = self.package_lexical_home(name);
+        let package = package.unwrap_or_else(|| self.current_package_sym());
+        let cur: &str = package.as_str();
         if !self
             .lexicals
             .package_lexicals

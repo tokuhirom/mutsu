@@ -259,7 +259,8 @@ impl Interpreter {
         if crate::qualified::is_global_package(self.current_package_sym()) {
             return None;
         }
-        let pkg = self.current_package();
+        let home = self.package_lexical_home(bare);
+        let pkg = home.map_or_else(|| self.current_package(), |home| home.resolve());
         let cur = self.lexicals.package_lexicals.read().get(&pkg)?.get(bare)?.clone();
         if let ValueView::ContainerRef(c) = cur.view() {
             return Some(c.clone());
