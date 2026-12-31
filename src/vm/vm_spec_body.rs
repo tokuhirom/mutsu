@@ -33,7 +33,7 @@ use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
     LoopScopes, LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
-    loop_param_key, topic_key, stored_before_read, while_shape, while_test,
+    loop_param_key, stored_before_read, topic_key, while_shape, while_test,
 };
 use super::vm_spec_body_nested::{
     SpecTopic, destructure, destructure_temp, handed_out_variable, item_of_container, native_arith,
@@ -512,10 +512,11 @@ impl SpecBody {
                             cell,
                         }) = for_loop_shape(body, i)
                         && declared.len() + params as usize <= MAX_SPEC_LOCALS
-                        && let Some(param) = loop_param_key(&plan.locals, (param, params), cell.is_some())
+                        && let Some(param) =
+                            loop_param_key(&plan.locals, (param, params), cell.is_some())
                         && (param..param + params).all(|p| {
-                            (!declared.contains(&p)
-                                    || params == 1 && scopes.is_free(p) && !typed.contains(&p))
+                            !declared.contains(&p)
+                                || params == 1 && scopes.is_free(p) && !typed.contains(&p)
                         })
                         && !at_target.iter().any(|(t, _)| *t > i && *t <= end) =>
                 {

@@ -157,9 +157,7 @@ impl Interpreter {
 fn array_param(array: &Value, lp: &SpecLoop, (at, item): (usize, &Value)) -> Option<Value> {
     let value = array_item(item, lp.arrays & 1 != 0)?;
     match lp.cell {
-        Some((name, _)) => {
-            super::vm_for_loop_alias::live_element_cell(array, at, name.as_str())
-        }
+        Some((name, _)) => super::vm_for_loop_alias::live_element_cell(array, at, name.as_str()),
         None => Some(value),
     }
 }
