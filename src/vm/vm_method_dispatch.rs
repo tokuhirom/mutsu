@@ -907,10 +907,7 @@ impl Interpreter {
                             // already carries the caller's own container and
                             // re-coercing it would strip its metadata.
                             let val = if crate::runtime::utils::param_is_sigilless(param_name) {
-                                crate::runtime::utils::shape_value_for_sigiled_target(
-                                    source_name,
-                                    &val,
-                                )
+                                crate::runtime::utils::shape_value_written_back(source_name, &val)
                             } else {
                                 val
                             };

@@ -3781,6 +3781,7 @@ impl Interpreter {
                     let raw_readonly_source = is_raw
                         && (arg_is_native_variable
                             || arg_is_readonly_topic
+                            || Self::is_aggregate_name_of_a_value(&args[positional_idx])
                             || !arg_is_writable_cell
                                 && arg_source_name
                                     .as_deref()
