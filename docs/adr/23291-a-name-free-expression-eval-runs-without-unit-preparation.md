@@ -1,6 +1,6 @@
 # ADR-23291: A name-free expression EVAL runs without unit preparation
 
-- **Status**: Accepted (maintainer decision 2026-12-23)
+- **Status**: Accepted (maintainer decision 2026-12-23); amendment 1 accepted 2026-12-31
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#23291](https://github.com/tokuhirom/mutsu/issues/23291)
 - **Related**:
@@ -129,7 +129,7 @@ part of reaching it.
   for a declaration, name or import. Removing them one at a time bought 1-6% each in ADR-22586;
   deciding once that none applies removes a third of the cost.
 
-## Amendment 1 (Proposed, 2026-12-30): the lane takes units that only read
+## Amendment 1 (Accepted, 2026-12-31): the lane takes units that only read
 
 ### A1.1 Context
 
