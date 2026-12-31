@@ -7,7 +7,7 @@ it did not run as phasers of the loop. The parameters are now bound in the loop'
 ```raku
 my $n = 0;
 while $n < 3 -> $x, $y? { FIRST print "F"; NEXT print "N"; LAST print "L"; print $x; $n++ }
-# F0N1N2NL
+# FTrueNTrueNTrueNL
 ```
 
 Also in these loops (#25773):
