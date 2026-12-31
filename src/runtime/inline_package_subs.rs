@@ -204,10 +204,15 @@ impl Interpreter {
                 is_raw,
                 Default::default(),
             );
+            // The unit's own compile knows the scopes around the declaration,
+            // which its signature's defaults and `where`s read: this one must
+            // not leave its code for them in the shared parameters.
+            let mut own_defs = param_defs.clone();
+            drop_signature_code(&mut own_defs);
             let compiled = self.compile_forward_declared_sub(
                 name,
                 &params,
-                &param_defs,
+                &own_defs,
                 &body,
                 is_rw,
                 is_raw,
@@ -818,6 +823,21 @@ impl<'ast> Visit<'ast> for InlinePackageSubCollector {
                 self.walk_nested(stmt);
             }
             _ => self.walk_nested(stmt),
+        }
+    }
+}
+
+/// Give `param_defs`, a copy of a routine's parameters, compiled code of their
+/// own instead of the slots shared with the original.
+// Cost: O(p), p = parameters, nested ones included.
+fn drop_signature_code(param_defs: &mut [crate::ast::ParamDef]) {
+    for pd in param_defs {
+        pd.code = Default::default();
+        if let Some(nested) = pd.sub_signature.as_mut() {
+            drop_signature_code(nested);
+        }
+        if let Some((nested, _)) = pd.code_signature.as_mut() {
+            drop_signature_code(nested);
         }
     }
 }

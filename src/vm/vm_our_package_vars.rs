@@ -86,6 +86,27 @@ impl Interpreter {
         self.our_package_var_entry(name, sym, probe)
     }
 
+    /// The container of the `our` scalar `name` of the package that the running
+    /// sub `code` is declared in, for a closure that captures it: the env may
+    /// show the caller's variable of the name.
+    // Cost: O(1) amortized, plus the names `code` records as another scope's.
+    pub(super) fn package_routine_our(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        if !code.is_routine
+            || name.as_str().starts_with(['@', '%', '&'])
+            || code.is_routine_scoped_free(name)
+            || code.my_over_our.contains(&name)
+            || self.topic_state.name_bound_by_loop_param(name.as_str())
+        {
+            return None;
+        }
+        let key = crate::vm::vm_env_helpers::package_qualified_candidate(
+            name,
+            self.current_package_sym(),
+        )?;
+        self.get_our_var(key.as_str())
+            .filter(|held| held.is_container_ref())
+    }
+
     /// Whether the running code means an enclosing `my` by `name`, although the
     /// package has a variable of the name (`CompiledCode::my_over_our`, #23622).
     // Cost: O(m), m = the names the chunk records (none for most units).

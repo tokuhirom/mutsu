@@ -1802,6 +1802,8 @@ pub struct Compiler {
     /// it bare, so it resolves through the package's static store
     /// (`package_lexicals`) as it does from the body's methods.
     pub package_body_lexicals: HashSet<String>,
+    /// Those of `package_body_lexicals` that the body itself declares.
+    package_own_lexicals: HashSet<String>,
     /// The constants and sigilless variables of those bodies that are lexicals,
     /// under the names they are stored by.
     package_body_terms: HashSet<String>,
@@ -3037,6 +3039,7 @@ impl Compiler {
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
+            package_own_lexicals: HashSet::new(),
             package_body_terms: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,

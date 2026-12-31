@@ -1990,6 +1990,7 @@ impl Interpreter {
                             // nearer than the body's.
                             self.escaping_our_write_cell(code, sym.as_str())
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
+                                .or_else(|| self.package_routine_our(code, *sym))
                         })
                         .flatten()
                 };

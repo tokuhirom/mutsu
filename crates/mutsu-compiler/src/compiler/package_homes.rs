@@ -10,7 +10,7 @@
 
 use super::Compiler;
 use crate::symbol::Symbol;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// The variables of enclosing package bodies visible to some code, with the
@@ -47,21 +47,18 @@ impl Compiler {
     /// the current package's body join, and those that a scope in between
     /// declares again leave.
     // Cost: O(d), d as in `enter_package_homes`.
-    fn homes_with_own_package(&self) -> PackageHomes {
+    pub(super) fn homes_with_own_package(&self) -> PackageHomes {
         let mut homes = self.package_homes.as_deref().cloned().unwrap_or_default();
         let package = Symbol::intern(&self.current_package);
         // A class body's statement: the body's variables are in no frame.
-        for name in &self.package_body_lexicals {
+        for name in &self.package_own_lexicals {
             homes.insert(name.clone(), package);
         }
         // The scopes ahead of the current package's body are in the table.
         let from = self.package_body_frame.unwrap_or(0);
         for (at, frame) in self.local_scopes.iter().enumerate().skip(from) {
             for name in frame.all_declared_names() {
-                if self.package_body_frame == Some(at)
-                    && (!frame.declares_our(name)
-                        || frame.names_package_constant(Symbol::intern(name)))
-                {
+                if self.package_body_frame == Some(at) {
                     homes.insert(name.clone(), package);
                 } else {
                     homes.remove(name);
@@ -69,6 +66,21 @@ impl Compiler {
             }
         }
         (!homes.is_empty()).then(|| Rc::new(homes))
+    }
+
+    /// Hand `chunk`, the compiler of a part of the class or role body of
+    /// `package`, whose own variables are `own`, those of the bodies around it.
+    // Cost: O(d), d as in `enter_package_homes`.
+    pub(super) fn hand_homes_to_type_body(
+        &self,
+        chunk: &mut Compiler,
+        package: &str,
+        own: &HashSet<String>,
+    ) {
+        chunk.package_own_lexicals.clone_from(own);
+        if package != self.current_package {
+            chunk.package_homes = self.homes_with_own_package();
+        }
     }
 
     /// Hand a nested body's compiler the variables of enclosing package bodies
@@ -83,7 +95,7 @@ impl Compiler {
         // enclosing body's. A class body's variables are in no frame.
         let (own_scopes, own_body) = match self.package_body_frame {
             Some(at) => (self.local_scopes.get(at..).unwrap_or_default(), None),
-            None => (&self.local_scopes[..], Some(&self.package_body_lexicals)),
+            None => (&self.local_scopes[..], Some(&self.package_own_lexicals)),
         };
         let hidden: Vec<&String> = own_scopes
             .iter()
