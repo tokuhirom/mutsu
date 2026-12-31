@@ -6195,9 +6195,13 @@ impl Interpreter {
         // The store is shared by every thread (ADR-17216 slice 4a), so the
         // mutation goes through the lexical's cell, which this frame holds
         // under a pin key for as long as the returned reference lives.
-        if !self.env().contains_key(var_name)
-            && let Some(cell) = self.package_scope_lexical_cell(var_name)
-        {
+        // So do those of a scalar that holds an Array or a Hash, for which the
+        // env may show a caller's variable of the name.
+        if let Some(cell) = self.hidden_package_scalar_cell(var_name).or_else(|| {
+            (!self.env().contains_key(var_name))
+                .then(|| self.package_scope_lexical_cell(var_name))
+                .flatten()
+        }) {
             let pin = crate::meta_ns::MetaNs::PackageLexicalPin.key_for_str(var_name);
             self.env_mut().insert_sym(pin, cell);
             let root = self.env_mut().get_mut_sym(pin)? as *mut Value;

@@ -291,6 +291,12 @@ impl CaptureView {
         })
     }
 
+    /// [`Self::merged`], when something has asked for it.
+    // Cost: O(1).
+    pub fn merged_if_built(&self) -> Option<&Arc<Tier>> {
+        self.merged.get()
+    }
+
     /// The entries `keep` accepts, with the value the highest layer answering
     /// for each name holds -- what filtering [`Self::iter`] gives, without
     /// folding the layers into one map first.

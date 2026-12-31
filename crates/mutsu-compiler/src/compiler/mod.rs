@@ -1286,6 +1286,7 @@ mod rebound_scalars;
 mod regex_qq_thunks;
 mod repeated_constants;
 mod retry_scan;
+mod role_value_params;
 mod static_call_args;
 mod stmt;
 mod stmt_nested_decl;
@@ -1300,6 +1301,7 @@ mod term_constants;
 mod trir_call;
 mod trir_forward;
 mod whenever_scope;
+mod where_constraint_subset;
 
 /// What a bare `name(...)` call reaches among the `&name` bindings in scope
 /// (`Compiler::amp_binding_state`).
@@ -1985,6 +1987,11 @@ pub struct Compiler {
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
     pub body_statement_unit: bool,
+    /// That statement is a bare block, whose own declarations hide those of
+    /// the class body (`body_block_names_here`).
+    pub body_statement_is_block: bool,
+    /// See `body_block_names_here`, for the code around this one.
+    body_block_names: std::collections::HashSet<String>,
     /// Whether the enclosing lexical scope contains a routine (sub/method).
     /// Used to decide whether `return` in a non-routine block should perform
     /// a non-local return (via CX::Return) or throw X::ControlFlow::Return.
@@ -3075,6 +3082,8 @@ impl Compiler {
             stmt_unsunk: false,
             for_modifier_call: false,
             body_statement_unit: false,
+            body_statement_is_block: false,
+            body_block_names: std::collections::HashSet::new(),
             in_closure_body: false,
             topic_is_outer: false,
             lexically_in_routine: false,
@@ -4464,6 +4473,8 @@ impl Compiler {
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
             .extend(self.routine_scoped_names_here().cloned());
+        sub.body_block_names
+            .extend(self.body_block_names_here().cloned());
         // What the statement of a package body sees around it, a closure in
         // the statement sees too.
         sub.package_body_lexicals
@@ -4551,6 +4562,33 @@ impl Compiler {
             .chain(own_scopes.into_iter().flatten())
     }
 
+    /// The names that a block standing in a class body declares around code
+    /// nested here, of those the body declares too: the package store holds the
+    /// body's variable (`CompiledCode::body_block_free`).
+    // Cost: O(n), n = the names declared around the site; O(1) outside such a
+    // block.
+    fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
+        let own = self.body_statement_is_block.then(|| {
+            self.local_map
+                .keys()
+                .chain(
+                    self.local_scopes
+                        .iter()
+                        .flat_map(|frame| frame.all_declared_names()),
+                )
+                .filter(|name| self.package_body_lexicals.contains(name.as_str()))
+                // An `our` or a constant of the block is in the store itself.
+                .filter(|name| {
+                    self.unit_our_names
+                        .as_ref()
+                        .is_none_or(|ours| !ours.contains(name.as_str()))
+                })
+        });
+        self.body_block_names
+            .iter()
+            .chain(own.into_iter().flatten())
+    }
+
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the
     /// code being compiled that an enclosing routine declares
     /// (`routine_scoped_names`). Run once the code's free variables are final.
@@ -4559,6 +4597,16 @@ impl Compiler {
         self.record_my_over_our();
         self.code.written_packages = self.written_packages(&self.code);
         self.record_writable_free_scalars();
+        if !self.body_block_names.is_empty() {
+            let names = &self.body_block_names;
+            self.code.body_block_free = self
+                .code
+                .free_var_syms
+                .iter()
+                .filter(|sym| sym.with_str(|n| names.contains(n)))
+                .copied()
+                .collect();
+        }
         if self.routine_scoped_names.is_empty() {
             return;
         }
