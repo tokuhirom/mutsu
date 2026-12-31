@@ -592,6 +592,9 @@ pub(super) enum SOp {
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.
     MatchNums { at: u16, negate: bool },
+    /// `when 1` / `when 'a'` of a `given` ladder: whether the topic, `my`
+    /// `.0`, matches the literal, constant `.1` (`vm_spec_body_ladder`).
+    LitMatch(u8, u16),
     /// `Decont`: strip one `Scalar` from the top value.
     Unscalar,
     /// `key => v` as a named argument (`MakeNamedArg`, neither readonly nor

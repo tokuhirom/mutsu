@@ -1831,6 +1831,10 @@ pub(crate) fn is_identity_scalar_restore(current: &Value, val: &Value) -> bool {
     if current.is_bound_decont_holder() || val.is_bound_decont_holder() {
         return is_identity_scalar_restore(&current.deref_container(), &val.deref_container());
     }
+    // `view()` of a lazy Match builds its capture map, which nobody asked for.
+    if current.is_lazy_match_value() || val.is_lazy_match_value() {
+        return false;
+    }
     if let (ValueView::Array(cur, ck), ValueView::Array(new, nk)) = (current.view(), val.view()) {
         crate::gc::Gc::ptr_eq(&cur, &new) && ck == nk
     } else {
