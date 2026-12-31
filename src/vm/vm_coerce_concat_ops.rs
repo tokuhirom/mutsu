@@ -212,6 +212,12 @@ impl Interpreter {
         slip: &crate::opcode::SlipArgMark,
     ) -> Result<(), RuntimeError> {
         let at = self.stack.len() - 1 - slip.depth as usize;
+        // Most callees bind no container: an array then stays as it is.
+        let is_array =
+            self.stack[at].with_deref(|operand| matches!(operand.view(), ValueView::Array(..)));
+        if is_array && !self.rw_arg_callee_binds_container(code, &slip.mark) {
+            return Ok(());
+        }
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         // The elements of a native array are in no Scalar.
         let holds_natives = matches!(operand.view(), ValueView::Array(data, _)
@@ -239,7 +245,7 @@ impl Interpreter {
             }
             return Ok(());
         }
-        if !self.rw_arg_callee_binds_container(code, &slip.mark) {
+        if !is_array && !self.rw_arg_callee_binds_container(code, &slip.mark) {
             return Ok(());
         }
         self.reify_ending_lazy_array(&operand)?;
