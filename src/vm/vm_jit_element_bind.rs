@@ -86,6 +86,9 @@ pub(super) unsafe extern "C" fn element_bind_sunk(
     JIT_STATUS_OK
 }
 
+/// The most new slots one bind on this lane may add to its array.
+const MAX_GROWTH: usize = 1 << 16;
+
 impl Interpreter {
     /// Run the element bind statement of `len` ops at `at` on the slot lane.
     /// `false`, with nothing touched, for a shape the lane does not serve.
@@ -135,8 +138,11 @@ impl Interpreter {
         let Some((items, guard)) = self.slot_store_array(code, *name_idx, Some(*slot)) else {
             return false;
         };
-        // A node with composed roles answers with their methods.
+        // A node with composed roles answers with their methods. An index far
+        // past the end may need more room than there is, and that failure is
+        // an exception only on the ordinary path: a shim must not unwind.
         if items.composition.is_composed()
+            || index.saturating_sub(items.items().len()) > MAX_GROWTH
             || !super::vm_var_assign_element_slot_fast::store_slot_element(
                 &items, guard, index, element, plain,
             )
