@@ -44,6 +44,7 @@ pub(super) fn is_simple_if_binding(param: &ParamDef) -> bool {
         && param.default.is_none()
         && !param.optional_marker
         && param.type_constraint.is_none()
+        && param.where_constraint.is_none()
         && param.sub_signature.is_none()
         && param.outer_sub_signature.is_none()
         && param.code_signature.is_none()

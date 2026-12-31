@@ -747,7 +747,7 @@ fn raku_value_node_into(v: &Value, out: &mut String) {
     });
     if looped_back {
         out.push_str(if list { "List_" } else { "@Array_" });
-        out.push_str(&ptr.to_string());
+        out.push_str(&items.which_id.get().to_string());
         return;
     }
     let start = out.len();
@@ -755,10 +755,11 @@ fn raku_value_node_into(v: &Value, out: &mut String) {
     // `Any` marker the slot holds (`items_with_default`).
     raku_value_array_into(&items.items_with_default(kind), kind, v, out);
     if SEEN_PTRS.with(|seen| seen.borrow_mut().pop(ptr)) == Some(true) {
+        let id = items.which_id.get();
         let declaration = if list {
-            format!("(my \\List_{ptr} = ")
+            format!("(my \\List_{id} = ")
         } else {
-            format!("((my @Array_{ptr}) = ")
+            format!("((my @Array_{id}) = ")
         };
         out.insert_str(start, &declaration);
         out.push(')');
@@ -835,22 +836,23 @@ thread_local! {
 }
 
 /// The name rakudo gives a hash node a `.raku` walk loops back to.
-pub fn hash_cycle_var_name(ptr: usize) -> String {
-    // Rakudo names the looping node after its *type*: `%Hash_<addr>`
-    // (matching `@Array_<addr>`), so `.raku` round-trips.
-    format!("%Hash_{}", ptr)
+pub fn hash_cycle_var_name(map: &crate::value::HashData) -> String {
+    // Rakudo names the looping node after its *type* and its object id:
+    // `%Hash_<id>` (matching `@Array_<id>`), so `.raku` round-trips.
+    format!("%Hash_{}", map.which_id.get())
 }
 
-/// Push `ptr` onto the in-progress hash walk. `Err(name)` when the node is
+/// Push `map` onto the in-progress hash walk. `Err(name)` when the node is
 /// already being rendered further up: the caller must emit `name` and stop.
 // Cost: as `AncestorStack::get_mut`.
-pub fn hash_cycle_enter(ptr: usize) -> Result<(), String> {
+pub fn hash_cycle_enter(map: &crate::value::HashData) -> Result<(), String> {
+    let ptr = map as *const crate::value::HashData as usize;
     SEEN_HASH_PTRS.with(|seen| {
         let mut seen = seen.borrow_mut();
         match seen.get_mut(ptr) {
             Some(looped) => {
                 *looped = true;
-                Err(hash_cycle_var_name(ptr))
+                Err(hash_cycle_var_name(map))
             }
             None => {
                 seen.push(ptr, false);
@@ -860,10 +862,11 @@ pub fn hash_cycle_enter(ptr: usize) -> Result<(), String> {
     })
 }
 
-/// Pop `ptr`, reporting whether the walk came back to it: such a node carries
+/// Pop `map`, reporting whether the walk came back to it: such a node carries
 /// the `((my %Hash_x) = ...)` preamble.
 // Cost: as `AncestorStack::pop`.
-pub fn hash_cycle_exit(ptr: usize) -> bool {
+pub fn hash_cycle_exit(map: &crate::value::HashData) -> bool {
+    let ptr = map as *const crate::value::HashData as usize;
     SEEN_HASH_PTRS.with(|seen| seen.borrow_mut().pop(ptr)) == Some(true)
 }
 
@@ -1227,9 +1230,7 @@ fn raku_value_node(v: &Value) -> String {
             // Cycle detection for recursive hash structures.
             // When a self-referencing hash is found, produce Raku-style output:
             //   ((my %Hash_<ptr>) = {:a(42), :b(%Hash_<ptr>)})
-            let ptr = crate::gc::Gc::as_ptr(&map) as usize;
-            let var_name = hash_cycle_var_name(ptr);
-            if let Err(name) = hash_cycle_enter(ptr) {
+            if let Err(name) = hash_cycle_enter(&map) {
                 return name;
             }
             let mut sorted_keys: Vec<&String> = map.keys().collect();
@@ -1259,7 +1260,7 @@ fn raku_value_node(v: &Value) -> String {
                     }
                 })
                 .collect();
-            let looped = hash_cycle_exit(ptr);
+            let looped = hash_cycle_exit(&map);
             // A typed hash (`my Int %`, `my Int %{Str}`) renders in the
             // `(my ValueType %{KeyType} = ...)` form rather than a bare `{...}`,
             // so `.raku` round-trips its element/key type. Mirrors the slow-path
@@ -1291,7 +1292,7 @@ fn raku_value_node(v: &Value) -> String {
                 format!("{{{}}}", parts.join(", "))
             };
             if looped {
-                format!("((my {}) = {})", var_name, hash_repr)
+                format!("((my {}) = {})", hash_cycle_var_name(&map), hash_repr)
             } else {
                 hash_repr
             }

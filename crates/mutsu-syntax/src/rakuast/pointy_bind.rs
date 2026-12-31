@@ -85,6 +85,20 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             target_is_sigilless: false,
         };
     }
+    if pd.name == "_" && !pd.sigilless {
+        // `-> $_ is copy`, `<-> $_`: the container that the parameter would be
+        // is made under a hidden name, and the block's `$_` bound to it. A
+        // lexical called `_` would answer for the enclosing `$_` after the block.
+        let mut hidden = pd.clone();
+        hidden.name = GIVEN_POINTY_TOPIC.to_string();
+        let own_topic = Stmt::Assign {
+            name: pd.name.clone(),
+            expr: Expr::Var(GIVEN_POINTY_TOPIC.to_string()),
+            op: AssignOp::Bind,
+            target_is_sigilless: false,
+        };
+        return Stmt::SyntheticBlock(vec![pointy_topic_bind_inner(&hidden), own_topic]);
+    }
     if pd.traits.iter().any(|t| t == "copy") {
         // `is copy` is a fresh, writable copy with no link to the source. Use a
         // plain assignment (not `:=`, so the compiler does not treat it as a
@@ -95,8 +109,11 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             method_call(topic, "list")
         } else if pd.name.starts_with('%') {
             method_call(topic, "hash")
-        } else {
+        } else if pd.sigilless {
             topic
+        } else {
+            // One item, which a `$_` bound to the parameter shows too.
+            Expr::Itemize(Box::new(topic))
         };
         Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
@@ -198,8 +215,12 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         // stored here WITHOUT a sigil prefix — see `parse_pointy_param`'s
         // `param_name` construction) pointy param defaults to readonly,
         // lifted with `is rw`. Sigilless (`\a`) bindings are excluded too.
+        // `is raw` takes what the topic is: a container to write, or a value,
+        // which the bind itself leaves read-only.
+        let raw = pd.traits.iter().any(|t| t == "raw");
         let readonly = !pd.name.starts_with(['@', '%'])
             && !pd.sigilless
+            && !raw
             && !pd.traits.iter().any(|t| t == "rw");
         // A plain `$x` or `$_` holds an Array or a List as one item (#24172).
         let topic = if holds_one_item(pd) {
@@ -212,6 +233,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
                 bound: true,
                 pointy_param: pd.name.starts_with(['@', '%']) && pd.type_constraint.is_none(),
                 pointy_readonly: is_fixed_param(pd),
+                pointy_raw: raw,
                 // A sigilless parameter (`given $x -> \ex`) is a term: the body spells
                 // it as a bare word, so, as for `with`/`if` (`simple_pointy_bind`), the
                 // declaration says the name reads from its slot and is not a
@@ -235,8 +257,9 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             custom_traits: Vec::new(),
             has_initializer: true,
             constant: None,
-            bind: None,
-            where_constraint: None,
+            // The declaration of `my $x := EXPR`, read-only over a bare value.
+            bind: raw.then_some(crate::ast::bind_decl::BindKind::Scalar),
+            where_constraint: pd.where_constraint.clone(),
         }];
         if readonly {
             stmts.push(Stmt::MarkReadonly(pd.name.clone(), ReadonlyKind::Alias));
@@ -390,6 +413,10 @@ pub fn topicalize(expr: &Expr) -> Stmt {
     }
 }
 
+/// The hidden lexical whose container the `$_` of `given EXPR -> $_ is copy`
+/// (or `<-> $_`) is bound to.
+pub const GIVEN_POINTY_TOPIC: &str = "__mutsu_given_pointy_topic";
+
 /// The hidden lexical that holds the topic of `given EXPR -> Type $x` while
 /// the block is called with it (see [`given_pointy_body`]).
 pub const GIVEN_POINTY_ARG: &str = "__mutsu_given_pointy_arg";
@@ -470,11 +497,19 @@ fn is_plain_aggregate(pd: &ParamDef) -> bool {
 /// parameter whose declared type does not itself accept a Junction, so the call
 /// autothreads, or a slurpy one. Every other shape (untyped, `Mu`/`Junction`,
 /// sub-signatures,
-/// `is rw`/`is copy`/`is raw`, `@`/`%`/`&` sigils) keeps the inline bind.
+/// `is rw`/`is raw`, `@`/`%`/`&` sigils) keeps the inline bind.
 fn pointy_param_autothreads(pd: &crate::ast::ParamDef) -> bool {
     // Only the signature binder collects the topic into a slurpy, and refuses
     // it for a named parameter.
     if pd.named || pd.slurpy || pd.double_slurpy || pd.onearg {
+        return true;
+    }
+    // So does only the binder check a `where` clause. `is rw` and `is raw` need
+    // the topic's container, which a call through a hidden lexical loses.
+    if pd.where_constraint.is_some()
+        && !pd.sigilless
+        && !pd.traits.iter().any(|t| t == "rw" || t == "raw")
+    {
         return true;
     }
     let Some(ty) = pd.type_constraint.as_deref() else {
@@ -486,7 +521,7 @@ fn pointy_param_autothreads(pd: &crate::ast::ParamDef) -> bool {
         .trim_end_matches(":_");
     !matches!(base, "Mu" | "Junction")
         && pd.sub_signature.is_none()
-        && pd.traits.is_empty()
+        && pd.traits.iter().all(|t| t == "copy")
         && !pd.name.starts_with(['@', '%', '&'])
         && !pd.sigilless
         && !pd.named
