@@ -10,3 +10,6 @@ one of the same name:
   `R` around it.
 - A `proto` in the body of a `for` calls its candidates; it answered `Nil`. One
   that hides an outer routine from a `for` or `while` body is no redeclaration.
+- In a loop body, the name of a type read above the body's own `my role`,
+  `my class`, `my subset` or `my enum` of that name means the outer type on
+  every iteration, not only on the first.
