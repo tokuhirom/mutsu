@@ -96,6 +96,8 @@ impl super::Compiler {
     /// The operands of a `&&` / `||` are conditions themselves: their values
     /// only become the condition's.
     // Cost: O(n), n = the comparisons joined by `&&` / `||`.
+    // ast-walkers: allow -- a lowering: only the operands of a joined condition are
+    // conditions, any other expression is compiled as written.
     pub(super) fn nqp_typed_condition(&self, cond: &Expr) -> Option<Expr> {
         if !typed_ops_enabled() {
             return None;
