@@ -3,7 +3,7 @@ use Test;
 # An expression of `int` variables is `int` arithmetic: it wraps at 64 bits, as
 # a whole. An update of a native variable stores only what unboxes to its type.
 
-plan 31;
+plan 32;
 
 my int $max = 9223372036854775807;
 my int $i = 3;
@@ -85,4 +85,46 @@ is $max + ($i +& 1), -9223372036854775808, 'a bit operator inside a sum';
     sub add { $v += 2 }
     dies-ok { add }, 'an Int does not unbox to a str';
     is $v, "3", 'and the variable stays';
+}
+
+# Rakudo picks the operation by how the operands are written: an operation with
+# a constant other than a plain literal wraps, and its answer counts as an `Int`
+# beside a literal or in parentheses.
+subtest 'constants in an expression of int variables' => {
+    plan 26;
+    is $max - -5, -9223372036854775804, 'a negative number';
+    is $max * -1 - 5, -9223372036854775812, 'a literal after an operation with one';
+    is $max - ($i * -1), 9223372036854775810, 'such an operation in parentheses';
+    is $max - $i * -1, -9223372036854775806, '... and without them';
+    is ($max) - ($i * -1), -9223372036854775806, '... beside a variable in parentheses';
+    is $max + ($i - -1), 9223372036854775811, 'a difference in parentheses';
+    is $max * -$i * -1, 9223372036854775805, 'a negated variable';
+    is $max + -$i - $max - $max, 9223372036854775806, 'a chain with a negated variable';
+
+    is $max + 5 + $i, -9223372036854775801, 'one operator several times';
+    is $i * -1 * $max, -9223372036854775805, '... with a negative number';
+    is $i + 4 + $max, -9223372036854775802, '... that wraps at the end';
+    is 5 + 5 + $max, -9223372036854775799, '... that begins with literals';
+    is 4611686018427387904 + 4611686018427387904 + $i, 9223372036854775811,
+        '... whose literals do not fit in an int';
+
+    is $max + 5 * 7, -9223372036854775774, 'an operation on literals';
+    is $max * (5 - 7), 2, '... in parentheses';
+    is $max + 2 ** 62, -4611686018427387905, '... with a power';
+    is $max + 7 % 4, -9223372036854775806, '... with a remainder';
+    is $max + $i * (5), -9223372036854775794, 'a literal in parentheses';
+    is $max + ($i * (5)), 9223372036854775822, '... and the operation too';
+
+    is $max + 4294967296, -9223372032559808513, 'a literal wider than 32 bits';
+    is $max * 9223372036854775807, 1, 'the widest literal';
+    is $max + 9223372036854775808, 18446744073709551615, 'a literal that is no int';
+    constant FIVE = 5;
+    is $max + FIVE, 9223372036854775812, 'a constant is an Int';
+
+    sub wrapped(int $a, int $b) { $a - $b * -1 }
+    sub promoted(int $a, int $b) { $a - ($b * -1) }
+    sub wide(int $a) { $a + 4294967296 }
+    is wrapped($max, 3), -9223372036854775806, 'parameters of a sub';
+    is promoted($max, 3), 9223372036854775810, '... with parentheses';
+    is wide($max), -9223372032559808513, '... with a wide literal';
 }

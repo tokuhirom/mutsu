@@ -3,7 +3,7 @@ use Test;
 # `$x [Rop]= $y` with an undefined `$x` starts from the zero-argument value of
 # the operator that is reversed, without a warning.
 
-plan 18;
+plan 20;
 
 my @warnings;
 CONTROL { when CX::Warn { @warnings.push: .message; .resume } }
@@ -45,4 +45,13 @@ is @warnings.elems, 0, 'none of them warns';
     }
     is C.new.reversed, '-8 13', '$.v [R-]= 5 of a read-only attribute';
     is C.new.word, '3 13', '$.v mod= 5 of a read-only attribute';
+}
+
+{
+    my $v;
+    $v [R%%]= 3;
+    ok $v.exception ~~ X::Numeric::DivideByZero, '[R%%]= divides by the undefined value';
+    $v.so;
+    my Int $typed;
+    throws-like { $typed [R%%]= 3 }, X::TypeCheck::Assignment, '... which an Int variable refuses';
 }

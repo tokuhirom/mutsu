@@ -1,3 +1,4 @@
+use super::native_operand::{NativeChain, NativeOperand};
 use super::*;
 use crate::value::LiteralValueExt;
 use crate::value::RegexLitValueExt;
@@ -219,6 +220,8 @@ impl Compiler {
                 // Operands were collected right-to-left, reverse to emit
                 // left-to-right
                 let mut left_operand = Some(current);
+                let mut native_chain =
+                    NativeChain::new(current, &|leaf| self.native_variable_signedness(leaf));
                 for operand in operands.into_iter().rev() {
                     self.compile_operand(operand, value_only);
                     // Only the first operator of the chain has a variable on
@@ -228,6 +231,19 @@ impl Compiler {
                     }
                     // The lexical-import marker (if any) comes first: the names
                     // are keyed by the index of the op itself.
+                    let step = native_chain
+                        .push(op, operand, &|leaf| self.native_variable_signedness(leaf));
+                    if let Some(step) = step
+                        && let Some(op) = Self::chained_native_op(&opcode, step.unsigned)
+                    {
+                        left_operand = None;
+                        self.emit_lex_import_builtin_compound(op);
+                        self.code.emit(OpCode::NativeIntArithmetic {
+                            op,
+                            unsigned: step.unsigned,
+                        });
+                        continue;
+                    }
                     self.emit_lex_import_builtin_op(&opcode);
                     self.note_numeric_operands(&opcode, left_operand.take(), operand);
                     self.code.emit(opcode.clone());
@@ -1098,114 +1114,40 @@ impl Compiler {
         }
     }
 
-    /// Return the machine signedness for an expression whose value is known to
-    /// participate in native integer arithmetic. Narrow native declarations
-    /// still use the machine-width arithmetic register; their declared width
-    /// is applied on storage. A plain integer literal within 32 bits is a
-    /// signed native operand, which is the form Rakudo accepts for a signed native variable
-    /// (`my int $x = *; $x + 1`). An operation on literals alone does not make one:
-    /// `2 ** 62` is an ordinary boxed `Int` operand to Rakudo's native
-    /// candidate selection.
-    // ast-walkers: allow -- follows the operands that make the value; an unknown node ends it
+    /// The machine signedness of an expression whose value takes part in native
+    /// integer arithmetic; see [`Self::native_operand`].
+    // Cost: O(n), n = operators of the expression.
     pub(super) fn native_int_operand_signedness(&self, expr: &Expr) -> Option<bool> {
-        match expr.peel_parens() {
-            Expr::Unary {
-                op: TokenKind::MetaAssignIdentity(_),
-                expr,
-                ..
-            } => self.native_int_operand_signedness(expr),
-            // `-1` and `-$i` are native integers as `1` and `$i` are.
-            Expr::Unary {
-                op: TokenKind::Minus,
-                expr,
-                ..
-            } => self
-                .native_int_operand_signedness(expr)
-                .filter(|signed| *signed),
-            // `$i * $i` of native integers is one: `$s + $i * $i` wraps as a
-            // whole.
-            Expr::Binary {
-                left,
-                op,
-                right,
-                form: crate::ast::BinaryForm::Infix,
-            } if Self::answers_native_int(op)
-                && !(Self::is_number_literal(left) && Self::is_number_literal(right)) =>
-            {
-                let signed = self.native_int_operand_signedness(left)?;
-                (signed && self.native_int_operand_signedness(right)?).then_some(true)
-            }
-            Expr::Var(name) => self
-                .expr_native_int_type(expr.peel_parens())
-                .map(|type_name| crate::native_types::is_signed_native(&type_name))
-                .or_else(|| {
-                    self.local_types.get(name).and_then(|constraint| {
-                        let base = crate::type_smiley::strip_type_smiley(constraint);
-                        crate::native_types::is_native_int_type(base)
-                            .then(|| crate::native_types::is_signed_native(base))
-                    })
-                }),
-            // Only while it fits in 32 bits: a wider integer literal is an
-            // `Int`, so `$a + 2147483648` promotes instead of wrapping (the
-            // rule TRIR follows too, #9234 / #9270).
-            Expr::Literal(value) | Expr::LiteralSrc(value, _) => {
-                matches!(value.view(), crate::ast::LitView::Int(i) if i32::try_from(i).is_ok())
-                    .then_some(true)
-            }
-            // A native attribute read answers a native `int` (`conv.read`
-            // converts whatever the attribute holds), as rakudo's
-            // `nqp::getattr_i` does: the infix on it is the machine operation
-            // (ADR-9291 K1).
-            Expr::Call { name, args, .. }
-                if name.as_str() == "nqp::getattr_i" && args.len() == 3 =>
-            {
-                Some(true)
-            }
-            // The wrapping `_i` ops answer a native `int` whatever they read.
-            Expr::Call { name, args, .. }
-                if args.len() == 2
-                    && name
-                        .as_str()
-                        .strip_prefix("nqp::")
-                        .is_some_and(super::nqp_typed_lowering::is_wrapping_op) =>
-            {
-                Some(true)
-            }
-            _ => None,
+        match self.native_operand(expr)? {
+            NativeOperand::Variable { signed } => Some(signed),
+            NativeOperand::Loose => None,
+            _ => Some(true),
         }
     }
 
-    /// Whether an operator has a candidate that takes two `int`s and answers
-    /// one.
-    // Cost: O(1).
-    fn answers_native_int(op: &TokenKind) -> bool {
-        match op {
-            TokenKind::Plus
-            | TokenKind::Minus
-            | TokenKind::Star
-            | TokenKind::StarStar
-            | TokenKind::Percent
-            | TokenKind::BitAnd
-            | TokenKind::BitOr
-            | TokenKind::BitXor => true,
-            TokenKind::Ident(name) => name == "div",
-            _ => false,
-        }
+    /// What `expr` is as an operand of native integer arithmetic. Narrow native
+    /// declarations still use the machine-width arithmetic register; their
+    /// declared width is applied on storage.
+    // Cost: O(n), n = operators of the expression.
+    fn native_operand(&self, expr: &Expr) -> Option<NativeOperand> {
+        NativeOperand::of(expr, &|leaf| self.native_variable_signedness(leaf))
     }
 
-    /// Whether `expr` is a literal, or the `-` of one: an `Int` when no operand
-    /// beside it is a native variable.
+    /// The signedness of a variable of a native integer type.
     // Cost: O(1).
-    fn is_number_literal(expr: &Expr) -> bool {
-        let expr = match expr.peel_parens() {
-            Expr::Unary {
-                op: TokenKind::Minus,
-                expr,
-                ..
-            } => expr.peel_parens(),
-            expr => expr,
+    fn native_variable_signedness(&self, expr: &Expr) -> Option<bool> {
+        let Expr::Var(name) = expr else {
+            return None;
         };
-        matches!(expr, Expr::Literal(_) | Expr::LiteralSrc(..))
+        self.expr_native_int_type(expr)
+            .map(|type_name| crate::native_types::is_signed_native(&type_name))
+            .or_else(|| {
+                self.local_types.get(name).and_then(|constraint| {
+                    let base = crate::type_smiley::strip_type_smiley(constraint);
+                    crate::native_types::is_native_int_type(base)
+                        .then(|| crate::native_types::is_signed_native(base))
+                })
+            })
     }
 
     /// Select the native machine operation for the small set of arithmetic
@@ -1219,24 +1161,23 @@ impl Compiler {
         ) {
             return None;
         }
-        // A shift of two literals is plain `Int` arithmetic (`1 +< 65` promotes);
-        // only a native-typed variable makes the shift a machine operation.
-        if matches!(opcode, OpCode::BitShiftLeft)
-            && !matches!(left.peel_parens(), Expr::Var(_))
-            && !matches!(right.peel_parens(), Expr::Var(_))
-        {
-            return None;
+        let step = NativeOperand::step(left, right, &|leaf| self.native_variable_signedness(leaf))?;
+        // A power of two `uint`s is an `Int`.
+        (!(step.unsigned && matches!(opcode, OpCode::Pow))).then_some(step.unsigned)
+    }
+
+    /// The native form of an operator that is written several times in a row
+    /// (`$a + $b + $c`); `None` when it has none.
+    // Cost: O(1).
+    fn chained_native_op(opcode: &OpCode, unsigned: bool) -> Option<crate::opcode::CompoundBaseOp> {
+        use crate::opcode::CompoundBaseOp;
+        match opcode {
+            OpCode::Add => Some(CompoundBaseOp::Add),
+            OpCode::Sub => Some(CompoundBaseOp::Sub),
+            OpCode::Mul => Some(CompoundBaseOp::Mul),
+            OpCode::Pow if !unsigned => Some(CompoundBaseOp::Pow),
+            _ => None,
         }
-        let left_signed = self.native_int_operand_signedness(left)?;
-        let right_signed = self.native_int_operand_signedness(right)?;
-        if matches!(opcode, OpCode::Pow) {
-            // `2 ** 64` is an `Int`, and so is a power of a `uint` and a literal.
-            return (left_signed
-                && right_signed
-                && !(Self::is_number_literal(left) && Self::is_number_literal(right)))
-            .then_some(false);
-        }
-        (left_signed == right_signed).then_some(!left_signed)
     }
 
     /// Record that `opcode`, emitted next, divides a native signed integer by

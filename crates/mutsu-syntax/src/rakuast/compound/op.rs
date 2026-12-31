@@ -310,6 +310,11 @@ pub fn autoviv_reversed_lhs(lhs: Expr, meta: &str, op: &str) -> Expr {
     }
     let mut base = op;
     loop {
+        // The zero-argument value of `%%` is a failure, which `$x %%= 3`
+        // raises. The reversed operator divides by it and answers its own.
+        if base == "%%" {
+            return lhs;
+        }
         if let Some(op) = CompoundAssignOp::from_op_name(base) {
             return autoviv_compound_lhs(lhs, op);
         }
