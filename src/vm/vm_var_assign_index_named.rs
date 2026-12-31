@@ -1374,10 +1374,12 @@ impl Interpreter {
                 || (is_positional && self.is_hash_object_without_positions(&target)))
             && crate::runtime::types::value_is_defined(&target)
             && let Some(err) = if is_positional
-                && (is_keyed_container(&target) || self.is_hash_object_without_positions(&target))
+                && (is_keyed_container(&target)
+                    || matches!(target.view(), ValueView::Version { .. })
+                    || self.is_hash_object_without_positions(&target))
             {
-                // A Hash or a QuantHash is not Positional: index 0 is the
-                // variable that holds it.
+                // A Hash, a QuantHash or a Version is not Positional: index 0
+                // is the variable that holds it.
                 Some(RuntimeError::assignment_ro_value(target.clone()))
             } else {
                 self.scalar_subscript_protocol_error(&target, is_positional)
@@ -1815,9 +1817,12 @@ impl Interpreter {
             && is_positional
             && !var_name.starts_with(['@', '%'])
             && let ValueView::Int(i) = idx.view()
-            && self
-                .place_env_get_sym(place, var_sym)
-                .is_some_and(|t| matches!(t.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+            && self.place_env_get_sym(place, var_sym).is_some_and(|t| {
+                // A `\h` bound to the variable holds its container.
+                t.with_deref(|held| {
+                    matches!(held.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
+                })
+            })
         {
             return self.store_index_zero_into_var(code, name_idx, target_slot, i, val);
         }
