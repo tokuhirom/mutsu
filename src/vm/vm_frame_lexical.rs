@@ -463,7 +463,6 @@ impl Interpreter {
         // routine that declares it (`trir_declared_binding`).
         if !call_has_named
             && cf.trir.is_some()
-            && (!cf.param_defs.is_empty() || crate::vm::vm_call_zero_param::zero_param_trir_ok(cf))
             && let Some(result) = {
                 self.trir.pending_activation = inherited_activation;
                 let r = self.try_call_trir_values(cf, &args, code, compiled_fns, true);

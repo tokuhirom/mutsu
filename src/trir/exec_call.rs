@@ -254,19 +254,27 @@ impl Interpreter {
         // Only a by-variable argument can be handed over as a container, so a
         // call whose arguments are all already-evaluated values needs no
         // signature lookup at all — which is most of them (`die "..."`).
-        let rw_mask =
-            if untyped.is_some() || !call.args.iter().any(|a| !matches!(a, TrArg::Value(_))) {
-                0
-            } else if let Some(target) = &lexical {
-                target.def.as_deref().map_or(0, rw_positional_mask)
-            } else if let Some((_, family)) = &family {
-                family
-                    .candidates()
-                    .iter()
-                    .fold(0, |mask, def| mask | rw_positional_mask(def))
-            } else {
-                self.trir_callee_rw_mask(call.name.as_str())
-            };
+        let rw_mask = if untyped.is_some()
+            || !call.args.iter().any(|a| !matches!(a, TrArg::Value(_)))
+        {
+            0
+        } else if let Some(target) = &lexical {
+            target.def.as_deref().map_or(0, rw_positional_mask)
+        } else if let Some((_, family)) = &family {
+            family
+                .candidates()
+                .iter()
+                .fold(0, |mask, def| mask | rw_positional_mask(def))
+        } else if call.name.as_str() == crate::lvalue_call::ASSIGN_METHOD {
+            // `$s.m = v`: a method with a raw invocant writes `$s` itself.
+            // An object's accessor writes the object, a value will do.
+            match &call.args[0] {
+                TrArg::Obj(s) => u64::from(!self.trir.ol[obase + *s as usize].is_instance_value()),
+                _ => 0,
+            }
+        } else {
+            self.trir_callee_rw_mask(call.name.as_str())
+        };
         let mut args: Vec<Value> = vec![Value::NIL; call.args.len()];
         for (i, arg) in call.args.iter().enumerate().rev() {
             let wants_container = rw_mask >> i.min(63) & 1 == 1;
@@ -334,6 +342,13 @@ impl Interpreter {
                     }
                 }
             };
+            // The container carries its variable's name, which the parameter
+            // answers for `.VAR.name`.
+            if args[i].is_container_ref()
+                && let Some((_, name)) = call.arg_names.iter().find(|(at, _)| *at as usize == i)
+            {
+                crate::value::name_container_cell(&args[i], name.as_str());
+            }
         }
         // Borrowed from the interner: `resolve()` would allocate a `String`
         // per call.
@@ -674,9 +689,9 @@ impl Interpreter {
 }
 
 /// The bits of `def`'s first 64 positional parameters that bind the
-/// argument's container: `is rw`, and a sigilless (`\x`) parameter, which
+/// argument's container: `is rw`, `is raw`, a sigilless (`\x`) parameter, which
 /// is implicitly raw and aliases a variable handed to it (as the untyped
-/// call's `WrapVarRef` lets it).
+/// call's `WrapVarRef` lets it), and every argument a `|c` or a `*@a is raw` takes.
 // Cost: O(p), p = the routine's parameters.
 fn rw_positional_mask(def: &crate::ast::FunctionDef) -> u64 {
     let mut mask = 0u64;
@@ -688,7 +703,13 @@ fn rw_positional_mask(def: &crate::ast::FunctionDef) -> u64 {
         if positional >= 64 {
             break;
         }
-        if pd.traits.iter().any(|t| t == "rw") || (pd.sigilless && !pd.slurpy && !pd.onearg) {
+        let raw = pd.traits.iter().any(|t| t == "raw");
+        if crate::value::signature::is_capture_param(pd) || (pd.slurpy && raw) {
+            return mask | (u64::MAX << positional);
+        }
+        if pd.traits.iter().any(|t| t == "rw" || t == "raw")
+            || (pd.sigilless && !pd.slurpy && !pd.onearg)
+        {
             mask |= 1 << positional;
         }
         positional += 1;

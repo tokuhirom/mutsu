@@ -1,0 +1,10 @@
+# `my sub`s without parameters are called faster, and callees get the caller's variable
+
+A `my sub` declared inside a routine and called without arguments took a slower
+path than one with a parameter. It now takes the same one (#23855).
+
+The typed engine that runs small routines passed a copy where Rakudo passes the
+variable itself. Inside a sub, `substr-rw($s, 0, 1) = "J"` and
+`undefine($s) = 4` left `$s` unchanged, an `is raw` parameter could not be
+assigned to, a `|c` capture forwarded a value instead of the variable, and
+`my %h is SetHash` made a plain `Hash`. All of them now match Rakudo.

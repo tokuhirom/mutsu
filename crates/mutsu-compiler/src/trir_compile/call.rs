@@ -19,6 +19,7 @@
 
 use super::{Binding, TrirCompiler};
 use crate::ast::{Expr, Stmt};
+use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 use crate::trir_ir::{TrArg, TrCallee, TrInnerCall, TrKind, TrLink, TrOp};
 
@@ -87,6 +88,16 @@ impl TrirCompiler<'_> {
             && self.slot_is_readonly_param(slot, kind)
         {
             self.note_decline(|| format!("method lvalue on the read-only parameter {n}"));
+            return None;
+        }
+        // `substr-rw($s, 0, 1) = v`, `f($s) = v`, `undefine($s) = v`: the call
+        // on the left writes through the variable it is handed, which here
+        // would be a copy of its value.
+        if crate::lvalue_call::assigned_call_args(name, args)
+            .is_some_and(|args| args.iter().any(|arg| self.may_answer_a_variable(arg)))
+            || self.assigns_view_of_variable(name, args)
+        {
+            self.note_decline(|| format!("{name} writes through a variable of the frame"));
             return None;
         }
         // `($a, @$r) = LIST`: which target takes what is worked out by the
@@ -180,6 +191,7 @@ impl TrirCompiler<'_> {
             callee: site_callee,
             name: sym,
             args: plan,
+            arg_names: passed_names(args),
             native_args,
             result: kind,
             line: self.cur_line,
@@ -191,6 +203,27 @@ impl TrirCompiler<'_> {
             TrOp::CallGen(idx)
         });
         Some(kind)
+    }
+
+    /// Whether `name(args)` is `$s.substr-rw(...) = v` or
+    /// `undefine($s) = v`, whose left side is a view of `$s` itself.
+    // Cost: O(n), n = size of the left side.
+    fn assigns_view_of_variable(&self, name: &str, args: &[Expr]) -> bool {
+        use crate::lvalue_call::LvalueCall;
+        match crate::lvalue_call::classify(name, args) {
+            Some(LvalueCall::AssignMethod(call)) => {
+                matches!(call.method, Expr::Literal(method)
+                    if method.as_str().is_some_and(super::sigilless_local::answers_argument_container))
+                    && self.may_answer_a_variable(call.invocant)
+            }
+            Some(LvalueCall::AssignCallable(call)) => match call.callable.peel_parens() {
+                Expr::Call { args, .. } | Expr::UserRoutineCall { args, .. } => {
+                    args.iter().any(|arg| self.may_answer_a_variable(arg))
+                }
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     /// One argument's supply plan.
@@ -427,6 +460,16 @@ impl TrirCompiler<'_> {
             _ => false,
         }
     }
+}
+
+/// The scalar variables among `args`, by position.
+// Cost: O(a), a = arguments.
+fn passed_names(args: &[Expr]) -> Box<[(u8, Symbol)]> {
+    let named = |(i, arg): (usize, &Expr)| match arg {
+        Expr::Var(name) => Some((u8::try_from(i).ok()?, Symbol::intern(name))),
+        _ => None,
+    };
+    args.iter().enumerate().filter_map(named).collect()
 }
 
 /// The positions of `args` written as a number or a string, in the upper half
