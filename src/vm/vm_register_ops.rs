@@ -1975,7 +1975,10 @@ impl Interpreter {
                     code.local_slots_of(*sym)
                         .is_empty()
                         .then(|| {
-                            self.package_body_routine_read(code, sym.as_str())
+                            // Declared in an inner block of the body, it is
+                            // nearer than the body's.
+                            self.escaping_our_write_cell(code, sym.as_str())
+                                .or_else(|| self.package_body_routine_read(code, sym.as_str()))
                                 .or_else(|| self.our_scalar_of_routine(code, *sym))
                         })
                         .flatten()

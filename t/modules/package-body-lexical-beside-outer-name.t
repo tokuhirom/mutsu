@@ -3,7 +3,7 @@ use Test;
 # A routine of a package means the variable or constant of the package's body,
 # also when the code around the call has one of the same name.
 
-plan 24;
+plan 45;
 
 my $z = 9;
 
@@ -59,3 +59,49 @@ $z = 8;
 is RC.m, 4, 'a role constant is not the outer variable, assigned later';
 dies-ok { RC.w }, '... and stays a constant';
 is $z, 8, 'the outer variable can still be assigned to';
+
+# What binds, shares or stores the package's variable leaves the caller's alone.
+$z = 9;
+class BA { my $z = 4; our sub f { my $q := $z; $q = 5; $z } }
+is BA::f, 5, 'a bind takes the variable of the class';
+is $z, 9, '... not the one of the main file';
+
+module BB { my $z = 4; our sub f { my $q; $q := $z; $q = 5; $z } }
+is BB::f, 5, 'so does a bind after the declaration';
+is $z, 9, '... and the outer one is untouched';
+
+grammar BC { constant $z = 4; our sub f { my $q := $z; $q } }
+is BC::f, 4, 'a bind to the constant of a grammar';
+is $z, 9, '... leaves the outer variable alone';
+
+module SA { my $z = 1; our sub f { my $r = ($z = 3); $r + $z } }
+is SA::f, 6, 'an assignment inside an expression stores in the module';
+is $z, 9, '... not in the main file';
+
+module SB { my $z; our sub f { $z //= 3 }; our sub g { $z } }
+is SB::f, 3, 'so does //=';
+is SB::g, 3, '... which the next routine sees';
+is $z, 9, '... and the outer variable does not';
+
+module SC { constant $z = [1, 2]; our sub f { my $t = $z; $t.push: 3; $z } }
+is-deeply SC::f, [1, 2, 3], 'an array of a constant is shared';
+is $z, 9, '... without the outer variable';
+
+# A variable declared in an inner block of the package.
+module IA { { my $z = 4; our sub f { { $z }() } } }
+is IA::f, 4, 'a block in a routine reads the variable of the inner block';
+module IB { { my constant $z = 4; our sub f { await start { $z } } } }
+is IB::f, 4, '... also a constant, in a thread';
+module IC { { my $z = 4; our sub f { (^2).map({ $z++ }).eager; $z } } }
+is IC::f, 6, '... and writes it';
+class ID { { my $z = 4; our sub f { my &c = { $z }; c } } }
+is ID::f, 4, '... in a class too';
+is $z, 9, 'the outer variable keeps its value';
+
+# Beside a routine that reads the outer variable.
+module OA { our sub g { $z } }
+class OB { my $z = 4; our sub f { $z }; our sub w { $z = 5 } }
+is OA::g, 9, 'a module without the variable reads the outer one';
+is OB::f, 4, '... and a class with it its own';
+OB::w;
+is OB::f, 5, '... which another of its routines can change';

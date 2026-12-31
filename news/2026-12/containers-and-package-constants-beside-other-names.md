@@ -5,6 +5,10 @@
   of the same name around the call. The same held for a block in such a routine
   (`{ $z }`, `start { $z }`, `.map({ $z })`) and for what `is rw` or `return-rw`
   hands out. They now use the variable or constant of their own package.
+- `my $q := $z`, `$z //= 3`, `my $r = ($z = 3)` and `my $t = $z` with an array in
+  such a routine no longer change the caller's variable of the name.
+- `class C { my $z = 4; our sub f { $z } }` read an outer `$z` when a routine of
+  another module used that one.
 - A constant of a package body no longer makes an outer variable of the name
   read-only, and cannot be changed by the package's own routines.
 - After the first `start` of a program, several operations lost the containers
