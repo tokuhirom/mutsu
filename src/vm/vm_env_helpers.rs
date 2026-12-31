@@ -1320,25 +1320,30 @@ impl Interpreter {
     /// Whether the body of the package `current`, or of one around it that is
     /// still inside its file, has the variable `name`, a `my` or an `our`: that
     /// one is nearer than the file's (#25921).
-    // Cost: O(1) while no package has one of the name; else O(d) probes, d = the
-    // package's depth.
+    // Cost: O(1) while no package has one; else O(d) probes, d = the package's
+    // depth.
     fn nested_package_lexical(&self, current: Symbol, name: &str) -> bool {
         let bodies = self.lexicals.package_lexicals.read();
-        let ours = self.lexicals.our_scalar_cell_names.contains(name);
+        let ours = self.lexicals.our_table().has_scalar_keys();
         if !(ours || bodies.contains_name(name)) || crate::qualified::is_global_package(current) {
             return false;
         }
         let sym = Symbol::intern(name);
-        let ours = ours && !self.running_code_means_enclosing_my(sym);
         let files = self.lexicals.unit_lexicals.read();
         for package in crate::qualified::package_ancestors(current) {
-            if files.get(package.as_str()).is_some_and(|names| names.contains_key(name)) {
+            if files
+                .get(package.as_str())
+                .is_some_and(|names| names.contains_key(name))
+            {
                 return false;
             }
-            if bodies.get(package.as_str()).is_some_and(|names| names.contains_key(name))
+            if bodies
+                .get(package.as_str())
+                .is_some_and(|names| names.contains_key(name))
                 || (ours
                     && package_qualified_candidate(sym, package)
-                        .is_some_and(|key| self.has_our_var(key.as_str())))
+                        .is_some_and(|key| self.lexicals.our_table().is_scalar_key(key))
+                    && !self.running_code_means_enclosing_my(sym))
             {
                 return true;
             }

@@ -6,7 +6,7 @@ use ClassLexicalsInFile;
 # A class in a module reads and writes its own `my $c` or `our $c`, not the
 # module's (#25921).
 
-plan 19;
+plan 21;
 
 my $c = 1000;
 
@@ -29,4 +29,6 @@ is OwnNone.inc, 101, 'a class without one writes that of the module';
 is file-c(), 101, '... and the module sees it';
 is-deeply (PlainOwnMy.made, PlainOwnMy.set, PlainOwnMy.made, plain-file-c()), (5, 6, 6, 100),
     'the same in a file without `unit`';
+is PlainOwnOur.inc, 71, '... for a class whose `our` variable is all it declares';
+is plain-file-c(), 100, '... which leaves the variable of the file alone';
 is $c, 1000, 'the variable of the program is another one';
