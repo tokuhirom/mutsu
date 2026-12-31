@@ -6,5 +6,4 @@ the element's container, as in Rakudo (#25904). The same holds for `item($x)`,
 for a method call, and for the operand that a block answers
 (`f(do { %h<a> // 3 })`).
 
-`temp` and `let` of an entry that is a value, or of an entry of a `Map`, throw
-`X::Localizer::NoContainer`.
+`temp` and `let` of an entry that is a value throw `X::Localizer::NoContainer`.
