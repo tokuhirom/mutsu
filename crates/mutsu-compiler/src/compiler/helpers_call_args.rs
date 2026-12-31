@@ -853,6 +853,11 @@ impl Compiler {
     // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_call_arg_with_escape(&mut self, arg: &Expr, escaping: bool) {
         let arg = Self::peel_assign_parens(arg);
+        let arg = if self.bind_target_direct {
+            arg
+        } else {
+            Self::peel_variable_parens(arg)
+        };
         if let Some(source) = self.symbolic_container_source(arg) {
             self.compile_call_arg_with_escape(&source, escaping);
             return;
@@ -1117,6 +1122,14 @@ impl Compiler {
             // under its bare spelling would let `WrapVarRef` swap in whatever
             // a package store holds under that name -- a class body's nested
             // type `Q::Atom` in place of its `my constant Atom` (#11385).
+            // Except a term of the code around an `EVAL`, found by its key.
+            Expr::BareWord(name)
+                if is_call_arg
+                    && !self.bareword_denotes_variable(name)
+                    && self.reads_eval_callers_term(name) =>
+            {
+                Some(crate::term_names::term_key(name))
+            }
             Expr::BareWord(name) if !self.bareword_denotes_variable(name) => None,
             _ => self.lvalue_root_key(
                 arg,
@@ -1443,6 +1456,7 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        let arg = Self::peel_variable_parens(arg);
         if let Some(first) = self.begin_late_hoist(arg) {
             self.compile_named_callee_arg(callee, positional, &first, escaping);
             return;

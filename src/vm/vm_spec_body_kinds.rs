@@ -122,6 +122,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::IndexArgCode(_)
         | SOp::CodeArgPlain(_)
         | SOp::HashStore(_)
+        | SOp::OwnElemStep { .. }
+            | SOp::TopicCell(_)
         | SOp::CArrayNew { .. }
         | SOp::PlainList
         | SOp::SeedSet { .. }
@@ -172,6 +174,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::HashRowStore(_)
         | SOp::AttrElemStore(_)
         | SOp::AttrHashStore(_)
+        | SOp::AttrElemStep { .. }
         | SOp::CArrayStore(_)
         | SOp::AggAccessor(..)
         // A leaf body runs where no frame continues it mid-loop.
@@ -284,6 +287,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::IndexArgCode(_)
             | SOp::CodeArgPlain(_)
             | SOp::HashStore(_)
+            | SOp::OwnElemStep { .. }
+            | SOp::TopicCell(_)
             | SOp::CArrayNew { .. }
             | SOp::CArrayStore(_)
             | SOp::PlainList
@@ -309,6 +314,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::HashRowStore(_)
             | SOp::AttrElemStore(_)
             | SOp::AttrHashStore(_)
+            | SOp::AttrElemStep { .. }
             | SOp::ListElem
             | SOp::SpanSlip { .. }
             | SOp::BeginValue(_)

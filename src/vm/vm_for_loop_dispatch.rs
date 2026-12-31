@@ -159,17 +159,18 @@ impl Interpreter {
                     self.async_state.gather_resume_body_ip = resume_body_ip;
                     self.async_state.gather_resume_body_stack = body_stack;
                     self.async_state.gather_resume_collected = Some(collected);
-                    self.topic_state.container_ref_var = container_binding.map(|(name, slot)| {
+                    let tag = container_binding.map(|(name, slot)| {
                         (
                             Symbol::intern(&name),
                             slot,
                             crate::vm::vm_run_loop::resume_code_fp(code),
                         )
                     });
+                    self.topic_state.container_ref_var = tag;
                     self.exec_resumed_list_loop(
                         code,
                         spec,
-                        (&items, live, next_index),
+                        (&items, live.map(|array| (array, tag)), next_index),
                         (body_start, loop_end),
                         compiled_fns,
                     )?;

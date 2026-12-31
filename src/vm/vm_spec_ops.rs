@@ -251,6 +251,16 @@ impl StepSeed {
     }
 }
 
+/// How `SOp::OwnElemStep` and `SOp::AttrElemStep` step an element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ElemStep {
+    /// The container is a Hash, else an Array.
+    pub(super) hash: bool,
+    pub(super) up: bool,
+    /// The expression's value is the old one.
+    pub(super) post: bool,
+}
+
 /// One op of a compiled body, over a value stack.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SOp {
@@ -687,6 +697,15 @@ pub(super) enum SOp {
     /// `%!h{key} = v` into the receiver's `%` attribute behind local slot
     /// `idx`: key and value become the stored value (an effect).
     AttrHashStore(u32),
+    /// `$_`: the value in the container that the `my` `k` holds
+    /// (`SpecLoop::cell`).
+    TopicCell(u8),
+    /// `%h{key}++` and the like on the body's own container `k`: the key
+    /// becomes the old or new value (`vm_spec_elem_step`).
+    OwnElemStep { k: u8, how: ElemStep },
+    /// The same on the receiver's aggregate attribute behind local slot
+    /// `slot` (an effect).
+    AttrElemStep { slot: u32, how: ElemStep },
     /// `$list[$i]` of an immutable List, the element as it is stored
     /// (`vm_spec_list_elem`, with the next three).
     ListElem,
