@@ -169,9 +169,24 @@ impl Interpreter {
                 .unwrap_or(val));
         };
         // An element is stored itemized; the coercion is of the value itself.
-        self.try_coerce_value_for_constraint(
-            &coercion,
-            val.descalarize().clone().deitemize_element(),
+        self.coerced_item(&coercion, val.descalarize().clone().deitemize_element())
+    }
+
+    /// `val` converted to `constraint` as a scalar container holds it: a
+    /// conversion that builds an Array or a Hash (`my Array() $x`) is one item.
+    // Cost: O(1), plus the coercion.
+    pub(crate) fn coerced_item(
+        &mut self,
+        constraint: &str,
+        val: Value,
+    ) -> Result<Value, RuntimeError> {
+        let coerced = loan_env!(self, try_coerce_value_for_constraint(constraint, val))?;
+        Ok(
+            if crate::type_smiley::split_coercion(constraint).is_some() {
+                Self::itemize_value_for_element_store(coerced)
+            } else {
+                coerced
+            },
         )
     }
 
@@ -343,7 +358,7 @@ impl Interpreter {
                 if !failed && !self.declared_type_accepts(&coercion, &val)? {
                     return Err(self.cell_store_refusal(cell, &c, &val));
                 }
-                let coerced = self.try_coerce_value_for_constraint(&coercion, val)?;
+                let coerced = self.coerced_item(&coercion, val)?;
                 // `my Int(Str) $x = 'q'` holds the Failure the coercion answered.
                 if !failed && crate::value::failure_class::is_failure_value(&coerced) {
                     return Ok(coerced);
