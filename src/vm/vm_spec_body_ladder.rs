@@ -14,7 +14,8 @@
 use super::*;
 use crate::opcode::WhenMatcherKind;
 
-/// The ladder whose `GivenEnter` is body op `at`: its topic's local slot, its
+/// The ladder, or the plain body of a `given` or `with` (`with $a { $_ + 1 }`),
+/// whose `GivenEnter` is body op `at`: its topic's local slot, its
 /// `GivenLeave`, and the op a frame starts it from with the topic on its
 /// stack (the topic's `TagContainerRef`, when it has one).
 // Cost: O(n), n = the ladder's ops.
@@ -29,14 +30,10 @@ pub(super) fn ladder_region(body: &CompiledCode, at: usize) -> Option<(u32, usiz
             .iter()
             .position(|op| matches!(op, OpCode::GivenLeave))?;
     let mut ip = at + 1;
-    let mut tests = 0;
     while ip < leave {
         ip += match body.ops.get(ip)? {
-            _ if let Some((_, width)) = clause_test(body, ip, *slot) => {
-                tests += 1;
-                width
-            }
-            OpCode::GetLocal(read) if read != slot => 1,
+            _ if let Some((_, width)) = clause_test(body, ip, *slot) => width,
+            OpCode::GetLocal(read) if read != slot || topic_operand(body, ip) => 1,
             OpCode::LoadConst(_)
             | OpCode::LoadNil
             | OpCode::LoadTrue
@@ -45,6 +42,14 @@ pub(super) fn ladder_region(body: &CompiledCode, at: usize) -> Option<(u32, usiz
             | OpCode::Add
             | OpCode::Sub
             | OpCode::Mul
+            | OpCode::NumEq
+            | OpCode::NumNe
+            | OpCode::NumLt
+            | OpCode::NumLe
+            | OpCode::NumGt
+            | OpCode::NumGe
+            | OpCode::Not
+            | OpCode::CallDefined
             | OpCode::Pop
             | OpCode::JumpIfFalse(_)
             | OpCode::Jump(_)
@@ -57,7 +62,35 @@ pub(super) fn ladder_region(body: &CompiledCode, at: usize) -> Option<(u32, usiz
         Some(OpCode::TagContainerRef(..)) => at - 1,
         _ => at,
     };
-    (tests > 0).then_some((*slot, leave, start))
+    Some((*slot, leave, start))
+}
+
+/// Whether the read of the topic at body op `at` only feeds an operator. As
+/// the value of a clause, or an argument, it would be the topic's own
+/// container.
+// Cost: O(1).
+fn topic_operand(body: &CompiledCode, at: usize) -> bool {
+    let operator = |ip: usize| {
+        matches!(
+            body.ops.get(ip),
+            Some(
+                OpCode::Add
+                    | OpCode::Sub
+                    | OpCode::Mul
+                    | OpCode::NumEq
+                    | OpCode::NumNe
+                    | OpCode::NumLt
+                    | OpCode::NumLe
+                    | OpCode::NumGt
+                    | OpCode::NumGe
+            )
+        )
+    };
+    match body.ops.get(at + 1) {
+        Some(OpCode::CallDefined) => true,
+        Some(OpCode::LoadConst(_) | OpCode::GetLocal(_)) => operator(at + 2),
+        _ => operator(at + 1),
+    }
 }
 
 /// The ops of the store `$r = e` at body op `at`, when nothing of its clause

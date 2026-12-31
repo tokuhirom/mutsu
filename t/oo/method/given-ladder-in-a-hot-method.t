@@ -37,6 +37,13 @@ class O {
     method list(@l)   { my $s = ''; for @l -> $i { given $i { when Int { $s = 'i' }; when 'a' { $s = 'a' }; default { $s = 'o' } } }; $s }
     method count($x)  { $!n++; given $x { when 1 { $!n + 1 }; default { $!n } } }
     method topic-after($x) { my $r; given 5 { given $x { when 1 { $r = 1 }; default { $r = 2 } }; $r = "$r$_" }; $r }
+    method with($x)   { with $x { $_ + 1 } else { 'undefined' } }
+    method with-two($x, $y) { with $x { $y - $_ } }
+    method plain($x)  { given $x { $_ * $_ } }
+    method after($x)  { $_ + 1 with $x }
+    method itself($x) { with $x { $_ } }
+    method less($x)   { given $x { when 1 { $_ < 2 }; default { $_ > 2 } } }
+    method step($x is copy) { with $x { $x = $_ + 1 }; $x }
     method copy($x is copy) { given $x { when 1 { $x = 9 }; default { $x = 8 } }; $x }
 }
 
@@ -77,6 +84,14 @@ hot 'in a loop', [ [{ $o.loop(1) }, 1], [{ $o.loop(4) }, 211] ];
 hot 'over a list', [ [{ $o.list([1, 'a']) }, 'a'], [{ $o.list(['a', 1.5]) }, 'o'], [{ $o.list([2, 1]) }, 'i'] ];
 hot 'the outer topic', [ [{ $o.topic-after(1) }, '15'], [{ $o.topic-after(2) }, '25'] ];
 hot 'a copy parameter', [ [{ $o.copy(1) }, 9], [{ $o.copy(2) }, 8] ];
+
+hot 'with', [ [{ $o.with(1) }, 2], [{ $o.with(Int) }, 'undefined'], [{ $o.with(1.5) }, 2.5], [{ $o.with('3') }, 4], [{ $o.with(Num2.new) }, 3] ];
+hot 'with and a parameter', [ [{ $o.with-two(1, 5) }, 4], [{ $o.with-two(1.5, 5) }, 3.5] ];
+hot 'a plain given', [ [{ $o.plain(3) }, 9], [{ $o.plain('3') }, 9] ];
+hot 'a trailing with', [ [{ $o.after(3) }, 4], [{ $o.after(1.5) }, 2.5] ];
+hot 'the topic itself', [ [{ $o.itself(3) }, 3], [{ $o.itself('a') }, 'a'] ];
+hot 'the topic compared', [ [{ $o.less(1) }, True], [{ $o.less(2) }, False], [{ $o.less(3.5) }, True] ];
+hot 'the topic in a store to its source', [ [{ $o.step(3) }, 4], [{ $o.step(1.5) }, 2.5] ];
 
 {
     my $c = O.new;
