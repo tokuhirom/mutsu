@@ -514,8 +514,10 @@ impl Interpreter {
             cf,
             name,
             crate::vm::LightBindTrust::None,
-        ) && !self.named_light_call_needs_binder(cf, &args, arg_sources.as_deref())
+        ) && !self.named_light_call_needs_binder(cf, &args, arg_sources.as_deref(), code)
         {
+            let mut args = args;
+            self.bind_named_term_args(cf, &mut args, None, code);
             self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym, site)?
         } else {
             self.dispatch.discard_pending_call_arg_sources();

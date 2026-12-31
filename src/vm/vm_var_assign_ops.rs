@@ -642,8 +642,10 @@ impl Interpreter {
             // A `:=`-bound array is held in a `ContainerRef` cell; descend it so
             // a from-end index (`@a[*-1]`) resolves the real length instead of 0
             // (which would yield a negative effective index and X::OutOfRange).
-            Some(ValueView::ContainerRef(cell)) => positional_len(&cell.lock().unwrap()),
-            Some(_) => target.and_then(positional_len),
+            Some(ValueView::ContainerRef(_)) => {
+                target.and_then(|t| positional_len(t.deref_container().descalarize()))
+            }
+            Some(_) => target.map(Value::descalarize).and_then(positional_len),
             None => None,
         };
         let len = match target_array_len {

@@ -1265,6 +1265,11 @@ impl Compiler {
             {
                 self.compile_expr(&Self::succeed_of_when_block(args.clone()));
             }
+            Expr::Call { name, args, .. }
+                if let Some(infix) = self.native_infix_call(*name, args) =>
+            {
+                self.compile_expr(&infix);
+            }
             // `list($a, $b)` is the List `($a, $b)`.
             Expr::Call { name, .. }
                 if *name == crate::sym!("list")
@@ -2367,6 +2372,12 @@ impl Compiler {
             Expr::CodeVar(name) => {
                 if let Some(own) = self.my_code_var(name) {
                     self.compile_expr(&own);
+                    return;
+                }
+                if let Some(core) = crate::symbol::Symbol::lookup(name)
+                    .and_then(|name| self.core_routine_hidden_elsewhere(name))
+                {
+                    self.compile_expr(&core);
                     return;
                 }
                 if let Some(member) =

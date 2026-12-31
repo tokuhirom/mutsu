@@ -142,7 +142,7 @@ impl Interpreter {
             .param_defs
             .iter()
             .any(|param| param.slurpy || param.onearg || aliases(param))
-            && !self.named_light_call_needs_binder(cf, &self.stack[start..], None)
+            && !self.named_light_call_needs_binder(cf, &self.stack[start..], None, None)
     }
 
     /// Push the arguments `stack[start..end]` of a call of `cf` with their

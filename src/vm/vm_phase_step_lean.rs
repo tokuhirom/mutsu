@@ -228,6 +228,7 @@ impl Interpreter {
             installs_role_bindings: false,
             slot_body: None,
             slot_overlay: false,
+            runs_wheres: false,
             slot_marks_params: false,
             attr_slots,
         };

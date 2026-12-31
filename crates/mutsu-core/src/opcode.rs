@@ -10492,8 +10492,8 @@ pub struct CompiledCode {
     pub numeric_operand_names: Vec<(u32, [Option<Symbol>; 2])>,
     /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
     /// two native integers, by op index, sorted: one by zero dies at once
-    /// ("Division by zero"), where that of `Int`s answers a Failure. Read only
-    /// when an op made a Failure.
+    /// ("Division by zero"), where that of `Int`s answers a Failure. Also the
+    /// `Negate` of one native integer, which stays within 64 bits. Read only when an op made a Failure or a number past 64 bits.
     pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
@@ -19074,8 +19074,8 @@ impl NamedCallPlan {
 pub enum LightParamBind {
     Positional(PositionalParamBind),
     Named(NamedParamBind),
-    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]): it takes the
-    /// positional arguments the parameters before it left.
+    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]) or `**@r`
+    /// ([`FastParamCheck::is_plain_lol_slurpy`]): it takes the positional arguments the parameters before it left.
     ArraySlurpy {
         /// The parameter's locals slot, when it has one.
         slot: Option<usize>,
@@ -19629,6 +19629,18 @@ impl FastParamCheck {
             let mut bare = pd.clone();
             bare.slurpy = false;
             Self::light_aggregate_sigil(&bare) == Some(sigil)
+        }
+    }
+
+    /// Whether `pd` is a `**@x` that is plain as [`Self::light_aggregate_sigil`]
+    /// means it.
+    // Cost: O(1), plus a copy of such a parameter's definition.
+    pub fn is_plain_lol_slurpy(pd: &ParamDef) -> bool {
+        pd.double_slurpy && !pd.onearg && {
+            let mut bare = pd.clone();
+            bare.double_slurpy = false;
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some('@')
         }
     }
 
@@ -20244,7 +20256,9 @@ impl CompiledFunction {
         named_fast: fn(&crate::ast::ParamDef) -> Option<Option<Value>>,
     ) {
         let named_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '%');
-        let array_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '@');
+        let array_slurpy = |pd: &ParamDef| {
+            FastParamCheck::is_plain_slurpy(pd, '@') || FastParamCheck::is_plain_lol_slurpy(pd)
+        };
         if !self
             .param_defs
             .iter()
