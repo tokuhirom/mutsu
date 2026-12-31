@@ -328,6 +328,12 @@ impl ScopeFrame {
             .insert(name.to_string(), ty.to_string());
     }
 
+    /// The type [`Self::note_predeclared_type`] noted for `name`.
+    // Cost: O(|name|).
+    pub fn predeclared_type(&self, name: &str) -> Option<&str> {
+        self.predeclared_types.get(name).map(String::as_str)
+    }
+
     /// The variables this scope's statement list declares after the point
     /// being compiled, each with the type it is written with.
     // Cost: O(1) to build the iterator, a hash probe per name.
