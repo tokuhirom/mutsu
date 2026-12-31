@@ -116,7 +116,7 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
         // A `::T` capture is bound by the general binder (#7984).
         && pd.captured_type_name().is_none()
         // A plain `@x`/`%x` binds the caller's container itself
-        // (`light_aggregate_sigil`), and so does one of a built-in element type
+        // (`light_aggregate_sigil`), and so does one of a plain element type
         // (`typed_aggregate`); every other `@`/`%` shape -- defaulted, twigilled, `is copy` -- keeps the general binder.
         && (!pd.name.starts_with(['@', '%']) || planned_aggregate)
         // `$*x`, and the topic (used implicitly by regex, ff, etc.).
@@ -146,6 +146,8 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
         // A plain user type is checked through the routine's own cache
         // (ADR-22584 §2.4).
         && !light_nominal_param_ok(cf, i)
+        // The admission of an `@x`/`%x` checks its element type.
+        && !(planned_aggregate && crate::opcode::FastParamCheck::typed_aggregate(pd).is_some())
     {
         // A plain type name (a subset, a user class; ADR-18580 D2), with or
         // without a smiley, that a multi dispatch checks for its winner.
@@ -295,7 +297,8 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
                 .is_none_or(crate::vm::vm_call_light::is_fast_type_name)
                 // A user type or a core container type, answered per
                 // call (`light_nominal_named_args_admitted`).
-                || light_nominal_param_ok(cf, i))
+                || light_nominal_param_ok(cf, i)
+                || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some())
             // A plain `@x`/`%x` binds the caller's container when
             // the call's argument admits it
             // (`named_light_aggregate_args_admitted`).
