@@ -1435,7 +1435,7 @@ impl Interpreter {
                     let has_junction = self.stack.len() >= arity_usize
                         && self.stack[self.stack.len() - arity_usize..]
                             .iter()
-                            .any(super::vm_call_autothread::arg_is_junction);
+                            .any(super::vm_call_autothread::arg_may_thread);
                     if self.stack.len() >= arity_usize
                         && !named_share
                         && !has_junction
@@ -1527,7 +1527,7 @@ impl Interpreter {
                     let stack_has_junction = self.stack.len() >= arity_usize
                         && self.stack[self.stack.len() - arity_usize..]
                             .iter()
-                            .any(super::vm_call_autothread::arg_is_junction);
+                            .any(super::vm_call_autothread::arg_may_thread);
                     if self.stack.len() >= arity_usize && !call_has_slip && !stack_has_junction {
                         let start = self.stack.len() - arity_usize;
                         // Pooled args buffer (mirrors the two light-call cached

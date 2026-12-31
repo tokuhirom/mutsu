@@ -10,7 +10,7 @@ impl Interpreter {
     /// is left alone (#9434). `vivified` is the second half of a save whose
     /// container did not exist yet: the temporizing assignment just created
     /// the element, so it is saved as holding what a new one does.
-    // Cost: O(1).
+    // Cost: O(1), plus the FETCH of a `Proxy` in the element.
     pub(super) fn exec_let_save_elem_op(
         &mut self,
         is_temp: bool,
@@ -62,7 +62,7 @@ impl Interpreter {
                     "let"
                 }));
             }
-            let old = item.deref_container();
+            let old = self.auto_fetch_proxy(&item.deref_container())?;
             self.control
                 .let_saves_push_elem(item, Value::NIL, old, is_temp);
             if !vivified {
@@ -120,7 +120,7 @@ impl Interpreter {
         // The container of an element is what is saved, so that a store of
         // another one in its place (`@a = 5, 6`, `@a.shift`) is kept.
         if !vivified && let Some(cell) = existing_element_cell(&container, &key) {
-            let old = cell.deref_container();
+            let old = self.auto_fetch_proxy(&cell.deref_container())?;
             self.control
                 .let_saves_push_elem(cell, Value::NIL, old, is_temp);
             self.stack.push(Value::FALSE);
@@ -129,7 +129,8 @@ impl Interpreter {
         let old = if vivified {
             missing_element_value(&container)
         } else {
-            element_value_for_save(&container, &key)
+            // A `Proxy` in the element is saved as what it reads.
+            self.auto_fetch_proxy(&element_value_for_save(&container, &key))?
         };
         self.control
             .let_saves_push_elem(saved_in.clone(), key, old, is_temp);
