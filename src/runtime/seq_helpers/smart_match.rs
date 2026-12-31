@@ -102,11 +102,20 @@ impl Interpreter {
                 .map(|v| v.to_string_value())
                 .unwrap_or_default();
         }
-        // A string is searched itself, whatever is mixed into it; another value
-        // is read through the `Str` a role brings it.
-        if let ValueView::Mixin(inner, _) = left.view() {
+        // A string is searched itself, whatever is mixed into it, an allomorph
+        // as it was written, and a list or a hash by what it holds; a number is
+        // read through the `Str` that is mixed in.
+        if let ValueView::Mixin(inner, mixins) = left.view() {
             if let ValueView::Str(text) = inner.view() {
                 return text.to_string();
+            }
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some()
+                && let Some(text) = crate::value::types::allomorph_text(mixins)
+            {
+                return text.to_string_value();
+            }
+            if crate::builtins::formats_elements(inner) {
+                return self.regex_match_text(inner);
             }
             if self.types.mixin_role_has_method(left, "Str")
                 && let Some(Ok(text)) = self.dispatch_mixin_method_call(left, "Str", vec![])
@@ -1073,6 +1082,14 @@ impl Interpreter {
                 }
                 self.clear_match_state();
                 false
+            }
+            // A list, a hash or a Pair is searched by what it holds, whatever is
+            // mixed into it.
+            (
+                ValueView::Mixin(inner, _),
+                ValueView::Regex(_) | ValueView::RegexWithAdverbs(_),
+            ) if crate::builtins::formats_elements(inner) => {
+                self.smart_match_into(inner, right, err)
             }
             // Hash ~~ Regex: iterate keys, match each individually
             (ValueView::Hash(map), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {

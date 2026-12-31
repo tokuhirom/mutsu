@@ -508,10 +508,16 @@ impl Compiler {
 
     /// The constant of the bare word `name`, which names `registered` here. A
     /// key read ahead of its enum is noted for a compile of this code apart
-    /// from the scopes around it (`CompiledCode::keys_read_ahead`).
+    /// from the scopes around it (`CompiledCode::keys_read_ahead`), unless a
+    /// scope of this chunk has the key that makes it one.
     // Cost: O(s + w), s = scope frames, w = such words of the chunk.
     pub(super) fn add_written_word(&mut self, name: &str, registered: &str) -> u32 {
-        if self.enum_key_further_on(name).as_deref() == Some(registered) {
+        if self.enum_key_further_on(name).as_deref() == Some(registered)
+            && !self
+                .local_scopes
+                .iter()
+                .any(|frame| frame.enum_key(name).is_some() && !frame.enum_key_ahead(name))
+        {
             let key = Symbol::intern(name);
             if !self.code.keys_read_ahead.contains(&key) {
                 self.code.keys_read_ahead.push(key);
