@@ -158,8 +158,12 @@ pub fn lower_parsed(
                 w.until,
                 w.label,
             )?;
+            let run = match &mut stmt {
+                Stmt::LoopCondDeclGroup(stmts) => stmts.last_mut(),
+                stmt => Some(stmt),
+            };
             if w.bare_term
-                && let Stmt::While { is_bare_term, .. } = &mut stmt
+                && let Some(Stmt::While { is_bare_term, .. }) = run
             {
                 *is_bare_term = true;
             }
@@ -407,26 +411,26 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
     }
     let until = l.kind == LoopKind::RepeatUntil;
     let block = with_placeholder_params(l.block);
-    let (param, collecting, body) = match block.params {
+    let (param, collecting, body, kept) = match block.params {
         BlockParams::Topic { def: Some(def), .. }
             if def.named || def.name.starts_with('%') && collects(&def) =>
         {
-            let (param, body) = super::loop_bind::repeat_call(vec![*def], block.body);
-            (param, false, body)
+            let (param, body, kept) = super::loop_bind::repeat_call(vec![*def], block.body);
+            (param, false, body, kept)
         }
         BlockParams::List(defs)
             if defs.len() > 1 || super::loop_bind::takes_no_positional(&defs) =>
         {
-            let (param, body) = super::loop_bind::repeat_call(defs, block.body);
-            (param, false, body)
+            let (param, body, kept) = super::loop_bind::repeat_call(defs, block.body);
+            (param, false, body, kept)
         }
         BlockParams::Topic { name, def } => {
             let def = def.map(|def| *def);
             let collecting = def.as_ref().is_some_and(collects);
-            let (param, body) = super::loop_bind::repeat_pointy_body(name, def, block.body);
-            (param, collecting, body)
+            let (param, body, kept) = super::loop_bind::repeat_pointy_body(name, def, block.body);
+            (param, collecting, body, kept)
         }
-        _ => (None, false, block.body),
+        _ => (None, false, block.body, None),
     };
     let (init, step) = super::loop_bind::repeat_param_clause(param, collecting);
     let cond = l.condition.map(|cond| {
@@ -436,7 +440,7 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
             cond
         }
     });
-    Ok(Stmt::Loop {
+    let stmt = Stmt::Loop {
         init,
         cond,
         step,
@@ -445,6 +449,10 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
         label: l.label,
         is_until: until,
         is_bare_term: l.bare_term,
+    };
+    Ok(match kept {
+        Some(block) => block.around(stmt),
+        None => stmt,
     })
 }
 

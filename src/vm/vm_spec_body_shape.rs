@@ -154,7 +154,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::OwnElemStore(_) => (2, 1),
         SOp::ArrayRefill { keep, .. } | SOp::OwnPush { keep, .. } => (1, usize::from(keep)),
         SOp::RealArray(n) | SOp::CommaList(n) | SOp::Join(n) => (usize::from(n), 1),
-        SOp::VarCell { .. } | SOp::MetaSeed(_) => (1, 1),
+        SOp::VarCell { .. } | SOp::AttrCell(_) | SOp::MetaSeed(_) => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),
         SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
         SOp::NamedPair | SOp::PairOf { .. } => (2, 1),
@@ -331,7 +331,7 @@ pub(super) fn guard_op(
                 crate::opcode::RwArgCallee::Method { name_idx }
                     if !matches!(
                         crate::vm::vm_value_helpers::const_str(body, name_idx),
-                        "BIND-POS" | "BIND-KEY" | "int-bounds"
+                        "BIND-POS" | "BIND-KEY" | "int-bounds" | "set_value"
                     )
             ) =>
         {
@@ -370,7 +370,7 @@ pub(super) fn guard_op(
                     crate::opcode::RwArgCallee::Method { name_idx }
                         if !matches!(
                             crate::vm::vm_value_helpers::const_str(body, name_idx),
-                            "BIND-POS" | "BIND-KEY" | "int-bounds"
+                            "BIND-POS" | "BIND-KEY" | "int-bounds" | "set_value"
                         )
                         // `Pair.new($k, %h{$i})` keeps the element's container.
                         && !(m.mark.positional == 1

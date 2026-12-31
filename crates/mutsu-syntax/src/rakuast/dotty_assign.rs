@@ -161,6 +161,18 @@ fn expand_dot_assign(
         Expr::CompoundAssign { expanded, .. } => *expanded,
         other => other,
     };
+    // `(temp $x) .= m`: save, then assign to what was saved.
+    let target = match super::assign_target::temporized_lvalue(target) {
+        Ok((mut body, lvalue)) => {
+            body.push(Stmt::Expr(expand_dot_assign(
+                lvalue,
+                method_call_fn,
+                is_term,
+            )));
+            return Expr::desugar_block(body);
+        }
+        Err(target) => target,
+    };
     if crate::ast::call_result::is_container_call(&target) {
         return dot_assign_to_call(target, method_call_fn);
     }

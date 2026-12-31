@@ -338,7 +338,7 @@ pub(super) fn holds_one_item(pd: &ParamDef) -> bool {
 
 /// Whether `pd` is a bare `$_`, with no type, trait or `where` of its own.
 // Cost: O(1).
-fn is_plain_topic(pd: &ParamDef) -> bool {
+pub(super) fn is_plain_topic(pd: &ParamDef) -> bool {
     pd.name == "_"
         && !pd.sigilless
         && pd.traits.is_empty()

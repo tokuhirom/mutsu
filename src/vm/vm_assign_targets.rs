@@ -139,17 +139,6 @@ impl Interpreter {
                     targets
                 }
             }
-            // `[targets, results, mutated]`: the per-pair results are the value.
-            ThroughSource::Meta => {
-                let results = self.stack.pop().unwrap_or(Value::NIL);
-                let targets = self.stack.pop().unwrap_or(Value::NIL);
-                // An empty right side pairs with nothing: no target is
-                // assigned, not even an immutable one.
-                if !crate::runtime::value_to_list(&results).is_empty() {
-                    self.store_meta_results(&targets, &top)?;
-                }
-                results
-            }
             // `[targets, result, right]`: a right side that may be longer than
             // the target cycles it, each step seeing the updated slot.
             ThroughSource::Cycled(op) => {
@@ -179,7 +168,11 @@ impl Interpreter {
     /// assigned whole, as `=` assigns it (`@a X= [5, 6]` makes each element
     /// that array, `($a, @b) X= 5` makes `@b` `[5]`).
     // Cost: O(r), r = elements stored.
-    fn store_meta_results(&mut self, targets: &Value, result: &Value) -> Result<(), RuntimeError> {
+    pub(super) fn store_meta_results(
+        &mut self,
+        targets: &Value,
+        result: &Value,
+    ) -> Result<(), RuntimeError> {
         use crate::runtime::utils::{is_shaped_array, shaped_array_leaves};
         if is_shaped_array(targets) && is_shaped_array(result) {
             self.check_aggregate_element_types(targets, &shaped_array_leaves(result))?;
@@ -194,42 +187,50 @@ impl Interpreter {
         for (cell, item) in cells.iter().zip(results) {
             // `Z+=` stops at the shorter side: a target it did not reach is
             // still itself.
-            if is_same_cell(cell, &item) {
-                continue;
+            if !is_same_cell(cell, &item) {
+                self.store_meta_target(cell, item)?;
             }
-            let stored = match cell.view() {
-                ValueView::ContainerRef(held) => {
-                    if matches!(
-                        held.readonly_kind(),
-                        Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep)
-                    ) {
-                        return Err(self.assignment_ro_error_for(held.load()));
-                    }
-                    self.assign_lvalue_container(cell, item).transpose()?
+        }
+        Ok(())
+    }
+
+    /// Assign `item` to one target of an `X`/`Z` assignment.
+    // Cost: O(e), e = elements stored in an aggregate; O(1) for a scalar.
+    pub(super) fn store_meta_target(
+        &mut self,
+        cell: &Value,
+        item: Value,
+    ) -> Result<(), RuntimeError> {
+        let stored = match cell.view() {
+            ValueView::ContainerRef(held) => {
+                if matches!(
+                    held.readonly_kind(),
+                    Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep)
+                ) {
+                    return Err(self.assignment_ro_error_for(held.load()));
                 }
-                ValueView::Array(_, kind) if kind.is_real_array() => {
-                    self.store_into_aggregate_lvalue(cell, item)?
-                }
-                ValueView::Hash(_) => self.store_into_aggregate_lvalue(cell, item)?,
-                // `@a[0, (1, 2)] Z= 5, 6`: a list assignment, which gives the
-                // elements it has no value for their default.
-                ValueView::Array(listed, _) => {
-                    let mut values = crate::runtime::value_to_list_for_receiver(&item);
-                    if values.len() < listed.len() {
-                        values.resize(listed.len(), Value::NIL);
-                    }
-                    self.store_through_targets(cell, &Value::array(values), ThroughStore::Meta)?;
-                    continue;
-                }
-                ValueView::Junction { .. } => {
-                    self.store_through_targets(cell, &item, ThroughStore::Meta)?;
-                    continue;
-                }
-                _ => self.assign_lvalue_container(cell, item).transpose()?,
-            };
-            if stored.is_none() {
-                return Err(RuntimeError::assignment_ro_value(cell.clone()));
+                self.assign_lvalue_container(cell, item).transpose()?
             }
+            ValueView::Array(_, kind) if kind.is_real_array() => {
+                self.store_into_aggregate_lvalue(cell, item)?
+            }
+            ValueView::Hash(_) => self.store_into_aggregate_lvalue(cell, item)?,
+            // `@a[0, (1, 2)] Z= 5, 6`: a list assignment, which gives the
+            // elements it has no value for their default.
+            ValueView::Array(listed, _) => {
+                let mut values = crate::runtime::value_to_list_for_receiver(&item);
+                if values.len() < listed.len() {
+                    values.resize(listed.len(), Value::NIL);
+                }
+                return self.store_through_targets(cell, &Value::array(values), ThroughStore::Meta);
+            }
+            ValueView::Junction { .. } => {
+                return self.store_through_targets(cell, &item, ThroughStore::Meta);
+            }
+            _ => self.assign_lvalue_container(cell, item).transpose()?,
+        };
+        if stored.is_none() {
+            return Err(RuntimeError::assignment_ro_value(cell.clone()));
         }
         Ok(())
     }
@@ -419,6 +420,10 @@ impl Interpreter {
             }
             ValueView::Pair(_, held) | ValueView::ValuePair(_, held) => {
                 if let ValueView::Pair(_, item) | ValueView::ValuePair(_, item) = result.view() {
+                    // A Pair that met no partner is its own result.
+                    if is_same_cell(held, item) {
+                        return Ok(());
+                    }
                     return self.store_through_targets(held, item, store);
                 }
             }

@@ -23,6 +23,10 @@ use super::*;
 use crate::value::ValueView;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The name of an Array that a mutator in function form runs on, but for its
+/// number.
+pub(crate) const LISTOP_TARGET_PREFIX: &str = "@__mutsu_listop_fn_target_";
+
 static LISTOP_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl Interpreter {
@@ -100,17 +104,28 @@ impl Interpreter {
                 // it reaches the ordinary method-dispatch error path
                 // ("fails loudly", the accepted D3 consequence) instead of
                 // silently doing nothing.
-                let sigil = if matches!(target.view(), ValueView::Array(..)) {
-                    "@"
+                let prefix = if matches!(target.view(), ValueView::Array(..)) {
+                    LISTOP_TARGET_PREFIX
                 } else {
-                    ""
+                    &LISTOP_TARGET_PREFIX[1..]
                 };
                 let id = LISTOP_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-                (format!("{sigil}__mutsu_listop_fn_target_{id}"), true)
+                (format!("{prefix}{id}"), true)
             }
         };
         if used_temp {
-            self.env.insert(target_var.clone(), target.clone());
+            // Once a thread has run, a method that changes an array goes by the
+            // variable's name to the store shared between threads, unless the
+            // variable is a cell. No other thread knows this name: the array
+            // itself has to change.
+            let bound = if self.threads.shared_vars_active
+                && matches!(target.view(), ValueView::Array(..))
+            {
+                target.clone().into_container_ref()
+            } else {
+                target.clone()
+            };
+            self.env.insert(target_var.clone(), bound);
         }
         let result = self.call_method_mut_with_values(&target_var, target, name, method_args);
         if used_temp {

@@ -31,11 +31,13 @@ pub fn str_elem_key(s: &str) -> String {
     format!("Str|{}", s)
 }
 
-/// Record `key -> elem` in an original-keys map unless the element is a plain
-/// `Str` (whose key decodes losslessly, see module doc).
+/// Record `key -> elem` in the original-keys map of a Bag or a Mix unless the
+/// element is a plain `Str` (whose key decodes losslessly, see module doc). The
+/// element of an array is recorded without the container that holds it:
+/// `[[2, 3],].Bag.keys` is `([2, 3],)`.
 pub fn record_quanthash_original(originals: &mut ValueMap, key: &str, elem: &Value) {
     if !matches!(elem.view(), ValueView::Str(_)) && !originals.contains_key(key) {
-        originals.insert(key.to_string(), elem.clone());
+        originals.insert(key.to_string(), elem.clone().deitemize_element());
     }
 }
 
@@ -73,6 +75,15 @@ pub fn extend_quanthash_originals(dst: &mut ValueMap, src: &Option<ValueMap>) {
 /// Insert one element into a Set store (key + original in one step).
 pub fn quanthash_insert_set(elems: &mut HashSet<String>, originals: &mut ValueMap, item: &Value) {
     let (key, elem) = quanthash_elem_entry(item);
-    record_quanthash_original(originals, &key, &elem);
+    record_set_original(originals, &key, &elem);
     elems.insert(key);
+}
+
+/// [`record_quanthash_original`] for an element of a Set, which keeps the
+/// container of an array's element: `[[2, 3],].Set.keys` is `($[2, 3],)`.
+// Cost: O(|key|).
+pub fn record_set_original(originals: &mut ValueMap, key: &str, elem: &Value) {
+    if !matches!(elem.view(), ValueView::Str(_)) && !originals.contains_key(key) {
+        originals.insert(key.to_string(), elem.clone());
+    }
 }

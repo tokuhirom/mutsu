@@ -29,11 +29,9 @@ pub fn unwrap_grouped_lvalue(target: Expr) -> Expr {
 // ast-walkers: allow -- a lowering: builds the assignment to a target
 pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
     let target = match temporized_lvalue(unwrap_grouped_lvalue(target)) {
-        Ok((save, lvalue)) => {
-            return Expr::desugar_block(vec![
-                save,
-                Stmt::Expr(assign_to_target_expr(lvalue, value)),
-            ]);
+        Ok((mut body, lvalue)) => {
+            body.push(Stmt::Expr(assign_to_target_expr(lvalue, value)));
+            return Expr::desugar_block(body);
         }
         Err(target) => target,
     };
@@ -283,22 +281,113 @@ fn declared_list(stmt: &Stmt) -> Option<Expr> {
 
 /// The save and the lvalue of a parenthesized `temp`/`let` with nothing
 /// assigned (`(temp $x)`, `(temp @a)`, `(let %h<k>)`), which answers the
-/// container it saved: the statement to run first, and the variable or
+/// container it saved: the statements to run first, and the variable or
 /// element an assignment to it then writes, as the statement form
 /// `temp $x += 2` lowers. A binding (`(my $c := @b)`, `($c := @b)`) answers the
 /// container it bound in the same way, and a declared list (`(my ($a, $b))`)
 /// its variables. Any other target comes back unchanged.
-// Cost: O(1).
-pub fn temporized_lvalue(target: Expr) -> Result<(Stmt, Expr), Expr> {
+///
+/// The saved lvalue is named twice, by the save and by the assignment, so an
+/// invocant, an argument or a subscript that computes something is bound to a
+/// temporary first (`(temp @o[$i++].x) = 3`).
+// Cost: O(n), n = subscripts and arguments of the saved lvalue.
+pub fn temporized_lvalue(target: Expr) -> Result<(Vec<Stmt>, Expr), Expr> {
     if let Some(variable) = bound_variable(&target) {
-        return Ok((Stmt::Expr(target), variable));
+        return Ok((vec![Stmt::Expr(target)], variable));
     }
-    let Expr::DoStmt(stmt) = target else {
+    let Expr::DoStmt(mut stmt) = target else {
         return Err(target);
     };
+    let mut body = Vec::new();
+    // `(temp g().x)`: the call is bound before the save.
+    if let Some((held, save)) = crate::ast::temporize::split_held_save(&mut stmt, |save| {
+        temporized_lvalue_of(save).is_some()
+    }) {
+        body = held;
+        *stmt = save;
+    }
+    if temporized_lvalue_of(&stmt).is_some() {
+        hold_saved_operands(&mut stmt, &mut body);
+    }
     match temporized_lvalue_of(&stmt) {
-        Some(lvalue) => Ok((*stmt, lvalue)),
+        Some(lvalue) => {
+            body.push(*stmt);
+            Ok((body, lvalue))
+        }
         None => Err(Expr::DoStmt(stmt)),
+    }
+}
+
+/// Bind what the lvalue of a bare `temp`/`let` computes to temporaries.
+// Cost: O(n), n = subscripts and arguments of the lvalue.
+fn hold_saved_operands(stmt: &mut Stmt, body: &mut Vec<Stmt>) {
+    use crate::ast::temporize::Target;
+    match stmt {
+        Stmt::Ast(node) => {
+            if let crate::ast::parsed::ParsedStmt::Temporize(temporize) = node.as_mut()
+                && let Target::Element(element) = &mut temporize.target
+            {
+                hold_operand(element, body);
+            }
+        }
+        Stmt::Let {
+            index: Some(index), ..
+        } => hold_operand(index, body),
+        Stmt::Let {
+            value: Some(element),
+            nested_lvalue: true,
+            ..
+        } => hold_operand(element, body),
+        Stmt::TempMethodAssign {
+            method_args,
+            invocant_expr,
+            ..
+        } => {
+            if let Some(invocant) = invocant_expr {
+                hold_operand(invocant, body);
+            }
+            for arg in method_args {
+                hold_operand(arg, body);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Bind `operand` to a temporary unless naming it twice computes nothing
+/// twice; of an element, its subscripts and its root.
+// Cost: O(d), d = subscript depth (operands are moved).
+fn hold_operand(operand: &mut Expr, body: &mut Vec<Stmt>) {
+    let mut rest = Some(operand);
+    let mut held = Vec::new();
+    while let Some(expr) = rest.take() {
+        match expr {
+            Expr::Index { target, index, .. } => {
+                held.push(index.as_mut());
+                rest = Some(target.as_mut());
+            }
+            root => held.push(root),
+        }
+    }
+    // The root runs first, then the subscripts from left to right.
+    for expr in held.into_iter().rev() {
+        if matches!(
+            expr.peel_parens(),
+            Expr::Literal(_)
+                | Expr::LiteralSrc(..)
+                | Expr::Var(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::BareWord(_)
+                | Expr::Whatever
+                | Expr::WhateverCurry(..)
+        ) {
+            continue;
+        }
+        let computed = std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL));
+        let (decl, name) = crate::ast::call_result::bind_call_result(computed);
+        body.push(decl);
+        *expr = name;
     }
 }
 
@@ -374,7 +463,8 @@ pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
             Some(match index {
                 None => var,
                 Some(index) => Expr::Index {
-                    is_positional: name.starts_with('@'),
+                    // A key of a scalar's hash is saved as a nested lvalue.
+                    is_positional: !name.starts_with('%'),
                     target: Box::new(var),
                     index: index.clone(),
                     spelling: Default::default(),

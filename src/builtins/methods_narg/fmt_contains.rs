@@ -229,6 +229,25 @@ fn fmt_default_item(item: &Value) -> String {
     }
 }
 
+/// Whether `.fmt` of `value` formats what it holds: a list, a range, a hash, a
+/// set or a pair.
+// Cost: O(1).
+pub(crate) fn formats_elements(value: &Value) -> bool {
+    value.is_range()
+        || matches!(
+            value.view(),
+            ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::Slip(_)
+                | ValueView::Hash(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+        )
+}
+
 /// `.fmt` on a collection or a scalar, for the three forms `fmt`, `fmt($format)`
 /// and `fmt($format, $separator)`: the one implementation the `fmt` rows
 /// (`method_table::collections::fmt`) and the 0-, 1- and 2-argument cascades share

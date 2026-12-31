@@ -38,34 +38,54 @@ impl SliceKeyTree {
 }
 
 impl Interpreter {
+    /// The keys that `key` names, lists in it included.
+    // Cost: O(n), n = values in `key` at every depth, plus reading what is
+    // lazy; times the depth for an array in an array.
     fn build_slice_key_tree(&mut self, key: &Value) -> Result<SliceKeyTree, RuntimeError> {
+        self.build_slice_key_tree_in(key, &mut Vec::new())
+    }
+
+    /// [`Self::build_slice_key_tree`] in the arrays `around`: one of them met
+    /// again is a key, not a list of keys.
+    // Cost: as `build_slice_key_tree`.
+    fn build_slice_key_tree_in(
+        &mut self,
+        key: &Value,
+        around: &mut Vec<usize>,
+    ) -> Result<SliceKeyTree, RuntimeError> {
         match key.view() {
             ValueView::LazyList(ll) => {
                 let items = self.force_lazy_list_vm(&ll)?;
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, true))
             }
             ValueView::Array(items, _) => {
+                let id = crate::gc::Gc::as_ptr(&items) as usize;
+                if around.contains(&id) {
+                    return Ok(SliceKeyTree::Leaf(key.clone()));
+                }
+                around.push(id);
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(SliceKeyTree::Nested(children, false))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
+                    .collect::<Result<Vec<_>, _>>();
+                around.pop();
+                Ok(SliceKeyTree::Nested(children?, false))
             }
             ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, false))
             }
             ValueView::Slip(items) => {
                 let children = items
                     .iter()
-                    .map(|item| self.build_slice_key_tree(item))
+                    .map(|item| self.build_slice_key_tree_in(item, around))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, false))
             }
@@ -4232,7 +4252,7 @@ impl Interpreter {
                     ));
                 }
                 if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {
-                    val = loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?;
+                    val = self.coerced_item(&constraint, val)?;
                 }
             }
 

@@ -8,6 +8,7 @@
 
 use super::Compiler;
 use crate::ast::Stmt;
+use crate::symbol::Symbol;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -486,6 +487,45 @@ impl Compiler {
             .then(|| crate::value::RuntimeError::poisoned_enum_alias(name, last))
     }
 
+    /// The full name of the enum key `name`, where the innermost scope that has
+    /// anything of the name declares it further on.
+    // Cost: O(s), s = scope frames.
+    fn enum_key_further_on(&self, name: &str) -> Option<String> {
+        let (term, routine) = (crate::term_names::term_key(name), format!("&{name}"));
+        self.local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .find(|frame| {
+                frame.enum_key(name).is_some()
+                    || frame.names_type(name)
+                    || frame.contains_key(&term)
+                    || frame.contains_key(&routine)
+            })
+            .filter(|frame| frame.enum_key_ahead(name))
+            .and_then(|frame| registered_enum_key(frame, name))
+    }
+
+    /// The constant of the bare word `name`, which names `registered` here. A
+    /// key read ahead of its enum is noted for a compile of this code apart
+    /// from the scopes around it (`CompiledCode::keys_read_ahead`), unless a
+    /// scope of this chunk has the key that makes it one.
+    // Cost: O(s + w), s = scope frames, w = such words of the chunk.
+    pub(super) fn add_written_word(&mut self, name: &str, registered: &str) -> u32 {
+        if self.enum_key_further_on(name).as_deref() == Some(registered)
+            && !self
+                .local_scopes
+                .iter()
+                .any(|frame| frame.enum_key(name).is_some() && !frame.enum_key_ahead(name))
+        {
+            let key = Symbol::intern(name);
+            if !self.code.keys_read_ahead.contains(&key) {
+                self.code.keys_read_ahead.push(key);
+            }
+        }
+        self.code.add_written_type_word(name, registered)
+    }
+
     /// The full name (`E::a`, or `E\0<id>::a` for a `my enum`) of the enum key
     /// that the bare word `name` names here: one of the scopes of this frame,
     /// or of a scope around it. `None` for any other word, and where the enum's
@@ -505,15 +545,7 @@ impl Compiler {
         let hides = |frame: &super::lex_scope::ScopeFrame| {
             frame.names_type(name) || frame.contains_key(&term) || frame.contains_key(&routine)
         };
-        // The key that the innermost scope declaring one declares further on.
-        let ahead = self
-            .local_scopes
-            .iter()
-            .rev()
-            .chain(self.enclosing_scopes.iter().rev())
-            .find(|frame| frame.enum_key(name).is_some() || hides(frame))
-            .filter(|frame| frame.enum_key_ahead(name))
-            .and_then(|frame| registered_enum_key(frame, name));
+        let ahead = self.enum_key_further_on(name);
         if let Some(declared) = self.class_body_types.get(&enum_key_entry(name)) {
             // The chunk of an attribute's or a parameter's default has the
             // scopes around it apart.

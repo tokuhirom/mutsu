@@ -315,20 +315,10 @@ impl Interpreter {
         foreign_unit: bool,
         route: &mut super::vm_bareword_site::BarewordRoute,
     ) -> Result<(), RuntimeError> {
-        // `self` reaches here only from a block nested in a method (the method
-        // body itself reads its `self` slot). It is the invocant the block
-        // closed over, held under the env's `self` key — the innermost lexical
-        // `self`, which in Raku outranks a file- or package-scope
-        // `constant self` exactly as any inner lexical does. Answering it here
-        // first also keeps the type, term and package-chain probes below off a
-        // name every closure in a method reads. Without an invocant in scope it falls through to the
-        // ordinary resolution (a `constant self`, or the undeclared error).
         if name_sym == crate::symbol::wk::self_()
-            && let Some(v) = self
-                .exported_sub_latest_self()
-                .or_else(|| self.frame_invocant())
+            && let Some(invocant) = self.closed_over_invocant()
         {
-            self.stack.push(v);
+            self.stack.push(invocant);
             return Ok(());
         }
         // A bareword is a lookup of its name (ADR-21203).
@@ -397,7 +387,11 @@ impl Interpreter {
         let name_split = crate::qualified::split_qualified(name_sym);
         let name_is_qualified = name_split.is_some();
         // `M::x` is no more the package's `our $x` than `x` is a `$x`.
-        let over_scalar = over_scalar && !self.types.registry().has_lexical_type_key_for(name)
+        // A lexical type that is out of scope by now (an `EVAL`'s) does not hide
+        // the one registered under the plain name.
+        let over_scalar = over_scalar
+            && (!self.types.registry().has_lexical_type_key_for(name)
+                || self.has_type_direct(name))
             || name_is_qualified && self.lexicals.is_our_scalar_key(name);
         if over_scalar
             && let Some((package, last)) = name_split
@@ -1204,7 +1198,8 @@ impl Interpreter {
             // from the wrap-chain key, so it would bypass the wrappers — check
             // the wrap chain BEFORE the plain `&name` callable below.
             self.vm_call_on_value(sub_val, Vec::new(), Some(compiled_fns))?
-        } else if let Some(callable) = self.env().get(&format!("&{name}")).cloned()
+        } else if name != "self"
+            && let Some(callable) = self.env().get(&format!("&{name}")).cloned()
             && matches!(
                 callable.view(),
                 ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }

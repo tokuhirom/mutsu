@@ -1476,8 +1476,6 @@ pub enum ThroughSource {
     /// right side sets the length (`«+=«`) and may cycle the targets, each
     /// step applying the operator to the updated slot.
     Cycled(Symbol),
-    /// `[targets, results, mutated] → [results]`: `X` or `Z`.
-    Meta,
 }
 
 /// How [`OpCode::CheckCodeVarValue`]'s value reaches the variable.
@@ -2672,8 +2670,9 @@ pub enum OpCode {
     /// itemization ONLY — no readonly/decont/bind side effects.
     MarkParamRawBindContext,
     /// Signal that the next SetLocal is a `:=` rebind (not a VarDecl).
-    /// Triggers cleanup of old bind pairs and reverse aliases.
-    MarkRebindContext,
+    /// Triggers cleanup of old bind pairs and reverse aliases. `topic`: it is
+    /// `$_` that is bound again, so the block has a topic of its own.
+    MarkRebindContext { topic: bool },
     /// Emitted immediately before a `CallMethod`/`CallMethodMut` whose result is
     /// wanted as a *container* rather than a value copy (a `:=` bind RHS like
     /// `my $ref := $obj.attr`, or the inner call of a `.VAR` chain like
@@ -5782,6 +5781,10 @@ pub enum OpCode {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
         right_outer: bool,
+        /// The left side is the targets `OpCode::AssignTargets` settled: each
+        /// pair is stored before the next one reads its operands. Stack:
+        /// `[targets, right] → [results]`.
+        through: bool,
     },
     /// Settle the left side of an element-wise assignment that is not a plain
     /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,
@@ -6078,8 +6081,14 @@ pub enum OpCode {
     PushScalarBesideType(u32),
     /// After that declaration: put the entry back, which the type's short name
     /// took over. Stack: `[entry] → []`, or `[entry, value] → [value]` for a
-    /// declaration that leaves a value (`enum`).
-    PopScalarBesideType { name_idx: u32, under_value: bool },
+    /// declaration that leaves a value (`enum`). `outer`: the scalar is of an
+    /// enclosing scope, so the exit of this one does not take back what was
+    /// stored into it.
+    PopScalarBesideType {
+        name_idx: u32,
+        under_value: bool,
+        outer: bool,
+    },
     /// Record the lexical capture of a `method` declared in a nested block of
     /// a package body (`Stmt::NestedMethodCapture`). Stack: `[closure] → []`.
     ///
@@ -7578,11 +7587,9 @@ fn class_declared_static_names(body: &[Stmt]) -> Vec<Symbol> {
             Stmt::VarDecl {
                 name,
                 is_dynamic: false,
-                constant: Some(_),
+                constant: Some(crate::ast::ConstantSigil::Scalar),
                 ..
-            } if !name.starts_with(['$', '@', '%', '&']) => {
-                Some(Symbol::intern(&crate::term_names::term_key(name)))
-            }
+            } => Some(Symbol::intern(name)),
             // A sigilless `my \x` also by its mark: a class body's
             // declaration need not sit in a `TermDeclGroup` (#22295).
             Stmt::VarDecl {
@@ -9264,6 +9271,10 @@ pub struct CompiledCode {
     /// `my package P`, `P` for a plain one. The scope that calls the code may
     /// declare another `P` (#24689).
     pub written_packages: Vec<(Symbol, Symbol)>,
+    /// The enum keys this chunk reads before the enum that declares them,
+    /// where a scope further out has a key of the name as well. A compile of
+    /// the code away from that scope must be told of it.
+    pub keys_read_ahead: Vec<Symbol>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -11633,6 +11644,7 @@ impl CompiledCode {
             return_written_type: None,
             written_type_words: Vec::new(),
             written_packages: Vec::new(),
+            keys_read_ahead: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
@@ -12951,6 +12963,14 @@ impl CompiledCode {
     #[inline]
     pub fn declares_slot(&self, idx: usize) -> bool {
         self.binding_descs.get(idx).is_some_and(|d| d.declared_here)
+    }
+
+    /// Whether slot `idx` is a variable that this routine (or a chunk written
+    /// in one) declares: no variable around it is meant by the slot.
+    // Cost: O(1).
+    #[inline]
+    pub fn binds_slot_in_routine(&self, idx: usize) -> bool {
+        (self.is_routine || self.declared_in_routine) && self.declares_slot(idx)
     }
 
     /// Whether a frame entry leaves slot `idx` alone instead of seeding it
@@ -15274,11 +15294,29 @@ impl CompiledCode {
     /// `$x++`, `@x.push(...)` or `bump($x)` after `{ my $x }` for a use of that
     /// local, and the write would never reach the enclosing variable.
     // Cost: O(1) for a chunk without such a block; else O(p * r), p = ops,
-    // r = `block_shadow_ranges`.
+    // r = `block_shadow_ranges` and the body's own declarations of their names.
     fn force_shadowed_outer_captures(&mut self) {
-        let ranges = std::mem::take(&mut self.block_shadow_ranges);
+        let mut ranges = std::mem::take(&mut self.block_shadow_ranges);
         if ranges.is_empty() {
             return;
+        }
+        // A `my $x` of the body itself, beside the block's: from there on the
+        // name is that one's.
+        let end = self.ops.len() as u32;
+        for (pos, op) in self.ops.iter().enumerate() {
+            let pos = pos as u32;
+            if let OpCode::SetVarDynamic { name_idx, .. } = op
+                && let Some(ValueView::Str(name)) =
+                    self.constants.get(*name_idx as usize).map(Value::view)
+            {
+                let sym = Symbol::intern(name.as_str());
+                let mut blocks = ranges.iter().filter(|r| r.0 == sym).peekable();
+                if blocks.peek().is_some()
+                    && !blocks.any(|&(_, start, end)| (start..end).contains(&pos))
+                {
+                    ranges.push((sym, pos, end));
+                }
+            }
         }
         let mut reads: Vec<Symbol> = Vec::new();
         let mut writes: Vec<Symbol> = Vec::new();

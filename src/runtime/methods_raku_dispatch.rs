@@ -319,6 +319,14 @@ impl Interpreter {
             }
             ValueView::ContainerRef(cell) => {
                 let inner = cell.load();
+                // What a `$` variable holds is an item, and a typed hash
+                // shows it.
+                let inner = match value.container_ref_is_itemized() && is_typed_aggregate(&inner) {
+                    true if matches!(inner.view(), ValueView::Hash(_)) => {
+                        inner.with_hash_itemized(true)
+                    }
+                    _ => inner,
+                };
                 self.expand_raku_leaves(&inner, active, depth + 1)?
             }
             ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
@@ -597,6 +605,14 @@ pub(crate) fn raku_leaf_backref_name(class_name: &str, id: u64) -> String {
 fn typed_hash_as_element(item: &Value) -> Value {
     let inner = match item.view() {
         ValueView::Scalar(inner) => inner.clone(),
+        // The element's own container, once something refers to it.
+        ValueView::ContainerRef(_) => {
+            let held = item.deref_container();
+            if matches!(held.view(), ValueView::Hash(_)) && is_typed_aggregate(&held) {
+                return held.with_hash_itemized(false);
+            }
+            item.clone()
+        }
         _ => item.clone(),
     };
     if matches!(inner.view(), ValueView::Hash(_))

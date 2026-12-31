@@ -3,7 +3,7 @@ use Test;
 # #25742: an enum key declared in the body of a loop, an `if` or a `when`
 # shadows the key of an outer enum. Only two enums of one scope poison it.
 
-plan 22;
+plan 24;
 
 my enum G <xx yy>;
 
@@ -108,3 +108,9 @@ class J {
 }
 is-deeply @got, [43, 43], 'looked up by its name';
 is yy.Int, 1, 'and the outer key is back after the classes';
+
+sub ww { 8 }
+is-deeply (^2).map({ my $a = ww.Int; my enum H (ww => 42); $a + ww.Int }).List, (50, 50),
+    'a sub and an enum key of one name in the block of a map';
+is-deeply (^2).map({ if 1 { my $a = ww.Int; my enum H (ww => 42); $a + ww.Int } }).List, (50, 50),
+    'in a nested block of it';

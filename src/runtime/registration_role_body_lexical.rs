@@ -280,6 +280,9 @@ impl Interpreter {
         wanted: impl Fn(&Stmt) -> bool,
     ) -> Result<(), RuntimeError> {
         let parameterized = !type_params.is_empty();
+        // The read-only marks are by name: those of the body's constants end
+        // with it.
+        let _readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
         // The routines the body declares: they are registered after this
         // pass (or only at composition), so a constant that calls one waits
         // for composition, as before.
@@ -505,6 +508,10 @@ impl Interpreter {
             return false;
         };
         for (env_key, value) in bindings {
+            if !env_key.starts_with(crate::term_names::TERM_PREFIX) {
+                self.lexicals
+                    .mark_readonly_with(&env_key, crate::ast::ReadonlyKind::Immutable);
+            }
             self.env.insert(env_key, value);
         }
         true

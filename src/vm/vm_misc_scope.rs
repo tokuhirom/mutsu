@@ -477,6 +477,107 @@ impl Interpreter {
         }
     }
 
+    /// What a `state` variable holds when its declaration first runs: the
+    /// initializer as `my` would store it, with the declared type on it.
+    /// `types` are the key and value type of a hash.
+    // Cost: O(n), n = elements of the initializer.
+    fn state_initial_value(
+        &mut self,
+        name: &str,
+        init_val: Value,
+        types: (Option<String>, String),
+        scalar_type_constraint: Option<&str>,
+        has_own_shape: bool,
+    ) -> Result<Value, RuntimeError> {
+        let (key_type, value_type) = types;
+        // Coerce @ variables to Array and % variables to Hash,
+        // matching the behavior of SetLocal for these sigils. Like
+        // SetLocal, the `=` initialization COPIES (container identity §3):
+        // detach a backing node shared with the initializer so a later
+        // `@foo[0]++` on the state var does not reach the source array
+        // (`(state @foo) = @bar`, S04-declarations/state.t).
+        let mut coerced = if name.starts_with('@') {
+            let arr = runtime::coerce_to_array(init_val);
+            // Same Nil-item decay as `SetLocal`'s `@` store (ADR-0049).
+            named_state_container(
+                name,
+                self.decay_nil_elements_for_var_assign(name, arr)?
+                    .detach_shared_container(),
+            )
+        } else if name.starts_with('%') {
+            named_state_container(
+                name,
+                self.state_hash_initial(init_val, key_type.clone(), value_type.clone())?,
+            )
+        } else if matches!(init_val.view(), ValueView::Nil)
+            && let Some(tc) = scalar_type_constraint
+        {
+            // A typed scalar declared with NO initializer reads as its type
+            // object, not Nil (`state Int $u; $u.^name` is `Int`).
+            // `SetVarType` seeds exactly that, for `state` as much as for
+            // `my` -- but this op then installs the state store's value
+            // over the seed, which is `Nil` on the first entry and the
+            // persisted `Nil` on every later one, so the seed never
+            // survived a single call. Applying it here instead makes the
+            // PERSISTED value the type object from the start.
+            //
+            // A `state Int $x = 0` initializer is not Nil and still wins;
+            // an untyped `state $s` has no constraint and stays Nil (read
+            // back as `Any`); `state Int @a` / `%h` are handled by the
+            // container tagging below, which this arm does not reach.
+            // The slot's own type is the seed's base (ADR-21148).
+            if !self.types.constraint_is_user_subset(tc)
+                && let Some(native) = crate::vm::vm_var_type_user_site::native_nil_seed_value(tc)
+            {
+                native
+            } else {
+                self.typed_scalar_nil_seed_value_with_base(tc, Some(tc))
+            }
+        } else {
+            // The cell is this `$` holder's `Scalar`: the initializer is
+            // itemized exactly as a later `$x = %h` write through it is
+            // (`state $x = %h; $x.raku` is `${...}`, ADR-0079).
+            Self::itemize_scalar_store(
+                name,
+                self.state_scalar_initial(name, init_val, has_own_shape),
+            )
+        };
+        // ADR-0042 slice 1 §3.1: a `state Int @a` container is boxed into
+        // a `ContainerRef` cell unconditionally below (Track B slice 3),
+        // but until now nothing tagged the ARRAY/HASH inside that cell
+        // with its own `ContainerTypeInfo` the way a plain `my Int @a`
+        // does — so enforcement worked only through the bare name `@a`
+        // and not through a differently-named alias (`my @x := @a;
+        // @x.push("s")`). Embed the declared constraint on the value
+        // itself before it is wrapped, exactly like `my`'s
+        // `register_var_container_type_metadata`.
+        if (name.starts_with('@') || name.starts_with('%'))
+            && let Some(value_type) = self.var_type_constraint(name)
+        {
+            let info = crate::runtime::ContainerTypeInfo {
+                declared_type: if name.starts_with('@')
+                    && crate::runtime::native_types::is_native_array_element_type(&value_type)
+                {
+                    Some(format!("array[{value_type}]"))
+                } else {
+                    None
+                },
+                value_type,
+                // The key type read before the initializer was built
+                // (#21590): re-tagging without it would strip it again.
+                key_type: if name.starts_with('%') {
+                    key_type
+                        .clone()
+                        .or_else(|| self.var_hash_key_constraint(name))
+                } else {
+                    None
+                },
+            };
+            coerced = self.tag_container_metadata(coerced, info);
+        }
+        Ok(coerced)
+    }
+
     pub(super) fn exec_state_var_init_op(
         &mut self,
         code: &CompiledCode,
@@ -586,36 +687,19 @@ impl Interpreter {
         // `state` declarations, so `ff`/`fff`/smart-match internal state (which
         // uses `set_state_var` directly, never a cell) is unaffected.
         let val = if self.threads.shared_vars_active {
-            let coerced_initial = if name.starts_with('@') {
-                // `=` init copies (container identity §3) — see the non-shared
-                // branch below.
-                let arr = runtime::coerce_to_array(init_val);
-                // A `Nil` item of the initializer list decays to the
-                // container's default, as for `my @a = ...` (ADR-0049).
-                named_state_container(
-                    name,
-                    self.decay_nil_elements_for_var_assign(name, arr)?
-                        .detach_shared_container(),
-                )
-            } else if name.starts_with('%') {
-                named_state_container(
-                    name,
-                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone())?,
-                )
-            } else {
-                Self::itemize_scalar_store(
-                    name,
-                    self.state_scalar_initial(name, init_val, has_own_shape),
-                )
-            };
             // Seed the shared cell from any value the local snapshot already
             // holds (state mutated before the first thread spawned), else from
             // this declaration's initializer.
-            let initial = self
-                .lexicals
-                .get_state_var(scoped_key)
-                .cloned()
-                .unwrap_or(coerced_initial);
+            let initial = match self.lexicals.get_state_var(scoped_key).cloned() {
+                Some(stored) => stored,
+                None => self.state_initial_value(
+                    name,
+                    init_val,
+                    (key_type, value_type),
+                    scalar_type_constraint.as_deref(),
+                    has_own_shape,
+                )?,
+            };
             // The cross-thread cell key must be stable across mutsu's two
             // compilations of the same routine (the registered body `&f` and the
             // on-the-fly multi-candidate body `&f/0` reach `state $n` under
@@ -627,6 +711,11 @@ impl Interpreter {
             let cell = self
                 .threads
                 .get_or_init_shared_state_cell(&shared_key, initial);
+            if let Some(tc) = &scalar_type_constraint
+                && let ValueView::ContainerRef(arc) = cell.view()
+            {
+                crate::value::register_container_constraint(&arc, tc);
+            }
             // Keep the local store pointing at the cell too, so the exit-time
             // writeback and any non-cell reader observe the same Arc.
             self.set_state_var(scoped_key, cell.clone());
@@ -652,93 +741,13 @@ impl Interpreter {
                 stored
             }
         } else {
-            // Coerce @ variables to Array and % variables to Hash,
-            // matching the behavior of SetLocal for these sigils. Like
-            // SetLocal, the `=` initialization COPIES (container identity §3):
-            // detach a backing node shared with the initializer so a later
-            // `@foo[0]++` on the state var does not reach the source array
-            // (`(state @foo) = @bar`, S04-declarations/state.t).
-            let mut coerced = if name.starts_with('@') {
-                let arr = runtime::coerce_to_array(init_val);
-                // Same Nil-item decay as `SetLocal`'s `@` store (ADR-0049).
-                named_state_container(
-                    name,
-                    self.decay_nil_elements_for_var_assign(name, arr)?
-                        .detach_shared_container(),
-                )
-            } else if name.starts_with('%') {
-                named_state_container(
-                    name,
-                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone())?,
-                )
-            } else if matches!(init_val.view(), ValueView::Nil)
-                && let Some(tc) = &scalar_type_constraint
-            {
-                // A typed scalar declared with NO initializer reads as its type
-                // object, not Nil (`state Int $u; $u.^name` is `Int`).
-                // `SetVarType` seeds exactly that, for `state` as much as for
-                // `my` -- but this op then installs the state store's value
-                // over the seed, which is `Nil` on the first entry and the
-                // persisted `Nil` on every later one, so the seed never
-                // survived a single call. Applying it here instead makes the
-                // PERSISTED value the type object from the start.
-                //
-                // A `state Int $x = 0` initializer is not Nil and still wins;
-                // an untyped `state $s` has no constraint and stays Nil (read
-                // back as `Any`); `state Int @a` / `%h` are handled by the
-                // container tagging below, which this arm does not reach.
-                // The slot's own type is the seed's base (ADR-21148).
-                let tc = tc.clone();
-                if !self.types.constraint_is_user_subset(&tc)
-                    && let Some(native) =
-                        crate::vm::vm_var_type_user_site::native_nil_seed_value(&tc)
-                {
-                    native
-                } else {
-                    self.typed_scalar_nil_seed_value_with_base(&tc, Some(&tc))
-                }
-            } else {
-                // The cell is this `$` holder's `Scalar`: the initializer is
-                // itemized exactly as a later `$x = %h` write through it is
-                // (`state $x = %h; $x.raku` is `${...}`, ADR-0079).
-                Self::itemize_scalar_store(
-                    name,
-                    self.state_scalar_initial(name, init_val, has_own_shape),
-                )
-            };
-            // ADR-0042 slice 1 §3.1: a `state Int @a` container is boxed into
-            // a `ContainerRef` cell unconditionally below (Track B slice 3),
-            // but until now nothing tagged the ARRAY/HASH inside that cell
-            // with its own `ContainerTypeInfo` the way a plain `my Int @a`
-            // does — so enforcement worked only through the bare name `@a`
-            // and not through a differently-named alias (`my @x := @a;
-            // @x.push("s")`). Embed the declared constraint on the value
-            // itself before it is wrapped, exactly like `my`'s
-            // `register_var_container_type_metadata`.
-            if (name.starts_with('@') || name.starts_with('%'))
-                && let Some(value_type) = self.var_type_constraint(name)
-            {
-                let info = crate::runtime::ContainerTypeInfo {
-                    declared_type: if name.starts_with('@')
-                        && crate::runtime::native_types::is_native_array_element_type(&value_type)
-                    {
-                        Some(format!("array[{value_type}]"))
-                    } else {
-                        None
-                    },
-                    value_type,
-                    // The key type read before the initializer was built
-                    // (#21590): re-tagging without it would strip it again.
-                    key_type: if name.starts_with('%') {
-                        key_type
-                            .clone()
-                            .or_else(|| self.var_hash_key_constraint(name))
-                    } else {
-                        None
-                    },
-                };
-                coerced = self.tag_container_metadata(coerced, info);
-            }
+            let coerced = self.state_initial_value(
+                name,
+                init_val,
+                (key_type, value_type),
+                scalar_type_constraint.as_deref(),
+                has_own_shape,
+            )?;
             // Track B slice 3: a `state @a` / `state %h` aggregate lives in a
             // shared `ContainerRef` cell in ALL modes, not just under an active
             // thread context. Every closure created in the declaring routine

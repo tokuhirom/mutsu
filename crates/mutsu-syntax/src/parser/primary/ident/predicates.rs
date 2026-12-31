@@ -663,6 +663,10 @@ pub fn starts_with_extrema_infix(input: &str) -> bool {
     })
 }
 
+const STMT_MODIFIERS: [&str; 9] = [
+    "if", "unless", "for", "while", "until", "given", "when", "with", "without",
+];
+
 /// Check if input starts with a statement modifier keyword.
 pub fn is_stmt_modifier_ahead(input: &str) -> bool {
     // `ws`, not `trim_start`: a comment is whitespace too, and an *embedded*
@@ -672,12 +676,20 @@ pub fn is_stmt_modifier_ahead(input: &str) -> bool {
     // keyword, so the argument parser tried to read `unless $driver` as one
     // more argument.
     let input = crate::parser::helpers::ws(input).map_or(input, |(r, ())| r);
+    // In a program of another language the word is that language's
+    // (`salir si $n == 3` with L10N::ES).
+    if crate::parser::stmt::simple::l10n_active()
+        && let Ok((rest, word)) = crate::parser::stmt::ident_pub(input)
+        && !rest.starts_with('(')
+        && crate::parser::stmt::simple::l10n_canonical_keyword(&word)
+            .is_some_and(|word| STMT_MODIFIERS.contains(&word.as_str()))
+    {
+        return true;
+    }
     // `with` / `without` too: `output-w with $w-first;` (Compress::LZString).
     // A modifier word followed by `=>` is a pair key (`foo with => 1`), and
     // one glued to a paren is a sub call (`foo with(1)`).
-    for kw in &[
-        "if", "unless", "for", "while", "until", "given", "when", "with", "without",
-    ] {
+    for kw in &STMT_MODIFIERS {
         if input.starts_with(kw)
             && !input
                 .as_bytes()

@@ -28,7 +28,7 @@ use crate::value::MixinOverrides;
 
 /// Whether `method` may be one a mixin answers before its roles and class.
 // Cost: O(1).
-fn mixin_answers_itself(method: Symbol) -> bool {
+pub(super) fn mixin_answers_itself(method: Symbol) -> bool {
     crate::sym_in!(
         method,
         "Str" | "Stringy" | "gist" | "raku" | "clone" | "of" | "FALLBACK"

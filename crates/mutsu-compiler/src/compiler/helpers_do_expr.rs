@@ -365,26 +365,34 @@ impl Compiler {
         }
     }
 
-    /// [`Self::compile_do_while_expr`] for a loop whose parameter `decl`
-    /// declares around it.
+    /// [`Self::compile_do_while_expr`] and [`Self::compile_do_loop_expr`] for a
+    /// loop whose parameter and block `decls` declare around it.
     // Cost: O(n), n = size of the loop.
-    pub(super) fn compile_do_pointy_while_expr(&mut self, decl: &Stmt, stmt: &Stmt) {
-        let Stmt::While {
-            cond,
-            body,
-            label,
-            is_until,
-            ..
-        } = stmt
-        else {
-            return self.compile_do_block_expr_scoped(
-                std::slice::from_ref(stmt),
-                &None,
-                crate::ast::DoBlockOrigin::Desugar,
-            );
-        };
-        let inner = self.taking_while(cond, body, label, *is_until);
-        self.compile_loop_sequence(Stmt::Block(vec![decl.clone(), inner]), GatherMode::Loop);
+    pub(super) fn compile_do_pointy_while_expr(&mut self, decls: &[Stmt], stmt: &Stmt) {
+        let mut inner = stmt.clone();
+        match &mut inner {
+            Stmt::While {
+                cond,
+                body,
+                label,
+                is_until,
+                ..
+            } => inner = self.taking_while(cond, body, label, *is_until),
+            Stmt::Loop {
+                cond,
+                body,
+                is_bare_term,
+                ..
+            } => {
+                *cond = cond.as_ref().map(|cond| self.value_loop_condition(cond));
+                *body = Self::wrap_loop_body_last_in_take(body);
+                *is_bare_term = false;
+            }
+            _ => {}
+        }
+        let mut stmts = decls.to_vec();
+        stmts.push(inner);
+        self.compile_loop_sequence(Stmt::Block(stmts), GatherMode::Loop);
     }
 
     /// The `while` whose body hands over its value with `take`.

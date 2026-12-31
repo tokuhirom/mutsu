@@ -31,7 +31,18 @@ impl Compiler {
             self.code.emit(OpCode::MarkScalarBindContext);
         }
         // Signal rebind context for cleanup of old bind pairs / aliases.
-        self.code.emit(OpCode::MarkRebindContext);
+        self.code
+            .emit(OpCode::MarkRebindContext { topic: name == "_" });
+    }
+
+    /// The source of a `:=` rebind, compiled as an argument is, except that a
+    /// pair (`$!p := k => 3`) is the value and not a named argument.
+    // Cost: O(n), n = size of `expr`.
+    pub(super) fn compile_bind_source(&mut self, expr: &Expr) {
+        self.compile_call_arg(expr);
+        if matches!(self.code.ops.last(), Some(OpCode::MakeNamedArg { .. })) {
+            self.code.emit(OpCode::ContainerizePair);
+        }
     }
 
     /// Compile AssignExpr: assignment as expression.
@@ -84,7 +95,9 @@ impl Compiler {
                 self.emit_rebind_marks(name);
             }
             if scalar_target
-                && (matches!(expr, Expr::Index { .. }) || Self::is_bind_container_block(expr))
+                && (matches!(expr, Expr::Index { .. })
+                    || self.is_container_choice(expr)
+                    || Self::is_bind_container_block(expr))
             {
                 // `($x := @a[0])`: alias the element's own cell, exactly as the
                 // statement form (`Stmt::Assign`'s `scalar_elem_bind`) does.
@@ -109,7 +122,7 @@ impl Compiler {
                         expr,
                         Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                     );
-                self.compile_call_arg(expr);
+                self.compile_bind_source(expr);
             }
             if defer_bind_marks {
                 self.emit_rebind_marks(name);
@@ -757,16 +770,20 @@ impl Compiler {
             body_end: 0,
             candidate: 0,
         });
-        // A `my $*x` is found by name, so the block has to take it away.
+        // The block's exit takes away what its declarations left by name.
         let scope = (!super::require_stubs::is_prefix_try_body(body)
-            && super::body_scans::declares_dynamic_local(body))
+            && (super::body_scans::declares_dynamic_local(body)
+                || super::body_scans::declares_block_local(body)))
         .then(|| {
             self.code.emit(OpCode::BlockLocalScope {
                 body_end: 0,
                 succeed_boundary: false,
             })
         });
-        self.with_succeed_barrier(body, true, |c| c.compile_block_inline(body));
+        // `temp` lasts until the end of the block, which has the variable.
+        self.with_value_let_frame(body, |c| {
+            c.with_succeed_barrier(body, true, |c| c.compile_block_inline(body))
+        });
         if let Some(scope) = scope {
             self.code.patch_block_local_body_end(scope);
         }

@@ -838,15 +838,16 @@ impl Interpreter {
                         self.type_matches_value(name_sym.as_str(), &val)
                     } else if kind.interp_assisted()
                         || matches!(val.view(), ValueView::Instance { .. })
-                        // A native parameter refuses every type object.
+                        // A native parameter refuses every type object. The
+                        // null string of a `str` is not one.
                         || (matches!(val.view(), ValueView::Package(_))
-                            && !matches!(
+                            && (!matches!(
                                 kind,
                                 crate::opcode::FastParamType::NativeInt
                                     | crate::opcode::FastParamType::NativeIntSized
                                     | crate::opcode::FastParamType::NativeStr
                                     | crate::opcode::FastParamType::NativeNum
-                            ))
+                            ) || is_null_str_argument(val, kind)))
                     {
                         // The type matcher needs `&mut self`; only a `UInt`
                         // constraint, an object or a type object (a user
@@ -1825,6 +1826,13 @@ pub(super) fn is_unboxed_value(val: &Value) -> bool {
     )
 }
 
+/// Whether `val` is `nqp::null_s` for a `str`.
+// Cost: O(1).
+fn is_null_str_argument(val: &Value, kind: crate::opcode::FastParamType) -> bool {
+    kind == crate::opcode::FastParamType::NativeStr
+        && crate::runtime::box_native::is_null_string("a str", val)
+}
+
 /// Whether `val` is a value a routine of the native return type `kind` may
 /// answer: one of the boxed type the native one unboxes, and no type object
 /// (#24992). `None` when `kind` is no native type.
@@ -1842,7 +1850,7 @@ pub(crate) fn native_return_admits(
         _ => return None,
     };
     Some(match val.view() {
-        ValueView::Package(_) => false,
+        ValueView::Package(_) => is_null_str_argument(val, kind),
         ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => boxed == "Int",
         ValueView::Str(_) => boxed == "Str",
         ValueView::Num(_) => boxed == "Num",
@@ -1874,7 +1882,10 @@ fn light_return_type_check(val: &Value, type_name: &str) -> bool {
     // Type objects (Package values) that match the return type pass
     if let ValueView::Package(sym) = val.view() {
         let sym = sym.resolve();
-        return sym == type_name || type_name == "Mu" || (type_name == "Any" && sym != "Mu");
+        return sym == type_name
+            || type_name == "Mu"
+            || (type_name == "Any" && sym != "Mu")
+            || (type_name == "Str" && crate::runtime::box_native::is_null_string("a str", val));
     }
     fast_type_check(val, type_name)
 }
@@ -1924,6 +1935,7 @@ pub(super) fn light_return_type_check_tagged(
                 // The `Bool` type object is an `Int` type object too, as
                 // in the parameter check (`fast_type_check_tagged`).
                 || (kind == T::Int && sym.with_str(|n| n == "Bool"))
+                || (kind == T::Str && crate::runtime::box_native::is_null_string("a str", val))
                 || match kind {
                     T::Wild => name_sym.with_str(|n| n == "Mu") || sym.with_str(|s| s != "Mu"),
                     _ => false,
@@ -2030,7 +2042,10 @@ pub(super) fn fast_type_check(val: &Value, type_name: &str) -> bool {
             val.view(),
             ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
         ),
-        "str" => matches!(val.view(), ValueView::Str(_)),
+        "str" => {
+            matches!(val.view(), ValueView::Str(_))
+                || crate::runtime::box_native::is_null_string("a str", val)
+        }
         "num" => matches!(val.view(), ValueView::Num(_)),
         "Any" | "Mu" => true,
         _ => {

@@ -87,8 +87,8 @@ impl<'ast> Visit<'ast> for ObjectlessSelf {
     }
 }
 
-/// Whether a unit declares a term `self` (`my \self`, `-> \self { }`, `sub
-/// self`).
+/// Whether a unit declares a term `self` (`my \self`, `-> \self { }`). A `sub
+/// self` is none: only `self()` calls it.
 #[derive(Default)]
 struct DeclaresSelf(bool);
 
@@ -101,7 +101,7 @@ impl<'ast> Visit<'ast> for DeclaresSelf {
     fn visit_name(&mut self, name: &str, kind: NameKind) {
         self.0 |= matches!(
             kind,
-            NameKind::VarDecl | NameKind::SubDecl | NameKind::Decl | NameKind::BlockParam
+            NameKind::VarDecl | NameKind::Decl | NameKind::BlockParam
         ) && name.trim_start_matches('\\') == "self";
     }
 }

@@ -827,7 +827,8 @@ impl Compiler {
     }
 
     /// The arm of a conditional written as an argument, as an argument of its
-    /// own: a pair there is a value (`f($a // :$b)` passes no name).
+    /// own: a pair there is a value (`f($a // :$b)` passes no name). So is the
+    /// default of an attribute (`has $.p = k => 3`).
     // Cost: O(n) for a pair, n = its size (it is copied), else O(1).
     pub(super) fn positional_arm(arm: &Expr) -> std::borrow::Cow<'_, Expr> {
         match arm {
@@ -1020,6 +1021,21 @@ impl Compiler {
                 target.peel_parens(),
                 Expr::Ternary { .. } | Expr::Call { .. } | Expr::CallOn { .. }
             )
+    }
+
+    /// Whether the target of `cas($target, &code)` is a container no name
+    /// leads to: what an accessor answers (`$o.x`), or an element of anything
+    /// but an `@` or `%` variable (`$o.x[0]`, `@a[0][1]`, `$r<a>`, `@a[0;1]`).
+    // Cost: O(d), d = the parentheses around `target`.
+    pub(super) fn cas_code_target_is_held(target: &Expr) -> bool {
+        match target.peel_parens() {
+            Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } => true,
+            Expr::MultiDimIndex { .. } => true,
+            Expr::Index { target, .. } => {
+                !matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+            }
+            _ => false,
+        }
     }
 
     /// Turn the entry just read ([`Self::is_outer_entry`]) into its variable's

@@ -56,9 +56,23 @@ pub struct OpScanIndex {
     constant_slots: rustc_hash::FxHashSet<usize>,
     /// Every `BlockOnceExpr` op as `(its ip, its slot)`, ascending.
     block_onces: Box<[(usize, u32)]>,
-    /// Every `ForLoop` op as `(its ip, body_end)`: the body is `ip + 1 ..
-    /// body_end`, a scope of its own that ends with the loop.
-    for_loop_bodies: Box<[(usize, usize)]>,
+    /// Every `ForLoop`, `BlockLocalScope` and `TryCatch` op as `(its ip,
+    /// body_end)`: the body is `ip + 1 .. body_end`, a scope of its own that
+    /// ends with the op.
+    scoped_bodies: Box<[(usize, usize)]>,
+}
+
+/// Where the body of `op` ends, for an op whose body is a scope of its own that
+/// runs as part of the chunk and has no exit of `BlockScope`'s kind.
+// Cost: O(1).
+fn scoped_body_end(op: &OpCode) -> Option<usize> {
+    match op {
+        OpCode::ForLoop(spec) => Some(spec.body_end as usize),
+        OpCode::BlockLocalScope { body_end, .. } | OpCode::TryCatch { body_end, .. } => {
+            Some(*body_end as usize)
+        }
+        _ => None,
+    }
 }
 
 /// What a scope's exit cleanup needs to know about the ops of the scoped range:
@@ -76,7 +90,7 @@ pub struct BlockRangeFacts {
     pub state_slots: rustc_hash::FxHashSet<usize>,
     /// Whether the range binds a topic of its own anywhere: an opcode that can
     /// leave `$_` pointing at something the block chose, or a `$_ := ...`
-    /// rebinding (`MarkRebindContext` plus a store to `_`). A plain `$_ = ...`
+    /// rebinding (`MarkRebindContext`). A plain `$_ = ...`
     /// assignment is not one.
     pub binds_own_topic: bool,
     /// Whether the range registers a declaration (`RegisterDecl`: a `sub`,
@@ -115,8 +129,6 @@ impl BlockRangeFacts {
     pub fn scan(code: &CompiledCode, start: usize, end: usize) -> Self {
         let ops = &code.ops[start..end.min(code.ops.len()).max(start)];
         let mut facts = Self::default();
-        let mut rebind_context = false;
-        let mut stores_topic = false;
         for op in ops {
             match op {
                 OpCode::SetVarDynamic {
@@ -147,21 +159,12 @@ impl BlockRangeFacts {
                 | OpCode::ForLoop(_)
                 | OpCode::Given { .. }
                 | OpCode::DoGivenExpr { .. }
-                | OpCode::When { .. } => facts.binds_own_topic = true,
-                OpCode::MarkRebindContext => rebind_context = true,
+                | OpCode::When { .. }
+                | OpCode::MarkRebindContext { topic: true } => facts.binds_own_topic = true,
                 OpCode::RegisterDecl(_) => facts.declares_routines = true,
-                OpCode::SetGlobal(idx, _)
-                    if code
-                        .constants
-                        .get(*idx as usize)
-                        .is_some_and(|c| c.as_str() == Some("_")) =>
-                {
-                    stores_topic = true;
-                }
                 _ => {}
             }
         }
-        facts.binds_own_topic |= rebind_context && stores_topic;
         facts
     }
 }
@@ -200,11 +203,13 @@ impl OpScanIndex {
         let mut state_init_ips: Vec<Vec<usize>> = vec![Vec::new(); code.state_locals.len()];
         let mut block_facts: FxHashMap<usize, BlockRangeFacts> = FxHashMap::default();
         let mut first_decl_ip: FxHashMap<usize, usize> = FxHashMap::default();
-        let mut for_loop_bodies: Vec<(usize, usize)> = Vec::new();
+        let mut scoped_bodies: Vec<(usize, usize)> = Vec::new();
         let mut block_onces: Vec<(usize, u32)> = Vec::new();
         for (ip, op) in code.ops.iter().enumerate() {
+            if let Some(body_end) = scoped_body_end(op) {
+                scoped_bodies.push((ip, body_end));
+            }
             match op {
-                OpCode::ForLoop(spec) => for_loop_bodies.push((ip, spec.body_end as usize)),
                 OpCode::BlockOnceExpr { slot, .. } => block_onces.push((ip, *slot)),
                 OpCode::SetLocalDecl { slot, .. } => {
                     first_decl_ip.entry(*slot as usize).or_insert(ip);
@@ -278,7 +283,7 @@ impl OpScanIndex {
             block_facts,
             first_decl_ip,
             constant_slots: constant_slots_in(&code.ops),
-            for_loop_bodies: for_loop_bodies.into_boxed_slice(),
+            scoped_bodies: scoped_bodies.into_boxed_slice(),
         }
     }
 }
@@ -341,26 +346,29 @@ impl CompiledCode {
         }
     }
 
-    /// Whether `slot`'s declaration sits in the body of a `for` loop that is
-    /// over by the time execution reaches `at`: a slot of a finished loop body
-    /// is out of scope, whatever same-named alias is bound in the env now.
-    // Cost: O(l), l = the `for` loops of the chunk (an O(p) scan of the ops
+    /// Whether `slot`'s declaration sits in the body of a `for` loop, an `if`,
+    /// a `once` or a `try` that is over by the time execution reaches `at`, the
+    /// end of a block: a slot of a finished body is out of scope, whatever
+    /// same-named alias is bound in the env now.
+    // Cost: O(l), l = such bodies of the chunk (an O(p) scan of the ops
     // for a stale index).
     pub fn decl_scope_closed_at(&self, slot: usize, at: usize) -> bool {
         let Some(decl) = self.first_decl_ip(slot) else {
             return false;
         };
-        let closed = |loop_ip: usize, body_end: usize| {
-            loop_ip < decl && decl < body_end && !(loop_ip < at && at < body_end)
+        let closed = |op_ip: usize, body_end: usize| {
+            op_ip < decl && decl < body_end && !(op_ip < at && at <= body_end)
         };
         match self.op_scan_index() {
             Some(idx) => idx
-                .for_loop_bodies
+                .scoped_bodies
                 .iter()
-                .any(|&(loop_ip, body_end)| closed(loop_ip, body_end)),
-            None => self.ops.iter().enumerate().any(|(ip, op)| {
-                matches!(op, OpCode::ForLoop(spec) if closed(ip, spec.body_end as usize))
-            }),
+                .any(|&(op_ip, body_end)| closed(op_ip, body_end)),
+            None => {
+                self.ops.iter().enumerate().any(|(ip, op)| {
+                    scoped_body_end(op).is_some_and(|body_end| closed(ip, body_end))
+                })
+            }
         }
     }
 

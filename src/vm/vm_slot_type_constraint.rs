@@ -505,6 +505,14 @@ impl Interpreter {
                 Some(name_sym),
             ));
         }
+        // A native attribute has no Scalar, which a raw parameter asks for.
+        if name_sym.as_str().starts_with('!')
+            && let Some(native) = self
+                .scalar_attr_type_constraint(name_sym.as_str())
+                .filter(|ty| crate::runtime::native_types::native_family(ty).is_some())
+        {
+            return VarRefDeclared::Resolved(Some(Value::str(native)));
+        }
         VarRefDeclared::Resolved(
             self.running_baked_scalar_type(name_sym.as_str())
                 .map(Value::str)

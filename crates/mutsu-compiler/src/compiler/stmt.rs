@@ -2822,9 +2822,13 @@ impl Compiler {
                     }
                     // Signal rebind context for cleanup of old bind pairs.
                     if defer_bind_marks {
-                        deferred_bind_marks.push(OpCode::MarkRebindContext);
+                        deferred_bind_marks.push(OpCode::MarkRebindContext {
+                            topic: effective_name == "_",
+                        });
                     } else {
-                        self.code.emit(OpCode::MarkRebindContext);
+                        self.code.emit(OpCode::MarkRebindContext {
+                            topic: effective_name == "_",
+                        });
                     }
                     if scalar_elem_bind {
                         self.scalar_bind_autovivify = true;
@@ -2909,7 +2913,7 @@ impl Compiler {
                                 expr,
                                 Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                             );
-                        self.compile_call_arg(expr);
+                        self.compile_bind_source(expr);
                     }
                     // The markers are consumed by the store below, so they are
                     // emitted AFTER the source: a declaration inside it

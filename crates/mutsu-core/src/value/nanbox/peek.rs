@@ -1042,6 +1042,14 @@ impl NanBox {
         )
     }
 
+    /// Whether this word is an enum member — a pure tag probe (asked at the
+    /// front of every method-call site).
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn is_enum(&self) -> bool {
+        matches!(classify(self.0.get()), Classified::Kind(Kind::Enum))
+    }
+
     /// Whether this word is a `HashEntryRef` — a pure tag probe (checked on
     /// every `GetLocal`).
     #[inline]

@@ -71,6 +71,7 @@ impl Encode for CompiledCode {
             return_written_type,
             written_type_words,
             written_packages,
+            keys_read_ahead,
             return_spec_cache: _,
             param_types_capture_free,
             param_type_cache: _,
@@ -316,6 +317,7 @@ impl Encode for CompiledCode {
         return_written_type.encode(encoder)?;
         written_type_words.encode(encoder)?;
         written_packages.encode(encoder)?;
+        keys_read_ahead.encode(encoder)?;
         param_types_capture_free.encode(encoder)?;
         fatalize_calls.encode(encoder)?;
         caller_topic_dynamic.encode(encoder)?;
@@ -518,6 +520,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             return_written_type: Decode::decode(decoder)?,
             written_type_words: Decode::decode(decoder)?,
             written_packages: Decode::decode(decoder)?,
+            keys_read_ahead: Decode::decode(decoder)?,
             return_spec_cache: Default::default(),
             param_types_capture_free: Decode::decode(decoder)?,
             param_type_cache: Default::default(),

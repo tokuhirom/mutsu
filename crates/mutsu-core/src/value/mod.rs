@@ -654,6 +654,7 @@ pub use match_lazy::{ActionWalkNode, MatchNode};
 mod mix_weight;
 mod mixin_added_methods;
 mod mixin_role_attr_key;
+mod mixin_role_shape;
 mod mixin_type_name;
 use mixin_type_name::NameSuffixMemo;
 /// NaN-boxed 8-byte representation core (3b-1 step B): the packed word that

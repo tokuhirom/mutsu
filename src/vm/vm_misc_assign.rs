@@ -807,15 +807,12 @@ impl Interpreter {
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();
-        // A routine's store to its package block's own `my` is checked against
-        // that variable's cell: `env` may hold the type of a caller's same-named
-        // parameter (#23543).
+        // A routine's store to a variable around it, or to its package block's
+        // own `my`, is checked against that variable's cell (#25795): `env` may
+        // hold the type of a caller's same-named parameter (#23543).
         let declared_constraint = if name.starts_with(['@', '%']) {
             None
-        } else if bind_source.is_none()
-            && !self.vardecl_context().get()
-            && self.package_scope_lexical_in(code, &name).is_some()
-        {
+        } else if bind_source.is_none() && !self.vardecl_context().get() {
             self.by_name_store_scalar_constraint(&name, code.const_sym(name_idx), true)
                 .0
         } else {
@@ -853,7 +850,7 @@ impl Interpreter {
             } else if !self.declared_type_accepts(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(&name, &constraint, &val));
             } else if !matches!(val.view(), ValueView::Package(_)) {
-                loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?
+                self.coerced_item(&constraint, val)?
             } else {
                 val
             };
@@ -897,6 +894,7 @@ impl Interpreter {
         {
             return Err(RuntimeError::assignment_ro(None));
         }
+        let binds = bind_source.is_some();
         if let Some(source_name) = bind_source {
             let mut resolved_source = source_name;
             let mut seen = std::collections::HashSet::new();
@@ -916,6 +914,18 @@ impl Interpreter {
             self.env_mut()
                 .insert_sym_noting(MetaNs::SigillessReadonly.key(name_sym), Value::FALSE);
             self.lexicals.mark_sigilless_alias_seen();
+        }
+        // A package block's own `my`, as `SetGlobal` stores it: the env may show
+        // a caller's variable of the name.
+        if !binds
+            && !self.vardecl_context().get()
+            && let Some(cell) = self.package_lexical_store_cell(code, code.const_sym(name_idx))
+            && !cell.load().is_proxy_value()
+        {
+            let val = self.coerce_container_cell_store(&cell, val)?;
+            Value::store_through_cell(&cell, &val);
+            self.stack.push(val);
+            return Ok(());
         }
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {

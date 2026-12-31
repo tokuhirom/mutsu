@@ -134,6 +134,9 @@ pub struct TrInnerCall {
     pub name: Symbol,
     /// The arguments, in signature order.
     pub args: Vec<TrArg>,
+    /// The variables `args` passes by variable, as `(position, name)`: what a
+    /// parameter bound to one answers for `.VAR.name`.
+    pub arg_names: Box<[(u8, Symbol)]>,
     /// Positions supplied by native declarations, as on a VM call site.
     pub native_args: u32,
     /// The kind the call leaves on a bank.

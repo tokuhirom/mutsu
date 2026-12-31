@@ -21,6 +21,13 @@ use crate::trir_ir::TrKind;
 
 use super::Binding;
 
+/// Whether the core routine or method `name` answers a view of the variable it
+/// is given, through which a store reaches that variable.
+// Cost: O(1).
+pub(super) fn answers_argument_container(name: &str) -> bool {
+    matches!(name, "substr-rw" | "subbuf-rw")
+}
+
 impl TrirCompiler<'_> {
     /// Whether a non-lexical statement sequence is the parser's wrapping of
     /// one `my \x := EXPR`.
@@ -65,12 +72,29 @@ impl TrirCompiler<'_> {
         Some(())
     }
 
+    /// Whether `expr` calls a routine that may answer the container of a
+    /// scalar of this frame it is handed: `substr-rw($s, 0, 1)`, or a user's
+    /// `is rw` / `is raw` sub. The other core routines answer values.
+    // Cost: O(n), n = size of the arguments.
+    pub(super) fn call_may_answer_its_argument(&self, expr: &Expr) -> bool {
+        let expr = expr.peel_parens();
+        let (Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. }) = expr
+        else {
+            return false;
+        };
+        let name = name.as_str();
+        let answers_values = name.starts_with("nqp::")
+            || (mutsu_syntax::core_routine_names::is_core_routine(name)
+                && !answers_argument_container(name));
+        !answers_values && args.iter().any(|arg| self.may_answer_a_variable(arg))
+    }
+
     /// Whether evaluating `expr` may answer the container of a scalar this
     /// frame can still write, rather than a value or a container of its own.
     /// An expression kind not known to be safe counts as one that may.
     // ast-walkers: allow -- visits answer positions only; an unknown kind declines
     // Cost: O(n), n = the operands and arguments `expr` may answer unchanged.
-    fn may_answer_a_variable(&self, expr: &Expr) -> bool {
+    pub(super) fn may_answer_a_variable(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Var(name) => !matches!(
                 self.binding_of(name),

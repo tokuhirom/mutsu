@@ -142,6 +142,10 @@ pub fn my_package_stub_name(name: &str) -> String {
 /// just the first, or a display would keep only `Store` and silently drop
 /// `::Session`.
 pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
+    // The null string of `nqp::null_s`.
+    if name == "VMNullStr" {
+        return std::borrow::Cow::Borrowed("Str");
+    }
     // The role an enum composes as is named after the enum.
     if let Some(key) = name.strip_suffix(super::ENUM_ROLE_SITE) {
         return std::borrow::Cow::Owned(user_facing_type_name(key).into_owned());

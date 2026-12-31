@@ -433,7 +433,7 @@ impl Interpreter {
                 return Err(self.type_check_assignment_failure(name, &constraint, &val));
             }
             if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {
-                val = loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?;
+                val = self.coerced_item(&constraint, val)?;
             }
             // Wrap native integer values / truncate native num32 values on
             // assignment, matching the statement-form `SetLocal` path
