@@ -45,6 +45,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::AttrElems(_)
         | SOp::AttrStep { .. }
         | SOp::AttrMeta(..)
+        | SOp::LitMatch(..)
         | SOp::LocalMeta(..) => (0, 1),
         SOp::TypeCheck { .. }
         | SOp::TypeMatch { .. }

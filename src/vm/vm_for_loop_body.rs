@@ -1053,7 +1053,7 @@ impl Interpreter {
             } else if let Some(bind) = &slot_only_bind {
                 rw_writeback = false;
                 writes_back_loop_var = false;
-                self.bind_slot_only_param(bind, item)?
+                kept_bind(self.bind_slot_only_param(bind, item), &mut bind_error)
             } else if multi_slots {
                 rw_writeback = false;
                 writes_back_loop_var = false;
@@ -1199,7 +1199,8 @@ impl Interpreter {
                 }
                 if let Some(ref name) = param_name {
                     if let Some(tc) = spec.param_type_constraint.as_deref() {
-                        item = self.bind_typed_loop_item(name, tc, item)?;
+                        let bound = self.bind_typed_loop_item(name, tc, item);
+                        item = kept_bind(bound, &mut bind_error);
                     }
                 } else if !spec.multi_param_type_constraints.is_empty()
                     && let Some(unboxed) =
@@ -1208,7 +1209,8 @@ impl Interpreter {
                     item = unboxed;
                 }
                 if param_name.is_none() {
-                    self.check_loop_chunk_types(spec, &item)?;
+                    let fits = self.check_loop_chunk_types(spec, &item);
+                    kept_bind(fits, &mut bind_error);
                 }
                 // ADR-0045 slice 5: an `is rw` / `<->` parameter binds the item the
                 // iterator YIELDS. When the source can only ever yield bare values
@@ -1232,9 +1234,9 @@ impl Interpreter {
                     && !name.starts_with(['@', '%', '&'])
                 {
                     let display = for_param_display_name(name);
-                    return Err(crate::runtime::utils::parameter_rw_not_container(
-                        &display, &item,
-                    ));
+                    bind_error.get_or_insert_with(|| {
+                        crate::runtime::utils::parameter_rw_not_container(&display, &item)
+                    });
                 }
                 // The multi-parameter form of the same rejection, decided per chunk
                 // slot: a slot holding a container (`($a, $b)`, a producer's cell)
@@ -1266,9 +1268,10 @@ impl Interpreter {
                             continue;
                         }
                         let display = for_param_display_name(name);
-                        return Err(crate::runtime::utils::parameter_rw_not_container(
-                            &display, slot,
-                        ));
+                        bind_error.get_or_insert_with(|| {
+                            crate::runtime::utils::parameter_rw_not_container(&display, slot)
+                        });
+                        break;
                     }
                 }
                 // ADR-0045 slices 1-3: promote this element to its own container
@@ -1354,10 +1357,12 @@ impl Interpreter {
                     && !name.starts_with(['@', '%', '&'])
                 {
                     let display = for_param_display_name(name);
-                    return Err(crate::runtime::utils::parameter_rw_not_container(
-                        &display,
-                        &item.without_readonly_cell(),
-                    ));
+                    bind_error.get_or_insert_with(|| {
+                        crate::runtime::utils::parameter_rw_not_container(
+                            &display,
+                            &item.clone().without_readonly_cell(),
+                        )
+                    });
                 }
                 // A cell handed out by a container-aware producer (`.values`,
                 // `.reverse`, `.sort`) carries its container's element constraint
@@ -1451,7 +1456,8 @@ impl Interpreter {
                     // it.
                     Some(name) if name.starts_with(['@', '%']) => {
                         let bound = item.deref_container().deitemize_for_sigil_bind();
-                        self.check_loop_sigil_param(name, &bound)?;
+                        let fits = self.check_loop_sigil_param(name, &bound);
+                        kept_bind(fits, &mut bind_error);
                         bound
                     }
                     _ => item,
@@ -2410,6 +2416,35 @@ impl crate::runtime::lexical_state::LexicalState {
             Some(kind) => self.mark_readonly_sym_with(crate::symbol::wk::topic(), kind),
             None => self.unmark_readonly_sym(crate::symbol::wk::topic()),
         }
+    }
+}
+
+/// What a bind of a loop parameter gave. An iteration whose parameter does
+/// not bind ends the loop where its body would run, so that the loop's topic
+/// and parameter are put back as after a body that dies.
+// Cost: O(1).
+fn kept_bind<T: BindRefused>(
+    bound: Result<T, RuntimeError>,
+    error: &mut Option<RuntimeError>,
+) -> T {
+    bound.unwrap_or_else(|refusal| {
+        error.get_or_insert(refusal);
+        T::refused()
+    })
+}
+
+/// What stands for a parameter that did not bind.
+trait BindRefused {
+    fn refused() -> Self;
+}
+
+impl BindRefused for () {
+    fn refused() -> Self {}
+}
+
+impl BindRefused for Value {
+    fn refused() -> Self {
+        Value::NIL
     }
 }
 

@@ -54,6 +54,7 @@ pub(super) fn parse_trait_type_name(input: &str) -> PResult<'_, String> {
             return Err(PError::expected("closing ']' of a parametrized type"));
         };
         base.push_str(&rest[..=close]);
+        base = super::super::sub_param::drop_empty_type_arguments(base);
         rest = &rest[close + 1..];
     }
     let Some(inner) = rest.strip_prefix('(') else {

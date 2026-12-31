@@ -601,6 +601,29 @@ pub fn register_imported_enum_type(name: &str) {
     });
 }
 
+/// [`register_user_type`] for a type that takes no type argument: any but a
+/// role.
+// Cost: O(n), n = bytes of the name.
+pub fn register_unparametric_type(name: &str) {
+    register_user_type(name);
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.unparametric_types.insert(name.to_string());
+        }
+    });
+}
+
+/// Whether the type `name` is known to take no type argument.
+// Cost: O(s), s = the open scopes.
+pub fn takes_no_type_argument(name: &str) -> bool {
+    crate::known_types::is_non_parametric_builtin_type_name(name)
+        || SCOPES.with(|s| {
+            s.borrow()
+                .iter()
+                .any(|scope| scope.unparametric_types.contains(name))
+        })
+}
+
 /// Register a user-declared type name (class, role, grammar, enum).
 pub fn register_user_type(name: &str) {
     register_user_type_verbatim(name);

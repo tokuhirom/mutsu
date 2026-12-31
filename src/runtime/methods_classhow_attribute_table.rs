@@ -63,6 +63,19 @@ impl Interpreter {
         Value::hash(self.own_attribute_table(receiver))
     }
 
+    /// `.^has_attribute($name)`: 1 when the class itself declares the
+    /// attribute `$name` (twigil included), else 0. A role has no such method.
+    // Cost: O(a), a = attributes declared on the receiver.
+    pub(crate) fn mop_has_attribute(&mut self, receiver: &Value, name: &Value) -> Option<Value> {
+        let owner = self.mop_receiver_owner(receiver);
+        if self.types.is_role(&owner) {
+            return None;
+        }
+        let name = name.to_string_value();
+        let has = self.own_attribute_table(receiver).contains_key(&name);
+        Some(Value::int(has.into()))
+    }
+
     /// `.^get_attribute_for_usage($name)`: the receiver's own Attribute named
     /// `$name` (twigil included). Like Rakudo it does not consult parents and
     /// dies with "No $name attribute in Type" when there is no such attribute.

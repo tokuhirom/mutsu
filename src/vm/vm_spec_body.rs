@@ -31,6 +31,7 @@ use super::vm_spec_attr_step::stores_attribute;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
+use super::vm_spec_body_ladder::{ClauseTest, clause_test, ladder_region};
 use super::vm_spec_body_loop::{
     LoopScopes, LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
     loop_param_key, stored_before_read, topic_key, while_shape, while_test,
@@ -221,6 +222,28 @@ impl SpecBody {
             let mut width = 1usize;
             let mut deopt_skip = 0usize;
             let s = match op {
+                _ if let Some(topic) = topics.last().filter(|t| t.leave > i)
+                    && let Some((test, w)) =
+                        clause_test(body, i, *declared.get(usize::from(topic.local))?) =>
+                {
+                    width = w;
+                    match test {
+                        ClauseTest::Literal(c) => {
+                            SOp::LitMatch(topic.local, u16::try_from(c).ok()?)
+                        }
+                        ClauseTest::Type(at_type) => {
+                            ops.push(SOp::LocalGet(topic.local));
+                            src_ip.push(at);
+                            depth += 1;
+                            max_depth = max_depth.max(depth);
+                            SOp::TypeMatch {
+                                at: u16::try_from(at_type).ok()?,
+                                negate: false,
+                                memo: super::vm_spec_body_typed::next_type_memo(&mut memos)?,
+                            }
+                        }
+                    }
+                }
                 _ if let Some(k) = fused => SOp::MatchValue(k),
                 // `do given $x { when T { ... } ... }` (`vm_spec_body_given`).
                 OpCode::TagContainerRef(..) | OpCode::DoGivenExpr { .. }
@@ -1108,14 +1131,24 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::Return if depth == 1 && !region.running => SOp::Ret,
+                // The topic's variable, named for a ladder that never writes
+                // through `$_`.
+                OpCode::TagContainerRef(..)
+                    if matches!(body.ops.get(i + 1), Some(OpCode::GivenEnter { .. }))
+                        && ladder_region(body, i + 1).is_some() =>
+                {
+                    i += 1;
+                    continue;
+                }
                 OpCode::GivenEnter { .. }
-                    if let Some((slot, leave)) = topic_region(body, i)
-                        && (declared.contains(&slot)
-                            || declared.len() < MAX_SPEC_LOCALS
-                                && matches!(
-                                    plan.locals.get(slot as usize),
-                                    Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
-                                )) =>
+                    if let Some((slot, leave, enter)) = ladder_region(body, i).or_else(|| {
+                        topic_region(body, i).map(|(slot, leave)| (slot, leave, i))
+                    }) && (declared.contains(&slot)
+                        || declared.len() < MAX_SPEC_LOCALS
+                            && matches!(
+                                plan.locals.get(slot as usize),
+                                Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+                            )) =>
                 {
                     if !declared.contains(&slot) {
                         declared.push(slot);
@@ -1123,7 +1156,7 @@ impl SpecBody {
                     }
                     let local = local_index(&declared, slot)?;
                     topics.push(SpecTopic {
-                        enter: i,
+                        enter,
                         leave,
                         local,
                         depth: depth.checked_sub(1)?,

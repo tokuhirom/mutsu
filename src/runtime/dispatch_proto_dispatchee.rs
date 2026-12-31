@@ -452,11 +452,10 @@ impl Interpreter {
             name.with_str(|n| cf.code.scope_reach(n, declared))
         });
         // A call of its own family resolves like that of any other family of
-        // the unit, unless `add_dispatchee` has grown the dispatcher.
+        // the unit when the unit declares all of it.
         let reaches_only_unit = match reach {
             ScopeReach::Nothing => true,
-            ScopeReach::Family => matches!(dispatcher.view(), ValueView::Sub(family)
-                if !family.routine_cell.has_added_dispatchees()),
+            ScopeReach::Family => self.unit_declares_whole_family(dispatcher, cf),
             ScopeReach::Scope => false,
         };
         if !reaches_only_unit {
@@ -464,6 +463,40 @@ impl Interpreter {
         }
         let unit = self.io.unit_of_source_sym(cf.source_file_sym());
         unit == self.current_unit || self.module.unit_is_settled_loaded_module(unit)
+    }
+
+    /// Whether the family `dispatcher` dispatches over is the one a call by its
+    /// name finds in the unit of its candidate `cf`: every candidate is of that
+    /// unit's package and file (another module that extends the family adds
+    /// its own to the dispatcher it exports), `add_dispatchee` has added none,
+    /// and nothing is wrapped (a `samewith` below goes through the wrapper of
+    /// the dispatcher that was called).
+    // Cost: O(c), c = candidates; three symbol comparisons each.
+    fn unit_declares_whole_family(
+        &self,
+        dispatcher: &Value,
+        cf: &crate::opcode::CompiledFunction,
+    ) -> bool {
+        let ValueView::Sub(family) = dispatcher.view() else {
+            return false;
+        };
+        if family.routine_cell.has_added_dispatchees() || self.has_wrap_chain(&family) {
+            return false;
+        }
+        let candidates = family
+            .env
+            .get_sym(crate::symbol::well_known::multi_dispatch_candidates());
+        let Some(ValueView::Array(candidates, ..)) = candidates.map(Value::view) else {
+            return false;
+        };
+        candidates.iter().all(|candidate| {
+            matches!(candidate.view(), ValueView::Sub(one)
+                if one.compiled_routine.as_ref().is_some_and(|one| {
+                    one.package_sym() == cf.package_sym()
+                        && one.source_file_sym() == cf.source_file_sym()
+                })
+                && !self.has_wrap_chain(&one))
+        })
     }
 
     /// Whether the innermost samewith context re-dispatches through a multi

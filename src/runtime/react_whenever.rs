@@ -127,13 +127,11 @@ pub(crate) struct StreamConsumer {
 /// - `React` runs every subscription to completion via `run_react_consumer`
 ///   (which maps `done`/`next`/`last`), then fires the CLOSE phasers.
 /// - `Promise` drives the subscriptions only until the awaited promise resolves
-///   — the supply body's inner `done` keeps it through the supplier registry —
-///   or the deadline elapses, keeping it with the last emitted value.
+///   — the supply body's inner `done` keeps it through the supplier registry.
 pub(crate) enum SupplyDrivePolicy {
     React,
     Promise {
         promise: crate::value::SharedPromise,
-        deadline: crate::thread_compat::Instant,
         last_value: Value,
         /// The supplier the `supply { ... }` body's `emit` writes to. A supply
         /// is done once all of its `whenever`s have completed, and Raku keeps
@@ -143,6 +141,35 @@ pub(crate) enum SupplyDrivePolicy {
         /// through the registry with exactly that value.
         emitter_supplier_id: Option<u64>,
     },
+}
+
+impl SupplyDrivePolicy {
+    /// The supply block behind the awaited promise is done: keep the promise,
+    /// unless it is resolved, with the last value the block emitted, and end
+    /// the block's own supplier. Nothing for a `react`.
+    // Cost: O(1), plus what waits for the promise.
+    pub(crate) fn keep_awaited(&self) {
+        let SupplyDrivePolicy::Promise {
+            promise,
+            last_value,
+            emitter_supplier_id,
+            ..
+        } = self
+        else {
+            return;
+        };
+        // A failure broke it, which `supplier_done` below must not undo.
+        if promise.is_resolved() {
+            return;
+        }
+        let emitted =
+            emitter_supplier_id.and_then(crate::runtime::native_methods::supplier_last_emitted);
+        let result = emitted.unwrap_or_else(|| last_value.clone());
+        promise.keep(result, String::new(), String::new());
+        if let Some(sid) = *emitter_supplier_id {
+            crate::runtime::native_methods::supplier_done(sid);
+        }
+    }
 }
 
 impl Interpreter {

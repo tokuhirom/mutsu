@@ -640,7 +640,7 @@ impl Interpreter {
                     || declared_classes.contains(base)
                     // A role of the program may have a built-in type's name.
                     || !declared_types.contains(base)
-                        && crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
+                        && crate::known_types::is_non_parametric_builtin_type_name(
                             base,
                         ))
             {

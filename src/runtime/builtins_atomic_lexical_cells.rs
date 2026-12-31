@@ -123,6 +123,19 @@ impl Interpreter {
         self.box_unit_scope_lexical_cell(bare)
     }
 
+    /// [`Self::atomic_scalar_cell`], or for a variable that was bound to another
+    /// container (`$x := @l[0]`) the cell of that container, which its atomic
+    /// operations work on.
+    // Cost: as `atomic_scalar_cell`, plus one read per bound container.
+    pub(super) fn atomic_value_cell(
+        &mut self,
+        name: &str,
+        slot: Option<u32>,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        self.atomic_scalar_cell(name, slot)
+            .map(|cell| Self::value_cell_of(&cell))
+    }
+
     /// `slot` as an index into the running frame's locals, when the compiler's
     /// slot really is the local spelled `name` there. A hint that names another
     /// variable (a frame other than the one that was compiled, an alias the name
