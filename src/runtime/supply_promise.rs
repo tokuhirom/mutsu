@@ -606,7 +606,7 @@ impl Interpreter {
         if attributes.contains_key("on_demand_callback") {
             let attrs_map: ValueMap = attributes.into();
             let supply = Value::make_instance(crate::sym!("Supply"), attrs_map);
-            return self.supply_collect_values(&supply, true);
+            return self.supply_collect_values(&supply, Some(std::time::Duration::from_secs(30)));
         }
         Ok(match attributes.get("values").map(Value::view) {
             Some(ValueView::Array(items, ..)) => items.to_vec(),
@@ -636,13 +636,10 @@ impl Interpreter {
     /// this function drains (the same ADR-0008 waker primitive
     /// `supply_list_values`'s direct-supplier fast path already uses).
     ///
-    /// `wait_until_done`: `true` blocks (bounded by a 30s deadline, the same
-    /// budget `supply_promise_on_demand` uses) until the tapped supply
-    /// signals done/quit or the deadline elapses — hitting the deadline is a
-    /// mutsu defect to observe, not a silent hang, so whatever was collected
-    /// so far is returned rather than blocking forever. `false` only drains
-    /// whatever the synchronous portion of the `.tap()` call already
-    /// delivered. Either way, a source that completed synchronously (the
+    /// Blocks until the tapped supply signals done/quit. With a `limit`, what
+    /// was collected by then is returned: a combinator that reads its source
+    /// ahead would otherwise never answer over one that does not end. A
+    /// source that completed synchronously (the
     /// common case: a finite/static source, or a cold whenever chain that
     /// fully replays inside the `.tap()` call itself) is already queued
     /// before the first drain, so this returns immediately without ever
@@ -650,7 +647,7 @@ impl Interpreter {
     pub(crate) fn supply_collect_values(
         &mut self,
         supply: &Value,
-        wait_until_done: bool,
+        limit: Option<std::time::Duration>,
     ) -> Result<Vec<Value>, RuntimeError> {
         use crate::value::waker::{ReactWaker, SinkEvent};
         use std::time::Duration;
@@ -679,7 +676,7 @@ impl Interpreter {
 
         let mut out = Vec::new();
         let mut quit_reason: Option<Value> = None;
-        let deadline = crate::thread_compat::Instant::now() + Duration::from_secs(30);
+        let deadline = limit.map(|limit| crate::thread_compat::Instant::now() + limit);
         'drain: loop {
             for (_, event, _) in waker.drain() {
                 match event {
@@ -691,14 +688,10 @@ impl Interpreter {
                     }
                 }
             }
-            if !wait_until_done {
+            if deadline.is_some_and(|at| crate::thread_compat::Instant::now() >= at) {
                 break;
             }
-            let now = crate::thread_compat::Instant::now();
-            if now >= deadline {
-                break;
-            }
-            waker.wait_activity((deadline - now).min(Duration::from_millis(100)));
+            waker.wait_activity(Duration::from_millis(100));
         }
         crate::runtime::native_methods::unregister_supply_collector(collector_id);
         let _ = self.call_method_with_values(tap_handle, "close", vec![]);
@@ -765,7 +758,6 @@ impl Interpreter {
         awaited: &crate::value::SharedPromise,
     ) -> Result<(), RuntimeError> {
         use crate::runtime::native_methods::take_supply_channel;
-        use std::time::Duration;
 
         let on_demand_cb = match attributes.get("on_demand_callback") {
             Some(cb) => cb.clone(),
@@ -1096,8 +1088,7 @@ impl Interpreter {
         // Drive the channel-backed subscriptions through the shared react loop
         // under the Promise policy: it polls until the supply block's `done`
         // keeps this promise (via the Supplier.done handler / supplier registry)
-        // or the deadline elapses, keeping the promise with the last emitted
-        // value. Seed that value from anything emitted synchronously before the
+        // with the last emitted value. Seed that value from anything emitted synchronously before the
         // subscriptions.
         //
         // This drive runs on a `$*SCHEDULER` pool worker, not the calling
@@ -1119,7 +1110,6 @@ impl Interpreter {
             .unwrap_or(Value::NIL);
         let policy = crate::runtime::react_whenever::SupplyDrivePolicy::Promise {
             promise: promise.clone(),
-            deadline: crate::thread_compat::Instant::now() + Duration::from_secs(30),
             last_value: seed,
             emitter_supplier_id: Some(emitter_supplier_id),
         };

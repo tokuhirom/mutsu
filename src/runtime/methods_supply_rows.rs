@@ -518,7 +518,7 @@ impl Interpreter {
         if attrs.contains_key("parent_supply_id")
             || crate::runtime::native_methods::supplier_id_from_attrs(&attrs).is_some()
         {
-            return Some(self.supply_collect_values(target, true).map(|items| {
+            return Some(self.supply_collect_values(target, None).map(|items| {
                 if want_array {
                     crate::runtime::utils::itemize_real_array_elements(Value::real_array(items))
                 } else {
