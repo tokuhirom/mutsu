@@ -1156,6 +1156,25 @@ impl Interpreter {
                 };
                 return Err(self.type_check_assignment_failure(&display, &constraint, new_val));
             }
+            self.check_step_converts(&constraint, new_val)?;
+        }
+        Ok(())
+    }
+
+    /// Refuse a step out of the subset that a coercion type converts to: `Even()`
+    /// accepts any value it can convert, and `5` is one it cannot. A step keeps
+    /// the type of its operand, so nothing else is left to convert.
+    // Cost: O(1), plus the subset's `where` for a coercion to a subset.
+    fn check_step_converts(
+        &mut self,
+        constraint: &str,
+        new_val: &Value,
+    ) -> Result<(), RuntimeError> {
+        if !new_val.is_nil() && self.types.coercion_of(constraint).is_some() {
+            loan_env!(
+                self,
+                try_coerce_value_for_constraint(constraint, new_val.clone())
+            )?;
         }
         Ok(())
     }
@@ -1240,6 +1259,9 @@ impl Interpreter {
             && !self.declared_type_accepts(constraint, &new_val)?
         {
             return Err(self.typecheck_assignment_failure(constraint, &new_val, None));
+        }
+        if let Some(constraint) = &cell_constraint {
+            self.check_step_converts(constraint, &new_val)?;
         }
         *guard = new_val.clone();
         drop(guard);

@@ -28,17 +28,20 @@ impl Interpreter {
     /// innermost loop body or branch, whose exit puts the marker back.
     // Cost: as `shadowed_term_mark`, the first time per scope; then O(1).
     pub(super) fn note_shadowed_term_mark(&mut self, code: &CompiledCode, key: Symbol, slot: u32) {
-        if self.topic_state.loop_cond_active
-            || self
-                .topic_state
-                .loop_local_saved_env
-                .last()
-                .is_none_or(|saved| saved.contains_key(&key))
+        let in_condition = self.topic_state.loop_cond_active;
+        if self
+            .topic_state
+            .loop_local_saved_env
+            .declaring(in_condition)
+            .is_none_or(|saved| saved.contains_key(&key))
         {
             return;
         }
         if let Some(prior) = self.shadowed_term_mark(code, key, slot)
-            && let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
+            && let Some(saved) = self
+                .topic_state
+                .loop_local_saved_env
+                .declaring_mut(in_condition)
         {
             saved.insert(key, prior);
         }

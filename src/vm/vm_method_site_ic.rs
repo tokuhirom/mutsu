@@ -163,7 +163,7 @@ pub(super) fn site_shape(code: &CompiledCode, ip: usize) -> Option<(Symbol, usiz
 /// A method name whose site never takes the cache: `.VAR` and the resumable
 /// `throw` have site-level handling of their own.
 // Cost: O(1).
-fn site_name_excluded(method: Symbol) -> bool {
+pub(super) fn site_name_excluded(method: Symbol) -> bool {
     crate::sym_in!(method, "VAR" | "throw" | "rethrow" | "new")
 }
 

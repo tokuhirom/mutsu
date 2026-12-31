@@ -850,7 +850,7 @@ impl Interpreter {
             } else if !self.declared_type_accepts(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(&name, &constraint, &val));
             } else if !matches!(val.view(), ValueView::Package(_)) {
-                loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?
+                self.coerced_item(&constraint, val)?
             } else {
                 val
             };
