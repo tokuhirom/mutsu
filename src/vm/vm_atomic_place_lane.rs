@@ -19,6 +19,9 @@ impl Interpreter {
         if helper == crate::sym!("__mutsu_cas_array_elem") {
             return self.atomic_elem_cas(start);
         }
+        if helper == crate::sym!("__mutsu_cas_array_multidim") {
+            return self.atomic_multidim_cas(start);
+        }
         let args = self.stack.get(start..)?;
         let op = AtomicOp::of(helper, args.len())?;
         let spelled = args[0].as_str()?;
