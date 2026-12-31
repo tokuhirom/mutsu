@@ -35,6 +35,16 @@ impl Compiler {
             .emit(OpCode::MarkRebindContext { topic: name == "_" });
     }
 
+    /// The source of a `:=` rebind, compiled as an argument is, except that a
+    /// pair (`$!p := k => 3`) is the value and not a named argument.
+    // Cost: O(n), n = size of `expr`.
+    pub(super) fn compile_bind_source(&mut self, expr: &Expr) {
+        self.compile_call_arg(expr);
+        if matches!(self.code.ops.last(), Some(OpCode::MakeNamedArg { .. })) {
+            self.code.emit(OpCode::ContainerizePair);
+        }
+    }
+
     /// Compile AssignExpr: assignment as expression.
     pub(super) fn compile_expr_assign(&mut self, name: &str, expr: &Expr, is_bind: bool) {
         // Consume the `$.attr OP= v` marker the `Expr::CompoundAssign` arm set for
@@ -112,7 +122,7 @@ impl Compiler {
                         expr,
                         Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                     );
-                self.compile_call_arg(expr);
+                self.compile_bind_source(expr);
             }
             if defer_bind_marks {
                 self.emit_rebind_marks(name);
