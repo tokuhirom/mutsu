@@ -1551,8 +1551,9 @@ impl Compiler {
             || self.hoist_level() > self.unit_root_scope + 1;
         let hides_outer = *is_lexical
             && nested
-            && !pass.hoisted
-            && self.lexical_roles_current_scope.insert(*name);
+            && self
+                .lexical_roles_current_scope
+                .insert((*name, pass.hoisted));
         let plan_idx = self.code.add_role_decl_plan(
             stmt,
             self.decl_name_is_prequalified(),
