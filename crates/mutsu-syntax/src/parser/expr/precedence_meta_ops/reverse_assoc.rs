@@ -14,24 +14,29 @@
 //! its base operator too: `1 + @a »*» 2` is `1 + (@a »*» 2)` (#25034).
 //!
 //! Every precedence layer from `**` to `||` asks [`reversed_infix`] for the
-//! reversed and hyper operators of its own [`ReverseLevel`].
+//! reversed and hyper operators of its own [`ReverseLevel`]. Those of an operator
+//! declared `is tighter` or `is looser`, whose level is between two layers, are
+//! read by [`reversed_between`].
 
 use super::hyper_spelling::parse_hyper_op;
 use super::meta_bracket::{
-    BracketInfix, parse_bracket_hyper_op, parse_bracket_infix_op, parse_meta_op,
+    BracketInfix, block_newline_terminates, parse_bracket_hyper_op, parse_bracket_infix_op,
+    parse_meta_op,
 };
 use crate::ast::Expr;
 use crate::parser::expr::operators::enrich_expected_error;
 use crate::parser::expr::precedence::{
     infix_adverbs, non_associative_pair_error, non_list_associative_error, parse_custom_infix_word,
+    try_custom_infix_word,
 };
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::assign::{parse_bracket_meta_assign_op, parse_meta_compound_assign_op};
 use crate::parser::stmt::simple::{
-    PREC_ADDITIVE, PREC_AND_AND, PREC_CHAINING, PREC_CONCAT, PREC_JUNCTIVE_AND, PREC_JUNCTIVE_OR,
-    PREC_MULTIPLICATIVE, PREC_OR_OR, PREC_POWER, PREC_REPLICATION, PREC_STRUCTURAL,
-    is_user_defined_infix, lookup_custom_infix_precedence,
+    PREC_ADDITIVE, PREC_AND_AND, PREC_CHAINING, PREC_CONCAT, PREC_CONDITIONAL,
+    PREC_ITEM_ASSIGNMENT, PREC_JUNCTIVE_AND, PREC_JUNCTIVE_OR, PREC_MULTIPLICATIVE, PREC_OR_OR,
+    PREC_POWER, PREC_PREFIX, PREC_REPLICATION, PREC_STRUCTURAL, is_user_defined_infix,
+    lookup_custom_infix_precedence,
 };
 
 /// The parser layer that reads an infix operator, tightest first.
@@ -51,6 +56,8 @@ pub enum ReverseLevel {
     Chaining,
     TightAnd,
     TightOr,
+    /// The level of an operator declared `is tighter` or `is looser`.
+    Between(i32),
 }
 
 impl ReverseLevel {
@@ -79,6 +86,10 @@ impl ReverseLevel {
                     PREC_OR_OR => Some(Self::TightOr),
                     // `reversed_infix` refuses it.
                     crate::parser::stmt::simple::PREC_MISSING => Some(Self::Additive),
+                    PREC_CONDITIONAL => None,
+                    level if PREC_ITEM_ASSIGNMENT < level && level < PREC_PREFIX => {
+                        Some(Self::Between(level))
+                    }
                     _ => None,
                 };
             }
@@ -211,12 +222,20 @@ pub fn reversed_spelling_at(r: &str, level: ReverseLevel) -> Option<String> {
     reversed_op_at(r, level).map(|op| op.spelling())
 }
 
-/// The reversed or hyper operator of `level` at the start of `r`. `None` for
-/// the assignment forms (`R-=`), which the assignment layers read.
+/// The reversed or hyper operator of `level` at the start of `r`.
 // Cost: O(k), k = length of the operator.
 fn reversed_op_at(r: &str, level: ReverseLevel) -> Option<Reversed> {
-    if let Some((found, op)) = hyper_op_at(r) {
-        return (found == level).then_some(op);
+    leveled_op_at(r)
+        .filter(|(found, _)| *found == level)
+        .map(|(_, op)| op)
+}
+
+/// The reversed or hyper operator at the start of `r`, with its level. `None`
+/// for the assignment forms (`R-=`), which the assignment layers read.
+// Cost: O(k), k = length of the operator.
+fn leveled_op_at(r: &str) -> Option<(ReverseLevel, Reversed)> {
+    if let Some(found) = hyper_op_at(r) {
+        return Some(found);
     }
     let (meta, op, len) = if r.starts_with('R') || r.starts_with("!R") {
         let found = parse_meta_op(r)?;
@@ -237,12 +256,16 @@ fn reversed_op_at(r: &str, level: ReverseLevel) -> Option<Reversed> {
     } else {
         return None;
     };
-    (ReverseLevel::of(&op) == Some(level)).then_some(Reversed {
-        meta,
-        op,
-        len,
-        hyper: None,
-    })
+    let level = ReverseLevel::of(&op)?;
+    Some((
+        level,
+        Reversed {
+            meta,
+            op,
+            len,
+            hyper: None,
+        },
+    ))
 }
 
 /// The applications of one precedence level whose right operand is still being
@@ -361,6 +384,49 @@ pub fn reversed_infix<'a>(
         reversed(op, written, right)
     };
     Ok(Some(rest))
+}
+
+/// Read the reversed or hyper form of an operator declared between the levels
+/// `looser` and `tighter` (neither included) at `r`, and the operators of its
+/// level that follow, and apply them to `left`. `applied` is the level of the
+/// application that the calling loop built last. `operand` reads what is tighter
+/// than the level it is given. Answers the rest and the level.
+// Cost: O(n), n = length of the operators and operands read.
+pub fn reversed_between<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    applied: Option<i32>,
+    (looser, tighter): (i32, i32),
+    operand: &dyn for<'b> Fn(&'b str, i32) -> PResult<'b, Expr>,
+) -> Result<Option<(&'a str, i32)>, PError> {
+    let Some((ReverseLevel::Between(level), _)) = leveled_op_at(r) else {
+        return Ok(None);
+    };
+    if level <= looser || tighter <= level {
+        return Ok(None);
+    }
+    let operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr> = &|s| operand(s, level);
+    let mut shifted = Shifted::default();
+    let mut built_here = applied == Some(level);
+    let mut rest = r;
+    let mut next = r;
+    loop {
+        let kind = ReverseLevel::Between(level);
+        let taken = match reversed_infix(next, left, built_here, &mut shifted, kind, operand)? {
+            Some(after) => Some(after),
+            None => try_custom_infix_word(next, left, level - 1, level, operand)?,
+        };
+        let Some(after) = taken else { break };
+        built_here = true;
+        rest = after;
+        (next, _) = ws(rest)?;
+        if block_newline_terminates(r, rest, next, left) {
+            break;
+        }
+    }
+    let last = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
+    *left = shifted.finish(last);
+    Ok(Some((rest, level)))
 }
 
 /// Read the infix at `r` that is declared at `level` with an `is assoc` that
