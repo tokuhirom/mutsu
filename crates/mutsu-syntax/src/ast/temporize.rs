@@ -206,19 +206,6 @@ pub fn binds_operand(body: &[Stmt]) -> bool {
     )
 }
 
-/// The variable that `(temp f().x)` with nothing assigned, lowered by
-/// [`expand`], binds the container to and saves.
-// Cost: O(1).
-pub fn bound_operand(save: &Stmt) -> Option<Expr> {
-    let Stmt::SyntheticBlock(body) = save else {
-        return None;
-    };
-    match body.as_slice() {
-        [_, Stmt::Let { name, .. }] if binds_operand(body) => Some(variable_expr(name)),
-        _ => None,
-    }
-}
-
 // Cost: as `expand_operand`.
 fn bind_operand(operand: Expr, is_temp: bool, assigned: Assigned) -> Result<Stmt, Expr> {
     let is_variable = matches!(operand, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_));
@@ -372,7 +359,7 @@ fn step_of_held_parts(t: &Temporized) -> Option<Stmt> {
     let Assigned::Compound(assignment) = &t.assigned else {
         return None;
     };
-    let mut save = match &t.target {
+    let save = match &t.target {
         // `temp f().x += 5`: the call runs once.
         Target::Operand(operand) if !super::call_result::is_container_call(operand) => return None,
         Target::Element(_) | Target::Operand(_) => expand(Temporized {
@@ -382,10 +369,9 @@ fn step_of_held_parts(t: &Temporized) -> Option<Stmt> {
         Target::Method(save) => save.as_ref().clone(),
         _ => return None,
     };
-    let target = Expr::DoStmt(Box::new(save.clone()));
-    if bound_operand(&save).is_none()
-        && crate::rakuast::assign_target::hold_saved_parts(&mut save).is_empty()
-    {
+    let target = Expr::DoStmt(Box::new(save));
+    let (body, _) = crate::rakuast::assign_target::temporized_lvalue(target.clone()).ok()?;
+    if body.len() < 2 {
         return None;
     }
     let step = match assignment {
@@ -541,4 +527,19 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
         Assigned::Plain(value) => save(&name, index.as_ref(), Some(value), is_temp),
         Assigned::No => save(&name, index.as_ref(), None, is_temp),
     })
+}
+
+/// The save of a `temp`/`let` whose operand calls something (`temp g().x`),
+/// apart from the statements that hold the call's answer for it. `None`, and
+/// `stmt` as it was, when `takes` refuses the save.
+// Cost: O(s), s = those statements.
+pub fn split_held_save(
+    stmt: &mut Stmt,
+    takes: impl Fn(&Stmt) -> bool,
+) -> Option<(Vec<Stmt>, Stmt)> {
+    let Stmt::SyntheticBlock(stmts) = stmt else {
+        return None;
+    };
+    let save = stmts.pop_if(|save| matches!(save, Stmt::Let { .. }) && takes(save))?;
+    Some((std::mem::take(stmts), save))
 }

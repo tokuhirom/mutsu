@@ -53,21 +53,17 @@ impl Compiler {
             return true;
         }
         if let Expr::DoStmt(stmt) = expr.peel_parens()
-            && crate::rakuast::assign_target::temporized_lvalue_of(stmt).is_some()
-            && let mut stmt = stmt.clone()
-            && let held = crate::rakuast::assign_target::hold_saved_parts(&mut stmt)
-            && let Some(saved) = crate::rakuast::assign_target::temporized_lvalue_of(&stmt)
-            && (matches!(saved, Expr::Index { .. } | Expr::MethodCall { .. })
-                || crate::ast::temporize::bound_operand(&stmt).is_some())
+            && (matches!(
+                stmt.as_ref(),
+                Stmt::TempMethodAssign { .. } | Stmt::SyntheticBlock(_)
+            ) || matches!(stmt.as_ref(), Stmt::Let { index, nested_lvalue, .. }
+                    if index.is_some() || *nested_lvalue))
+            && let Ok((mut body, lvalue)) =
+                crate::rakuast::assign_target::temporized_lvalue(expr.peel_parens().clone())
         {
-            // `(temp $o.x)++`, `(temp @a[$i++])++`, `(temp f().x)++`: save the
-            // attribute, the element or the container, then step it.
-            for declaration in &held {
-                self.compile_stmt(declaration);
-            }
-            self.compile_expr(&Expr::DoStmt(stmt));
-            self.code.emit(OpCode::Pop);
-            self.compile_expr(&Self::incdec_of(Box::new(saved), &op, postfix));
+            // `(temp $o.x)++`: save the attribute or the element, then step it.
+            body.push(Stmt::Expr(Self::incdec_of(Box::new(lvalue), &op, postfix)));
+            self.compile_expr(&Expr::desugar_block(body));
             return true;
         }
         if let Some(var) = Self::bound_scalar(expr) {

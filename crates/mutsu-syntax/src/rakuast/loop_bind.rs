@@ -12,50 +12,69 @@ use super::pointy_bind::{is_fixed_param, pointy_param_bind_decl, simple_pointy_b
 /// loop family through it).
 // Cost: O(n), n = size of the condition, parameter and body.
 pub fn loop_pointy_clause(
-    cond: Expr,
+    mut cond: Expr,
     defs: Option<Vec<ParamDef>>,
     body: Vec<Stmt>,
     is_until: bool,
     label: Option<String>,
 ) -> Result<Stmt, ParseFailure> {
-    let (defs, body) = match defs {
-        Some(defs) if takes_no_positional(&defs) => (None, call_pointy(defs, body, Vec::new())),
-        defs => (defs, body),
+    let hoisted = if defs.is_some() || creates_closure(&body) {
+        crate::ast::loop_cond_decl::hoist_initialized(&mut cond)
+    } else {
+        Default::default()
     };
+    let stmt = pointy_clause(cond, defs, body, is_until, label, !hoisted.incomplete)?;
+    if hoisted.declarations.is_empty() {
+        return Ok(stmt);
+    }
+    let mut stmts = hoisted.declarations;
+    stmts.push(stmt);
+    Ok(Stmt::LoopCondDeclGroup(stmts))
+}
+
+/// [`loop_pointy_clause`] behind the declarations of its condition. Without
+/// `keeps_block` the loop's block is made anew on each pass: what the condition
+/// declares is another variable then.
+// Cost: O(n), n = size of the condition, parameter and body.
+fn pointy_clause(
+    cond: Expr,
+    defs: Option<Vec<ParamDef>>,
+    body: Vec<Stmt>,
+    is_until: bool,
+    label: Option<String>,
+    keeps_block: bool,
+) -> Result<Stmt, ParseFailure> {
+    if let Some(defs) = defs.as_ref().filter(|defs| takes_no_positional(defs)) {
+        let block = LoopBlock::new(keeps_block);
+        let body = block.loop_body(defs.clone(), body, Vec::new());
+        return Ok(block.around(expand_loop(cond, None, body, is_until, label)));
+    }
     // The compiler binds a placeholder that is only read to the condition.
     let defs = defs.filter(|defs| match defs.as_slice() {
         [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
         _ => true,
     });
-    // `while COND -> $_ { }`: the block's own topic, which ends with the block.
-    if let Some([def]) = defs.as_deref()
-        && is_topic_param(def)
-        && !has_loop_phaser(&body)
-    {
-        let mut param = super::lower::positional_param(&while_arg());
-        if def.traits.iter().any(|t| t == "rw" || t == "raw") {
-            param.traits.push("rw".to_string());
-        }
-        let body = topic_body(def.clone(), &param.name, body);
-        return Ok(expand_loop(cond, Some(param), body, is_until, label));
-    }
     // `while COND -> $a, $b? { }`: the block is called with the condition
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
     if let Some(defs) = defs.as_ref().filter(|defs| match defs.as_slice() {
         [def] => {
             collects(def)
-                || checks_its_value(def) && !has_loop_phaser(&body)
+                // `while COND -> $_ { }`: the block's own topic.
+                || (is_topic_param(def) || checks_its_value(def)) && !has_loop_phaser(&body)
                 || writes_readonly_param(def, &body)
         }
         _ => defs.len() > 1,
     }) {
         let tmp = while_arg();
-        let body = call_pointy(defs.clone(), body, vec![Expr::Var(tmp.clone())]);
-        // Bound, not assigned: a List a slurpy collects is not itemized.
+        let block = LoopBlock::new(keeps_block);
+        let body = block.loop_body(defs.clone(), body, vec![Expr::Var(tmp.clone())]);
         let mut param = super::lower::positional_param(&tmp);
-        param.traits.push("rw".to_string());
-        return Ok(expand_loop(cond, Some(param), body, is_until, label));
+        // Bound, not assigned: a List a slurpy collects is not itemized.
+        if is_until || !matches!(defs.as_slice(), [def] if takes_item(def)) {
+            param.traits.push("rw".to_string());
+        }
+        return Ok(block.around(expand_loop(cond, Some(param), body, is_until, label)));
     }
     let mut body = body;
     let mut param = defs.and_then(|mut defs| defs.pop());
@@ -81,6 +100,18 @@ pub fn loop_pointy_clause(
     Ok(expand_loop(cond, param, body, is_until, label))
 }
 
+/// Whether `def` takes a copy of what it is given, as one item: an assignment
+/// may hand it over, which costs less than a bind. (A true value is no `Nil`.)
+// Cost: O(t), t = traits of the parameter.
+fn takes_item(def: &ParamDef) -> bool {
+    !def.name.starts_with(['@', '%', '&'])
+        && !def.sigilless
+        && !def.slurpy
+        && !def.named
+        && def.sub_signature.is_none()
+        && !def.traits.iter().any(|t| t == "rw" || t == "raw")
+}
+
 /// The prefix of the names [`while_arg`] makes.
 const WHILE_ARG: &str = "mutsu-while-arg-";
 
@@ -88,6 +119,61 @@ const WHILE_ARG: &str = "mutsu-while-arg-";
 // Cost: O(1).
 fn while_arg() -> String {
     format!("{WHILE_ARG}{}", next_call_arg())
+}
+
+/// The block of a loop that calls it with the condition's value. It is made
+/// once, on the first pass: its `state` variables and its `once` last as long
+/// as the loop, and what the condition declares is there to capture.
+pub(super) struct LoopBlock {
+    name: String,
+    kept: bool,
+}
+
+impl LoopBlock {
+    // Cost: O(1).
+    fn new(kept: bool) -> Self {
+        Self {
+            name: format!("mutsu-loop-block-{}", next_call_arg()),
+            kept,
+        }
+    }
+
+    /// The loop's body: a call of `body`, a pointy block with `defs`.
+    // Cost: as `call_pointy`.
+    fn loop_body(&self, defs: Vec<ParamDef>, body: Vec<Stmt>, args: Vec<Expr>) -> Vec<Stmt> {
+        let mut stmts = call_pointy(defs, body, args);
+        if self.kept
+            && let Some(Stmt::Expr(Expr::CallOn { target, .. })) = stmts.last_mut()
+        {
+            let name = || Box::new(Expr::Var(self.name.clone()));
+            let made = std::mem::replace(target, name());
+            let make = Expr::Binary {
+                left: name(),
+                op: crate::token_kind::TokenKind::SlashSlash,
+                right: Box::new(Expr::AssignExpr {
+                    name: self.name.clone(),
+                    expr: made,
+                    is_bind: false,
+                }),
+                form: Default::default(),
+            };
+            **target = make;
+        }
+        stmts
+    }
+
+    /// `stmt`, the loop, in the scope that holds the block.
+    // Cost: O(1) (`stmt` is moved).
+    pub(super) fn around(&self, stmt: Stmt) -> Stmt {
+        let decl = loop_variable(self.name.clone(), false);
+        match stmt {
+            Stmt::Block(mut stmts) => {
+                stmts.insert(0, decl);
+                Stmt::Block(stmts)
+            }
+            stmt => Stmt::Block(vec![decl, stmt]),
+        }
+    }
 }
 
 /// Whether `name` is one [`while_arg`] made.
@@ -110,13 +196,17 @@ pub(super) fn takes_no_positional(defs: &[ParamDef]) -> bool {
 /// The hidden parameter and the body a `repeat` loop runs a block with
 /// several parameters by: a call of the block with the loop's value.
 // Cost: O(p), p = parameters (the body is moved).
-pub(super) fn repeat_call(defs: Vec<ParamDef>, body: Vec<Stmt>) -> (Option<String>, Vec<Stmt>) {
+pub(super) fn repeat_call(
+    defs: Vec<ParamDef>,
+    body: Vec<Stmt>,
+) -> (Option<String>, Vec<Stmt>, Option<LoopBlock>) {
+    let block = LoopBlock::new(true);
     if takes_no_positional(&defs) {
-        return (None, call_pointy(defs, body, Vec::new()));
+        return (None, block.loop_body(defs, body, Vec::new()), Some(block));
     }
     let tmp = while_arg();
-    let body = call_pointy(defs, body, vec![Expr::Var(tmp.clone())]);
-    (Some(tmp), body)
+    let body = block.loop_body(defs, body, vec![Expr::Var(tmp.clone())]);
+    (Some(tmp), body, Some(block))
 }
 
 /// Whether `def` collects the value it is passed, which only the signature
@@ -153,20 +243,16 @@ pub(super) fn repeat_pointy_body(
     param: Option<String>,
     def: Option<ParamDef>,
     body: Vec<Stmt>,
-) -> (Option<String>, Vec<Stmt>) {
-    match def {
-        Some(def) if is_topic_param(&def) && !has_loop_phaser(&body) => {
-            let tmp = while_arg();
-            let body = topic_body(def, &tmp, body);
-            (Some(tmp), body)
-        }
-        Some(def)
-            if collects(&def) || refuses_first_pass(&def) || writes_readonly_param(&def, &body) =>
-        {
-            let tmp = while_arg();
-            let body = call_pointy(vec![def], body, vec![Expr::Var(tmp.clone())]);
-            (Some(tmp), body)
-        }
+) -> (Option<String>, Vec<Stmt>, Option<LoopBlock>) {
+    if let Some(def) = def.as_ref().filter(|def| {
+        collects(def)
+            || refuses_first_pass(def)
+            || is_topic_param(def) && !has_loop_phaser(&body)
+            || writes_readonly_param(def, &body)
+    }) {
+        return repeat_call(vec![def.clone()], body);
+    }
+    let (param, body) = match def {
         // A plain scalar is the body's own lexical, declared from a hidden
         // one: the loop's condition and whatever follows the loop see an
         // enclosing variable of that name (#23436).
@@ -188,7 +274,8 @@ pub(super) fn repeat_pointy_body(
             (Some(tmp), own)
         }
         _ => (param, body),
-    }
+    };
+    (param, body, None)
 }
 
 /// Whether `def` is a `$_`, whatever its type and traits.
@@ -199,22 +286,6 @@ fn is_topic_param(def: &ParamDef) -> bool {
         && !def.named
         && !collects(def)
         && def.sub_signature.is_none()
-}
-
-/// The body of a loop that binds its parameter `def` as a `given` does, over the
-/// hidden lexical `arg` that holds the condition's value.
-// Cost: O(n), n = size of the body.
-fn topic_body(def: ParamDef, arg: &str, body: Vec<Stmt>) -> Vec<Stmt> {
-    let value = Expr::Var(arg.to_string());
-    vec![Stmt::Given {
-        topic: match super::pointy_bind::holds_one_item(&def) {
-            true => Expr::Itemize(Box::new(value)),
-            false => value,
-        },
-        body: super::pointy_bind::given_pointy_body(def, body, true),
-        is_statement_modifier: false,
-        with_kind: None,
-    }]
 }
 
 /// Whether `def` is a `$name` with a type or a `where` clause, which the
@@ -425,30 +496,36 @@ fn expand_loop(
     Stmt::Block(
         declared
             .into_iter()
-            .map(|name| Stmt::VarDecl {
-                marks: crate::ast::var_marks::VarMarks {
-                    pointy_readonly: readonly,
-                    loop_param: true,
-                    ..Default::default()
-                },
-                anonymous: false,
-                name,
-                expr: Expr::Literal(crate::ast::Literal::NIL),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                is_export: false,
-                export_tags: Vec::new(),
-                custom_traits: Vec::new(),
-                has_initializer: false,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-            })
+            .map(|name| loop_variable(name, readonly))
             .chain(std::iter::once(stmt))
             .collect(),
     )
+}
+
+/// The declaration of a variable that lasts as long as its loop.
+// Cost: O(1).
+fn loop_variable(name: String, readonly: bool) -> Stmt {
+    Stmt::VarDecl {
+        marks: crate::ast::var_marks::VarMarks {
+            pointy_readonly: readonly,
+            loop_param: true,
+            ..Default::default()
+        },
+        anonymous: false,
+        name,
+        expr: Expr::Literal(crate::ast::Literal::NIL),
+        type_constraint: None,
+        is_state: false,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: false,
+        constant: None,
+        bind: None,
+        where_constraint: None,
+    }
 }
 
 /// The name of the scalar temporary a `while`/`until COND -> \r` loop binds

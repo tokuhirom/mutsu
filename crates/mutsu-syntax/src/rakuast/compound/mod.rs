@@ -25,10 +25,7 @@ pub static TMP_INDEX_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 pub use expansion::settled_star;
 use expansion::*;
-pub(super) use expansion::{
-    hoist_dimensions, hoist_inner_subscripts, subscript_declaration, subscript_runs_no_code,
-    subscript_temp_name,
-};
+pub(super) use expansion::{hoist_dimensions, hoist_inner_subscripts, subscript_declaration};
 use op::*;
 
 /// A compound-lowering failure as the runtime error `EVAL` raises.
