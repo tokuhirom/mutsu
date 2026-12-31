@@ -72,8 +72,9 @@ impl Interpreter {
     /// clause of `def` has the parameter's type. The fast binder raises a
     /// mismatch while it binds, before a deferred clause has run; the general
     /// binder asks each parameter in turn, so such a call is left to it. So is
-    /// a later parameter with a user's subset: asking it here would run the
-    /// subset's own clause once more.
+    /// every call with a later parameter of a subset type (`UInt` or a user's):
+    /// a call plan's key does not say whether the next value is in it, and
+    /// asking a user's subset here would run its own clause once more.
     // Cost: O(1) for a method without such a clause; else O(p * a) type
     // checks, p = parameters after it, a = arguments. Not asked on a replay.
     pub(super) fn args_after_a_where_fit(
@@ -109,7 +110,9 @@ impl Interpreter {
             if idx <= first as usize {
                 continue;
             }
-            if self.constraint_may_run_where(constraint)
+            let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+            if self.types.constraint_is_subset(base)
+                || self.types.constraint_may_run_where(constraint)
                 || arg.is_some_and(|arg| !self.type_matches_value(constraint, &arg.into_deref()))
             {
                 return false;

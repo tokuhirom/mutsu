@@ -410,6 +410,7 @@ impl super::MethodDef {
                 return Box::default();
             }
             use crate::opcode::positional_prologue::positional_where_deferrable;
+            use crate::param_code::ParamCode;
             self.param_defs
                 .iter()
                 .enumerate()
