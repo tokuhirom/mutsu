@@ -321,7 +321,10 @@ impl Interpreter {
             return names[0].clone();
         }
         let name = code.interp_part_names_at(ip).first().copied().flatten()?;
+        // The condition's value of `until COND -> $_ { }` has no name in the
+        // source.
         self.named_operand_container(name)
+            .filter(|name| !crate::rakuast::loop_bind::is_while_arg(name.trim_start_matches('$')))
     }
 
     /// The name rakudo's container descriptor gives the operand the source

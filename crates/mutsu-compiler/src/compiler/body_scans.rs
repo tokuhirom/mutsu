@@ -644,19 +644,6 @@ pub(super) fn handler_names_variable(handler: &[Stmt], variable: &str) -> bool {
     scan.found
 }
 
-/// Whether `expr` names `variable` (spelled with its sigil, a scalar without).
-// Cost: O(n), n = size of `expr`.
-pub(super) fn expr_names_variable(expr: &Expr, variable: &str) -> bool {
-    let mut names = OwnDeclNames::default();
-    names.0.insert(variable);
-    let mut scan = NameMention {
-        names: &names,
-        found: false,
-    };
-    scan.visit_expr(expr);
-    scan.found
-}
-
 /// Whether a loop's `header` (condition and step) names a variable called like
 /// one the `body` declares. The header names the enclosing one, so such a body
 /// runs as a block of its own.
