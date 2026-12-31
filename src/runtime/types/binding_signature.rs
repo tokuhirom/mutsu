@@ -305,9 +305,6 @@ impl Interpreter {
                 }
                 r
             }
-            Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v))
-            }
             _ => self
                 .eval_param_where_value(pd, true)
                 .and_then(|v| self.vm_try_smart_match(&bound_val, &v)),
@@ -470,13 +467,6 @@ impl Interpreter {
                     self.env.remove(&k);
                 }
                 r
-            }
-            // Method calls on $_ (topic) in where constraints:
-            // evaluate and check truthiness of the result, not smart-match.
-            // `where .method: args` is equivalent to `where { .method: args }`.
-            Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, record_free_var_writes)
-                    .and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
@@ -2204,7 +2194,8 @@ impl Interpreter {
                             );
                             if capture_handoff.is_some()
                                 && kept.is_container_ref()
-                                && !arg.is_container_ref()
+                                && (!arg.is_container_ref()
+                                    || raw_arg.varref_slot() == Some(u32::MAX))
                             {
                                 handoff_cells.push((arg_idx, kept.clone()));
                             }
@@ -2657,6 +2648,15 @@ impl Interpreter {
                                 // (ADR-19693 D1, stage 4). Of a variable that a
                                 // closure binds it is the container bound now.
                                 items.push(Self::bound_container(cell));
+                            } else if source_index.is_none()
+                                && source_value.is_container_ref()
+                                && raw_arg.varref_slot() == Some(u32::MAX)
+                                && source_name != "_"
+                            {
+                                // The container of a variable the calling
+                                // closure captured: the body writes it, and the
+                                // name may be another variable's (#25873).
+                                items.push(source_value);
                             } else {
                                 // A scalar source (`incr($a, $b)`) or an indexed
                                 // element passed by reference (`incr(@a[0])`).
@@ -3769,6 +3769,7 @@ impl Interpreter {
                     let raw_readonly_source = is_raw
                         && (arg_is_native_variable
                             || arg_is_readonly_topic
+                            || Self::is_aggregate_name_of_a_value(&args[positional_idx])
                             || !arg_is_writable_cell
                                 && arg_source_name
                                     .as_deref()

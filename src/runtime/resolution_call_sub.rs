@@ -702,6 +702,11 @@ impl Interpreter {
                 }
                 return Ok(Value::junction(kind, results));
             }
+            if !is_regex
+                && let Some(result) = self.call_shadowed_core_routine(package, name, &args)
+            {
+                return result;
+            }
             // A token/rule method value called with a cursor (`$meth($c)`,
             // e.g. from a custom grammar HOW's `find_method` wrapper) runs
             // the token at the cursor position and returns a Match.

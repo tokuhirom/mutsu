@@ -190,6 +190,10 @@ impl Interpreter {
                 .first()
                 .cloned()
                 .unwrap_or_else(|| Value::str_from("Died"));
+            // Whoever awaits the promise takes the text of the reason.
+            if let Err(error) = self.reify_for_pure_text(&reason_val) {
+                return Some(Err(error));
+            }
             let promise = self.new_bound_promise(Symbol::intern(&cls), None);
             promise.break_with(reason_val, String::new(), String::new());
             return Some(Ok(Value::promise(promise)));

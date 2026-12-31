@@ -267,9 +267,7 @@ impl Interpreter {
             || name == "Map"
         {
             self.reify_map_grep_seq_args(&args)?;
-            if Self::reads_lists_as_text(name) {
-                self.reify_elements_of_args(&args)?;
-            }
+            self.reify_args_read_as_text(name, &args)?;
         }
         crate::trace::trace_log!("call", "call_function: {} ({} args)", name, args.len());
         // The `nqp::` namespace is reserved: no user routine can ever be
@@ -715,7 +713,10 @@ impl Interpreter {
                 // instead of the no-op `Ok(Value::NIL)` this used to return —
                 // that silently discarded every mutation reached through a
                 // routine value (`&push(@b, 7)`, `my &f = &push; f(@c, 7)`).
-                self.call_function_fallback(name, &args)
+                match self.try_call_listop_function(name, &args) {
+                    Some(result) => result,
+                    None => self.call_function_fallback(name, &args),
+                }
             }
             // Introspection
             "callframe" => self.builtin_callframe(&args, 0),

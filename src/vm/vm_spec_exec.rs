@@ -923,19 +923,17 @@ impl Interpreter {
                 }
             }
             SOp::Sink => {
-                let v = stack.peek(0)?;
+                // `method m($x) { $x }` answers the parameter's container: what
+                // it holds decides (the container itself has nothing to sink).
+                let held;
+                let mut v = stack.peek(0)?;
+                if v.is_container_ref() {
+                    held = v.deref_container();
+                    v = &held;
+                }
                 let plain = v.is_payload_free_word()
                     || v.is_inert_scalar_store_payload()
-                    // A plain Array or Hash sinks to nothing (`exec_sink_pop_op`).
-                    || match v.view() {
-                        ValueView::Array(node, _) => !node.composition.is_composed(),
-                        ValueView::Hash(node) => !node.composition.is_composed(),
-                        _ => false,
-                    }
-                    || v.plain_instance_class().is_some_and(|cn| {
-                        cn != crate::sym!("Failure")
-                            && !self.has_user_method_sym(cn.as_str(), crate::sym!("sink"))
-                    });
+                    || self.sinks_to_nothing(v, true);
                 if !plain {
                     return None;
                 }
@@ -1186,6 +1184,16 @@ impl Interpreter {
             }
             SOp::AttrHashStore(idx) => {
                 self.spec_attr_hash_store(run, idx, stack, (stores, effected))?;
+            }
+            SOp::TopicCell(k) => stack.push(super::vm_spec_loop_source::array_item(
+                locals.get(usize::from(k))?,
+                false,
+            )?)?,
+            SOp::OwnElemStep { k, how } => {
+                self.spec_own_elem_step(locals.get(usize::from(k))?, how, stack)?;
+            }
+            SOp::AttrElemStep { slot, how } => {
+                self.spec_attr_elem_step(run, (slot, how), stack, (stores, effected))?;
             }
             SOp::Deopt => return None,
             SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {

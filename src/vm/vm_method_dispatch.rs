@@ -194,6 +194,12 @@ impl Interpreter {
             );
         }
 
+        let mut args = args;
+        self.seat_captured_arguments(
+            &method_def.param_defs,
+            &mut args,
+            self.dispatch.pending_call_arg_sources().map(Vec::as_slice),
+        );
         // Only the full binder below reads the attributes as a map (#8880).
         let attributes = attributes.materialize();
         let attributes: &AttrMap = &attributes;
@@ -908,10 +914,7 @@ impl Interpreter {
                             // already carries the caller's own container and
                             // re-coercing it would strip its metadata.
                             let val = if crate::runtime::utils::param_is_sigilless(param_name) {
-                                crate::runtime::utils::shape_value_for_sigiled_target(
-                                    source_name,
-                                    &val,
-                                )
+                                crate::runtime::utils::shape_value_written_back(source_name, &val)
                             } else {
                                 val
                             };
@@ -2060,6 +2063,11 @@ impl Interpreter {
         let method_callable_id = crate::value::next_instance_id();
         let any_val = Value::package(crate::symbol::wk::any());
 
+        let where_values = if skip_constraint_recheck {
+            Vec::new()
+        } else {
+            super::vm_method_where_prologue::where_values(method_def, &param_values)
+        };
         // For can_skip_merge methods with no closures, reduce env inserts.
         // Only insert ?CLASS/?ROLE (used by ::?CLASS/::?ROLE resolution and
         // GetGlobal in non-compiled paths). Skip self, params, attrs, and other
@@ -2088,7 +2096,8 @@ impl Interpreter {
                 cc,
                 cc.static_name_lookup
                     || cc.needs_reflective_capture
-                    || !deferred_defaults.is_empty(),
+                    || !deferred_defaults.is_empty()
+                    || !where_values.is_empty(),
             );
         } else {
             let env = self.env_mut();
@@ -2106,7 +2115,8 @@ impl Interpreter {
                 cc,
                 cc.static_name_lookup
                     || cc.needs_reflective_capture
-                    || !deferred_defaults.is_empty(),
+                    || !deferred_defaults.is_empty()
+                    || !where_values.is_empty(),
             );
         }
         // A light-bound plain `@x`/`%x` carries its constraint in the callee's
@@ -2433,10 +2443,14 @@ impl Interpreter {
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
         // The deferred defaults bind in the method frame, ahead of the body
         // (a default that dies fails the call the way a body error does).
-        let prologue = if deferred_defaults.is_empty() {
+        let prologue = if deferred_defaults.is_empty() && where_values.is_empty() {
             Ok(())
         } else {
-            self.run_method_default_prologue(method_def, owner_sym, cc, &deferred_defaults)
+            self.run_method_where_prologue(
+                (method_def, owner_sym, cc),
+                &deferred_defaults,
+                &where_values,
+            )
         };
         let super::vm_method_body_run::MethodBodyOutcome {
             result,

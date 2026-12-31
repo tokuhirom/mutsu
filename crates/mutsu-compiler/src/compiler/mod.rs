@@ -1779,7 +1779,7 @@ pub struct Compiler {
     pub class_body_our_code_vars: HashSet<String>,
     /// The native type of each natively typed attribute of the type whose
     /// method is being compiled: `!x` for `$!x`, `@!x` (the element type).
-    native_attributes: std::sync::Arc<HashMap<String, String>>,
+    native_attributes: std::sync::Arc<HashMap<String, native_args::NativeAttribute>>,
     /// The aliases of native variables and elements, with their type: `$m` and
     /// `\m` of `:= $n`, the topic or raw parameter of a loop over
     /// `my int @n` (see `native_views.rs`).
@@ -1992,11 +1992,16 @@ pub struct Compiler {
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
     pub body_statement_unit: bool,
-    /// The names that statement itself declares for the class body; `None`
-    /// for a bare block, whose own declarations hide those of the body.
-    pub body_statement_declares: Option<HashSet<String>>,
-    /// See `inherit_body_block_names`, for the code around this one.
+    /// That statement is a bare block, whose own declarations hide those of
+    /// the class body (`body_block_names_here`).
+    pub body_statement_is_block: bool,
+    /// See `body_block_names_here`, for the code around this one.
     pub(super) body_block_names: std::collections::HashSet<String>,
+    /// While the run-time half of a split package body compiles: how many
+    /// scopes are open directly in it. Those opened further in are its blocks.
+    split_body_scopes: Option<usize>,
+    /// Those of the method compiled next, which was hoisted out of its block.
+    next_method_block_names: std::collections::HashSet<String>,
     /// Whether the enclosing lexical scope contains a routine (sub/method).
     /// Used to decide whether `return` in a non-routine block should perform
     /// a non-local return (via CX::Return) or throw X::ControlFlow::Return.
@@ -2383,6 +2388,14 @@ pub struct Compiler {
     /// reaches the name's slot (a body `my`, an inline loop or block
     /// parameter, see `alloc_local`) removes the name.
     readonly_scalar_params: std::collections::HashSet<String>,
+    /// The `is copy` and `is rw` `$` parameters of the routine being compiled
+    /// that nothing rebinds: they are in a container for the whole body, so a
+    /// closure that captures one may write it whoever calls the closure
+    /// ([`Self::record_writable_free_scalars`]). A later binding of the name
+    /// removes it, as for [`Self::readonly_scalar_params`].
+    writable_scalar_params: std::collections::HashSet<String>,
+    /// The enclosing routines' [`Self::writable_scalar_params`].
+    enclosing_writable_scalar_params: std::collections::HashSet<String>,
     /// The slot of the slot-closed `given`/`with` topic `$_` now maps to, when
     /// that topic is read-only (ADR-19613): a bare `$_` argument is then passed
     /// as a value, as a readonly parameter is, so an `is rw` parameter refuses
@@ -2497,6 +2510,9 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// The `my role`s the current scope has declared so far: a further one of
+    /// the name is a candidate of the same role, not a role of its own.
+    lexical_roles_current_scope: std::collections::HashSet<Symbol>,
     /// Names the current scope's own `my` declares by binding (`my $x := …`,
     /// `my \x = …`), which are not in `my_vars_current_scope`.
     bound_vars_current_scope: std::collections::HashSet<String>,
@@ -3110,8 +3126,10 @@ impl Compiler {
             stmt_unsunk: false,
             for_modifier_call: false,
             body_statement_unit: false,
-            body_statement_declares: Some(HashSet::new()),
+            body_statement_is_block: false,
             body_block_names: std::collections::HashSet::new(),
+            split_body_scopes: None,
+            next_method_block_names: std::collections::HashSet::new(),
             in_closure_body: false,
             topic_is_outer: false,
             lexically_in_routine: false,
@@ -3184,6 +3202,8 @@ impl Compiler {
             enclosing_nominal_scalar_params: std::collections::HashMap::new(),
             enclosing_rebindable_types: std::collections::HashMap::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
+            writable_scalar_params: std::collections::HashSet::new(),
+            enclosing_writable_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,
             bare_for_topic: None,
@@ -3212,6 +3232,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            lexical_roles_current_scope: std::collections::HashSet::new(),
             bound_vars_current_scope: std::collections::HashSet::new(),
             redeclared_params: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
@@ -3597,6 +3618,7 @@ impl Compiler {
         // so a call argument `$name` is no longer known to be the readonly
         // parameter (#13782).
         self.readonly_scalar_params.remove(name);
+        self.writable_scalar_params.remove(name);
         self.note_lexical_infix(name);
         if let Some(&slot) = self.local_map.get(name) {
             return slot;
@@ -4541,6 +4563,16 @@ impl Compiler {
                 )
                 .cloned(),
         );
+        sub.enclosing_writable_scalar_params.extend(
+            self.writable_scalar_params
+                .iter()
+                .chain(
+                    self.enclosing_writable_scalar_params
+                        .iter()
+                        .filter(|n| !self.local_map.contains_key(n.as_str())),
+                )
+                .cloned(),
+        );
         sub.enclosing_noncontainer_bound_vars.extend(
             self.enclosing_noncontainer_bound_vars
                 .iter()
@@ -4598,6 +4630,71 @@ impl Compiler {
             .iter()
             .chain(own_scopes.into_iter().flatten())
             .filter(|name| !self.package_body_has(name))
+    }
+
+    /// The names that a block standing in a class body, also one of a loop or a
+    /// branch there, declares around code nested here, of those the body
+    /// declares too: the package store holds the body's variable
+    /// (`CompiledCode::body_block_free`).
+    // Cost: O(n * s), n = the names declared around the site, s = open scopes;
+    // O(1) outside such a block.
+    pub(super) fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
+        let blocks = if self.body_statement_is_block {
+            Some(0)
+        } else if self.body_statement_unit {
+            let around = self.own_body_scopes();
+            self.local_scopes
+                .iter()
+                .skip(around)
+                .position(|frame| !frame.no_block)
+                .map(|at| {
+                    // The parameter of an `if` belongs to the block inside its
+                    // scope; the outermost scope is the statement's.
+                    let params = self.local_scopes[around.max(1)..(around + at).max(1)]
+                        .iter()
+                        .rev()
+                        .take_while(|frame| frame.no_block)
+                        .count();
+                    around + at - params
+                })
+        } else {
+            self.split_body_scopes
+                .filter(|open| *open < self.local_scopes.len())
+        };
+        let own = blocks.map(|first| {
+            let whole = self.body_statement_is_block.then(|| self.local_map.keys());
+            whole
+                .into_iter()
+                .flatten()
+                .chain(
+                    self.local_scopes[first..]
+                        .iter()
+                        .flat_map(|frame| frame.all_declared_names()),
+                )
+                // The parameter of a `for`, which can have no slot.
+                .chain(&self.for_param_names)
+                .filter(|name| {
+                    self.package_body_lexicals.contains(name.as_str())
+                        || self.enclosing_package_ours.contains(name.as_str())
+                        || self.package_body_terms.contains(name.as_str())
+                        // An `our` of the file is found through its package.
+                        || self
+                            .unit_our_names
+                            .as_ref()
+                            .is_some_and(|ours| ours.contains(name.as_str()))
+                })
+                // An `our` or a constant of the block is in the store itself.
+                .filter(move |name| {
+                    self.local_scopes[first..]
+                        .iter()
+                        .rev()
+                        .find(|frame| frame.declares(name))
+                        .is_none_or(|frame| !frame.declares_our(name))
+                })
+        });
+        self.body_block_names
+            .iter()
+            .chain(own.into_iter().flatten())
     }
 
     /// Fill `CompiledCode::routine_scoped_free`: the free variables of the
@@ -5788,8 +5885,18 @@ impl Compiler {
         std::borrow::Cow::Borrowed(name)
     }
 
+    /// Whether the bareword `name` of an EVAL unit is a sigilless term of the
+    /// code around the `EVAL`, which this unit has no slot for.
+    // Cost: O(1).
+    fn reads_eval_callers_term(&self, name: &str) -> bool {
+        self.in_eval_unit
+            && self.eval_outer_term_names.contains(name)
+            && !self.class_names_current_scope.contains(name)
+            && !self.lexical_types_in_scope.contains(name)
+    }
+
     fn positional_arg_source_name(&self, expr: &Expr) -> Option<String> {
-        let expr = Self::peel_assign_parens(expr);
+        let expr = Self::peel_variable_parens(Self::peel_assign_parens(expr));
         match expr {
             // A sigilless binding is stored under its term key (ADR-12441).
             Expr::BareWord(name) if self.names_sigilless_binding(name) => {
@@ -5798,12 +5905,7 @@ impl Compiler {
             // An EVAL unit has no slot map for its caller. Its by-name
             // bareword read can still resolve a caller's sigilless term, so
             // the argument source must name the same term-namespace binding.
-            Expr::BareWord(name)
-                if self.in_eval_unit
-                    && self.eval_outer_term_names.contains(name.as_str())
-                    && !self.class_names_current_scope.contains(name.as_str())
-                    && !self.lexical_types_in_scope.contains(name.as_str()) =>
-            {
+            Expr::BareWord(name) if self.reads_eval_callers_term(name) => {
                 Some(crate::term_names::term_key(name))
             }
             // A core type name is a type reference, not a variable: `A(Any)` /
@@ -7333,6 +7435,7 @@ impl Compiler {
                 && !pd.name.starts_with(['@', '%', '&'])
                 && pd.traits.iter().any(|t| t == "raw");
             self.note_nominal_scalar_param(pd);
+            self.note_writable_scalar_param(pd);
             if !pd.name.is_empty()
                 && (raw_scalar
                     || crate::param_bind_shape::scalar_param_bind(pd)

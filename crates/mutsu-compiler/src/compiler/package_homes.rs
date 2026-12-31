@@ -363,7 +363,8 @@ impl Compiler {
     // Cost: O(d), d = the names declared around the site; O(1) outside a
     // package body.
     pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
-        sub.body_block_names.extend(self.body_block_names.clone());
+        sub.body_block_names
+            .extend(self.body_block_names_here().cloned());
         let mut add = |name: &String| {
             sub.body_block_names.insert(name.clone());
         };
@@ -381,28 +382,6 @@ impl Compiler {
                     add(name);
                 }
             }
-        } else if self.body_statement_unit {
-            // The scopes of one statement of a class body.
-            let block = self.body_statement_declares.is_none();
-            self.local_map
-                .keys()
-                .filter(|_| block)
-                .chain(
-                    self.local_scopes
-                        .iter()
-                        .flat_map(|frame| frame.all_declared_names()),
-                )
-                .filter(|name| self.package_body_lexicals.contains(name.as_str()))
-                .filter(|name| {
-                    let mut frames = self.local_scopes.iter();
-                    !frames.any(|frame| frame.declares_our(name))
-                })
-                .filter(|name| {
-                    self.body_statement_declares
-                        .as_ref()
-                        .is_none_or(|own| !own.contains(name.as_str()))
-                })
-                .for_each(add);
         }
     }
 

@@ -159,6 +159,7 @@ impl Interpreter {
             .read()
             .get(cur)
             .is_some_and(|m| m.contains_key(name))
+            || self.running_code_means_block_variable(crate::qualified::known_symbol(name))
         {
             return false;
         }

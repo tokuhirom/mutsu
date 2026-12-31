@@ -287,6 +287,9 @@ impl Interpreter {
         if base_target == "Bool" {
             let _ = self.pull_for_truth(&value);
         }
+        if matches!(base_target, "Str" | "Stringy") {
+            self.reify_for_pure_text(&value)?;
+        }
         // A coercion type only converts a value that is not already of its
         // target type (Rakudo: `sub f(List() $l)` binds an itemized `$[1, 2]`
         // as that Array). Coercing the item container instead wrapped the

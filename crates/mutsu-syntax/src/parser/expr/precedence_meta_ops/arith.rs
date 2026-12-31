@@ -14,7 +14,9 @@ use super::autoincrement_chain::refused_postfix;
 use super::meta_bracket::{
     BracketInfix, block_newline_terminates, parse_bracket_infix_op, parse_meta_op,
 };
-use super::reverse_assoc::{ReverseLevel, Shifted, declared_after, reversed_infix};
+use super::reverse_assoc::{
+    ReverseLevel, Shifted, declared_after, is_left_power_infix, reversed_between, reversed_infix,
+};
 use crate::parser::expr::precedence::{non_associative_pair_error, with_declared_between};
 
 /// Try to parse a custom infix word operator at a given precedence range.
@@ -699,6 +701,18 @@ pub fn power_expr_continue<'a>(input: &'a str, rest: &'a str, base: Expr) -> PRe
     power_expr_loop(input, rest, base, false)
 }
 
+/// The right operand of an infix declared at or above the level of `**`: a
+/// term, or a prefix operator with all that binds tighter than it
+/// (`1 op -2 ** 2` is `1 op (-(2 ** 2))`).
+// Cost: that of the operand; a term that is not one is read twice, unless it
+// starts with a bracket or a quote, so nested groups are not read again.
+fn operand_above_power(input: &str) -> PResult<'_, Expr> {
+    match postfix_expr_tight_pub(input) {
+        Err(_) if !input.starts_with(['(', '[', '{', '<', '"', '\'']) => exponent_expr(input),
+        read => read,
+    }
+}
+
 /// The loop of the exponentiation level. An `exponent` leaves the infixes
 /// declared at or looser than `**` to the chain it is an operand of.
 // Cost: O(n), n = length of the chain.
@@ -720,6 +734,9 @@ fn power_expr_loop<'a>(
     // `**` that this loop built. A `**` after it takes its right operand:
     // `2 op 3 ** 2` is `2 op (3 ** 2)`.
     let mut base_is_declared = false;
+    // The level of the declared infix that `base` is an application of, when
+    // this loop built it: `1 op 2 Rop 3` is `1 op (2 Rop 3)`.
+    let mut applied = None;
     // Check for custom infixes at power level (tighter than multiplicative)
     loop {
         let (r, _) = ws(rest)?;
@@ -743,7 +760,7 @@ fn power_expr_loop<'a>(
                 &mut base,
                 tightest,
                 PREC_PREFIX - 1,
-                postfix_expr_tight_pub,
+                operand_above_power,
             )?;
             base_is_declared = taken.is_some()
                 && crate::parser::expr::precedence::parse_custom_infix_word(r).is_some_and(
@@ -761,6 +778,27 @@ fn power_expr_loop<'a>(
                     PREC_POWER - 1,
                     exponent_expr,
                 )?;
+            }
+            if taken.is_none() && crate::parser::expr::any_user_infix() {
+                let mut reversed =
+                    reversed_between(r, &mut base, applied, (PREC_POWER, PREC_PREFIX), &|s, _| {
+                        operand_above_power(s)
+                    })?;
+                if reversed.is_none() && !exponent {
+                    reversed = reversed_between(
+                        r,
+                        &mut base,
+                        applied,
+                        (PREC_TIGHTER_THAN_MULTIPLICATIVE, PREC_POWER),
+                        &|s, _| exponent_expr(s),
+                    )?;
+                }
+                applied = reversed.map(|(_, level)| level);
+                taken = reversed.map(|(rest, _)| rest);
+            } else if taken.is_some() {
+                applied = crate::parser::expr::precedence::parse_custom_infix_word(r).and_then(
+                    |(name, _)| crate::parser::stmt::simple::lookup_custom_infix_precedence(&name),
+                );
             }
             if let Some(new_rest) = taken {
                 rest = new_rest;
@@ -802,16 +840,24 @@ fn power_expr_loop<'a>(
             rest = r;
             continue;
         }
+        let groups_left = is_left_power_infix(r);
         if let Some(new_rest) = reversed_infix(
             r,
             &mut base,
             false,
             &mut Shifted::default(),
             ReverseLevel::Power,
-            &prefix_expr,
+            &|s| {
+                if groups_left {
+                    operand_above_power(s)
+                } else {
+                    prefix_expr(s)
+                }
+            },
         )? {
             rest = new_rest;
             base_is_own_chain = false;
+            base_is_declared |= groups_left;
             continue;
         }
         // Leave the compound-assignment form `**=` for the assignment parser so

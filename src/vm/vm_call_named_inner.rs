@@ -4,7 +4,7 @@ impl Interpreter {
     pub(super) fn call_compiled_function_named_inner(
         &mut self,
         cf: &Arc<CompiledFunction>,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
         compiled_fns: &CompiledFns,
         (fn_package_sym, fn_name_sym): (Symbol, Symbol),
         activation: Option<&crate::env::Env>,
@@ -44,6 +44,11 @@ impl Interpreter {
         // callee's own vardecl/store opcodes -- restored on every exit path,
         // including a Rust panic unwind through the body loop below.
         let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
+        let arg_sources: Option<&[Option<String>]> = match &site.arg_sources {
+            Some(sources) => sources.as_ref().map(|sources| sources.as_slice()),
+            None => self.dispatch.pending_call_arg_sources().map(Vec::as_slice),
+        };
+        self.seat_captured_arguments(&cf.param_defs, &mut args, arg_sources);
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         if callsite_line.is_some() {
             loan_env!(self, set_pending_callsite_line(callsite_line));
@@ -869,7 +874,7 @@ impl Interpreter {
                 // entry here comes from a `pd.sigilless` parameter already.
                 restored_env.insert(
                     target.clone(),
-                    crate::runtime::utils::shape_value_for_sigiled_target(target, val),
+                    crate::runtime::utils::shape_value_written_back(target, val),
                 );
             }
             // A by-name write whose target name only exists at run time

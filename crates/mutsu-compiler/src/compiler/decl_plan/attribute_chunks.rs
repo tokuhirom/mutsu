@@ -19,6 +19,21 @@ impl Compiler {
         package: Option<&str>,
         f: impl FnOnce(&Self) -> R,
     ) -> R {
+        let attributes = std::sync::Arc::new(Self::native_attributes_of(body));
+        let around_attributes = std::mem::replace(&mut self.native_attributes, attributes);
+        let result = self.compile_attributes_in_package(body, params, package, f);
+        self.native_attributes = around_attributes;
+        result
+    }
+
+    // Cost: as `compile_attributes_in`.
+    fn compile_attributes_in_package<R>(
+        &mut self,
+        body: &[Stmt],
+        params: &[crate::ast::ParamDef],
+        package: Option<&str>,
+        f: impl FnOnce(&Self) -> R,
+    ) -> R {
         let Some(package) = package.map(str::to_string) else {
             return f(self);
         };

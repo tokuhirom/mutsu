@@ -99,6 +99,12 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::LoadRegexClosure { .. }
             | OpCode::Subst { .. }
             | OpCode::StrictEq
+            // `=:=` and `nqp::eqaddr`: each arm compares, pushes a Bool and
+            // advances `ip` by one. Unlisted, a search loop that tests
+            // `nqp::eqaddr(cmp(...), Order::Less)` ran interpreted (#15786).
+            | OpCode::ContainerEq(_)
+            | OpCode::ContainerEqNamed { .. }
+            | OpCode::ContainerEqDeconted { .. }
             | OpCode::InfixFunc { .. }
             | OpCode::MakeRange
             | OpCode::ArrayElementCells(_)
@@ -234,7 +240,6 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::ForAccessorItem(..)
             | OpCode::BindsWithoutScalar(..)
-            | OpCode::AssignedAccessorContainer(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
             | OpCode::EvalSite(_)

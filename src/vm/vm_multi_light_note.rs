@@ -93,7 +93,7 @@ impl Interpreter {
         site: &crate::runtime::CallSite,
     ) {
         if super::vm_light_named_slurpy::multi_named_light_shape(cf, name)
-            && winner.is_some_and(|def| Self::def_binds_without_arg_sources(def))
+            && winner.is_some_and(|def| Self::def_takes_named_light(def))
             && self.has_multi_candidates_cached_sym(name_sym)
             && !Self::passes_unshared_container_by_name(args)
         {
@@ -171,7 +171,7 @@ impl Interpreter {
         };
         let bindable = if site.arg_kinds.named {
             super::vm_light_named_slurpy::multi_named_light_shape(&cf, name)
-                && Self::def_binds_without_arg_sources(def)
+                && Self::def_takes_named_light(def)
         } else {
             self.is_positional_light_call_eligible_where(
                 &cf,

@@ -15,6 +15,14 @@ impl Compiler {
     /// one of its own, and the `RegisterDecl` that registers it.
     // Cost: O(s), s = the size of the declaration.
     pub(super) fn compile_proto_decl(&mut self, stmt: &Stmt) {
+        self.compile_proto_decl_in(stmt, self.decl_scope_depth > 0);
+    }
+
+    /// [`Self::compile_proto_decl`], told whether a block below the unit's top
+    /// level declares the proto: the body of a `for` or a `while` pushes no
+    /// block scope when it runs, so the registration has to be told.
+    // Cost: as `compile_proto_decl`.
+    fn compile_proto_decl_in(&mut self, stmt: &Stmt, nested: bool) {
         let Stmt::ProtoDecl {
             name,
             params,
@@ -44,7 +52,7 @@ impl Compiler {
         // `exec_register_proto_sub_op` skips it like every other `__`
         // trait.
         let body_local =
-            self.in_lexical_scope && !self.lexical_dup_routines.contains(name.as_str());
+            (self.in_lexical_scope || nested) && !self.lexical_dup_routines.contains(name.as_str());
         let arguments = self.compile_proto_trait_args(custom_traits, trait_args);
         let pass = crate::ast::DeclPass {
             lexical_hoist: body_local,
@@ -119,12 +127,16 @@ impl Compiler {
     /// registration.
     // Cost: O(n * q + p), n = `stmts`, q = their `proto`s, p = the size of
     // the protos hoisted.
-    pub(super) fn hoist_protos(&mut self, stmts: &[Stmt]) {
+    pub(super) fn hoist_protos(&mut self, stmts: &[Stmt], nested: bool) {
         for stmt in stmts {
             if let Some(key) = Self::hoistable_proto_key(stmt)
                 && !Self::scope_has_our_candidate(stmts, key.0)
+                // A `for` hoists its body twice, before the loop's own setup
+                // and in it: registering the proto again would clear the
+                // candidates registered in between.
+                && !self.hoisted_protos.contains(&key)
             {
-                self.compile_proto_decl(stmt);
+                self.compile_proto_decl_in(stmt, nested);
                 self.hoisted_protos.push(key);
             }
         }

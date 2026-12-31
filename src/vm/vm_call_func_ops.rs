@@ -408,13 +408,15 @@ impl Interpreter {
     /// general binder. An Array/Hash value anywhere may need container
     /// sharing and a Junction may need autothreading, so both are refused.
     /// What a `*%o` would collect is the caller's to judge
-    /// (`light_named_slurpy_args_admitted`).
+    /// (`light_named_slurpy_args_admitted`). `caller_code` is as for
+    /// `named_light_call_needs_binder`.
     // Cost: O(a * p), a = arguments, p = parameters.
     pub(super) fn named_light_admits(
         &self,
         cf: &CompiledFunction,
         args: &[Value],
         spec: &crate::opcode::NamedArgsSpec,
+        caller_code: Option<&CompiledCode>,
     ) -> bool {
         // An out-of-band value for a `:@x` is no container (those are guarded
         // below), so only the binder can judge it. A user-typed or coercing
@@ -429,6 +431,7 @@ impl Interpreter {
                 cf,
                 args,
                 Some(spec),
+                |pd, arg| self.named_term_arg_admitted(cf, pd, arg, caller_code),
             )
             || args.iter().enumerate().any(|(pos, v)| {
                 // A positional `$var` arg arrives VarRef-wrapped; the guard is
@@ -496,7 +499,8 @@ impl Interpreter {
                     .then_some(arg_sources_idx)
                     .flatten()
                     .and_then(|idx| super::vm_call_helpers::decoded_arg_sources(code, idx));
-                let needs_slow = !self.named_light_admits(cf, &self.stack[base..], spec);
+                let needs_slow =
+                    !self.named_light_admits(cf, &self.stack[base..], spec, Some(code));
                 let sources = sources.as_deref().map(|decode| decode.names.as_slice());
                 let mut bare_spec: Option<&crate::opcode::NamedArgsSpec> = Some(spec);
                 if !needs_slow
@@ -515,7 +519,12 @@ impl Interpreter {
                 }
                 if !needs_slow
                     && (!materialized
-                        || !self.named_light_call_needs_binder(cf, &self.stack[base..], sources))
+                        || !self.named_light_call_needs_binder(
+                            cf,
+                            &self.stack[base..],
+                            sources,
+                            Some(code),
+                        ))
                 {
                     let mut args = self.take_args_scratch();
                     args.extend(self.stack.drain(base..));
@@ -524,6 +533,7 @@ impl Interpreter {
                         loan_env!(self, set_pending_callsite_line(cl));
                     }
                     let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
+                    self.bind_named_term_args(cf, &mut args, bare_spec, Some(code));
                     let result = self.call_compiled_function_light_spec(
                         cf,
                         &args,
@@ -1416,6 +1426,7 @@ impl Interpreter {
                             cf,
                             &self.stack[self.stack.len() - arity_usize..],
                             decoded.as_deref(),
+                            Some(code),
                         )
                     };
                     // Junction autothreading happens in the slow dispatch
@@ -1442,6 +1453,7 @@ impl Interpreter {
                             loan_env!(self, set_pending_callsite_line(cl));
                         }
                         let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
+                        self.bind_named_term_args(cf, &mut args, None, Some(code));
                         let result = self.call_compiled_function_light(
                             cf,
                             &args,
@@ -1544,6 +1556,7 @@ impl Interpreter {
                             &cf,
                             &args,
                             decoded_sources.as_deref(),
+                            Some(code),
                         );
                         // Run the body against the routine's OWN nested-sub
                         // table when it carries one, exactly as the uncached
@@ -1560,6 +1573,7 @@ impl Interpreter {
                                 name_str,
                                 super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
                             ) {
+                            self.bind_named_term_args(&cf, &mut args, None, Some(code));
                             self.call_compiled_function_light(
                                 &cf,
                                 &args,
@@ -1935,7 +1949,13 @@ impl Interpreter {
         }
         // `RunAssignedCall` made the call already: only the store is left.
         if let Some((call, value)) = super::vm_assign_call_on_value::made_call(&name, &args) {
-            let result = loan_env!(self, store_into_assigned_call(call, value))?;
+            let arity = match name == crate::lvalue_call::ASSIGN_METHOD {
+                true => args.len(),
+                false => 0,
+            };
+            let result = self.answering_container(arity, |vm| {
+                loan_env!(vm, store_into_assigned_call(call, value))
+            })?;
             self.apply_pending_rw_writeback(code);
             self.stack.push(result);
             return Ok(());
@@ -2831,6 +2851,7 @@ impl Interpreter {
                         cf,
                         &args,
                         arg_sources.as_deref().map(|sources| sources.as_slice()),
+                        Some(code),
                     )
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
                     && !self.routine_is_wrapped_mut(name)
@@ -2856,6 +2877,8 @@ impl Interpreter {
                             }
                         }
                     }
+                    let mut args = args;
+                    self.bind_named_term_args(cf, &mut args, None, Some(code));
                     let result = self.call_compiled_function_light(
                         cf,
                         &args,

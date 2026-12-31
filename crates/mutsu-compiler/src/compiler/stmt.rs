@@ -1582,8 +1582,8 @@ impl Compiler {
                 {
                     self.local_types
                         .insert(name.clone(), self.resolve_type_alias_constraint(tc));
-                } else if !*is_our {
-                    // An untyped `my $x` shadows an outer typed `$x` for the
+                } else {
+                    // An untyped `my $x` (or `our $x`) shadows an outer typed `$x` for the
                     // rest of its scope: the outer declaration's type (a
                     // native `int`) must not decide how this one is read
                     // (#21120). The block's exit restores the outer entry.
@@ -1854,7 +1854,7 @@ impl Compiler {
                     {
                         self.compile_call_arg(source);
                         self.code.emit(OpCode::ItemizeContainer);
-                    } else if !self.compile_accessor_assign_container(expr) {
+                    } else {
                         self.compile_call_arg(expr);
                         if item_source.is_some() {
                             self.code.emit(OpCode::ItemizeContainer);
@@ -1910,11 +1910,9 @@ impl Compiler {
                     self.scalar_bind_autovivify = true;
                     self.bind_terminal = true;
                     self.bind_target_direct = true;
-                    if !self.compile_accessor_assign_container(expr) {
-                        self.compile_call_arg(expr);
-                        if item_source.is_some() {
-                            self.code.emit(OpCode::ItemizeContainer);
-                        }
+                    self.compile_call_arg(expr);
+                    if item_source.is_some() {
+                        self.code.emit(OpCode::ItemizeContainer);
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;

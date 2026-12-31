@@ -83,6 +83,9 @@ pub(crate) struct LexicalState {
     /// current package alone would mix up a class's own nested-block methods
     /// with a composed role's.
     pub(crate) nested_capture_owners: Vec<Symbol>,
+    /// The arguments of the role whose body is running a class declaration, for
+    /// the methods of that class (`narrow_role_body_arguments`).
+    pub(crate) role_body_arguments: Option<super::registration_role_arguments::RoleArguments>,
     /// Lexical captures of `method`s declared in nested blocks of a package
     /// body, keyed by (owner, per-body declaration index): written by
     /// `OpCode::CaptureNestedMethodEnv` when the block runs, taken when the
@@ -500,6 +503,7 @@ impl LexicalState {
     pub(crate) fn new() -> Self {
         Self {
             nested_capture_owners: Vec::new(),
+            role_body_arguments: None,
             nested_method_captures: Default::default(),
             composed_nested_method_captures: Default::default(),
             nested_capture_cell_names: Default::default(),
@@ -592,6 +596,7 @@ impl LexicalState {
     pub(crate) fn fork_for_thread(&self) -> Self {
         Self {
             nested_capture_owners: Vec::new(),
+            role_body_arguments: None,
             nested_method_captures: Default::default(),
             composed_nested_method_captures: self.composed_nested_method_captures.clone(),
             nested_capture_cell_names: self.nested_capture_cell_names.clone(),

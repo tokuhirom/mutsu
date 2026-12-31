@@ -163,6 +163,15 @@ impl Interpreter {
             .is_some_and(|code| code.my_over_our.contains(&name))
     }
 
+    /// Whether the running code means by `name` the variable of a block that
+    /// stands in a class body, nearer than the body's own
+    /// (`CompiledCode::body_block_free`).
+    // Cost: O(f), f = the code's `body_block_free` (usually 0).
+    pub(super) fn running_code_means_block_variable(&self, name: Symbol) -> bool {
+        self.running_code()
+            .is_some_and(|code| code.body_block_free.contains(&name))
+    }
+
     /// Sigil-agnostic core of [`Self::our_package_container_key`]: try the
     /// package-qualified `our_vars` keys of a bare name as seen from the
     /// running routine, innermost package first, and answer what `probe` finds
@@ -318,7 +327,8 @@ impl Interpreter {
 
     /// [`Self::our_package_scalar_cell`] for a caller that may already hold
     /// the name's symbol.
-    // Cost: as `our_package_scalar_cell`, without the intern when `sym` is given.
+    // Cost: as `our_package_scalar_cell`, without the intern when `sym` is given,
+    // plus O(f), f = the running code's `body_block_free` (usually 0).
     fn our_package_scalar_cell_for(
         &self,
         name: &str,
@@ -331,6 +341,11 @@ impl Interpreter {
         if self.lexicals.our_scalar_cell_names.is_empty()
             || !self.lexicals.our_scalar_cell_names.contains(name)
         {
+            return None;
+        }
+        // A block of the class body declares it nearer than the class does:
+        // `class M { our $z; if 1 { my $z; method f { $z } } }`.
+        if self.running_code_means_block_variable(sym.unwrap_or_else(|| Symbol::intern(name))) {
             return None;
         }
         let (key, value) = self.our_package_var_entry(name, sym, |key| {

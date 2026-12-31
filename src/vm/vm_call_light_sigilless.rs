@@ -23,8 +23,9 @@ pub(super) enum LightSigillessBind {
     /// `self`, a type object named by its own name, a read-only source): the
     /// parameter is a read-only term holding the value.
     Readonly,
-    /// A native variable (`my int8 $s`), which has no Scalar: the parameter is
-    /// a read-only term holding the value the variable has (#25797).
+    /// A native variable (`my int8 $s`), which has no Scalar (#25797), or an
+    /// `@`/`%` variable whose aggregate a closure's cell holds: the parameter
+    /// is a read-only term holding the value the variable has.
     NativeValue,
     /// The argument already is a shared cell (an element lvalue, or a caller
     /// variable an earlier light call promoted): bind that cell.
@@ -32,6 +33,9 @@ pub(super) enum LightSigillessBind {
     /// A caller lexical whose slot already holds the shared cell an earlier
     /// promotion made: bind that cell (already named and constrained).
     RelayHeld(u32),
+    /// A variable the calling code closes over (or finds in the environment):
+    /// bind the cell its name has there, with the variable's declared type.
+    RelayCaptured,
     /// A caller lexical still held as a plain value: promote its slot to a
     /// shared cell and bind the cell.
     Promote,
@@ -142,10 +146,17 @@ impl Interpreter {
                 if slot == u32::MAX {
                     // A term for a type object is a value; a captured `$`
                     // variable may hold one (`my Int $s`).
-                    return matches!(value.view(), ValueView::Package(package)
+                    if matches!(value.view(), ValueView::Package(package)
                         if crate::runtime::term_names::term_spelling(source).is_some()
                             || package_names_its_source(package.as_str(), source))
-                    .then_some(LightSigillessBind::Readonly);
+                    {
+                        return Some(LightSigillessBind::Readonly);
+                    }
+                    caller_code?;
+                    return self
+                        .captured_light_cell(name, value)
+                        .is_some()
+                        .then_some(LightSigillessBind::RelayCaptured);
                 }
                 if let ValueView::Package(package) = value.view()
                     && package_names_its_source(package.as_str(), source)
@@ -189,6 +200,123 @@ impl Interpreter {
             }
             _ => light_sigilless_plain_bind(arg),
         }
+    }
+
+    /// The container of the captured scalar `name`, no local of the running
+    /// frame, whose value `value` an argument carries. `None` when the name
+    /// finds no such container, or one that holds something else (another
+    /// variable of the name), or when the binding refuses assignments.
+    /// [`Self::captured_light_cell`] is the narrower question of a light call,
+    /// which has no use for the containers only the general binder takes.
+    // Cost: O(d) env probe, d = scope depth.
+    pub(crate) fn captured_argument_cell(&self, name: Symbol, value: &Value) -> Option<Value> {
+        if !name.is_plain_user_lexical() || name.as_str().starts_with(['@', '%', '&', '\\']) {
+            return None;
+        }
+        if self.name_is_readonly_binding_for(name.as_str(), Some(name)) {
+            return None;
+        }
+        let bound = if value.is_container_ref() {
+            value
+        } else {
+            self.env().get_sym(name).filter(|v| v.is_container_ref())?
+        };
+        if !light_sigilless_cell_ok(bound) {
+            return None;
+        }
+        let held = bound.deref_container();
+        (value.is_container_ref()
+            || held.same_binding(value)
+            || crate::vm::vm_method_dispatch::cheaply_unchanged(&held, value))
+        .then(|| {
+            let cell = Self::bound_container(bound.clone());
+            name_captured_cell(&cell, name);
+            cell
+        })
+    }
+
+    /// Put the container of each argument that names a captured scalar
+    /// ([`Self::captured_argument_cell`]) into the argument, where a parameter
+    /// of `param_defs` takes containers. The general binder would find the
+    /// variable by name, and write its final value back by name, where a
+    /// routine between the variable and the running closure may have its own
+    /// (#25873). `sources` names the variables of the named arguments. Must run
+    /// while the caller's frame is current.
+    // Cost: O(p * t) for a signature that takes no container, p = parameters,
+    // t = traits of each; else O(p * t + a * p), a = arguments, plus an env
+    // probe for each captured variable among them.
+    pub(super) fn seat_captured_arguments(
+        &self,
+        param_defs: &[crate::ast::ParamDef],
+        args: &mut [Value],
+        sources: Option<&[Option<String>]>,
+    ) {
+        let takes_container =
+            |pd: &crate::ast::ParamDef| pd.binds_caller_container() || pd.collects_containers();
+        if !param_defs.iter().any(takes_container) {
+            return;
+        }
+        let capture = param_defs.iter().any(|pd| pd.is_plain_capture());
+        let captured_source = |at: usize| sources?.get(at)?.as_deref();
+        let mut positional = param_defs
+            .iter()
+            .filter(|pd| !pd.named && !pd.is_invocant)
+            .peekable();
+        for (at, arg) in args.iter_mut().enumerate() {
+            if let Some((key, value)) = arg.as_string_pair() {
+                let named_container = param_defs.iter().any(|pd| {
+                    pd.named && pd.binds_caller_container() && pd.name.as_str() == key.as_str()
+                });
+                if !(capture || named_container) || value.is_container_ref() {
+                    continue;
+                }
+                let source = captured_source(at)
+                    .and_then(|source| Symbol::lookup(source.split_once('=')?.1))
+                    .filter(|sym| self.is_no_local_here(*sym));
+                if let Some(cell) = source.and_then(|sym| self.captured_argument_cell(sym, value)) {
+                    *arg = Value::pair(key.clone(), cell);
+                }
+                continue;
+            }
+            // A slurpy takes this argument and the ones after it.
+            let taker = match positional.peek() {
+                Some(pd) if pd.is_variadic() => Some(*pd),
+                _ => positional.next(),
+            };
+            if taker.is_some_and(takes_container)
+                && let Some(seated) = self.seated_captured_argument(arg, captured_source(at))
+            {
+                *arg = seated;
+            }
+        }
+    }
+
+    /// Whether the running code has no local named `sym`.
+    // Cost: O(1).
+    fn is_no_local_here(&self, sym: Symbol) -> bool {
+        self.running_code()
+            .is_some_and(|code| code.local_slots_of(sym).is_empty())
+    }
+
+    /// `arg` with the captured scalar's container in place of its value. A
+    /// call that passes the value alone names the variable in `source`.
+    // Cost: as `captured_argument_cell`.
+    fn seated_captured_argument(&self, arg: &Value, source: Option<&str>) -> Option<Value> {
+        let (name, value, declared) = match arg.as_varref() {
+            Some((name, value, None)) if arg.varref_slot() == Some(u32::MAX) => {
+                (name, value, arg.varref_declared().unwrap_or_default())
+            }
+            Some(_) => return None,
+            None => {
+                let name = Symbol::lookup(source?).filter(|sym| self.is_no_local_here(*sym))?;
+                (name, arg, crate::value::VarRefDeclared::default())
+            }
+        };
+        if value.is_container_ref() {
+            return None;
+        }
+        let cell = self.captured_argument_cell(name, value)?;
+        Some(Value::varref_resolved(name, cell, Some(u32::MAX), declared))
     }
 
     /// Whether `arg` is a `$` variable of a native type.
@@ -298,23 +426,43 @@ impl Interpreter {
         bind: LightSigillessBind,
         caller_code: Option<&CompiledCode>,
     ) {
+        let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
+        self.stack[pos] = self.light_sigilless_binding(arg, bind, caller_code);
+    }
+
+    /// What a raw parameter holds for `arg`, classified as `bind`.
+    // Cost: O(1), plus one cell promotion for `Promote`.
+    pub(super) fn light_sigilless_binding(
+        &mut self,
+        arg: Value,
+        bind: LightSigillessBind,
+        caller_code: Option<&CompiledCode>,
+    ) -> Value {
         match bind {
             LightSigillessBind::Readonly
             | LightSigillessBind::TopicValue
-            | LightSigillessBind::Relay => {
-                let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
-                self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
-            }
+            | LightSigillessBind::Relay => crate::runtime::types::unwrap_varref_value(arg),
             LightSigillessBind::NativeValue => {
-                let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
-                self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg).deref_container();
+                crate::runtime::types::unwrap_varref_value(arg).deref_container()
             }
-            LightSigillessBind::RelayHeld(slot) => {
-                self.stack[pos] = self.locals[slot as usize].clone();
+            LightSigillessBind::RelayHeld(slot) => self.locals[slot as usize].clone(),
+            LightSigillessBind::RelayCaptured => {
+                let Some((name, cell)) = arg.as_varref().and_then(|(name, value, _)| {
+                    Some((name, self.captured_light_cell(name, value)?))
+                }) else {
+                    debug_assert!(false, "classified as captured without a cell");
+                    return crate::runtime::types::unwrap_varref_value(arg);
+                };
+                name_captured_cell(&cell, name);
+                // A variable declared without a type has nothing to register.
+                if self.varref_type_constraint_value(&arg, name).is_some() {
+                    self.register_container_cell_constraint_for_name(&cell, name.as_str());
+                }
+                cell
             }
             LightSigillessBind::Promote => {
-                let slot_hint = self.stack[pos].varref_slot();
-                let ValueView::VarRef { name, value, .. } = self.stack[pos].view() else {
+                let slot_hint = arg.varref_slot();
+                let ValueView::VarRef { name, value, .. } = arg.view() else {
                     unreachable!("a promotion is only classified for a VarRef");
                 };
                 let name = name.resolve();
@@ -324,9 +472,49 @@ impl Interpreter {
                 };
                 let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
                 self.register_slot_cell_constraint(caller_code, slot_hint, &cell, &name);
-                self.stack[pos] = cell;
+                cell
             }
         }
+    }
+
+    /// The container of the `$` variable `name` that is no local of the
+    /// calling frame, whose tag carried `value`: the cell in the tag, else the
+    /// one the name has in the environment, where the general binder finds it
+    /// too. `None` for a variable without a cell, a read-only one, a name that
+    /// stands for another, and a name that has another value there.
+    // Cost: O(1) env probes, plus the cells chained in front of the container.
+    fn captured_light_cell(&self, name: Symbol, value: &Value) -> Option<Value> {
+        let source = name.as_str();
+        if source.starts_with('\\') {
+            return None;
+        }
+        // The tag's own cell is the variable the code closes over, whatever a
+        // calling routine calls by its name: only the cell is asked.
+        let cell = if value.is_container_ref() {
+            value.clone()
+        } else {
+            let held = self.env().get_sym(name)?;
+            if !held.is_container_ref()
+                || !held.deref_container().same_binding(value)
+                || self.name_is_readonly_binding_for(source, Some(name))
+                || (self.lexicals.sigilless_alias_seen
+                    && self
+                        .env()
+                        .get_sym(
+                            crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name),
+                        )
+                        .is_some())
+            {
+                return None;
+            }
+            Self::bound_container(held.clone())
+        };
+        let inner = cell.deref_container();
+        (light_sigilless_cell_ok(&cell)
+            && !cell.container_ref_is_itemized()
+            && !inner.is_proxy_value()
+            && !light_sigilless_array_is_slice(&inner))
+        .then_some(cell)
     }
 
     /// Bind the sigilless arguments in `stack[args_base..]` in place, while
@@ -537,11 +725,72 @@ fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
     Some(LightSigillessBind::Readonly)
 }
 
+/// Whether `value`, what an `@`/`%` variable holds, is an Array, List or Hash a
+/// `\x` binds as it is. Not one with a declared element or key type: the refusal of
+/// a store through the term names the caller's variable, which only the
+/// general binder's alias record knows.
+// Cost: O(1).
+pub(super) fn is_untyped_aggregate(value: &Value) -> bool {
+    let untyped = |value_type: &Option<String>, key_type: &Option<String>| {
+        value_type
+            .as_deref()
+            .is_none_or(|ty| matches!(ty, "" | "Mu" | "Any"))
+            && key_type.as_deref().is_none_or(str::is_empty)
+    };
+    // The cell of a captured variable holds the aggregate.
+    let held;
+    let value = if value.is_container_ref() {
+        held = value.deref_container();
+        &held
+    } else {
+        value
+    };
+    match value.view() {
+        // A List of containers binds element-wise, as a slice does.
+        ValueView::Array(items, kind) => {
+            untyped(&items.value_type, &items.key_type)
+                && !kind.is_itemized()
+                && (kind.is_real_array()
+                    || kind.is_shaped()
+                    || !light_sigilless_array_is_slice(value))
+        }
+        ValueView::Hash(map) => {
+            !value.hash_is_itemized() && untyped(&map.value_type, &map.key_type)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a `\x` of a call with named arguments binds `arg` as a read-only
+/// term: a value with no container behind it, or an `@`/`%` variable's own
+/// aggregate. A `$` variable keeps the general binder, which aliases it.
+// Cost: O(1), as `light_sigilless_array_is_slice`.
+pub(super) fn light_term_value_arg(arg: &Value) -> bool {
+    match arg.as_varref() {
+        Some((name, value, index)) => {
+            index.is_none() && name.as_str().starts_with(['@', '%']) && is_untyped_aggregate(value)
+        }
+        None => {
+            !(arg.is_container_ref() || arg.is_hash_entry_ref_value())
+                && light_sigilless_plain_bind(arg).is_some()
+        }
+    }
+}
+
+/// Give the container of the captured variable `name` its name, which `.VAR.name`
+/// and the error messages of a store read, unless it has one.
+// Cost: O(1).
+fn name_captured_cell(cell: &Value, name: Symbol) {
+    if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+        crate::value::name_container_cell(cell, name.as_str());
+    }
+}
+
 /// A cell that is not a read-only binding (`my $x := 5` holds one, and
 /// only the general binder reports writes through it correctly).
 // Cost: O(1) until a read-only binding cell exists; then O(c), c = cells
 // on the binding chain (bounded).
-fn light_sigilless_cell_ok(cell: &Value) -> bool {
+pub(super) fn light_sigilless_cell_ok(cell: &Value) -> bool {
     // No read-only binding cell was ever made: nothing to walk.
     !crate::value::readonly_binding_cells_possible()
         || !matches!(

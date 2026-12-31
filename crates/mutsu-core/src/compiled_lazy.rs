@@ -32,9 +32,9 @@ pub struct LazyFn {
     /// Recorded beside the encoded body. `None` for a routine that was never
     /// encoded: its answers are read off the body.
     facts: Option<BodyFacts>,
-    /// Compiled ahead of the unit, apart from the scopes the routine is
-    /// written in; the unit's own body replaces it ([`RoutineBody::settle`]).
-    ahead: bool,
+    /// Compiled ahead of the unit, by a compiler that knew none of the scopes
+    /// the routine is written in ([`RoutineBody::settle`]).
+    apart: bool,
 }
 
 /// What registration asks of a routine body, recorded beside its encoding so
@@ -76,7 +76,7 @@ impl LazyFn {
             cell,
             raw: None,
             facts: None,
-            ahead: false,
+            apart: false,
         }
     }
 
@@ -86,11 +86,11 @@ impl LazyFn {
         Arc::new(Self::ready(cf))
     }
 
-    /// [`Self::owned`] for a body compiled ahead of the unit it is part of.
+    /// [`Self::owned`] for a body compiled apart from the scopes around it.
     // Cost: O(1).
-    pub fn ahead_of_unit(cf: Arc<CompiledFunction>) -> Arc<Self> {
+    pub fn compiled_apart(cf: Arc<CompiledFunction>) -> Arc<Self> {
         Arc::new(Self {
-            ahead: true,
+            apart: true,
             ..Self::ready(cf)
         })
     }
@@ -109,7 +109,7 @@ impl LazyFn {
                 symbols,
             }),
             facts: Some(facts),
-            ahead: false,
+            apart: false,
         }
     }
 
@@ -295,7 +295,7 @@ impl RoutineBody {
     /// copy of the def shares this body. The first `source` stays.
     // Cost: O(1) plus the clone of the adapt inputs.
     pub fn settle(&self, source: &Arc<LazyFn>) {
-        if !self.source.ahead || self.in_place.get().is_some() {
+        if self.in_place.get().is_some() || Arc::ptr_eq(&self.source, source) {
             return;
         }
         let _ = self.in_place.set(Box::new(Self {
@@ -304,6 +304,14 @@ impl RoutineBody {
             adapted: OnceLock::new(),
             in_place: OnceLock::new(),
         }));
+    }
+
+    /// [`Self::settle`], for a body that was compiled apart from its scopes.
+    // Cost: as `settle`.
+    pub fn settle_if_apart(&self, source: &Arc<LazyFn>) {
+        if self.source.apart {
+            self.settle(source);
+        }
     }
 
     /// The compiled routine this body adapts: one per declaration, shared by

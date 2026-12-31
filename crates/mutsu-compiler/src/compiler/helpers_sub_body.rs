@@ -1766,12 +1766,10 @@ impl Compiler {
             // `$x + 1` wraps and `nqp::iscont_i($x)` answers as outside
             // (#21343). The block's own parameters shadow those names.
             sub_compiler.local_types = self.local_types.clone();
-            for name in params
-                .iter()
-                .map(String::as_str)
-                .chain(param_defs.iter().map(|pd| pd.name.as_str()))
-            {
-                sub_compiler.local_types.remove(name);
+            if !sub_compiler.local_types.is_empty() {
+                for name in super::native_views::signature_names(params, param_defs) {
+                    sub_compiler.local_types.remove(name);
+                }
             }
             self.pass_native_views(&mut sub_compiler, params, param_defs);
         }
@@ -1834,10 +1832,9 @@ impl Compiler {
         // gets that from `BlockScope`; a block compiled as a callable has no such
         // boundary, so bracket the body with a routine-registry save/restore.
         // Emitted before the hoist below, whose `RegisterDecl` ops must fall
-        // inside the range. Routine bodies keep their declarations (a named sub
-        // registers into its enclosing package).
-        // A rule is lexical to a routine body as well.
-        let scopes_routines = if is_routine {
+        // inside the range. So does an anonymous routine's body. A method's call
+        // restores the registry itself, all but its rules.
+        let scopes_routines = if is_routine && frame_lexicals {
             body.iter()
                 .any(super::helpers_ast_utils::is_lexical_rule_decl)
         } else {

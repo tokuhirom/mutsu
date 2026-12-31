@@ -324,20 +324,23 @@ fn light_slurpy_args_admitted(pd: &crate::ast::ParamDef, surplus: &[Value]) -> b
 /// out-of-band `named_spec` positions and the callsite-line marker are
 /// skipped as its bind loop skips them. The surplus a plain `*@r` takes must
 /// flatten without running code, as for [`light_slurpy_args_admitted`].
-// Cost: O(1) for a routine without an `@`/`%` positional or `*@r`, else
+/// `term_admitted` judges the argument of a `\x`.
+// Cost: O(1) for a routine without an `@`/`%`/`\x` positional or `*@r`, else
 // `named_aggregate_args_walk`.
 #[inline]
 pub(super) fn named_light_aggregate_args_admitted(
     cf: &CompiledFunction,
     args: &[Value],
     named_spec: Option<&crate::opcode::NamedArgsSpec>,
+    term_admitted: impl Fn(&crate::ast::ParamDef, &Value) -> bool,
 ) -> bool {
     (cf.aggregate_positional_params == 0
+        && !cf.has_raw_positional_param
         && cf
             .named_call_plan
             .as_deref()
             .is_none_or(|plan| !plan.array_slurpy))
-        || named_aggregate_args_walk(cf, args, named_spec)
+        || named_aggregate_args_walk(cf, args, named_spec, term_admitted)
 }
 
 /// The argument walk of [`named_light_aggregate_args_admitted`].
@@ -347,6 +350,7 @@ fn named_aggregate_args_walk(
     cf: &CompiledFunction,
     args: &[Value],
     named_spec: Option<&crate::opcode::NamedArgsSpec>,
+    term_admitted: impl Fn(&crate::ast::ParamDef, &Value) -> bool,
 ) -> bool {
     let in_spec =
         |pos: usize| named_spec.is_some_and(|s| s.entries.iter().any(|e| e.pos as usize == pos));
@@ -369,6 +373,10 @@ fn named_aggregate_args_walk(
                     args.get(i..).unwrap_or_default(),
                 );
         }
+        // A `**@r` keeps every argument whole, so none is refused.
+        if pd.double_slurpy {
+            return true;
+        }
         // A `*%o` takes no positional (`vm_light_named_slurpy`).
         if pd.named || (pd.slurpy && !pd.name.starts_with('@')) {
             continue;
@@ -382,6 +390,12 @@ fn named_aggregate_args_walk(
             });
         }
         let arg = positionals.next();
+        if pd.sigilless {
+            if !arg.is_none_or(|(_, arg)| term_admitted(pd, arg)) {
+                return false;
+            }
+            continue;
+        }
         if i >= 64 || cf.aggregate_positional_params & (1u64 << i) == 0 {
             continue;
         }
@@ -435,7 +449,7 @@ pub(super) fn light_named_aggregates_admitted(cf: &CompiledFunction, args: &[Val
             .rev()
             .find_map(|arg| match arg.unwrap_varref().view() {
                 ValueView::Pair(k, v) if k.as_str() == key => Some(match sigil {
-                    '&' => v.is_sub_value(),
+                    '&' => v.is_sub_value() || matches!(v.view(), ValueView::Routine { .. }),
                     _ => aggregate_arg_admitted_for(pd, v),
                 }),
                 _ => None,

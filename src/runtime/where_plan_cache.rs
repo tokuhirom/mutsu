@@ -103,6 +103,18 @@ impl GuardStep {
     }
 }
 
+/// The guard a plan for `def`, the only candidate of its name, may be
+/// replayed under: its own `where` clauses hold. `Some(None)` when they do
+/// not hold for `args`, `None` when that cannot be told without running code.
+// Cost: O(q), q = `def`'s parameters.
+pub(crate) fn only_method_where_guard(
+    def: &Arc<MethodDef>,
+    args: &[Value],
+) -> Option<Option<WhereGuard>> {
+    let holds = where_step_answer(def, args)?;
+    Some(holds.then(|| [(GuardStep::Where(Arc::clone(def)), true)].into()))
+}
+
 impl WherePlan {
     /// The path these arguments take to `winner`, when every check on it is
     /// answered by [`where_step_answer`]: the guard a plan for `winner` may
@@ -159,7 +171,7 @@ fn where_step_answer(def: &MethodDef, args: &[Value]) -> Option<bool> {
             return None;
         }
         if let Some(where_expr) = &pd.where_constraint {
-            ok &= super::types::where_int_predicate::answer(where_expr, arg)?;
+            ok &= super::types::where_int_predicate::answer(where_expr, &pd.name, arg)?;
         }
     }
     // What is left takes no positional argument and checks no clause: a

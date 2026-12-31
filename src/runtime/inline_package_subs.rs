@@ -251,7 +251,7 @@ impl Interpreter {
                     &traits,
                     Some(site_fingerprint),
                     &metadata,
-                    Some(&crate::compiled_lazy::LazyFn::ahead_of_unit(compiled.clone())),
+                    Some(&crate::compiled_lazy::LazyFn::compiled_apart(compiled.clone())),
                     None,
                 );
 
@@ -323,7 +323,7 @@ impl Interpreter {
                             crate::ast::DeclPass::default(),
                             &traits,
                             Some(&alt_metadata),
-                            Some(&crate::compiled_lazy::LazyFn::ahead_of_unit(alt_compiled.clone())),
+                            Some(&crate::compiled_lazy::LazyFn::compiled_apart(alt_compiled.clone())),
                         )?;
                         if multi
                             && !self.module.suppress_exports
@@ -412,6 +412,24 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// The routine under `key` stays, now that its declaration runs: when the
+    /// prepass registered it, it takes the code the unit has for it. A routine
+    /// of a loop or a branch in a class body meets its declaration this way.
+    // Cost: O(1), a table probe.
+    pub(crate) fn settle_ahead_registration(
+        &self,
+        key: Symbol,
+        compiled: Option<&Arc<crate::compiled_lazy::LazyFn>>,
+    ) {
+        use crate::compiled_lazy::RoutineBodySlot;
+        if let Some(compiled) = compiled
+            && let Some(def) = self.types.routines().functions.get(&key)
+            && let Some(installed) = def.routine_body()
+        {
+            installed.settle_if_apart(compiled);
+        }
+    }
+
     /// Export the routine `name`, registered in package `source`, from the
     /// lexically enclosing package `outer` too, under `tags` (and `ALL`).
     ///

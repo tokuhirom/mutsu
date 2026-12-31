@@ -274,16 +274,15 @@ impl Interpreter {
     pub(super) fn exec_container_eq_deconted_op(&mut self, code: &CompiledCode, name_idx: u32) {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        let denotes_container = if crate::runtime::term_names::term_spelling(name).is_some() {
-            self.sigilless_denotes_scalar_container(code, name)
-        } else {
-            self.name_denotes_scalar_container(name)
-        };
-        let result = if denotes_container {
-            false
-        } else {
-            crate::runtime::utils::values_same_object(&left, &right)
+        // Two different objects need no look at the name.
+        let result = crate::runtime::utils::values_same_object(&left, &right) && {
+            let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+            let denotes_container = if crate::runtime::term_names::term_spelling(name).is_some() {
+                self.sigilless_denotes_scalar_container(code, name)
+            } else {
+                self.name_denotes_scalar_container(name)
+            };
+            !denotes_container
         };
         self.stack.push(Value::truth(result));
     }

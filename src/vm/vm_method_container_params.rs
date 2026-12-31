@@ -592,6 +592,14 @@ pub(crate) fn named_container_arg(
 // Cost: O(1).
 fn method_container_value_bind(arg: &Value) -> Option<MethodContainerBind> {
     match arg.view() {
+        // A read-only parameter of the caller (`method m($v) { $o.n(:x($v)) }`)
+        // arrives as a cell that says so itself, and a store through the
+        // callee's parameter or `*%h` element asks the cell: it binds as it is.
+        ValueView::ContainerRef(cell)
+            if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Alias) =>
+        {
+            Some(MethodContainerBind::Readonly)
+        }
         ValueView::ContainerRef(_) => {
             method_container_cell_ok(arg).then_some(MethodContainerBind::Relay)
         }

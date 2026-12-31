@@ -192,6 +192,19 @@ impl Compiler {
             .collect();
     }
 
+    /// The body being compiled was hoisted out of a block that declares `names`
+    /// with `my`, nearer than an `our` of the class.
+    // Cost: O(m), m = `names`; O(1) in a unit without an `our`.
+    pub(super) fn mean_block_variables(&mut self, names: &HashSet<String>) {
+        let Some(ours) = self.unit_our_names.as_ref().filter(|n| !n.is_empty()) else {
+            return;
+        };
+        for name in names.iter().filter(|name| ours.contains(*name)) {
+            self.our_over_my.remove(name);
+            self.my_over_our.insert(name.clone());
+        }
+    }
+
     /// Whether a scope around code in the innermost one declares `name` with
     /// `my`, however far out.
     // Cost: O(s), s = open scopes.

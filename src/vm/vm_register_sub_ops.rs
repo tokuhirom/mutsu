@@ -1169,7 +1169,8 @@ impl Interpreter {
                 let at_mainline = self.block_scope_depth() == 0 && self.routine_stack().is_empty();
                 // A loop's or a condition's body pushes no frame of its own,
                 // but its variables are not the mainline's.
-                let in_frameless_block = at_mainline && *mainline_block && scope.is_lexical();
+                let in_frameless_block =
+                    self.routine_stack().is_empty() && *mainline_block && scope.is_lexical();
                 if at_mainline && !in_frameless_block {
                     Some(crate::runtime::MAINLINE_UNIT_KEY.to_string())
                 } else if *scope == crate::ast::SubScope::Our {

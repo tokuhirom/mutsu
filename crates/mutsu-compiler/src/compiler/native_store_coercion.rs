@@ -19,7 +19,7 @@ impl Compiler {
         let to = self
             .local_types
             .get(target)
-            .or_else(|| self.native_attributes.get(target))
+            .or_else(|| self.native_attribute_type(target))
             .and_then(|tc| native_kind_of_type(tc))?;
         match (self.stored_native_kind(value)?, to) {
             ('i', 'n') => Some("coerce_in"),

@@ -195,10 +195,11 @@ impl Compiler {
         expr: &Expr,
         check_read_only: Option<(u32, bool)>,
     ) -> bool {
+        let is_native = self
+            .native_int_operand_signedness(&Expr::Var(name.to_string()))
+            .is_some();
         if self.local_map.contains_key(name)
-            || self
-                .native_int_operand_signedness(&Expr::Var(name.to_string()))
-                .is_some()
+            || is_native && self.local_types.contains_key(name)
             || !Self::is_plain_compound_target(name)
         {
             return false;
@@ -229,6 +230,9 @@ impl Compiler {
         let Some(base_op) = Self::binary_opcode(op) else {
             return false;
         };
+        let native = is_native
+            .then(|| self.native_int_binary_mode(left, right, &base_op))
+            .flatten();
         let Some(compound_op) = crate::opcode::CompoundBaseOp::from_opcode(&base_op) else {
             return false;
         };
@@ -249,6 +253,7 @@ impl Compiler {
             op: compound_op,
             identity,
             fatal: self.fatalize_active(),
+            native,
         });
         true
     }

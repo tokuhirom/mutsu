@@ -68,6 +68,9 @@ pub(crate) struct SpecLoop {
     pub(super) next: u16,
     /// What the loop runs over.
     pub(super) source: LoopSource,
+    /// The parameter's local holds the element's container (`topic_key`): the
+    /// name and the slot of the Array variable the loop runs over.
+    pub(super) cell: Option<(Symbol, Option<u32>)>,
     /// The loop whose body this one is in.
     pub(super) outer: Option<u8>,
 }
@@ -131,6 +134,9 @@ pub(super) struct LoopShape {
     pub(super) restore: bool,
     pub(super) loop_at: usize,
     pub(super) source: LoopSource,
+    /// The parameter is `$_`, the container of the Array's element, which
+    /// the body may hand to a callee: the Array's variable.
+    pub(super) cell: Option<(Symbol, Option<u32>)>,
 }
 
 /// The method the loop's source calls on the value on top of the stack.
@@ -177,6 +183,12 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         // `for @a`: the tag names the loop's source, for a parameter that
         // writes back to its elements; the shape below has none.
         OpCode::TagContainerRef(..) => (LoopSource::Array, at + 1),
+        // An Array's elements are read for their containers as they are.
+        OpCode::HeldCells(crate::opcode::HeldCells::Buf)
+            if matches!(body.ops.get(at + 1), Some(OpCode::TagContainerRef(..))) =>
+        {
+            (LoopSource::Array, at + 2)
+        }
         // `for self.rows($x) -> @r`: the Array or List a call answered.
         OpCode::ForLoop(_) => (LoopSource::Array, at),
         op => {
@@ -218,9 +230,18 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
     let array = source == LoopSource::Array;
     // `for @l { ... $_ ... }` whose topic lives in a slot of its own, which
     // the body only reads: a parameter like any other.
-    let topic = spec.topic_local.filter(|_| spec.topic_slot_only);
+    // Or one the body reads and passes on, over the elements' containers.
+    let cell = match body.ops.get(loop_at.max(1) - 1) {
+        Some(OpCode::TagContainerRef(name, slot))
+            if spec.topic_slot_alias && array && loop_at > at =>
+        {
+            Some((body.const_sym(*name), *slot))
+        }
+        _ => None,
+    };
+    let topic = (spec.topic_local).filter(|_| spec.topic_slot_only || cell.is_some());
     let simple = spec.topic_local == topic
-        && !spec.topic_slot_alias
+        && (cell.is_some() || !spec.topic_slot_alias)
         && spec.chunk_local.is_none()
         // The variable a `for $l.kv` reads its list from, which only a
         // parameter that writes back would need.
@@ -271,6 +292,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
             restore: false,
             loop_at,
             source,
+            cell: None,
         });
     }
     if topic.is_some() && spec.param_idx.is_none() && spec.param_local.is_none() {
@@ -282,6 +304,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
             restore: false,
             loop_at,
             source,
+            cell,
         });
     }
     if !restore
@@ -308,6 +331,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         restore: true,
         loop_at,
         source,
+        cell: None,
     })
 }
 
@@ -386,6 +410,8 @@ pub(super) fn while_test(
                 | SOp::AttrStep { .. }
                 | SOp::AccessorElemStore { .. }
                 | SOp::HashStore(_)
+                | SOp::OwnElemStep { .. }
+                | SOp::AttrElemStep { .. }
                 | SOp::OwnPush { .. }
                 | SOp::OwnElemStore(_)
                 | SOp::CArrayStore(_)
@@ -430,10 +456,23 @@ pub(super) fn close_loop(
     })
 }
 
+/// The declared entry of a loop's first parameter (`params` of them from slot
+/// `param`): the slot, or its `topic_key` in a loop over containers. `None`
+/// when the frame plan seeds one with something a compiled body must know.
+// Cost: O(p), p = parameters.
+pub(super) fn loop_param_key(
+    locals: &[LocalInit],
+    (param, params): (u32, u32),
+    cell: bool,
+) -> Option<u32> {
+    let ok = (param..param + params).all(|p| loop_param_local_ok(locals, p));
+    ok.then_some(if cell { topic_key(param) } else { param })
+}
+
 /// Whether the parameter's local `slot` is one the frame plan seeds with
 /// nothing a compiled body must know (it binds it each iteration).
 // Cost: O(1).
-pub(super) fn loop_param_local_ok(locals: &[LocalInit], slot: u32) -> bool {
+fn loop_param_local_ok(locals: &[LocalInit], slot: u32) -> bool {
     matches!(
         locals.get(slot as usize),
         Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
@@ -511,3 +550,24 @@ impl LoopScopes {
         self.free.extend(own);
     }
 }
+
+/// The entry of a body's declared slots for the topic `slot` of a loop over
+/// containers (`LoopShape::cell`). It equals no slot, so an op that names the
+/// slot does not take the container for a value: only a plain read
+/// (`SOp::TopicCell`) is compiled.
+// Cost: O(1).
+pub(super) fn topic_key(slot: u32) -> u32 {
+    slot | TOPIC_CELL
+}
+
+/// The frame's slot of a declared entry (`topic_key`, or one that stands for
+/// no slot at all, `ERROR_SLOT`).
+// Cost: O(1).
+pub(super) fn frame_slot(declared: u32) -> u32 {
+    match declared {
+        super::vm_spec_try::ERROR_SLOT => declared,
+        _ => declared & !TOPIC_CELL,
+    }
+}
+
+const TOPIC_CELL: u32 = 1 << 31;

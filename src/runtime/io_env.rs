@@ -744,7 +744,10 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         Ok(match self.coerced_hash_key(val)? {
             Some(word) => word,
-            None => val.to_string_value(),
+            None => {
+                self.reify_for_pure_text(val)?;
+                val.to_string_value()
+            }
         })
     }
 
@@ -853,6 +856,17 @@ impl Interpreter {
         // A key that is an unread Seq (`my %h = [@a.map(&f), 1]`).
         for item in items.iter().filter(|item| item.with_deref(Value::holds_seq_body)) {
             self.pull_argument_seq(&item.deref_container(), true)?;
+        }
+        let mut keys = items.iter();
+        while let Some(item) = keys.next() {
+            match item.view() {
+                ValueView::Pair(..) => {}
+                ValueView::ValuePair(key, _) => self.reify_for_pure_text(key)?,
+                _ => {
+                    self.reify_for_pure_text(item)?;
+                    keys.next();
+                }
+            }
         }
         crate::runtime::utils::build_hash_from_items_with_key_coercion(items, nil_value, |kk| {
             if Self::key_runs_str(kk)
