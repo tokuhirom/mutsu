@@ -165,6 +165,10 @@ impl Interpreter {
             constraint_base,
             "Array" | "Hash" | "List" | "Seq" | "Positional" | "Associative"
         );
+        // The array may be an element of the one that is assigned, so each level
+        // takes its own copy: another thread may change it.
+        let snapshot = crate::value::container_read::shared_snapshot(value);
+        let value = snapshot.as_ref().unwrap_or(value);
         match value.view() {
             ValueView::Array(items, ..) => {
                 for item in items.iter() {
