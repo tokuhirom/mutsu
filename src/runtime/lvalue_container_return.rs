@@ -30,7 +30,20 @@ impl Interpreter {
     ///   yet. Writing it walk-creates the intermediate hashes and inserts at the
     ///   terminal key, which is the autovivification a recursive
     ///   path-addressing routine (`Crane::In.in`) depends on.
+    // Cost: O(1) plus the store.
     pub(crate) fn assign_lvalue_container(
+        &mut self,
+        container: &Value,
+        value: Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let stored = self.store_into_container(container, value)?;
+        if stored.is_ok() {
+            self.note_assigned_container(container);
+        }
+        Some(stored)
+    }
+
+    fn store_into_container(
         &mut self,
         container: &Value,
         value: Value,
@@ -50,7 +63,7 @@ impl Interpreter {
                 // slice's `@a[0, 9]`): the element is the container, and this
                 // write creates it.
                 if matches!(held.view(), ValueView::HashEntryRef { .. }) {
-                    return self.assign_lvalue_container(&held, value);
+                    return self.store_into_container(&held, value);
                 }
                 // A bare value in an element slot (`*@x` of `f(3)`): there is
                 // nothing to assign into, so the error names the value.

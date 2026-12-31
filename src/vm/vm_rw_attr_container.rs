@@ -181,6 +181,49 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `$!attr`, declared by `class` and held under `key`, took the value of
+    /// the assignment that is running, whose container is wanted.
+    // Cost: O(1) when none is wanted; else O(m), m = the class's MRO length.
+    pub(crate) fn note_assigned_attribute(
+        &mut self,
+        attributes: &crate::value::InstanceAttrs,
+        key: &str,
+        class: &str,
+        attr: &str,
+    ) {
+        if self.topic_state.assigned_container.is_none() {
+            return;
+        }
+        let made = !attributes
+            .as_map()
+            .get(key)
+            .is_some_and(|held| held.is_container_ref() && !held.container_ref_is_itemized());
+        let container = attributes.promote_attr_to_container(key);
+        if made && let ValueView::ContainerRef(cell) = container.view() {
+            let constraint = self.attr_container_type_constraint(class, attr);
+            self.register_attr_cell_constraint(&cell, class, attr, constraint.as_deref());
+            self.register_attr_cell_default(&cell, class, attr);
+        }
+        self.note_assigned_container(&container);
+    }
+
+    /// The container of the attribute that the plain accessor `method` of
+    /// `invocant` reads. `None` for any other method, and for an attribute
+    /// without one (an `@` or `%` attribute, a native one).
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    pub(crate) fn plain_accessor_container(
+        &mut self,
+        invocant: &Value,
+        method: &str,
+    ) -> Option<Value> {
+        let ValueView::Instance { class_name, .. } = invocant.view() else {
+            return None;
+        };
+        let method_sym = crate::symbol::Symbol::intern(method);
+        self.accessor_read_is_plain(class_name, method_sym)
+            .then(|| self.rw_accessor_container(invocant, class_name.as_str(), method))?
+    }
+
     /// [`crate::opcode::OpCode::ResolveAttrRwCandidate`]'s handler: follows the
     /// plain `GetLocal` read of a `$!attr`/`$.attr` positional call argument,
     /// honoring a pending `ACCESSOR_REF` mark bit (see

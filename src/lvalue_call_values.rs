@@ -2,7 +2,8 @@
 //! arguments as values.
 
 use crate::lvalue_call::{
-    ASSIGN_CALLABLE, ASSIGN_METHOD, ASSIGN_NAMED_SUB, INDEX_ASSIGN_METHOD, INDEX_ASSIGN_METHOD_POS,
+    ANSWERS_CONTAINER_ARG_INDEX, ASSIGN_CALLABLE, ASSIGN_METHOD, ASSIGN_NAMED_SUB,
+    INDEX_ASSIGN_METHOD, INDEX_ASSIGN_METHOD_POS,
 };
 use crate::value::Value;
 
@@ -16,6 +17,8 @@ pub(crate) struct ValueAssignMethodArgs<'a> {
     pub(crate) target_var: Option<&'a Value>,
     pub(crate) preserve_hash_entries: Option<&'a Value>,
     pub(crate) dot_twigil: Option<&'a Value>,
+    /// The call answers the container it stored into.
+    pub(crate) answers_container: bool,
 }
 
 /// The run-time arguments of an [`ASSIGN_NAMED_SUB`] call.
@@ -74,6 +77,7 @@ pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<Val
                 target_var: args.get(4),
                 preserve_hash_entries: args.get(5),
                 dot_twigil: args.get(6),
+                answers_container: args.len() > ANSWERS_CONTAINER_ARG_INDEX,
             }))
         }
         ASSIGN_NAMED_SUB if args.len() >= 3 => {

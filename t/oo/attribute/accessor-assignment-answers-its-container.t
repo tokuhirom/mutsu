@@ -2,7 +2,7 @@ use Test;
 
 # `$o.a = v` answers the container of the attribute, whatever the invocant is.
 
-plan 47;
+plan 53;
 
 class P { has $.x is rw; has @.l is rw; has int $.n is rw }
 class Q { has P $.p = P.new }
@@ -127,4 +127,30 @@ is with-element({ (.[0].?x = 4)++ }), 5, '.?';
     class Typed { has Int $.x is rw }
     my @t = Typed.new,;
     throws-like { (@t[0].x = 'a')++ }, X::TypeCheck::Assignment, 'a value of a wrong type';
+}
+
+# What the store itself knows: its checks, its messages and its order.
+{
+    my $calls = 0;
+    class Private { has $!v = 1; method v is rw { $calls++; $!v }; method seen { $!v } }
+    my $p = Private.new;
+    ($p.v = 4)++;
+    is-deeply ($p.seen, $calls), (5, 1), 'a method that answers a private attribute runs once';
+
+    my $o = P.new(x => 1);
+    my $old = $o;
+    $o.x = do { $o = P.new(x => 7); 4 };
+    is-deeply ($old.x, $o.x), (4, 7), 'an object that its variable drops meanwhile';
+
+    my $s = 'abc';
+    ($s.substr-rw(0, 1) = 'Z') ~= 'Y';
+    is $s, 'ZYbc', 'a part of a string';
+
+    my $c = P.new;
+    is (($c.x = 3), ($c.x = 7)).gist, '(7 7)', 'two assignments in one list';
+
+    my $pair = a => (my $ = 1);
+    $pair.freeze;
+    dies-ok { $pair.value = 3 }, 'the value of a frozen pair';
+    is $pair.value, 1, '... which stays';
 }

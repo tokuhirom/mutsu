@@ -232,7 +232,7 @@ pub fn bind_container(entry: Expr) -> (Stmt, Expr) {
 // Cost: O(1) (`call` is moved).
 pub fn bind_call(mut call: Expr) -> (Vec<Stmt>, Expr) {
     let mut body = Vec::with_capacity(3);
-    if let Expr::MethodCall { target, .. } = &mut call
+    if let Expr::MethodCall { target, .. } | Expr::DynamicMethodCall { target, .. } = &mut call
         && !matches!(
             target.as_ref(),
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::BareWord(_)

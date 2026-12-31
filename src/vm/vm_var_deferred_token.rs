@@ -194,8 +194,10 @@ impl Interpreter {
     }
 
     /// What the `:=` of `value`, read from the variables `sources`, binds an
-    /// element to, when that is an element that does not exist.
-    // Cost: O(1) plus one env probe for a named source.
+    /// element to, when that is an element that does not exist. For a slice
+    /// (`%h<a b> := %h<c d>`) it is the list, when it holds such an element.
+    // Cost: O(1) plus one env probe for a named source; O(n) for a list that no
+    // variable names, n = its items.
     pub(super) fn missing_element_of_bind(&self, value: &Value, sources: &Value) -> Option<Value> {
         if value.names_missing_element() {
             return Some(value.clone());
@@ -204,7 +206,14 @@ impl Interpreter {
         let ValueView::Array(names, ..) = sources.view() else {
             return None;
         };
-        let name = names.first()?.as_str().filter(|name| !name.is_empty())?;
+        let named = names.first().and_then(Value::as_str);
+        let named = named.filter(|name| names.len() == 1 && !name.is_empty());
+        let Some(name) = named else {
+            let list = crate::vm::vm_call_helpers::unwrap_var_ref_value(value.clone());
+            let holds_one = matches!(list.view(), ValueView::Array(items, ..)
+                if items.iter().any(Value::names_missing_element));
+            return holds_one.then_some(list);
+        };
         self.env()
             .get(name)
             .filter(|held| held.names_missing_element())
@@ -212,10 +221,18 @@ impl Interpreter {
     }
 
     /// `bound`, an element that does not exist, was bound to an element just
-    /// now. When that is the element itself (`@a[0] := @a[0]`), or one bound to
+    /// now (or each such item of a list, to those of a slice). When that is the element itself (`@a[0] := @a[0]`), or one bound to
     /// it, no container is left that a store could reach: it gets one here.
-    // Cost: O(n * k), n = missing elements bound to each other, k = their paths.
+    // Cost: O(n * k), n = missing elements bound to each other, k = their paths;
+    // for a list, that for every item.
     pub(crate) fn settle_self_bound_element(&mut self, bound: &Value) -> Result<(), RuntimeError> {
+        if let ValueView::Array(items, ..) = bound.view() {
+            let missing = items.iter().filter(|item| item.names_missing_element());
+            let missing: Vec<Value> = missing.cloned().collect();
+            return missing
+                .iter()
+                .try_for_each(|item| self.settle_self_bound_element(item));
+        }
         if !bound.names_missing_element() {
             return Ok(());
         }

@@ -243,6 +243,13 @@ impl Compiler {
         self.code.emit(OpCode::Pop);
         // The store names the temporary as the source of a topic to come.
         self.code.emit(OpCode::ClearContainerRefTag);
+        self.ask_call_result_again(result);
+    }
+
+    /// Bind the temporary `result` to what its method call answers now, unless
+    /// it holds a container.
+    // Cost: O(n) compile time, n = size of the method call.
+    pub(super) fn ask_call_result_again(&mut self, result: &Expr) {
         let Some(rebind) = self
             .call_result_method(result)
             .and_then(|call| call_result::rebind_call_result(result, call))

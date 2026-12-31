@@ -117,6 +117,12 @@ fn method_assign(expr: &Expr) -> Option<MethodAssign<'_>> {
             })) if *name == result);
             return assigns.then_some(MethodAssign::Expanded(Expr::Var(result)));
         }
+        // One that already answers its container is asked by a temporary.
+        Expr::LvalueCall { args, .. }
+            if args.len() > crate::lvalue_call::ANSWERS_CONTAINER_ARG_INDEX =>
+        {
+            None
+        }
         Expr::LvalueCall { form, args } => crate::lvalue_call::classify(form.name(), args),
         Expr::Call { name, args, .. } => name.with_str(|n| crate::lvalue_call::classify(n, args)),
         _ => None,
@@ -414,7 +420,7 @@ impl Compiler {
                     quoted: false,
                     sugar: false,
                 };
-                return Some(self.assign_to_call_result(accessor, value.clone()));
+                return Some(self.assign_through_method(accessor, value.clone()));
             }
         };
         let Expr::ArrayLiteral(args) = call.method_args else {
@@ -438,7 +444,7 @@ impl Compiler {
                 quoted: true,
             },
         };
-        Some(self.assign_to_call_result(method, call.value.clone()))
+        Some(self.assign_through_method(method, call.value.clone()))
     }
 
     /// Read `expr`, just compiled, as the List of its elements' containers when

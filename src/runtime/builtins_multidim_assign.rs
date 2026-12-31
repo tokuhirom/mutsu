@@ -1286,8 +1286,24 @@ impl Interpreter {
         })
     }
 
+    /// [`Self::store_by_method`], or the container it stored into when the
+    /// call asks for that: `Nil` when the store names none.
     // Cost: that of [`Self::builtin_assign_method_lvalue`].
     fn assign_method_lvalue(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let wanted = args.len() > crate::lvalue_call::ANSWERS_CONTAINER_ARG_INDEX;
+        // An assignment in the code that this one runs has its own container.
+        let outer =
+            std::mem::replace(&mut self.topic_state.assigned_container, wanted.then_some(None));
+        let stored = self.store_by_method(args);
+        let container = std::mem::replace(&mut self.topic_state.assigned_container, outer);
+        match container {
+            Some(container) if stored.is_ok() => Ok(container.unwrap_or(Value::NIL)),
+            _ => stored,
+        }
+    }
+
+    // Cost: that of [`Self::builtin_assign_method_lvalue`].
+    fn store_by_method(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let Some(crate::lvalue_call_values::ValueLvalueCall::AssignMethod(call)) =
             crate::lvalue_call_values::classify_values(crate::lvalue_call::ASSIGN_METHOD, args)
         else {
