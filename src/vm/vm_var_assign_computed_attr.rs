@@ -206,7 +206,10 @@ impl Interpreter {
     pub(super) fn attr_access_self(&self, code: &CompiledCode) -> Option<Value> {
         if is_method_body(code)
             && let Some(v) = self.locals.first()
-            && (v.is_instance_view_value() || v.is_mixin_value() || v.is_container_ref())
+            && (v.is_instance_view_value()
+                || v.is_mixin_value()
+                || v.is_container_ref()
+                || v.is_proxy_value())
         {
             return Some(v.clone());
         }

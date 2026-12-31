@@ -116,7 +116,6 @@ impl Interpreter {
             || self.array_share_source_pending()
             || !self.local_bind_pairs.is_empty()
             || !self.rw_param_rebinds.is_empty()
-            || !self.locals[slot_idx].is_plain_scalar_store_slot()
             || self.types.method_class_top_is_role()
         {
             return false;
@@ -145,6 +144,18 @@ impl Interpreter {
         let Some(kind) = attributes.slot_store_kind(at.0, at.1) else {
             return false;
         };
+        // The slot mirrors a container only when the attribute holds that very
+        // one: the bind replaces it in both.
+        let mirror = &self.locals[slot_idx];
+        if !mirror.is_plain_scalar_store_slot()
+            && !(mirror.is_container_ref()
+                && attributes
+                    .as_map()
+                    .slot(at.1)
+                    .is_some_and(|held| held.same_binding(mirror)))
+        {
+            return false;
+        }
         if !self.attr_bind_admits(code, &self_val, idx, at, kind, &bound) {
             return false;
         }
