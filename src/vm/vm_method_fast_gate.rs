@@ -421,6 +421,7 @@ impl Interpreter {
                 && !needs_default_eval
                 && !has_arg_mismatch
                 && code_params_get_code(method_def, args)
+                && (WHERE_TRUSTED || self.args_after_a_where_fit(method_def, args))
                 && !crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(method_def, args)
                 && self.method_named_slurpy_args_light(method_def, args)
                 // A `Proxy` without a subclass cell has no attribute store to
@@ -460,8 +461,11 @@ fn code_params_get_code(def: &crate::runtime::MethodDef, args: &[Value]) -> bool
         .iter()
         .filter(|pd| !pd.is_invocant && !pd.named && !pd.is_variadic())
         .all(|pd| match given.next() {
+            // (`&x where ...` too: the fast binder checks no `&` parameter.)
             Some(arg)
-                if FastParamCheck::is_plain_code(pd) || FastParamCheck::is_defaulted_code(pd) =>
+                if FastParamCheck::is_plain_code(pd)
+                    || FastParamCheck::is_defaulted_code(pd)
+                    || (pd.name.starts_with('&') && pd.where_constraint.is_some()) =>
             {
                 arg.is_sub_value()
             }
