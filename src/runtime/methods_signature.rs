@@ -264,10 +264,11 @@ pub(crate) fn coerce_attr_value_by_sigil(val: Value, sigil: char) -> Value {
             }
             ValueView::Hash(_) => val.clone().with_hash_itemized(false).own_element_containers(),
             ValueView::Pair(k, v) => {
-                // A single Pair coerces to a one-element hash
+                // A single Pair coerces to a one-element hash, which holds the
+                // value and not the variable the pair was made with.
                 let mut map = ValueMap::default();
                 map.insert(k.clone(), v.clone());
-                Value::hash(map)
+                Value::hash(map).own_element_containers()
             }
             // A general-key Pair (`500 => "x"` builds ValuePair, not the
             // interned-Str-key Pair variant) coerces like `my %h = 500 => "x"`:
