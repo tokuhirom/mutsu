@@ -46,7 +46,9 @@ class S {
     method number { so $!n ~~ /0/ }
     method arg($x) { so $x ~~ /b/ }
     method after-store($v) { $!s = $v; so $!s ~~ /b/ }
+    method zero { if $!s ~~ /b/ { "0" } else { "1" } }
     # These read the match.
+    method zero-read { if $!s ~~ /a(.)/ { "0" ~ $0 } else { "1" } }
     method value { $!s ~~ /b/ }
     method stored { my $m = $!s ~~ /b./; ~$m }
     method slash { if $!s ~~ /b./ { ~$/ } else { 'none' } }
@@ -77,6 +79,8 @@ check (repeated { $o.number }), True, 'a number as the subject';
 check (repeated { $o.slash }), 'bc', '$/ read in the branch';
 check (repeated { $o.capture }), 'b', '$0 read in the branch';
 check (repeated { ~$o.value }), 'b', 'the match as the value';
+check (repeated { $o.zero }), '0', 'a literal spelled like a capture';
+check (repeated { $o.zero-read }), '0b', 'that literal beside the capture';
 check $o.evals, 'b', 'an EVAL reads $/';
 
 # Another subject after the body has settled.

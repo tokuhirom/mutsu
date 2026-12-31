@@ -1,7 +1,7 @@
 //! Whether a regex literal matches a string, and nothing else: no Match, no
 //! `$/`, no capture variables.
 
-use super::*;
+use super::super::*;
 use crate::runtime::MatchTarget;
 use crate::value::ValueView;
 

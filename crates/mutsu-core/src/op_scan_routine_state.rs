@@ -195,9 +195,16 @@ impl CompiledCode {
                 | OpCode::ReplaceBelow(_)
                 | OpCode::ReverseTop(_)
                 | OpCode::Pop
+                | OpCode::BoolCoerce
+                // Its left side is on the stack; a literal's `$0` is its own.
+                | OpCode::SmartMatchExpr {
+                    rhs_pure_regex: true,
+                    ..
+                }
                 | OpCode::JumpIfFalse(_)
                 | OpCode::JumpIfTrue(_)
                 | OpCode::Jump(_) => true,
+                OpCode::LoadRegexClosure { captures, .. } => captures.is_empty(),
                 // Names only its method.
                 OpCode::CallMethod {
                     modifier_idx: None,
