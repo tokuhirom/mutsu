@@ -157,7 +157,6 @@ pub(crate) fn shape_value_for_sigiled_target(target: &str, val: &Value) -> Value
 }
 
 pub(crate) fn coerce_to_hash(value: Value) -> Value {
-    let mix_weight_value = crate::value::mix_weight_to_value;
     let value = value.into_descalarized();
     let value = crate::runtime::utils::finite_range_list(&value).unwrap_or(value);
     let value = crate::value::shaped_array::shaped_array_leaves_list(&value).unwrap_or(value);
@@ -283,67 +282,20 @@ pub(crate) fn coerce_to_hash(value: Value) -> Value {
             }
             set_hash_original_keys(Value::hash(map), original_keys)
         }
-        ValueView::Set(items, _) => {
+        // Its elements become string keys; those that are no strings are
+        // recorded beside them, for an object hash to take.
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
             let mut map = ValueMap::default();
-            let mut original_keys: ValueMap = ValueMap::default();
-            let mut has_typed = false;
-            // The store key is a `.WHICH` string; the produced Hash is
-            // display-string-keyed with the element object recorded.
-            for key in items.iter() {
-                let typed = items.typed_key(key);
-                let display = typed.to_string_value();
-                map.insert(display.clone(), Value::TRUE);
-                if !matches!(typed.view(), ValueView::Str(_)) {
-                    has_typed = true;
-                    original_keys.insert(display, typed);
+            let mut original_keys = ValueMap::default();
+            for (element, weight) in crate::builtins::associative_entries(&value).unwrap_or_default()
+            {
+                let word = element.to_string_value();
+                map.insert(word.clone(), weight);
+                if !matches!(element.view(), ValueView::Str(_)) {
+                    original_keys.insert(word, element);
                 }
             }
-            let mut result = Value::hash(map);
-            if has_typed {
-                original_keys.insert("__mutsu_setty_origin".to_string(), Value::TRUE);
-                result = set_hash_original_keys(result, original_keys);
-            }
-            result
-        }
-        ValueView::Bag(items, _) => {
-            let mut map = ValueMap::default();
-            let mut original_keys: ValueMap = ValueMap::default();
-            let mut has_typed = false;
-            for (key, count) in items.iter() {
-                let typed = items.typed_key(key);
-                let display = typed.to_string_value();
-                map.insert(display.clone(), Value::from_bigint(count.clone()));
-                if !matches!(typed.view(), ValueView::Str(_)) {
-                    has_typed = true;
-                    original_keys.insert(display, typed);
-                }
-            }
-            let mut result = Value::hash(map);
-            if has_typed {
-                original_keys.insert("__mutsu_setty_origin".to_string(), Value::TRUE);
-                result = set_hash_original_keys(result, original_keys);
-            }
-            result
-        }
-        ValueView::Mix(items, _) => {
-            let mut map = ValueMap::default();
-            let mut original_keys: ValueMap = ValueMap::default();
-            let mut has_typed = false;
-            for (key, weight) in items.iter() {
-                let typed = items.typed_key(key);
-                let display = typed.to_string_value();
-                map.insert(display.clone(), mix_weight_value(weight.clone()));
-                if !matches!(typed.view(), ValueView::Str(_)) {
-                    has_typed = true;
-                    original_keys.insert(display, typed);
-                }
-            }
-            let mut result = Value::hash(map);
-            if has_typed {
-                original_keys.insert("__mutsu_setty_origin".to_string(), Value::TRUE);
-                result = set_hash_original_keys(result, original_keys);
-            }
-            result
+            set_hash_original_keys(Value::hash(map), original_keys)
         }
         ValueView::Range(a, b) => {
             let items: Vec<Value> = (a..=b).map(Value::int).collect();

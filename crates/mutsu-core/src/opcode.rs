@@ -1476,8 +1476,6 @@ pub enum ThroughSource {
     /// right side sets the length (`«+=«`) and may cycle the targets, each
     /// step applying the operator to the updated slot.
     Cycled(Symbol),
-    /// `[targets, results, mutated] → [results]`: `X` or `Z`.
-    Meta,
 }
 
 /// How [`OpCode::CheckCodeVarValue`]'s value reaches the variable.
@@ -5783,6 +5781,10 @@ pub enum OpCode {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
         right_outer: bool,
+        /// The left side is the targets `OpCode::AssignTargets` settled: each
+        /// pair is stored before the next one reads its operands. Stack:
+        /// `[targets, right] → [results]`.
+        through: bool,
     },
     /// Settle the left side of an element-wise assignment that is not a plain
     /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,
