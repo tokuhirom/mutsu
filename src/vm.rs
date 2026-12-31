@@ -133,6 +133,7 @@ mod vm_array_grow_lane;
 mod vm_array_incdec_lean;
 pub(crate) mod vm_array_lazy_tail;
 mod vm_atomic_cell_lane;
+mod vm_atomic_place_lane;
 mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
 mod vm_call_frame;
