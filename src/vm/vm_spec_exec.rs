@@ -997,6 +997,7 @@ impl Interpreter {
             SOp::RealArray(_) | SOp::CommaList(_) | SOp::VarCell { .. } => {
                 self.spec_small_list(run, op, stack)?;
             }
+            SOp::AttrCell(slot) => self.spec_attr_cell(run, slot, stack, stores)?,
             SOp::FreePush(at) => self.spec_free_push(run, at, stack, (stores, effected))?,
             SOp::FreeHashStore(i) => {
                 self.spec_free_hash_store(run, i, stack, (stores, effected))?;

@@ -76,6 +76,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::RealArray(_)
         | SOp::CommaList(_)
         | SOp::VarCell { .. }
+        | SOp::AttrCell(_)
         | SOp::Ret
         | SOp::PosArg
         | SOp::Sink
@@ -211,6 +212,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::RealArray(_)
             | SOp::CommaList(_)
             | SOp::VarCell { .. }
+            | SOp::AttrCell(_)
             | SOp::FreePush(_)
             | SOp::FreeHashStore(_)
             | SOp::Call { .. }

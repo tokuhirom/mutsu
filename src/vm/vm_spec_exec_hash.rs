@@ -164,7 +164,8 @@ impl Interpreter {
     }
 
     /// `k => v` of a hash declaration's list, or as a body's value: the Pair of
-    /// a string or `Int` key and a plain value or a plain Array.
+    /// a string or `Int` key and a plain value, a plain Array or a
+    /// container.
     // Cost: O(c), c = the chain's import sets.
     pub(super) fn spec_list_pair(
         &self,
@@ -176,7 +177,9 @@ impl Interpreter {
         let [left, right] = stack.top(2)? else {
             return None;
         };
+        // (A container is an `AttrCell`'s.)
         let plain = (right.is_inert_scalar_store_payload()
+            || right.is_container_ref()
             || right.is_inert_instance_store_payload()
             || matches!(right.view(), ValueView::Array(items, ArrayKind::Array)
                 if !items.is_lazy()))

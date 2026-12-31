@@ -1145,6 +1145,12 @@ impl SpecBody {
                         tc: scalar_type_of(body, &typed, slot)?.unwrap_or(u32::MAX),
                     }
                 }
+                OpCode::WrapVarRef { slot, .. }
+                    if matches!(ops.last(), Some(SOp::Attr(s)) if s == slot)
+                        && super::vm_spec_attr_cell::cell_goes_into_list(body, i) =>
+                {
+                    SOp::AttrCell(*slot)
+                }
                 _ if let Some((check, read)) =
                     super::vm_spec_sub_enter::sub_index_arg(body, i, &code_params) =>
                 {
@@ -1252,6 +1258,7 @@ impl SpecBody {
             return None;
         }
         patch_jumps(&mut ops, &jumps, &start_of, &loops)?;
+        super::vm_spec_attr_cell::cells_without_stores(&mut ops);
         super::vm_spec_body_finish::fuse_attr_index(&mut ops);
         let has_calls = ops_have_calls(&ops);
         let asks_names = super::vm_spec_body_finish::ops_ask_names(&ops);

@@ -12968,6 +12968,14 @@ impl CompiledCode {
         self.binding_descs.get(idx).is_some_and(|d| d.declared_here)
     }
 
+    /// Whether slot `idx` is a variable that this routine (or a chunk written
+    /// in one) declares: no variable around it is meant by the slot.
+    // Cost: O(1).
+    #[inline]
+    pub fn binds_slot_in_routine(&self, idx: usize) -> bool {
+        (self.is_routine || self.declared_in_routine) && self.declares_slot(idx)
+    }
+
     /// Whether a frame entry leaves slot `idx` alone instead of seeding it
     /// from the env by name — see
     /// [`crate::binding_desc::BindingDesc::fresh_local`].
