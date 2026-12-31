@@ -246,7 +246,8 @@ impl Interpreter {
         arg_keys.push(super::vm_method_plan_arg_kinds::qualified_call_marker());
         let key = (class, called, arg_keys);
         if let Some(plan) = self.method_call_plan_lookup(&key) {
-            return plan;
+            // A guarded plan skips the `where` clauses its guard answered.
+            return Self::pick_method_call_plan(&plan?, args);
         }
         let plan = self.method_call_plan_for(memo.actual_sym, memo.owner, &memo.def, target, args);
         self.store_method_call_plan(key, plan.clone());

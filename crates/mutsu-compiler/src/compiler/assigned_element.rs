@@ -83,20 +83,46 @@ pub(super) fn reads_the_same_again(element: &Expr) -> bool {
 
 mod store;
 
-/// The invocant and the method of `$o.name = value` and `$.name = value`,
-/// where reading the invocant again is the same.
-// Cost: O(1), plus a copy of the name.
-fn assigned_accessor(expr: &Expr) -> Option<(Expr, String)> {
-    if let Expr::AssignExpr {
-        name,
-        is_bind: false,
-        ..
-    } = expr
-    {
-        let method = name.strip_prefix('.').filter(|name| is_method_name(name))?;
-        return Some((Expr::BareWord("self".to_string()), method.to_string()));
-    }
+/// An assignment through what a method answers.
+enum MethodAssign<'a> {
+    /// `$.name = value`: the name of the method, and the value.
+    OnSelf(&'a str, &'a Expr),
+    /// `INVOCANT.name(ARGS) = value`
+    Call(crate::lvalue_call::AssignMethodArgs<'a>),
+    /// `INVOCANT.?name = value`, which the parser expanded: the temporary
+    /// bound to what the method answered.
+    Expanded(Expr),
+}
+
+/// [`MethodAssign`] of `expr`, `None` for any other expression.
+// Cost: O(1).
+fn method_assign(expr: &Expr) -> Option<MethodAssign<'_>> {
     let assign = match expr {
+        Expr::AssignExpr {
+            name,
+            expr: value,
+            is_bind: false,
+        } => {
+            let method = name.strip_prefix('.').filter(|name| is_method_name(name))?;
+            return Some(MethodAssign::OnSelf(method, value));
+        }
+        Expr::DoBlock { body, .. } => {
+            let Expr::Var(result) = call_result::bound_temporary(expr)? else {
+                return None;
+            };
+            let assigns = matches!(body.last(), Some(Stmt::Expr(Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            })) if *name == result);
+            return assigns.then_some(MethodAssign::Expanded(Expr::Var(result)));
+        }
+        // One that already answers its container is asked by a temporary.
+        Expr::LvalueCall { args, .. }
+            if args.len() > crate::lvalue_call::ANSWERS_CONTAINER_ARG_INDEX =>
+        {
+            None
+        }
         Expr::LvalueCall { form, args } => crate::lvalue_call::classify(form.name(), args),
         Expr::Call { name, args, .. } => name.with_str(|n| crate::lvalue_call::classify(n, args)),
         _ => None,
@@ -104,18 +130,14 @@ fn assigned_accessor(expr: &Expr) -> Option<(Expr, String)> {
     let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) = assign else {
         return None;
     };
-    let (Expr::Literal(name), Expr::ArrayLiteral(method_args)) = (call.method, call.method_args)
-    else {
-        return None;
-    };
-    // `$o!name` and `$o.^name` keep their sigil in the name.
-    let name = name.as_str().filter(|name| is_method_name(name))?;
-    let reads_twice = match call.invocant {
-        Expr::Var(_) => true,
-        Expr::BareWord(word) => word == "self",
+    let named = match call.method {
+        // `$o!name` and `$o.^name` keep their sigil in the name.
+        Expr::Literal(name) => name.as_str().is_some_and(is_method_name),
+        // `$o."$name"()`
+        Expr::StringInterpolation(_) => true,
         _ => false,
     };
-    (method_args.is_empty() && reads_twice).then(|| (call.invocant.clone(), name.to_string()))
+    (named && matches!(call.method_args, Expr::ArrayLiteral(_))).then_some(MethodAssign::Call(call))
 }
 
 /// Whether the slice subscript `index` selects the same elements before and
@@ -356,7 +378,7 @@ impl Compiler {
             } if !name.starts_with('.') => {
                 Self::is_plain_lexical_name(name) || Self::rw_tail_attribute_name(name).is_some()
             }
-            assign => assigned_accessor(assign).is_some(),
+            assign => method_assign(assign).is_some(),
         }
     }
 
@@ -376,21 +398,56 @@ impl Compiler {
         Some(Expr::Var(name.clone()))
     }
 
-    /// Run `$o.a = v`, and answer `$o.a`. `None`, with nothing emitted, for any
+    /// Run `$o.a = v`, and answer the expression that names the container it
+    /// stored into. The method runs once. `None`, with nothing emitted, for any
     /// other expression.
     // Cost: O(n), n = nodes of `expr`.
     pub(super) fn assigned_accessor_source(&mut self, expr: &Expr) -> Option<Expr> {
         let expr = expr.peel_parens();
-        let (invocant, method) = assigned_accessor(expr)?;
-        self.outside_container_position(|c| c.compile_expr(expr));
-        self.code.emit(OpCode::Pop);
-        Some(Expr::MethodCall {
-            target: Box::new(invocant),
-            name: crate::symbol::Symbol::intern(&method),
-            args: Vec::new(),
-            modifier: None,
-            quoted: false,
-            sugar: false,
+        let call = match method_assign(expr)? {
+            MethodAssign::Call(call) => call,
+            MethodAssign::Expanded(result) => {
+                self.outside_container_position(|c| c.compile_expr(expr));
+                self.finish_call_result_store(&result);
+                return Some(result);
+            }
+            MethodAssign::OnSelf(method, value) => {
+                let accessor = Expr::MethodCall {
+                    target: Box::new(Expr::BareWord("self".to_string())),
+                    name: crate::symbol::Symbol::intern(method),
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: false,
+                };
+                return Some(self.assign_through_method(accessor, value.clone()));
+            }
+        };
+        let Expr::ArrayLiteral(args) = call.method_args else {
+            return None;
+        };
+        let target = Box::new(call.invocant.clone());
+        let method = match call.method {
+            Expr::Literal(name) => Expr::MethodCall {
+                target,
+                name: crate::symbol::Symbol::intern(name.as_str()?),
+                args: args.clone(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            },
+            name => Expr::DynamicMethodCall {
+                target,
+                name_expr: Box::new(name.clone()),
+                args: args.clone(),
+                modifier: None,
+                quoted: true,
+            },
+        };
+        Some(if super::expr_call_result::changes_element(&method) {
+            self.assign_to_call_result(method, call.value.clone())
+        } else {
+            self.assign_through_method(method, call.value.clone())
         })
     }
 
@@ -515,10 +572,10 @@ impl Compiler {
         }
     }
 
-    /// Whether `expr` is `$o.a = v` for an invocant that can be read again.
+    /// Whether `expr` assigns through what a method answers, `$o.a = v`.
     // Cost: O(1), plus the parentheses around `expr`.
     pub(super) fn assigns_through_accessor(expr: &Expr) -> bool {
-        assigned_accessor(expr.peel_parens()).is_some()
+        method_assign(expr.peel_parens()).is_some()
     }
 
     /// Run the assignment `expr` to a slice of an `@` or `%` variable, and
