@@ -974,6 +974,14 @@ impl Value {
         self.0.is_any_pair()
     }
 
+    /// Whether this is an enum member. A pure tag probe (see
+    /// [`Self::is_junction_value`]).
+    // Cost: O(1).
+    #[inline]
+    pub fn is_enum_value(&self) -> bool {
+        self.0.is_enum()
+    }
+
     /// Whether this is a `HashEntryRef`. A pure tag probe (see
     /// [`Self::is_junction_value`]).
     #[inline]

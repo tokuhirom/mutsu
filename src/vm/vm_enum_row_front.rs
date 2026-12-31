@@ -31,6 +31,11 @@ impl Interpreter {
         let Some(receiver) = self.stack.last() else {
             return false;
         };
+        // The tag decides before `view()`, which builds the whole attribute
+        // map of a lazy `Match` (#25777).
+        if !receiver.is_enum_value() {
+            return false;
+        }
         let ValueView::Enum {
             enum_type,
             key,
