@@ -2416,6 +2416,11 @@ pub enum OpCode {
     /// the next iteration of a loop, be written *through* by `SetGlobal`,
     /// storing the cell into itself.
     DerefContainer,
+    /// `[before, result, now]` becomes `[result, replaced]`: whether an
+    /// element that held `before` has to be written back, now that a method
+    /// assigned through it left `now` in its place. False for the very same
+    /// object, whose attributes the method changed.
+    ElementReplaced,
     /// [`Self::DerefContainer`] on what a routine that is neither `is rw` nor
     /// `is raw` answers. The read-only `Scalar` of a plain parameter
     /// ([`Self::ReadonlyParamCell`]) stays: `sub f($a) { g($a) }` hands on the
