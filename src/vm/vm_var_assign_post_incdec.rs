@@ -1,6 +1,6 @@
 use super::*;
 use crate::opcode::compound_store_sites::CompoundStore;
-use crate::runtime::builtins_atomic::swap_if_unchanged;
+use crate::runtime::builtins_atomic::finish_update;
 use crate::value::ValueMap;
 use crate::vm::vm_arith_ops::seed_meta_assign_identity;
 
@@ -196,6 +196,7 @@ impl Interpreter {
             // program's own and read this variable, so both run outside the
             // cell's lock. The store starts over when another thread changed
             // the value in between, so that no update is lost.
+            let mut attempt = 0;
             let new_val = loop {
                 let old = seed_meta_assign_identity(current.clone(), identity)?;
                 let new_val = self.apply_compound_base_op(op, old, rhs.clone())?;
@@ -204,9 +205,12 @@ impl Interpreter {
                 // instead of the ordinary typed assignment path, so enforce the
                 // cell-carried constraint before publishing the new value.
                 let new_val = self.coerce_container_cell_store(&arc, new_val)?;
-                match swap_if_unchanged(&arc, &current, &new_val) {
+                match finish_update(&self.threads, &arc, (&current, &new_val), attempt) {
                     Ok(()) => break new_val,
-                    Err(seen) => current = seen,
+                    Err(seen) => {
+                        current = seen;
+                        attempt += 1;
+                    }
                 }
             };
             if name == "_" {
