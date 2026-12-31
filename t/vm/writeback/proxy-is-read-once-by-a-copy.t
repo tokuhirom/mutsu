@@ -138,8 +138,8 @@ is $s, 3, 'grep';
     sub object-copy(:$x is copy) { $x ~~ Int }
     ok object-copy(x => $p.VAR), 'a copy of it is what it reads';
 
-    class R { method m(:y($x)) { my $before = $x; $s = 7; ($before, $x) } }
-    is R.m(y => $p), '2 2', 'a renamed parameter of a method reads it once';
+    my class Renamed { method m(:y($x)) { my $before = $x; $s = 7; ($before, $x) } }
+    is Renamed.m(y => $p), '2 2', 'a renamed parameter of a method reads it once';
     $s = 2;
     my &renamed = -> :y($x) { my $before = $x; $s = 7; ($before, $x) };
     is renamed(y => $p), '2 2', 'and one of a pointy block';
