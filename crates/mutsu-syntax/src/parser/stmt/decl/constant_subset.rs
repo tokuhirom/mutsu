@@ -464,7 +464,7 @@ pub(super) fn subset_declaration(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     // as a type term, not the `S///` non-destructive-substitution operator
     // (`~~ S/.../.../` is valid, so the bareword `S` after `~~` is otherwise taken
     // as a substitution — subtypes.t 68). Classes/roles/grammars already do this.
-    super::super::simple::register_user_type(&name);
+    super::super::simple::register_unparametric_type(&name);
     subset_clauses(rest, &name, spans, is_my)
 }
 
@@ -673,7 +673,7 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
         ..Default::default()
     };
     let name = if !anon {
-        super::super::simple::register_user_type(&name);
+        super::super::simple::register_unparametric_type(&name);
         name
     } else if name.starts_with(ANON_SUBSET_PREFIX) {
         name

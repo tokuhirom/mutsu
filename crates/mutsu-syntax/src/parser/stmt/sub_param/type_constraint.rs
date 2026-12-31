@@ -208,6 +208,44 @@ pub(in crate::parser::stmt) fn refuse_unknown_pseudo_type(input: &str) -> Result
     ))
 }
 
+/// The type `written` with `R[]` as `R`, also inside of other arguments
+/// (`Array[R[]]`): no arguments name the type itself, unless it takes none,
+/// which is refused later. An argument that is a string is not looked into.
+// Cost: O(n), n = length of the type; one lookup by name for empty brackets.
+pub fn drop_empty_type_arguments(written: String) -> String {
+    if !written.contains('[') || written.contains(['"', '\'', '<']) {
+        return written;
+    }
+    let mut kept = String::with_capacity(written.len());
+    let mut rest = written.as_str();
+    while let Some(open) = rest.find('[') {
+        kept.push_str(&rest[..open]);
+        let inner = rest[open + 1..].trim_start();
+        match inner.strip_prefix(']') {
+            Some(behind) if !names_type_without_arguments(&kept) => rest = behind,
+            _ => {
+                kept.push('[');
+                rest = &rest[open + 1..];
+            }
+        }
+    }
+    kept.push_str(rest);
+    kept
+}
+
+/// Whether empty brackets stay behind `text`: it ends in no name, or in the
+/// name of a type that takes no arguments.
+// Cost: O(n), n = length of the name.
+fn names_type_without_arguments(text: &str) -> bool {
+    let start = text
+        .rfind(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | ':')))
+        .map_or(0, |at| {
+            at + text[at..].chars().next().map_or(1, char::len_utf8)
+        });
+    let name = &text[start..];
+    name.is_empty() || crate::parser::stmt::simple::takes_no_type_argument(name)
+}
+
 pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
     // Handle ::?CLASS and ::?ROLE pseudo-types
     let (mut rest, mut type_name) = if let Some(r) = input.strip_prefix("::?CLASS") {
@@ -253,7 +291,7 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
     };
     while rest.starts_with('[') {
         let (r2, suffix) = parse_generic_suffix(rest).ok()?;
-        type_name.push_str(&suffix);
+        type_name = drop_empty_type_arguments(type_name + &suffix);
         rest = r2;
     }
     if crate::parser::primary::ident::starts_with_type_smiley(rest) {
@@ -265,7 +303,7 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
         // always sees the canonical `Name[params]:D` form.
         while rest.starts_with('[') {
             let (r2, suffix) = parse_generic_suffix(rest).ok()?;
-            type_name.push_str(&suffix);
+            type_name = drop_empty_type_arguments(type_name + &suffix);
             rest = r2;
         }
         type_name.push_str(smiley);
@@ -367,7 +405,7 @@ pub fn parse_implicit_invocant_marker(input: &str) -> Option<(&str, String)> {
     let (mut rest, mut type_name) = super::super::qualified_ident(input).ok()?;
     while rest.starts_with('[') {
         let (r2, suffix) = parse_generic_suffix(rest).ok()?;
-        type_name.push_str(&suffix);
+        type_name = drop_empty_type_arguments(type_name + &suffix);
         rest = r2;
     }
     if rest.starts_with(":D") || rest.starts_with(":U") || rest.starts_with(":_") {
