@@ -198,16 +198,69 @@ would need the names of the scope to be seeded again for each unit; it can follo
 ### A1.4 Consequences
 
 - `EVAL` of a short expression over variables costs about half, with a user's sub about 40% less.
-- Memory: nothing is cached. The peak of the measuring program (24,000 `EVAL`s) was 103-106 MB with the
-  full path and 107-108 MB with the prototype, three runs each. The 2-4 MB more are not explained yet;
-  the implementation has to find out whether something is kept per unit.
+- Memory: the lane keeps less than the full path, see A1.5. The 2-4 MB more that the first measurement
+  showed are not kept by the lane.
 - The set of units that skip steps grows from "names nothing" to "reads only". The risk is the one of
   D1: a skipped step that mattered. It is larger here, because these units reach user code and the
-  caller's scope, and the three failures show it is real. The debug assertion finds a wrong tree, but
-  not a missing snapshot; only the tests of A1.3 do.
+  caller's scope, and the three failures show it is real. A1.6 is how such a step is noticed.
 - A step added later to the full path must state whether a unit that only reads needs it.
 
-### A1.5 Alternatives considered
+### A1.5 Memory
+
+The first measurement of this amendment compared the peak (`VmHWM`) of three runs each and found
+103-106 MB for the full path and 107-108 MB for the prototype. Counted again on a debug build, with
+the same binary and a switch that turns the lane off, every source evaluated once:
+
+| bytes the allocator holds at exit, `$x+N` | 100 `EVAL`s | 4,000 | 12,000 | per `EVAL` |
+|---|---:|---:|---:|---:|
+| full path | 1,752,520 | 2,536,400 | 4,043,136 | ~190 |
+| prototype | 1,504,848 | 1,998,400 | 2,855,192 | ~110 |
+
+`idn(3)+N` gives the same picture. In `VmRSS`, three alternating runs of 7,500 `EVAL`s:
+
+- **Heap and stacks** (`RssAnon`): 45.2-45.3 MB for the full path, 43.7-43.8 MB for the prototype.
+- **Pages of the binary** (`RssFile`): 84-88 MB for both. They differ by up to 4 MB between two runs
+  of the *same* configuration, before the first `EVAL` too.
+- **The peak** is reached before the loop's first 2,500 `EVAL`s end and does not move afterwards.
+
+So the likely source of the 2-4 MB is how many pages of the binary were resident, which varies by that
+much from run to run; the new counts show no extra memory of the lane. The first measurement was not
+repeated on its own profiling build.
+
+**Growth.** Memory does grow with the number of *different* sources, on both paths, and the lane
+grows more slowly. This amendment does not add to it, so it brings no limit of its own. What the
+~110 bytes are has not been traced. The implementation records the same table for its build and does
+not go in if the lane holds more per `EVAL` than the full path.
+
+### A1.6 Noticing a skipped step that mattered
+
+Three checks, each for a kind of mistake the others miss:
+
+1. **Debug builds audit the restore.** The full path takes snapshots (routine registry, types,
+   callable ids, the caller's environment) and puts them back after the unit. In a debug build the
+   lane takes the same snapshots, does *not* restore, and asserts after the run that a restore would
+   have changed nothing. A difference is by definition a step that mattered, and the message names
+   the table and the key. Every admitted `EVAL` in `cargo test`, `t/` and roast checks this, as with
+   the tree of A2.
+2. **The same source through both paths.** `MUTSU_EVAL_LANE=off` sends every `EVAL` down the full
+   path. A test runs a list of sources, each in two processes, one per setting, and compares the
+   value, the output, the exception (type, message, backtrace) and what the caller sees
+   afterwards: its variables, `$_`, `$!`, `$/`, routines, types and the next `EVAL_<N>` name. Two
+   processes, because running a unit twice in one would repeat its side effects. The list holds the
+   cases of A1.3 and a generated part that combines each kind of read with each kind of caller
+   (routine, method, block, `my sub`, slang, another `EVAL`). This finds what the first check cannot
+   see: a missing preparation *before* the run.
+3. **The nightly run** executes the files of `t/` that use `EVAL` with the lane on and with
+   `MUTSU_EVAL_LANE=off`, and reports a file whose result differs. The pull request that brings the
+   lane does this once over `t/` and roast before it is merged.
+
+The checks are themselves checked: the implementation removes the answers to the prototype's three
+failures (A1 and A4) one at a time and confirms that at least one check reports each.
+
+`MUTSU_EVAL_LANE=off` stays available in released builds, so a user who suspects the lane can rule
+it out, like `MUTSU_SPEC_TIER=off`. It is read once per process.
+
+### A1.7 Alternatives considered
 
 - **Leave it.** Reasonable if `EVAL` in a loop is not worth the risk above: one `EVAL` is already
   15 to 35 times faster than rakudo's here.
