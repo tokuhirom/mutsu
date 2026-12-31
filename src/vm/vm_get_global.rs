@@ -95,7 +95,7 @@ impl Interpreter {
         if self.lexicals.atomic_var_seen()
             && crate::runtime::atomic_names::atomic_name_possible(name)
         {
-            if let Some(held) = self.atomic_outer_int(code.const_sym(name_idx)) {
+            if let Some(held) = self.atomic_outer_int(code, code.const_sym(name_idx)) {
                 self.stack.push(held);
                 *ip += 1;
                 return Ok(());

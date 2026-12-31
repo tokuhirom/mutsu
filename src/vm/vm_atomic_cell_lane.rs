@@ -96,7 +96,7 @@ impl Interpreter {
                 }
                 self.locals.get(slot)?.clone()
             }
-            None => self.atomic_outer_binding(name)?,
+            None => self.atomic_outer_binding(code, name)?,
         };
         let ValueView::ContainerRef(cell) = bound.view() else {
             return None;
@@ -149,12 +149,19 @@ impl Interpreter {
         }
     }
 
-    /// What the plain variable `name` of an enclosing scope is bound to: a
-    /// class body's or a module's own variable before the env, which holds the
-    /// same-named one of the program that called the module.
+    /// What the plain variable `name` of an enclosing scope is bound to: the
+    /// one of a routine around `code`, else a class body's or a module's own
+    /// before the env, which holds the same-named one of the program that
+    /// called the module.
     // Cost: O(1), as `package_scope_lexical` and `unit_scope_lexical`.
-    fn atomic_outer_binding(&self, name: Symbol) -> Option<Value> {
-        self.package_scope_lexical(name.as_str())
+    fn atomic_outer_binding(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        // A closure has the variable of a routine around it in its env. The
+        // running code need not be `code`, which a light call enters no frame
+        // for, so the stores cannot tell by themselves.
+        if code.is_routine_scoped_free(name) && !code.declared_in_routine {
+            return self.env().get_sym(name).cloned();
+        }
+        self.package_scope_lexical_in(code, name.as_str())
             .or_else(|| self.unit_scope_lexical(name.as_str(), Some(name)))
             .or_else(|| self.env().get_sym(name).cloned())
     }
@@ -162,11 +169,11 @@ impl Interpreter {
     /// The machine integer that the plain variable `name` of an enclosing scope
     /// holds in its shared cell, which is what an atomic read of it answers.
     // Cost: as `atomic_outer_binding`.
-    pub(super) fn atomic_outer_int(&self, name: Symbol) -> Option<Value> {
+    pub(super) fn atomic_outer_int(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
         if name.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL == 0 {
             return None;
         }
-        let bound = self.atomic_outer_binding(name)?;
+        let bound = self.atomic_outer_binding(code, name)?;
         let ValueView::ContainerRef(cell) = bound.view() else {
             return None;
         };

@@ -89,8 +89,10 @@ impl Interpreter {
         //
         // After it comes a module's own file-scope variable. Both are asked
         // before the env, which holds the same-named variable of the program
-        // that called the module.
+        // that called the module, but not for a variable of the running routine
+        // or of one around it.
         if is_scalar
+            && !self.running_routine_binds(bare)
             && let Some(cell) = self
                 .package_scope_lexical(bare)
                 .and_then(|_| self.box_package_scope_lexical_cell(bare))
@@ -113,6 +115,17 @@ impl Interpreter {
             }
         }
         None
+    }
+
+    /// Whether the scalar `bare` that the running code names is one it declares
+    /// itself, or one of a routine around it.
+    // Cost: O(l + f), l = the code's locals, f = its free variables that an
+    // enclosing routine declares.
+    fn running_routine_binds(&self, bare: &str) -> bool {
+        self.running_code().is_some_and(|code| {
+            code.locals.iter().any(|local| local == bare)
+                || code.is_routine_scoped_free(crate::qualified::known_symbol(bare))
+        })
     }
 
     /// [`Self::atomic_scalar_cell`], or for a variable that was bound to another

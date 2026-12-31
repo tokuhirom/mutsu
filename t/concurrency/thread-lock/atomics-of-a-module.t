@@ -4,11 +4,12 @@ use AtomicsOfAModule;
 
 # An atomic operation in a module's routine works on the module's own variable,
 # also when the program that calls it has one of the same name.
-plan 29;
+plan 55;
 
 my atomicint $counter = 1;
 my $held = 2;
 my &mine = { $counter⚛++; $held };
+my $read-before-the-calls = $counter;
 
 is step(), 101, 'a step before the program used its own';
 $counter⚛++;
@@ -43,3 +44,25 @@ is Numbered.in-a-block, 3, "or else the class's";
 is-deeply [$counter, $held], [4, 3], 'the program is left alone';
 is (1..3).map({ step() }).join(' '), '173 174 175', 'from a map';
 is step() + $counter, 180, 'both in one expression';
+
+# A routine's own variable of the name wins over the module's in the code that
+# the routine makes, whichever way that code runs.
+for 1, 2 -> $call {
+    is own-in-closure(), 6, "a closure ($call)";
+    is own-in-pointy(), 8, "a pointy block ($call)";
+    is own-in-map(), 8, "a map ($call)";
+    is own-in-threads(), 9, "threads from a map ($call)";
+    is own-in-sub(), 6, "an inner sub ($call)";
+    is own-in-for(), 14, "a closure over a loop's variable ($call)";
+    is own-stored(), 18, "a store in a closure ($call)";
+    is own-swapped(), 66, "cas with a block in a closure ($call)";
+    is own-plain-read(), 15, "reads of an untyped variable ($call)";
+    is own-int-read(), 6, "a read of an Int variable ($call)";
+}
+store(300);
+is step-in-a-sub(), 301, "an inner sub takes the module's variable";
+is step-in-a-sub(), 302, 'and again';
+is step(), 303, 'which the other routines see';
+is $counter, 4, "not the program's";
+is swap-held(1), 1, "the module's other variable";
+is $held, 3, "and the program's";

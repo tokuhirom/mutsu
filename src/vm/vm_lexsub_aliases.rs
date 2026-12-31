@@ -405,6 +405,15 @@ impl Interpreter {
             self.env_mut().insert_sym(a.var, boxed.clone());
             return Some(boxed);
         }
+        // A module's own file-scope scalar: the env may hold the same-named
+        // variable of the program that called the module. One without a cell
+        // yet stays on the by-name resolution.
+        if a.var.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL != 0
+            && self.lexsub_alias_slot(&name).is_none()
+            && let Some(own) = self.unit_scope_lexical(&name, Some(a.var))
+        {
+            return Some(own).filter(Value::is_container_ref);
+        }
         // A variable of an enclosing frame reaches this one as a captured
         // binding; only a shared cell tracks the original.
         let found = self
