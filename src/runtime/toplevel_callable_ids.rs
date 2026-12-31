@@ -229,23 +229,25 @@ impl Interpreter {
     /// registration had recorded `GLOBAL::f`, so the sub's `state` was the
     /// method's and went on counting in the method's next call.
     ///
-    /// `compiled_key` is the routine's key in its unit, `Pkg::name/arity#..`.
-    // Cost: O(|compiled_key|); a hash lookup and an insert when they differ.
-    pub(crate) fn note_callable_id_of_compiled_package(&mut self, name: &str, compiled_key: &str) {
-        let Some((qualified, _)) = compiled_key.rsplit_once('/') else {
+    /// Only a routine with `state` variables or a `once` needs it.
+    // Cost: O(1) plus the first decode of `compiled`; an env insert when the
+    // packages differ.
+    pub(crate) fn note_callable_id_of_compiled_package(
+        &mut self,
+        name: Symbol,
+        compiled: &crate::opcode::CompiledFunction,
+    ) {
+        let running = self.current_package_sym();
+        let package = compiled.package_sym();
+        if package == running
+            || (compiled.code.state_locals.is_empty() && !compiled.code.has_once)
+        {
             return;
-        };
-        let package = qualified
-            .strip_suffix(name)
-            .and_then(|rest| rest.strip_suffix("::"));
-        let running = self.current_package();
-        let Some(package) = package.filter(|package| *package != &*running) else {
-            return;
-        };
-        let recorded = MetaNs::CallableId.key_pair_for_strs(&running, name);
-        if let Some(id) = self.registration_callable_id(recorded) {
-            let key = MetaNs::CallableId.key_pair_for_strs(package, name);
-            self.env.insert_sym_noting(key, Value::int(id));
+        }
+        if let Some(id) = self.registration_callable_id(MetaNs::CallableId.key_pair(running, name))
+        {
+            self.env
+                .insert_sym_noting(MetaNs::CallableId.key_pair(package, name), Value::int(id));
         }
     }
 
