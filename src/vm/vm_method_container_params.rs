@@ -432,7 +432,11 @@ impl Interpreter {
         arg: Value,
     ) -> Value {
         match bind {
-            Some(MethodContainerBind::RelayHeld(slot)) => self.locals[slot as usize].clone(),
+            // The container the variable is bound to now: a later `:=` of it
+            // is no business of the parameter.
+            Some(MethodContainerBind::RelayHeld(slot)) => {
+                Self::bound_container(self.locals[slot as usize].clone())
+            }
             Some(MethodContainerBind::RelayCaptured) => {
                 let sources = self.dispatch.pending_call_arg_sources_handle();
                 let source = sources
@@ -447,7 +451,7 @@ impl Interpreter {
                     .and_then(Symbol::lookup)
                     .and_then(|sym| self.env().get_sym(sym).cloned())
                     .filter(|cell| cell.is_container_ref())
-                    .unwrap_or(arg)
+                    .map_or(arg, Self::bound_container)
             }
             Some(MethodContainerBind::Promote(slot)) => {
                 let sources = self.dispatch.pending_call_arg_sources_handle();

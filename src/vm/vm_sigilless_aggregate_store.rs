@@ -59,20 +59,22 @@ impl Interpreter {
         let Some((name, held, None)) = arg.as_varref() else {
             return false;
         };
+        let held = held.deref_container();
         name.as_str().starts_with(['@', '%'])
-            && matches!(
-                held.deref_container().view(),
-                ValueView::Range(..)
-                    | ValueView::RangeExcl(..)
-                    | ValueView::RangeExclStart(..)
-                    | ValueView::RangeExclBoth(..)
-                    | ValueView::GenericRange { .. }
-                    | ValueView::Set(_, false)
-                    | ValueView::Bag(_, false)
-                    | ValueView::Mix(_, false)
-                    | ValueView::Pair(..)
-                    | ValueView::ValuePair(..)
-            )
+            && (held.is_immutable_map()
+                || matches!(
+                    held.view(),
+                    ValueView::Range(..)
+                        | ValueView::RangeExcl(..)
+                        | ValueView::RangeExclStart(..)
+                        | ValueView::RangeExclBoth(..)
+                        | ValueView::GenericRange { .. }
+                        | ValueView::Set(_, false)
+                        | ValueView::Bag(_, false)
+                        | ValueView::Mix(_, false)
+                        | ValueView::Pair(..)
+                        | ValueView::ValuePair(..)
+                ))
     }
 
     /// The value `Nil` resets to when assigned through a sigilless name bound
@@ -317,16 +319,30 @@ impl Interpreter {
     /// write into that node in place, so the frame-exit flush of its value by
     /// name back into each hop is a no-op write, and queueing it for the
     /// caller's slot drain only re-stores the same node.
-    // Cost: O(h^2), h = alias-chain hops (one or two in practice).
+    ///
+    /// So is one that holds the node of an argument still: the caller's
+    /// variable may have been bound to another aggregate meanwhile
+    /// (`sub f(\h) { @a := @b }; f(@a)`), which is no business of the
+    /// parameter.
+    // Cost: O(a + h^2), a = arguments, h = alias-chain hops (one or two in
+    // practice).
     pub(super) fn sigilless_param_shares_callers_aggregate(
         &self,
         storage: &str,
         final_val: &Value,
+        args: &[Value],
     ) -> bool {
         // A List (`my @l := (1, 2)`) is not replaced either: writing it back
         // through the `@` name would turn the caller's List into an Array.
         if !Self::sigilless_store_goes_into(final_val) {
             return false;
+        }
+        if args.iter().any(|arg| {
+            arg.unwrap_varref()
+                .deref_container()
+                .same_binding(final_val)
+        }) {
+            return true;
         }
         let hop_of = |interp: &Self, name: &str| {
             interp

@@ -100,7 +100,7 @@ impl Interpreter {
         }
         match callback_result {
             Ok(_) => Ok(false),
-            Err(e) if e.is_react_done() => Ok(true),
+            Err(e) if e.is_react_done() => Ok(!self.ends_block(&e, sub.emitter_supplier_id)),
             Err(e) if e.is_next() => Ok(false),
             Err(e) if e.is_last() => {
                 sub.done = true;
@@ -109,7 +109,9 @@ impl Interpreter {
                 }
                 for cb in sub.last_callbacks.clone() {
                     match self.call_react_callback(&cb, vec![value.clone()]) {
-                        Err(le) if le.is_react_done() => return Ok(true),
+                        Err(le) if le.is_react_done() => {
+                            return Ok(!self.ends_block(&le, sub.emitter_supplier_id));
+                        }
                         Err(le) => {
                             self.fail_block(le, sub.emitter_supplier_id)?;
                             break;
