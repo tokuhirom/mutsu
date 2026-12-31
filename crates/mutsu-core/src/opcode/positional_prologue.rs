@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use super::default_prologue_scan::{
     named_where_shape_ok, reads_no_later_parameter, scalar_param_shape_ok,
+    where_reads_no_later_parameter,
 };
 use super::{CompiledFunction, FastParamCheck};
 use crate::ast::ParamDef;
@@ -122,7 +123,7 @@ fn where_deferrable(param_defs: &[ParamDef], i: usize, shape_ok: fn(&ParamDef) -
                     chunk.code.free_var_writes.is_empty()
                         && chunk.code.free_var_container_writes.is_empty()
                 })
-            && reads_no_later_parameter(param_defs, i, clause)
+            && where_reads_no_later_parameter(param_defs, i, clause)
     })
 }
 

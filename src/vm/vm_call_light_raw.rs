@@ -38,6 +38,9 @@ impl Interpreter {
         if self.is_native_variable_arg(arg) {
             return Some(LightSigillessBind::NativeValue);
         }
+        if pd.sigilless && Self::is_aggregate_name_of_a_value(arg) {
+            return Some(LightSigillessBind::NativeValue);
+        }
         if let Some((name, value, index)) = arg.as_varref()
             && index.is_none()
             && name.as_str().starts_with(['@', '%'])

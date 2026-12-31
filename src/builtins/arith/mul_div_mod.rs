@@ -280,10 +280,10 @@ pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError
     }
 }
 
-/// `$a mod $b`. Rakudo's `mod` differs from `%` for an `Int` over a non-`Int`
-/// `Real`: that pair takes the `Real, Real` candidate, `$a - ($a div $b) * $b`,
-/// whose `div` coerces `$b` to `Int` first, so `7 mod 2.5` is `-0.5` where
-/// `7 % 2.5` is the floored `2` (#14119). Everything else is [`arith_mod`].
+/// `$a mod $b`. Rakudo's `mod` differs from `%` unless both are `Int`s: it is
+/// `$a - ($a div $b) * $b`, whose `div` coerces both to `Int` first, so
+/// `7 mod 2.5` is `-0.5` where `7 % 2.5` is the floored `2` (#14119), and
+/// `7.9 mod 0.5` divides by zero (#25853). Text counts as the number it names.
 // Cost: as `arith_mod`.
 pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeError> {
     let (left, right) = (left.into_deref(), right.into_deref());
@@ -304,14 +304,16 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
     }
     // A `Duration` stays one, as under `%`; under anything else it is a `Num`.
     if let Some(seconds) = instance_duration_raw_value(&left) {
-        let right = match is_duration(&right) {
-            true => right,
-            false => crate::runtime::coerce_to_numeric(right),
+        let right = match instance_duration_raw_value(&right) {
+            Some(raw) => real_to_rat(&raw),
+            None => crate::runtime::coerce_to_numeric(right),
         };
         if no_divisor(&right) {
             return refuse(&seconds);
         }
-        return arith_mod(left, right);
+        let rest = arith_mod_op(real_to_rat(&seconds), real_to_rat(&right))?;
+        crate::runtime::Interpreter::unhandled_failure_error(&rest)?;
+        return Ok(make_duration_from_value(super::temporal::tai_rat(&rest)));
     }
     let right = match instance_duration_raw_value(&right).or_else(|| instance_instant_raw(&right)) {
         Some(seconds) => Value::num(seconds.to_f64()),
@@ -323,7 +325,7 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
         if no_divisor(&right) {
             return refuse(&left);
         }
-        let rest = arith_mod(seconds, right)?;
+        let rest = arith_mod_op(seconds, right)?;
         crate::runtime::Interpreter::unhandled_failure_error(&rest)?;
         return Ok(super::add_sub::make_instant(rest));
     }
@@ -336,17 +338,23 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
     if let Some(failure) = left_failure {
         return Ok(failure);
     }
-    if matches!(l.view(), ValueView::Int(_) | ValueView::BigInt(_))
-        && match r.view() {
-            ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => true,
-            ValueView::Num(f) => f.is_finite(),
-            _ => false,
-        }
-    {
+    let is_int = |v: &Value| matches!(v.view(), ValueView::Int(_) | ValueView::BigInt(_));
+    let is_real = |v: &Value| {
+        is_int(v)
+            || matches!(
+                v.view(),
+                ValueView::Rat(..)
+                    | ValueView::FatRat(..)
+                    | ValueView::BigRat(..)
+                    | ValueView::Num(_)
+            )
+    };
+    if !(is_int(&l) && is_int(&r)) && is_real(&l) && is_real(&r) {
         let quotient = super::int_div(&l, &r);
         if matches!(quotient.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
             return Ok(super::arith_sub(l, arith_mul(quotient, r)));
         }
+        crate::runtime::Interpreter::unhandled_failure_error(&quotient)?;
         return Ok(quotient);
     }
     arith_mod(l, r)
