@@ -380,8 +380,19 @@ impl Interpreter {
         };
         // #12456: a method that runs user code over the elements cannot hold the
         // stripe, so it runs on a snapshot taken under it (ADR-0068 §16).
-        let target =
-            crate::value::container_read::snapshot_read_receiver(method, &target).unwrap_or(target);
+        let target = match crate::value::container_read::snapshot_read_receiver(method, &target) {
+            Some(copy) => {
+                // An augmented method's `callsame` runs the builtin of this
+                // very receiver: the copy stands for it.
+                if let Some((_, _, receiver)) = &mut self.dispatch.native_base_bypass
+                    && *receiver == target.nanbox_bits()
+                {
+                    *receiver = copy.nanbox_bits();
+                }
+                copy
+            }
+            None => target,
+        };
         if !args.iter().any(|a| a.is_string_pair_value()) {
             return self.call_method_with_values_inner(target, method, args, true);
         }

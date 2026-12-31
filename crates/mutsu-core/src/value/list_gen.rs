@@ -325,6 +325,13 @@ impl ListGen {
         // restructuring, so each pull holds the node's stripe (ADR-0068 §20).
         // No arm below runs user code.
         let _read = match self {
+            // What `.flat` descends into takes the stripe of its own, and a
+            // thread holds one at a time. An immutable List needs none.
+            ListGen::Flat { array, .. }
+                if matches!(array.view(), ValueView::Array(_, ArrayKind::List)) =>
+            {
+                None
+            }
             ListGen::Positional { array, .. }
             | ListGen::Batch { array, .. }
             | ListGen::Flat { array, .. }

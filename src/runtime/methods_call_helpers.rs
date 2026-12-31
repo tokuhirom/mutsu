@@ -171,7 +171,7 @@ impl Interpreter {
     /// Rakudo's `splice` candidates take `Int`, `Whatever` or `Callable` in
     /// those two positions, and a `Callable` is called with the number of
     /// elements still available: `len` for the start, and `len - start` for the
-    /// count. Nothing downstream can do this — `splice_array_data` and
+    /// count. Nothing downstream can do this — the splice of the shared store and
     /// `do_splice` hold the array's items mutably and have no interpreter to
     /// call a sub with — so it has to happen here, before the borrow. A
     /// callable left unresolved read as index 0, so `f().splice(*-1, 1)` cut
@@ -294,45 +294,6 @@ impl Interpreter {
             ));
         }
         Ok(())
-    }
-
-    /// Apply `@a.splice($start?, $count?, *@replacement)` to an `ArrayData` in
-    /// place, returning the removed elements. The shared-context atomic-store
-    /// path (`shared_array_mutate` callers in the VM) splices through it; the
-    /// `Array.splice` row has its own `splice_plan`, which also resolves the
-    /// callable and bounds checks the lane skips.
-    // Cost: O(n + r + (e - s - n)), e = elements of the array, s = offset, n = removed,
-    // r = replacement elements; O(n + r) amortized at the front (`ArrayData::splice_live`).
-    pub(crate) fn splice_array_data(
-        data: &mut crate::value::ArrayData,
-        args: &[Value],
-    ) -> Vec<Value> {
-        let len = data.items().len();
-        let resolve = |v: &Value| -> i64 {
-            match v.view() {
-                ValueView::Int(i) => i,
-                ValueView::Whatever => len as i64,
-                ValueView::Num(n) => n as i64,
-                ValueView::Str(s) => s.parse::<i64>().unwrap_or(0),
-                ValueView::Mixin(inner, _) => match inner.as_ref().view() {
-                    ValueView::Int(i) => i,
-                    _ => 0,
-                },
-                _ => 0,
-            }
-        };
-        let start = (args.first().map(resolve).unwrap_or(0).max(0) as usize).min(len);
-        let count = args
-            .get(1)
-            .map(resolve)
-            .unwrap_or((len - start) as i64)
-            .max(0) as usize;
-        let end = (start + count).min(len);
-        // Snapshot the replacement BEFORE draining: a self-splice
-        // (`f().splice(1, 0, f())`) aliases the items being mutated in place.
-        let replacement =
-            crate::runtime::flatten_splice_replacement_args(args.get(2..).unwrap_or(&[]));
-        data.splice_live(start, end, replacement)
     }
 
     // Cost: O(n), n = the elements allocated.

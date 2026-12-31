@@ -35,10 +35,9 @@ pub(super) fn unit_level_lexical_keys(stmts: &[Stmt]) -> HashSet<crate::symbol::
             Stmt::VarDecl {
                 name,
                 marks,
-                constant: None,
+                constant,
                 ..
-            } if !marks.sigilless_decl => declared_variable_key(name),
-            Stmt::VarDecl { name, .. } => env_key(name),
+            } => env_key(name, !marks.sigilless_decl && constant.is_none()),
             _ => None,
         })
         .map(|key| crate::symbol::Symbol::intern(&key))
@@ -50,24 +49,17 @@ struct EvalLexicalKeys {
     keys: HashSet<String>,
 }
 
-fn env_key(name: &str) -> Option<String> {
+/// The env key of the variable `name` a declaration spells. `sigiled`: it is
+/// written with a sigil, so a capitalized scalar (`$EPS`, key `EPS`) is a
+/// variable too, not a term or type of that spelling.
+// Cost: O(|name|).
+fn env_key(name: &str, sigiled: bool) -> Option<String> {
     let name = name.strip_prefix('\\').unwrap_or(name);
     // Scalars are stored sigil-less (`$a` -> `"a"`).
     let key = name.strip_prefix('$').unwrap_or(name);
-    crate::env::is_plain_user_lexical(key).then(|| key.to_string())
-}
-
-/// [`env_key`] of a variable the snippet declares. A scalar in capitals
-/// (`my $Kind`) has the key a type of that name would have, which
-/// `env_key` leaves out; the declaration tells the two apart.
-// Cost: O(|name|).
-fn declared_variable_key(name: &str) -> Option<String> {
-    env_key(name).or_else(|| {
-        let mut chars = name.chars();
-        (chars.next().is_some_and(char::is_uppercase)
-            && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')))
-        .then(|| name.to_string())
-    })
+    let variable = crate::env::is_plain_user_lexical(key)
+        || (sigiled && crate::env::is_user_variable_key(key) && !crate::qualified::is_qualified_str(key));
+    variable.then(|| key.to_string())
 }
 
 impl EvalLexicalKeys {
@@ -103,11 +95,9 @@ impl<'ast> Visit<'ast> for EvalLexicalKeys {
                     self.keys.insert(key.to_string());
                     self.keys
                         .extend(crate::runtime::utils::twigil_dynamic_alias(key));
-                } else if let Some(key) = if marks.sigilless_decl || constant.is_some() {
-                    env_key(name)
-                } else {
-                    declared_variable_key(name)
-                } {
+                } else if let Some(key) =
+                    env_key(name, !marks.sigilless_decl && constant.is_none())
+                {
                     // Whether the name is dynamic is a mark of its own.
                     if *is_dynamic {
                         let mark = crate::meta_ns::MetaNs::VarDynamic.key_for_str(&key);

@@ -438,12 +438,11 @@ impl Interpreter {
         // walk `raku_value` maintains so the loop renders as the `%Hash_<addr>`
         // back-reference instead of recursing until the stack dies.
         use crate::builtins::methods_0arg::raku_repr::{hash_cycle_enter, hash_cycle_exit};
-        let ptr = crate::gc::Gc::as_ptr(map) as usize;
-        if let Err(name) = hash_cycle_enter(ptr) {
+        if let Err(name) = hash_cycle_enter(map) {
             return Ok(Value::str(name));
         }
         let result = self.constrained_hash_raku_body(map, info, itemized);
-        let looped = hash_cycle_exit(ptr);
+        let looped = hash_cycle_exit(map);
         let Ok(rendered) = result else {
             return result;
         };
@@ -451,7 +450,7 @@ impl Interpreter {
             let base = rendered.to_string_value();
             return Ok(Value::str(format!(
                 "((my {}) = {})",
-                crate::builtins::methods_0arg::raku_repr::hash_cycle_var_name(ptr),
+                crate::builtins::methods_0arg::raku_repr::hash_cycle_var_name(map),
                 base
             )));
         }

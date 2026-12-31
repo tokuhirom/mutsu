@@ -229,11 +229,11 @@ impl Value {
             ValueView::Array(items, kind) => {
                 let mut data = items.as_ref().clone();
                 drop(structure);
-                if data.items().iter().any(Value::is_container_ref) {
+                if data.items().iter().any(Value::names_container) {
                     let values = data
                         .items()
                         .iter()
-                        .map(|item| match item.is_container_ref() {
+                        .map(|item| match item.names_container() {
                             true => item.deref_container().itemize_for_element_store(),
                             false => item.clone(),
                         })
@@ -245,7 +245,7 @@ impl Value {
             ValueView::Hash(entries) => {
                 let mut data = entries.as_ref().clone();
                 drop(structure);
-                for value in data.map.values_mut().filter(|v| v.is_container_ref()) {
+                for value in data.map.values_mut().filter(|v| v.names_container()) {
                     *value = value.deref_container().itemize_for_hash_element();
                 }
                 Value::hash_with_data(crate::gc::Gc::new(data))
@@ -266,7 +266,14 @@ impl Value {
         match self.view() {
             ValueView::Array(node, kind) if kind.is_real_array() => {
                 let structure = ContainerStructGuard::acquire_for(None, self);
-                if node.native_storage_node().is_some() {
+                // A native element has no container: what is bound to it names
+                // the position, whose value an assignment replaces.
+                if node.native_storage_node().is_some()
+                    || node
+                        .value_type
+                        .as_deref()
+                        .is_some_and(crate::native_types::is_native_array_element_type)
+                {
                     return;
                 }
                 let old: Vec<(usize, Value)> = node
