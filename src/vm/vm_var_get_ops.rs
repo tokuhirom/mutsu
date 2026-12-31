@@ -315,20 +315,10 @@ impl Interpreter {
         foreign_unit: bool,
         route: &mut super::vm_bareword_site::BarewordRoute,
     ) -> Result<(), RuntimeError> {
-        // `self` reaches here only from a block nested in a method (the method
-        // body itself reads its `self` slot). It is the invocant the block
-        // closed over, held under the env's `self` key — the innermost lexical
-        // `self`, which in Raku outranks a file- or package-scope
-        // `constant self` exactly as any inner lexical does. Answering it here
-        // first also keeps the type, term and package-chain probes below off a
-        // name every closure in a method reads. Without an invocant in scope it falls through to the
-        // ordinary resolution (a `constant self`, or the undeclared error).
         if name_sym == crate::symbol::wk::self_()
-            && let Some(v) = self
-                .exported_sub_latest_self()
-                .or_else(|| self.frame_invocant())
+            && let Some(invocant) = self.closed_over_invocant()
         {
-            self.stack.push(v);
+            self.stack.push(invocant);
             return Ok(());
         }
         // A bareword is a lookup of its name (ADR-21203).
