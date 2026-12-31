@@ -19,6 +19,48 @@ pub(crate) enum LightFirst {
     From(Option<usize>),
 }
 
+/// The scan's answer for the element `item` at `index`: an Array answers the
+/// element's own container.
+// Cost: O(1).
+fn first_answer(target: &Value, live: &LiveItems, index: usize, item: Value) -> LightFirst {
+    let array = live.array_or(target);
+    let cell = Interpreter::promotable_array_len(&array)
+        .filter(|&len| index < len)
+        .and_then(|_| array.array_slot_ref(index, true));
+    LightFirst::Done(Some((index, cell.unwrap_or(item))))
+}
+
+/// [`Interpreter::light_first_front`] for a plain string or integer: a
+/// comparison of two words or texts runs no user code, so no element needs a
+/// container of its own to be asked. The first element of another type hands
+/// the rest of the scan back.
+// Cost: O(i) comparisons, i = elements up to the hit.
+fn literal_first_scan(
+    matcher: &Value,
+    target: &Value,
+    live: &LiveItems,
+    from_end: bool,
+) -> LightFirst {
+    if !matches!(matcher.view(), ValueView::Str(_) | ValueView::Int(_)) {
+        return LightFirst::From(None);
+    }
+    let mut at = if from_end { live.len() } else { 0 };
+    loop {
+        let index = match from_end {
+            true => at.min(live.len()).checked_sub(1),
+            false => Some(at),
+        };
+        let Some((index, item)) = index.and_then(|index| Some((index, live.get(index)?))) else {
+            return LightFirst::Done(None);
+        };
+        match crate::runtime::seq_helpers::match_aside::literal_element_match(&item, matcher) {
+            Some(true) => return first_answer(target, live, index, item),
+            Some(false) => at = if from_end { index } else { index + 1 },
+            None => return LightFirst::From(Some(at)),
+        }
+    }
+}
+
 impl Interpreter {
     /// Scan `target`, whose elements `live` reads, for the first one the block
     /// `func` accepts (from the last one with `from_end`).
@@ -32,13 +74,16 @@ impl Interpreter {
         from_end: bool,
     ) -> Result<LightFirst, RuntimeError> {
         let declined = LightFirst::From(None);
-        let Some(ValueView::Sub(data)) = func.map(Value::view) else {
-            return Ok(declined);
-        };
         let is_array = matches!(target.view(), ValueView::Array(..));
         if !is_array || crate::value::shaped_array::is_shaped_array(target) {
             return Ok(declined);
         }
+        let Some(func) = func else {
+            return Ok(declined);
+        };
+        let ValueView::Sub(data) = func.view() else {
+            return Ok(literal_first_scan(func, target, live, from_end));
+        };
         let Some((mut block, _)) = self.light_front_block(&data, 1) else {
             return Ok(declined);
         };
@@ -63,12 +108,7 @@ impl Interpreter {
                 None => return Ok(LightFirst::From(Some(at))),
             };
             if accepted {
-                // The answer of an Array is the element's own container.
-                let array = live.array_or(target);
-                let cell = Self::promotable_array_len(&array)
-                    .filter(|&len| index < len)
-                    .and_then(|_| array.array_slot_ref(index, true));
-                return Ok(LightFirst::Done(Some((index, cell.unwrap_or(item)))));
+                return Ok(first_answer(target, live, index, item));
             }
             at = if from_end { index } else { index + 1 };
         }

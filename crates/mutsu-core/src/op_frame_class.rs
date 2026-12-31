@@ -62,6 +62,7 @@ impl OpCode {
             | OpCode::Pow
             | OpCode::Negate
             | OpCode::DerefContainer
+            | OpCode::ElementReplaced
             | OpCode::DerefResult
             | OpCode::Itemize
             | OpCode::ItemizeArg
