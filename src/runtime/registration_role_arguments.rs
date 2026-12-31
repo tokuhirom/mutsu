@@ -123,6 +123,37 @@ pub(super) fn insert_own_attribute(attrs: &mut Vec<ClassAttributeDef>, own: Clas
 }
 
 impl Interpreter {
+    /// Leave the arguments of the role around the class body `cx` is about to
+    /// run (`LexicalState::role_body_arguments`) without the names this body
+    /// declares itself, and answer what they were, to put back after it. A
+    /// class that is registered already gets them on its methods here: its body
+    /// runs again for the new composition, but registers nothing.
+    // Cost: O(1) outside a role's body; else O(b * v + m), b = arguments, v =
+    // variables of the class body, m = methods of a class registered already.
+    pub(super) fn narrow_role_body_arguments(
+        &mut self,
+        cx: &super::registration_class_body::ClassBodyCx<'_>,
+    ) -> Option<RoleArguments> {
+        let outer = self.lexicals.role_body_arguments.clone()?;
+        let hidden = |name: &str| cx.body_names.vars.iter().any(|var| var.as_str() == name);
+        let narrowed = if outer.iter().any(|(name, _)| hidden(name)) {
+            Arc::new(outer.iter().filter(|(name, _)| !hidden(name)).cloned().collect())
+        } else {
+            outer.clone()
+        };
+        if cx.per_entry {
+            self.types
+                .registry_mut()
+                .map_user_methods_in_place(Symbol::intern(cx.name), |def| {
+                    if def.declaring_role().is_none() {
+                        def.role_param_bindings = Some(narrowed.clone());
+                    }
+                });
+        }
+        self.lexicals.role_body_arguments = Some(narrowed);
+        Some(outer)
+    }
+
     /// The type object the `is default(...)` argument `arg` of a role's
     /// attribute names when the role is composed with `values` for its
     /// parameters `names`. `None` when the argument is anything else, which

@@ -322,6 +322,7 @@ impl Interpreter {
         self.lexicals
             .nested_capture_owners
             .push(Symbol::intern(name));
+        let outer_role_arguments = self.narrow_role_body_arguments(&cx);
         // Whether the registry lacks something the walk put in `class_def`: the
         // table is published again only then, not after every op.
         let mut unpublished = true;
@@ -526,6 +527,7 @@ impl Interpreter {
         // Unconditional cleanup (see the comment above `walk_result`): restore
         // the interpreter's runtime package no matter how the walk ended.
         self.lexicals.nested_capture_owners.pop();
+        self.lexicals.role_body_arguments = outer_role_arguments;
         self.types.pop_enum_scope();
         if walk_result.is_err() {
             self.forget_hoisted_class_subs(body_plan);
