@@ -113,7 +113,7 @@ impl Interpreter {
                         Some(code),
                         super::vm_call_eligibility::LightBindTrust::Constraints,
                     ))
-                    || (Self::def_binds_without_arg_sources(&w.def)
+                    || (Self::def_takes_named_light(&w.def)
                         && Self::multi_named_light_bind_admits(cf, name, args))
             })
         });

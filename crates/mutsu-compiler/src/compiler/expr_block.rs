@@ -2252,7 +2252,7 @@ impl Compiler {
                 // `f($buf.list[0])` hands over the element's container.
                 let cells =
                     self.core_list_cells(arg, super::list_item_cells::element_of_containers);
-                let arg = cells.as_ref().unwrap_or(arg);
+                let arg = Self::peel_variable_parens(cells.as_ref().unwrap_or(arg));
                 // The parser's callsite-line marker (`c()`) is a constant
                 // named Pair: load it whole instead of building it with
                 // `MakeNamedArg` on every call (ADR-15737 D1).
@@ -2320,11 +2320,21 @@ impl Compiler {
                 if !Self::is_named_arg_expr(arg) {
                     self.code.emit(OpCode::ContainerizePair);
                 }
+                let names_container = match arg {
+                    Expr::Var(_) => !self.is_readonly_param_operand(arg),
+                    // A term too: untagged, its value alone would arrive.
+                    Expr::BareWord(name) => {
+                        self.names_sigilless_binding(name) && !self.reads_scalar_constant(arg)
+                    }
+                    _ => false,
+                };
                 if by_name
-                    && matches!(arg, Expr::Var(_))
-                    && !self.is_readonly_param_operand(arg)
+                    && names_container
                     && !matches!(self.code.ops.last(), Some(OpCode::WrapVarRef { .. }))
-                    && let Some(name) = self.lvalue_root_key(arg, crate::ast::LvaluePeel::ASSIGN)
+                    && let Some(name) = self.lvalue_root_key(
+                        arg,
+                        crate::ast::LvaluePeel::ASSIGN | crate::ast::LvaluePeel::SIGILLESS,
+                    )
                 {
                     self.emit_wrap_var_ref_arg_tag(&name);
                 }

@@ -998,6 +998,7 @@ mod vm_spec_carray;
 mod vm_spec_cell;
 mod vm_spec_closure;
 mod vm_spec_do;
+mod vm_spec_elem_step;
 mod vm_spec_exec;
 mod vm_spec_exec_action;
 mod vm_spec_exec_agg;
