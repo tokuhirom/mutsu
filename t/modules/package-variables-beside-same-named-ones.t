@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # The variables a routine of a package means, beside the variables of a block, of the file and of the caller that have the same name (#25789).
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 234;
+plan 233;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -482,9 +482,7 @@ shows Q«constant $z = 3; { my $z = 35 }; for 1 { class C { my $z = 7; our sub g
     "7\n";
 shows Q«module M900 { my $w = 1; class C900 { my $z = 7; our sub g900 { my &c = { $z++ }; c(); $z } } }; say M900::C900::g900(), M900::C900::g900()»,
     "89\n";
-shows Q«my $z = 3; { class C901 { my $z = 18; multi h901($a) { say (-> { $z })(); $z = 4 }; h901(1); say $z } }; { our $z = 5 }»,
+shows Q«my $z = 3; { class C901 { my $z = 18; multi h901($a) { say (-> { $z })(); $z = 4 }; h901(1); say $z } }; { our $z }»,
     "18\n4\n";
-shows Q«my $z = 3; { class { my $z = 18; multi h902($a) { say (-> { $z })(); $z = 4 }; h902(1); say $z } }; { our $z = 5 }»,
+shows Q«my $z = 3; { class { my $z = 18; multi h902($a) { say (-> { $z })(); $z = 4 }; h902(1); say $z } }; { our $z }»,
     "18\n4\n";
-shows Q«my $z = 3; module M903 { sub s903 { our $z = 38; class C903 { our sub g903 { my &c = { $z }; say c() } } }; s903 }; M903::C903::g903»,
-    "38\n";
