@@ -4887,11 +4887,14 @@ impl Interpreter {
                 } else {
                     None
                 };
-            // A variable that a `:=` rebinds puts its container in env under its
-            // name. In a closure the entry there may be of a variable of the
-            // enclosing routine, which has no slot in this chunk.
+            // A variable that a `:=` rebinds, or that an `our sub` reads after
+            // the block, puts its container in env under its name. The entry
+            // there may be of a variable of the enclosing routine or class
+            // body, which has no slot in this chunk.
             let hides_outer_routines = local_slot.is_some_and(|slot| {
-                code.shadowed_slot(slot).is_none() && code.rebound_slots.contains(&slot)
+                code.shadowed_slot(slot).is_none()
+                    && (code.rebound_slots.contains(&slot)
+                        || code.needs_cell_escaping_our_sub.contains(&name_sym))
             });
             if has_coherent_slot || shadows_by_name || hidden_cell.is_some() || hides_outer_routines
             {

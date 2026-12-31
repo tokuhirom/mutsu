@@ -349,6 +349,7 @@ impl Interpreter {
                     Value::int(2),
                 );
             }
+            self.vouch_for_nested_capture(captured);
         }
         // A composed role's type parameters are more specific than a lexical
         // capture with the same spelling. Re-apply them after the captured
@@ -2998,7 +2999,23 @@ impl Interpreter {
                 Value::int(2),
             );
         }
+        self.vouch_for_nested_capture(&captured);
         true
+    }
+
+    /// A method written in a nested block of a class body reads the block's
+    /// variables, which are nearer than the body's of the same names
+    /// (`frame_authoritative`).
+    // Cost: O(1) for any other method; else O(c), c = captured entries.
+    fn vouch_for_nested_capture(&mut self, captured: &crate::env::Env) {
+        if !captured.contains_key_sym(crate::symbol::wk::nested_capture_group()) {
+            return;
+        }
+        self.frame_authoritative = captured
+            .iter()
+            .map(|(sym, _)| *sym)
+            .filter(|sym| !sym.starts_with("__"))
+            .collect();
     }
 }
 
