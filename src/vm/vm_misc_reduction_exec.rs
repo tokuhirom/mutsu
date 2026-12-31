@@ -50,7 +50,7 @@ impl Interpreter {
     /// What a scan with `min` or `max` starts with: `[\max] (1, 5), 3` hands
     /// out the 5 of its first list.
     // Cost: O(e), e = elements of `value`.
-    pub(super) fn extreme_of_one(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn extreme_of_one(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
         match value.view() {
             ValueView::Array(_, kind) if !kind.is_itemized() => self.reduce_operands(op, &[value]),
             _ if value.is_range() => self.reduce_operands(op, &[value]),
@@ -266,7 +266,14 @@ impl Interpreter {
             list_value.view(),
             ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
         );
-        if decomposed && list.len() > 1 {
+        // The prefixes of a scan hand the elements out as they are:
+        // `[\,] [1, [2, 3]]` is `((1,), (1, $[2, 3]))`.
+        let hands_out = scan
+            && matches!(
+                base_op,
+                "," | "~" | "+" | "x" | "=>" | "min" | "max" | "&&" | "||" | "//" | "^^"
+            );
+        if decomposed && list.len() > 1 && !hands_out {
             list = list.into_iter().map(Value::deitemize_element).collect();
         }
         // One element left is one value, a list included: the single-argument
@@ -648,7 +655,10 @@ impl Interpreter {
                 return Ok(());
             }
             if matches!(base_op, "min" | "max") && callable.is_none() && !negate {
-                let out = self.extreme_prefixes(base_op == "min", &list)?;
+                let mut out = self.extreme_prefixes(base_op == "min", &list)?;
+                if let Some(first) = out.first_mut() {
+                    *first = self.extreme_of_one(base_op, first.clone())?;
+                }
                 self.stack.push(Value::seq(out));
                 return Ok(());
             }

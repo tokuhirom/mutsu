@@ -675,10 +675,14 @@ impl Interpreter {
             return self.enforce_coercion_return(spec, checked);
         }
 
-        // `--> int` takes no type object, whose matcher admits one.
+        // `--> int` takes no type object, whose matcher admits one. A null
+        // string is none.
         if matches!(checked.view(), ValueView::Package(_))
             && super::native_types::is_native_array_element_type(spec)
         {
+            if spec == "str" && super::box_native::is_null_string("a str", &checked) {
+                return Ok(value);
+            }
             return Err(self.throw_type_check_return(spec, &checked));
         }
 

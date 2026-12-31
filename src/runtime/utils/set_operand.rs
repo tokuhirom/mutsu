@@ -10,6 +10,7 @@
 //! weighed `a` as 2 under `(+)` but was taken as one opaque Pair element under
 //! `(-)`, and the `[∪]` form counted `b` once where `∪` counted it twice.
 use super::*;
+use crate::builtins::quanthash_coerce::{mix_pair_weight_value, pair_weight};
 use crate::value::{MixWeight, ValueMap};
 
 /// A set operator's promotion level.
@@ -98,16 +99,20 @@ pub(crate) fn is_lazy_set_operand(val: &Value) -> bool {
 
 /// Add one list element's weight to a count map: a Pair weighs its value,
 /// anything else counts once.
-fn bag_add_item(result: &mut HashMap<String, BigInt>, originals: &mut ValueMap, item: &Value) {
+fn bag_add_item(
+    result: &mut HashMap<String, BigInt>,
+    originals: &mut ValueMap,
+    item: &Value,
+) -> Result<(), RuntimeError> {
     let item = held_pair(item);
     match item.view() {
         ValueView::Pair(k, v) => {
-            *result.entry(str_elem_key(k)).or_default() += bag_weight(v);
+            *result.entry(str_elem_key(k)).or_default() += pair_weight(v)?;
         }
         ValueView::ValuePair(k, v) => {
             let (key, elem) = quanthash_elem_entry(k);
             record_quanthash_original(originals, &key, &elem);
-            *result.entry(key).or_default() += bag_weight(v);
+            *result.entry(key).or_default() += pair_weight(v)?;
         }
         _ => {
             let (key, elem) = quanthash_elem_entry(&item);
@@ -115,11 +120,17 @@ fn bag_add_item(result: &mut HashMap<String, BigInt>, originals: &mut ValueMap, 
             *result.entry(key).or_default() += 1;
         }
     }
+    Ok(())
 }
 
 /// An operand read as a Bag: element -> count, positive counts only.
-/// Counts are arbitrary-precision (`BagData.counts` is a `BigInt` map).
-pub(crate) fn operand_bag_counts(val: &Value, originals: &mut ValueMap) -> HashMap<String, BigInt> {
+/// Counts are arbitrary-precision (`BagData.counts` is a `BigInt` map). A
+/// weight that stands for no number is refused, as `.Bag` refuses it.
+// Cost: O(n), n = elements of `val`.
+pub(crate) fn operand_bag_counts(
+    val: &Value,
+    originals: &mut ValueMap,
+) -> Result<HashMap<String, BigInt>, RuntimeError> {
     let val = &set_operand(val);
     let mut result: HashMap<String, BigInt> = match val.view() {
         ValueView::Bag(b, _) => {
@@ -140,54 +151,48 @@ pub(crate) fn operand_bag_counts(val: &Value, originals: &mut ValueMap) -> HashM
             let mut result = HashMap::new();
             for (k, v) in map.iter() {
                 let key = hash_elem_key(&map, k, originals);
-                *result.entry(key).or_default() += bag_weight(v);
+                *result.entry(key).or_default() += pair_weight(v)?;
             }
             result
         }
         _ if val.as_list_items().is_some() || val.is_range() => {
             let mut result = HashMap::new();
             for item in quanthash_operand_list(val) {
-                bag_add_item(&mut result, originals, &item);
+                bag_add_item(&mut result, originals, &item)?;
             }
             result
         }
         _ => {
             let mut result = HashMap::new();
-            bag_add_item(&mut result, originals, val);
+            bag_add_item(&mut result, originals, val)?;
             result
         }
     };
     result.retain(|_, v| v.is_positive());
-    result
+    Ok(result)
 }
 
-/// The Mix weight of a Pair value or a Hash value: its numeric value, and
-/// the truthiness of anything that is not a number.
-fn mix_weight_of(v: &Value) -> MixWeight {
-    let v = v.deref_container().deitemize_element();
-    match v.view() {
-        ValueView::Int(_)
-        | ValueView::BigInt(_)
-        | ValueView::Num(_)
-        | ValueView::Rat(_, _)
-        | ValueView::FatRat(_, _)
-        | ValueView::BigRat(_, _) => {
-            MixWeight::from_value(&v).unwrap_or_else(|| MixWeight::Num(v.to_f64()))
-        }
-        _ => MixWeight::Int(i64::from(v.truthy())),
-    }
+/// The Mix weight of a Pair value or a Hash value, as `.Mix` reads it.
+// Cost: O(1); O(n) for a text of n chars.
+fn mix_weight_of(v: &Value) -> Result<MixWeight, RuntimeError> {
+    let weight = mix_pair_weight_value(v)?;
+    Ok(MixWeight::from_value(&weight).unwrap_or_else(|| MixWeight::Num(weight.to_f64())))
 }
 
 /// Add one list element's weight to a weight map: a Pair weighs its value,
 /// anything else counts once.
-fn mix_add_item(result: &mut HashMap<String, MixWeight>, originals: &mut ValueMap, item: &Value) {
+fn mix_add_item(
+    result: &mut HashMap<String, MixWeight>,
+    originals: &mut ValueMap,
+    item: &Value,
+) -> Result<(), RuntimeError> {
     let item = held_pair(item);
     let (key, weight) = match item.view() {
-        ValueView::Pair(k, v) => (str_elem_key(k), mix_weight_of(v)),
+        ValueView::Pair(k, v) => (str_elem_key(k), mix_weight_of(v)?),
         ValueView::ValuePair(k, v) => {
             let (key, elem) = quanthash_elem_entry(k);
             record_quanthash_original(originals, &key, &elem);
-            (key, mix_weight_of(v))
+            (key, mix_weight_of(v)?)
         }
         _ => {
             let (key, elem) = quanthash_elem_entry(&item);
@@ -197,10 +202,15 @@ fn mix_add_item(result: &mut HashMap<String, MixWeight>, originals: &mut ValueMa
     };
     let e = result.entry(key).or_insert(MixWeight::Int(0));
     *e = crate::builtins::mix_weight::add(e.clone(), weight);
+    Ok(())
 }
 
 /// An operand read as a Mix: element -> weight, non-zero weights only.
-pub(crate) fn operand_mix_weights(val: &Value, originals: &mut ValueMap) -> HashMap<String, MixWeight> {
+// Cost: O(n), n = elements of `val`.
+pub(crate) fn operand_mix_weights(
+    val: &Value,
+    originals: &mut ValueMap,
+) -> Result<HashMap<String, MixWeight>, RuntimeError> {
     let val = &set_operand(val);
     let mut result: HashMap<String, MixWeight> = match val.view() {
         ValueView::Mix(m, _) => {
@@ -223,23 +233,23 @@ pub(crate) fn operand_mix_weights(val: &Value, originals: &mut ValueMap) -> Hash
             for (k, v) in map.iter() {
                 let key = hash_elem_key(&map, k, originals);
                 let e = result.entry(key).or_insert(MixWeight::Int(0));
-                *e = crate::builtins::mix_weight::add(e.clone(), mix_weight_of(v));
+                *e = crate::builtins::mix_weight::add(e.clone(), mix_weight_of(v)?);
             }
             result
         }
         _ if val.as_list_items().is_some() || val.is_range() => {
             let mut result = HashMap::new();
             for item in quanthash_operand_list(val) {
-                mix_add_item(&mut result, originals, &item);
+                mix_add_item(&mut result, originals, &item)?;
             }
             result
         }
         _ => {
             let mut result = HashMap::new();
-            mix_add_item(&mut result, originals, val);
+            mix_add_item(&mut result, originals, val)?;
             result
         }
     };
     result.retain(|_, v| *v != 0.0);
-    result
+    Ok(result)
 }

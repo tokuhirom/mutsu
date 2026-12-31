@@ -827,7 +827,8 @@ impl Compiler {
     }
 
     /// The arm of a conditional written as an argument, as an argument of its
-    /// own: a pair there is a value (`f($a // :$b)` passes no name).
+    /// own: a pair there is a value (`f($a // :$b)` passes no name). So is the
+    /// default of an attribute (`has $.p = k => 3`).
     // Cost: O(n) for a pair, n = its size (it is copied), else O(1).
     pub(super) fn positional_arm(arm: &Expr) -> std::borrow::Cow<'_, Expr> {
         match arm {

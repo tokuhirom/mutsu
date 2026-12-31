@@ -720,7 +720,7 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
     ) -> Option<Result<Value, RuntimeError>> {
         let resolved = name.resolve();
         let (head, _) = resolved.split_once('[')?;
-        if !resolved.ends_with(']') || !self.types.has_class(head) {
+        if !resolved.ends_with(']') || !self.types.is_user_container_head(head) {
             return None;
         }
         let (storage_key, typed) = [
@@ -827,6 +827,14 @@ pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// Whether `head` names a class of the program. An `Array` or `Hash` that
+    /// `augment` registered is still the built-in one (#25768).
+    // Cost: O(1).
+    fn is_user_container_head(&self, head: &str) -> bool {
+        self.has_class(head)
+            && (!matches!(head, "Array" | "Hash") || self.user_declared_classes.contains(head))
+    }
+
     /// Register `name` when it spells `Foo[T]` for a user class `Foo` that
     /// inherits from `Array` or `Hash`; any other name is left alone.
     // Cost: O(m), m = length of `Foo`'s MRO.
@@ -834,7 +842,7 @@ impl crate::runtime::type_state::TypeState {
         let Some((head, _)) = name.split_once('[') else {
             return;
         };
-        if self.has_class(head)
+        if self.is_user_container_head(head)
             && ["Array", "Hash"]
                 .iter()
                 .any(|base| self.typed_container_parent(name, base).is_some())
