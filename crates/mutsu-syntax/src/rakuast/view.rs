@@ -1809,7 +1809,7 @@ pub(super) fn var_declaration(
     let (sigil, desigil) = split_sigil(name);
     // Provenance is carried by the declaration, never inferred from its name.
     // A `my` anonymous scalar keeps the default scope, which Rakudo omits.
-    let is_anonymous = ((sigil == "$" && anonymous && (scope == Some("state") || scope.is_none()))
+    let is_anonymous = ((anonymous && (sigil != "$" || matches!(scope, None | Some("state"))))
         || matches!(desigil, "__ANON_ARRAY__" | "__ANON_HASH__"))
         && twigil.is_none()
         && will_build.is_none();
@@ -2411,7 +2411,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             // The parser's re-read of an anonymous `my $` declaration in the
             // loose tail of `my $ = 5 andthen ...`; `decl_tail` swaps the
             // declaration itself in for it.
-            if name == "__ANON_STATE#" {
+            if name == "__ANON_STATE#" || crate::ast::anon_state::is_declared(name) {
                 return Ok(anonymous_declaration(None, "$", None));
             }
             if is_desugar_marker(name) && !crate::ast::anon_state::is_scalar(name) {

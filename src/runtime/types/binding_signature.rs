@@ -2486,15 +2486,11 @@ impl Interpreter {
                                 // (ADR-19693 D1, stage 4). Of a variable that a
                                 // closure binds it is the container bound now.
                                 items.push(Self::bound_container(cell));
-                            } else if source_index.is_none()
-                                && source_value.is_container_ref()
-                                && raw_arg.varref_slot() == Some(u32::MAX)
-                                && source_name != "_"
-                            {
-                                // The container of a variable the calling
-                                // closure captured: the body writes it, and the
-                                // name may be another variable's (#25873).
-                                items.push(source_value);
+                            } else if source_value.is_container_ref() {
+                                // The caller handed its container over: the
+                                // element is that one, whatever the variable
+                                // is bound to when the call returns.
+                                items.push(Self::bound_container(source_value));
                             } else {
                                 // A scalar source (`incr($a, $b)`) or an indexed
                                 // element passed by reference (`incr(@a[0])`).
@@ -2504,8 +2500,7 @@ impl Interpreter {
                                 ));
                                 // A `Proxy` mediates its own FETCH/STORE; a cell
                                 // around it would take a plain write instead.
-                                items.push(if source_value.is_container_ref()
-                                    || matches!(source_value.view(), ValueView::Proxy { .. })
+                                items.push(if matches!(source_value.view(), ValueView::Proxy { .. })
                                 {
                                     source_value
                                 } else {
