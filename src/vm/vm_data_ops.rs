@@ -173,6 +173,10 @@ impl Interpreter {
                     continue;
                 }
                 let slot_hint = val.varref_slot();
+                if let Some(held) = self.aggregate_of_term(source_sym, slot_hint, &inner) {
+                    elems.push(held);
+                    continue;
+                }
                 // A `$` variable is a container whatever it holds; one bound
                 // to a list or a hash has none.
                 let box_references = !source_name.starts_with(['@', '%', '&'])
@@ -1008,9 +1012,13 @@ impl Interpreter {
                 ..
             } = val.view()
             {
+                let slot_hint = val.varref_slot();
+                if let Some(held) = self.aggregate_of_term(source_name, slot_hint, inner) {
+                    positional.push(held);
+                    continue;
+                }
                 let source_name = source_name.resolve();
                 let inner = inner.clone();
-                let slot_hint = val.varref_slot();
                 // A name bound to a value (`for 1, 2 -> \x { \(x) }`) has no
                 // container to capture.
                 if self.lexicals.readonly_kind(&source_name)
