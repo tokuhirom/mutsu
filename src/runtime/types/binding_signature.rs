@@ -5024,15 +5024,17 @@ impl Interpreter {
                         {
                             alias_writeback_source = None;
                         }
-                        // A parameter without a type of its own that is bound to
-                        // a native variable's cell is a reference to it, not a
+                        // A parameter with no native type of its own that is bound
+                        // to a native variable's cell is a reference to it, not a
                         // native variable: the cell checks its stores.
                         let native_reference = source_type_constraint.is_some()
                             && self
                                 .env
                                 .get(binding_name)
                                 .is_some_and(|bound| bound.native_container_type().is_some())
-                            && self.param_container_type(pd).is_none();
+                            && pd.type_constraint.as_deref().is_none_or(|ty| {
+                                crate::runtime::native_types::native_family(ty).is_none()
+                            });
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),

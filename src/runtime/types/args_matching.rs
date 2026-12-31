@@ -1737,7 +1737,34 @@ impl Interpreter {
         }
         // `$y is rw` bound to a native variable: a reference to it, whose
         // native type only its cell knows.
-        source_varref.and_then(|arg| arg.unwrap_varref().native_container_type())
+        source_varref.and_then(|arg| self.native_reference_type(arg))
+    }
+
+    /// The native type of the variable that the parameter behind the `VarRef`
+    /// `arg` refers to, when the parameter holds such a reference.
+    // Cost: O(1), plus an env probe for a variable without a slot.
+    fn native_reference_type(&self, arg: &Value) -> Option<String> {
+        let (name, value, None) = arg.as_varref()? else {
+            return None;
+        };
+        if let Some(native) = value.native_container_type() {
+            return Some(native);
+        }
+        // The `VarRef` holds the value read through the cell; the cell is in
+        // the slot of the frame that makes the call, or in the env.
+        let code = if self.current_code == 0 {
+            None
+        } else {
+            // SAFETY: `current_code` is the address of the live bytecode frame
+            // the VM is running, as at its other readers.
+            Some(unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) })
+        };
+        let in_slot = arg.varref_slot().and_then(|slot| {
+            let slot = slot as usize;
+            (code?.locals.get(slot)?.as_str() == name.as_str())
+                .then(|| self.locals.get(slot)?.native_container_type())?
+        });
+        in_slot.or_else(|| self.env.get_sym(name)?.native_container_type())
     }
 
     /// Whether the argument at `idx` is a native variable, which has no

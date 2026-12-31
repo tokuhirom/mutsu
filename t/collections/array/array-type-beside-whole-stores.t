@@ -13,9 +13,11 @@ sub restructure-beside(@a, &store) {
     await (^6).map: -> $i {
         start {
             for ^200 -> $k {
-                if $i == 1    { @a.push($k); @a.pop }
-                elsif $i == 2 { @a.unshift($k); @a.shift }
-                elsif $i == 3 { @a.append(1, 2); @a.splice(0, 2) }
+                # Another thread's store may leave nothing to remove: that
+                # answers a Failure, which `so` takes.
+                if $i == 1    { @a.push($k); so @a.pop }
+                elsif $i == 2 { @a.unshift($k); so @a.shift }
+                elsif $i == 3 { @a.append(1, 2); so @a.splice(0, 2) }
                 else          { store() }
             }
         }
