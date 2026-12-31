@@ -36,6 +36,10 @@ fn compile_leaf(cc: &CompiledCode, params: &[String]) -> Option<Box<[LeafOp]>> {
     if params.is_empty() || params.len() > MAX_LEAF_PARAMS || cc.ops.len() > 2 * MAX_LEAF_OPS {
         return None;
     }
+    // A `-` or a division of native integers answers by its place in the chunk.
+    if !cc.native_divisions.is_empty() {
+        return None;
+    }
     let mut out = Vec::with_capacity(cc.ops.len());
     let mut depth = 0usize;
     for op in &cc.ops {

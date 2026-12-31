@@ -13,6 +13,24 @@ fn term_key(name: &str) -> String {
     format!("\\{}", name.trim_start_matches('\\'))
 }
 
+/// The variables a signature declares, those of the signatures nested in it
+/// (`($v, $b)`) among them.
+// Cost: O(p), p = parameters at every depth.
+pub(super) fn signature_names<'a>(
+    params: &'a [String],
+    param_defs: &'a [crate::ast::ParamDef],
+) -> Vec<&'a str> {
+    let mut names: Vec<&str> = params.iter().map(String::as_str).collect();
+    let mut pending: Vec<&crate::ast::ParamDef> = param_defs.iter().collect();
+    while let Some(param) = pending.pop() {
+        names.push(&param.name);
+        for nested in [&param.sub_signature, &param.outer_sub_signature] {
+            pending.extend(nested.iter().flatten());
+        }
+    }
+    names
+}
+
 impl Compiler {
     /// The declared type of the variable `name`, or the native type of what it
     /// is an alias of.

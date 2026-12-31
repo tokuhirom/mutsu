@@ -295,7 +295,8 @@ impl Interpreter {
             // `Str() $x` given a `Str` binds it as it is
             // (`vm_method_identity_coercion`).
             let coercions_keep_args = self.method_coercions_keep_args(method_def, args);
-            let has_complex_params = method_def.param_defs.iter().any(|pd| {
+            let where_prologue = method_def.where_prologue();
+            let has_complex_params = method_def.param_defs.iter().enumerate().any(|(idx, pd)| {
                 if pd.is_invocant {
                     return false;
                 }
@@ -338,9 +339,12 @@ impl Interpreter {
                     || pd.double_slurpy
                     // A `where` the multi dispatch just ran against these
                     // arguments needs no second run (`skip_constraint_recheck`),
-                    // except one whose match is the `$/` the body sees.
+                    // except one whose match is the `$/` the body sees. An
+                    // only method's runs ahead of the body
+                    // (`MethodDef::where_prologue`).
                     || (pd.where_constraint.is_some()
-                        && !(WHERE_TRUSTED && !pd.where_is_regex_match()))
+                        && !(WHERE_TRUSTED && !pd.where_is_regex_match())
+                        && !where_prologue.contains(&(idx as u32)))
                     // An only method's `method m("a")`: the binder compares.
                     || (pd.literal_value.is_some() && !method_def.is_multi)
                     || pd.sub_signature.is_some()

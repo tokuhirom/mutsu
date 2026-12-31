@@ -19,6 +19,7 @@ impl Compiler {
                 self.compile_expr(expr);
                 self.code
                     .note_interp_part_names(vec![self.interpolation_part_name(expr)]);
+                self.note_native_negation(expr);
                 self.code.emit(OpCode::Negate);
             }
             TokenKind::Bang => {

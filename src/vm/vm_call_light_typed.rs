@@ -77,7 +77,10 @@ impl Interpreter {
         // before it came here, while the names were still at hand.
         let plan = cf.named_call_plan.as_deref().filter(|plan| {
             super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
-                cf, args, named_spec,
+                cf,
+                args,
+                named_spec,
+                |_, arg| super::vm_light_named_terms::is_bound_term_arg(arg),
             ) && (named_spec.is_some()
                 || self.light_nominal_named_args_admitted(cf, plan, args, None))
         });
@@ -231,6 +234,8 @@ impl Interpreter {
                 .iter()
                 .any(|pb| matches!(pb, crate::opcode::LightParamBind::Named(npb) if npb.deferred));
         let mut positional_idx = 0usize;
+        // The `\x` parameters bound to a container.
+        let mut writable_terms = 0u64;
         let mut bind_err: Option<RuntimeError> = None;
         // Unsupplied named parameters whose defaults the prologue evaluates
         // (`NamedParamBind::deferred`), in parameter order.
@@ -268,10 +273,14 @@ impl Interpreter {
                         .map(|pos| args[pos].clone())
                         .collect();
                     positional_idx = args.len();
-                    let val = self.bind_array_slurpy(
-                        &surplus,
-                        pd.elems_exposed && site.static_args.bare_args.positional,
-                    );
+                    let val = if pd.double_slurpy {
+                        self.bind_lol_slurpy(&surplus)
+                    } else {
+                        self.bind_array_slurpy(
+                            &surplus,
+                            pd.elems_exposed && site.static_args.bare_args.positional,
+                        )
+                    };
                     let sym = match cf.param_name_syms.get(i) {
                         Some(&sym) => sym,
                         None => Symbol::intern(&pd.name),
@@ -478,7 +487,17 @@ impl Interpreter {
                                 Some(base),
                             );
                         }
-                        let val = self.bind_itemize_param(cf, i, val);
+                        // A `\x` is the container it is given, a value otherwise.
+                        let given = &args[positional_idx - 1];
+                        let val = if i < 64
+                            && cf.param_defs[i].sigilless
+                            && super::vm_light_named_terms::is_term_cell(given)
+                        {
+                            writable_terms |= 1 << i;
+                            given.clone()
+                        } else {
+                            self.bind_itemize_param(cf, i, val)
+                        };
                         bind_value!(ppb.slot, ppb.needs_env, val);
                     } else if ppb.required {
                         let got = args
@@ -907,9 +926,10 @@ impl Interpreter {
                 }
                 continue;
             }
-            // A `\x`, admitted above for a value or an aggregate: its verdict
-            // is recorded as on the positional-light path.
+            // The verdict of a `\x` is recorded as on the positional-light
+            // path.
             if pd.sigilless {
+                let writable = i < 64 && writable_terms & (1 << i) != 0;
                 let sym = match cf.param_name_syms.get(i) {
                     Some(&sym) => sym,
                     None => Symbol::intern(&pd.storage_name()),
@@ -919,11 +939,11 @@ impl Interpreter {
                     && !ppb.needs_env
                     && let Some(slot) = ppb.slot
                     && cf.code.lean_sigilless_param_slot(slot)
-                    && self.record_sigilless_slot_verdict(&cf.code, slot, true)
+                    && self.record_sigilless_slot_verdict(&cf.code, slot, !writable)
                 {
                     self.unshadow_light_sigilless_alias(sym);
                 } else {
-                    self.mark_light_sigilless_param(sym, false);
+                    self.mark_light_sigilless_param(sym, writable);
                 }
                 continue;
             }

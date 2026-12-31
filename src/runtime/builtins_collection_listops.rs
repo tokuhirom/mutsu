@@ -142,7 +142,10 @@ impl Interpreter {
             )));
         }
         refuse_shaped(args, name)?;
-        self.call_function_fallback(name, args)
+        match self.try_call_listop_function(name, args) {
+            Some(result) => result,
+            None => self.call_function_fallback(name, args),
+        }
     }
 
     pub(super) fn builtin_join(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

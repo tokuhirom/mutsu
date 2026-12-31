@@ -1012,6 +1012,48 @@ impl Interpreter {
         self.env.get(first_param).cloned()
     }
 
+    /// Give the next candidate the containers that the `\x` parameters of the
+    /// running one are bound to, in place of the variables they came from. The
+    /// variable's name would be looked up from the running candidate's frame,
+    /// where it can name another variable.
+    // Cost: O(c + p + a), c = candidates, p = parameters, a = arguments.
+    fn hand_on_term_containers(
+        &self,
+        name: &str,
+        candidates: &super::decl_types::MultiRemaining,
+        call_args: &mut [Value],
+    ) {
+        if !call_args.iter().any(Value::is_varref)
+            || self
+                .routine_stack
+                .last()
+                .is_none_or(|frame| frame.name.as_str() != name)
+        {
+            return;
+        }
+        let Some(running) = candidates.running_selected() else {
+            return;
+        };
+        let positionals = call_args.iter_mut().filter(|arg| {
+            !matches!(arg.view(), ValueView::Pair(..)) && !Self::is_callsite_line_marker(arg)
+        });
+        let params = running
+            .param_defs
+            .iter()
+            .filter(|pd| !pd.named)
+            .take_while(|pd| !pd.slurpy && !pd.double_slurpy && !pd.onearg);
+        for (arg, pd) in positionals.zip(params) {
+            if pd.sigilless
+                && arg.is_varref()
+                && let Some(bound) =
+                    self.first_candidate_rw_value(&crate::term_names::term_key(&pd.name))
+                && bound.is_container_ref()
+            {
+                *arg = bound;
+            }
+        }
+    }
+
     pub(super) fn dispatch_next_candidate(
         &mut self,
         func_name: &str,
@@ -1942,6 +1984,9 @@ impl Interpreter {
                         have_rw_source = true;
                     }
                 }
+            }
+            if !is_override {
+                self.hand_on_term_containers(&_name, &candidates, &mut call_args);
             }
             // `idx` is the candidate's absolute index in the shared list
             // (#8727), which is what `advanced_past` below consumes.

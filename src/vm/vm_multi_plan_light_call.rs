@@ -114,7 +114,7 @@ impl Interpreter {
                         super::vm_call_eligibility::LightBindTrust::Constraints,
                     ))
                     || (Self::def_takes_named_light(&w.def)
-                        && Self::multi_named_light_bind_admits(cf, name, args))
+                        && self.multi_named_light_bind_admits(cf, name, args, Some(code)))
             })
         });
         if !admitted {
