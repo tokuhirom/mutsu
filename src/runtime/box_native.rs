@@ -57,7 +57,7 @@ pub(crate) fn native_unbox_target(constraint: &str) -> Option<&'static str> {
 // Cost: O(1).
 pub(crate) fn is_null_string(what: &str, val: &Value) -> bool {
     what == "a str"
-        && matches!(val.view(), ValueView::Package(name) if name == crate::sym!("VMNull"))
+        && matches!(val.view(), ValueView::Package(name) if name == crate::sym!("VMNullStr"))
 }
 
 /// The refusal of `val` by a parameter of the native type `constraint`, which
@@ -354,6 +354,7 @@ fn unboxed_return_value(what: &str, val: &Value) -> Option<Result<Value, Runtime
         {
             None
         }
+        _ if is_null_string(what, val) => None,
         _ => Some(match what {
             "a num" => super::nqp_native_operand::nqp_native_num_operand(val),
             "a str" => native_str_operand(val),

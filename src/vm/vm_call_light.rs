@@ -1882,7 +1882,10 @@ fn light_return_type_check(val: &Value, type_name: &str) -> bool {
     // Type objects (Package values) that match the return type pass
     if let ValueView::Package(sym) = val.view() {
         let sym = sym.resolve();
-        return sym == type_name || type_name == "Mu" || (type_name == "Any" && sym != "Mu");
+        return sym == type_name
+            || type_name == "Mu"
+            || (type_name == "Any" && sym != "Mu")
+            || (type_name == "Str" && crate::runtime::box_native::is_null_string("a str", val));
     }
     fast_type_check(val, type_name)
 }
@@ -1932,6 +1935,7 @@ pub(super) fn light_return_type_check_tagged(
                 // The `Bool` type object is an `Int` type object too, as
                 // in the parameter check (`fast_type_check_tagged`).
                 || (kind == T::Int && sym.with_str(|n| n == "Bool"))
+                || (kind == T::Str && crate::runtime::box_native::is_null_string("a str", val))
                 || match kind {
                     T::Wild => name_sym.with_str(|n| n == "Mu") || sym.with_str(|s| s != "Mu"),
                     _ => false,
