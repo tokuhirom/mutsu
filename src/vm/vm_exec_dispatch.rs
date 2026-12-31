@@ -3644,11 +3644,14 @@ impl Interpreter {
                 } else {
                     (sources, value)
                 };
+                let (sources, value) = self.own_bind_source(code, sources, value);
                 // The call-site `VarRef` tag is provenance; the marker carries
                 // the variable's value or cell. A sigilless term (`Mu \v`)
                 // names the container it was bound to, so the bind takes that
                 // cell, as `key => v` does (#21067).
                 let value = self.index_bind_source_value(code, value);
+                self.topic_state.bound_missing_element =
+                    self.missing_element_of_bind(&value, &sources);
                 self.stack
                     .push(crate::vm::vm_var_assign_ops::bind_index_marker(
                         value, sources,

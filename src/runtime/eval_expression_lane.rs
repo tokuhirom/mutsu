@@ -28,16 +28,31 @@ struct LaneFrame {
     side_frames: usize,
     unit: Symbol,
     env_file: Option<Value>,
+    region: Option<Symbol>,
+    context_lexicals: Option<HashSet<Symbol>>,
+    scope: LaneScope,
+}
+
+/// What [`Interpreter::enter_lane_scope`] replaced, for `leave_lane_scope`.
+pub(super) struct LaneScope {
     in_eval: Option<Value>,
     import_chain: Option<Vec<Symbol>>,
     import_unit: Option<Symbol>,
-    region: Option<Symbol>,
     capture_key: Option<std::sync::Arc<str>>,
-    context_lexicals: Option<HashSet<Symbol>>,
     block_depth: usize,
     routine_depth: usize,
     dispatch_floor: Option<u64>,
     monkey_typing: bool,
+}
+
+/// `MUTSU_EVAL_LANE=off` sends every `EVAL` down the full path (ADR-23291
+/// A1.6): the way to tell whether a step a lane skips mattered.
+// Cost: O(1) after the first call.
+pub(super) fn lanes_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| {
+        std::env::var("MUTSU_EVAL_LANE").is_ok_and(|v| v.eq_ignore_ascii_case("off") || v == "0")
+    })
 }
 
 /// Whether `src` can only hold numbers, operators, parentheses and spaces.
@@ -71,7 +86,7 @@ impl Interpreter {
             return None;
         };
         let src = src.trim_end();
-        if !is_operator_source(src) || self.session_hidden_type_names().is_some() {
+        if !is_operator_source(src) || lanes_off() || self.session_hidden_type_names().is_some() {
             return None;
         }
         self.materialize_all_pending();
@@ -104,7 +119,12 @@ impl Interpreter {
             return None;
         }
         #[cfg(debug_assertions)]
-        self.assert_lane_tree_agrees(&stmts, &op_names);
+        {
+            let (_, world) = self.eval_world_names();
+            let scope =
+                crate::rakuast::frontend::eval_scope(world, Vec::new(), Vec::new(), &op_names);
+            self.assert_lane_tree_agrees(&stmts, scope);
+        }
         // The unit runs under its own `fatal`, as in `isolated_eval_unit`.
         let fatal = std::mem::take(&mut self.module.fatal_mode);
         let lexical_fatal = std::mem::take(&mut self.module.lexical_fatal_mode);
@@ -196,23 +216,45 @@ impl Interpreter {
                 .side
                 .enter_eval(depth, unit, package, line, file)
         };
-        let import_chain = self.eval_call_import_chain();
-        let import_unit = self.executing_unit_sym();
-        let (file_key, in_eval_key) = (crate::sym!("?FILE"), crate::sym!("__mutsu_in_eval"));
+        let file_key = crate::sym!("?FILE");
+        // Before `current_unit` moves on: the unit that calls `EVAL`.
+        let scope = self.enter_lane_scope();
         let env_file = self.env.get_sym(file_key).cloned();
         self.env.insert_sym(file_key, Value::str(unit.resolve()));
-        let in_eval = self.env.get_sym(in_eval_key).cloned();
-        self.env.insert_sym_noting(in_eval_key, Value::TRUE);
         LaneFrame {
             side_frames,
             unit: std::mem::replace(&mut self.current_unit, unit),
             env_file,
+            region: self.module.eval_unit_region.take(),
+            context_lexicals: self.module.eval_context_lexicals.take(),
+            scope,
+        }
+    }
+
+    // Cost: O(1).
+    fn leave_lane_unit(&mut self, frame: LaneFrame) {
+        self.routine_stack.side.leave(frame.side_frames);
+        self.current_unit = frame.unit;
+        self.put_back_env_entry(crate::sym!("?FILE"), frame.env_file);
+        self.module.eval_unit_region = frame.region;
+        self.module.eval_context_lexicals = frame.context_lexicals;
+        self.leave_lane_scope(frame.scope);
+    }
+
+    /// The part of `isolated_eval_unit` that says where the unit stands: what
+    /// by-name lookups, dispatch and pragma checks ask while it runs.
+    // Cost: O(s), s = open import sets around the call.
+    pub(super) fn enter_lane_scope(&mut self) -> LaneScope {
+        let import_chain = self.eval_call_import_chain();
+        let import_unit = self.executing_unit_sym();
+        let in_eval_key = crate::sym!("__mutsu_in_eval");
+        let in_eval = self.env.get_sym(in_eval_key).cloned();
+        self.env.insert_sym_noting(in_eval_key, Value::TRUE);
+        LaneScope {
             in_eval,
             import_chain: self.module.eval_import_chain.replace(import_chain),
             import_unit: self.module.eval_import_unit.replace(import_unit),
-            region: self.module.eval_unit_region.take(),
             capture_key: self.module.eval_unit_capture_key.take(),
-            context_lexicals: self.module.eval_context_lexicals.take(),
             block_depth: std::mem::replace(
                 &mut self.module.eval_unit_block_depth,
                 self.block_scope_depth + 1,
@@ -230,31 +272,27 @@ impl Interpreter {
     }
 
     // Cost: O(1).
-    fn leave_lane_unit(&mut self, frame: LaneFrame) {
-        self.routine_stack.side.leave(frame.side_frames);
-        self.current_unit = frame.unit;
-        for (key, saved) in [
-            (crate::sym!("?FILE"), frame.env_file),
-            (crate::sym!("__mutsu_in_eval"), frame.in_eval),
-        ] {
-            match saved {
-                Some(value) => {
-                    self.env.insert_sym_noting(key, value);
-                }
-                None => {
-                    self.env.remove_sym(key);
-                }
+    pub(super) fn leave_lane_scope(&mut self, scope: LaneScope) {
+        self.put_back_env_entry(crate::sym!("__mutsu_in_eval"), scope.in_eval);
+        self.module.eval_import_chain = scope.import_chain;
+        self.module.eval_import_unit = scope.import_unit;
+        self.module.eval_unit_capture_key = scope.capture_key;
+        self.module.eval_unit_block_depth = scope.block_depth;
+        self.module.eval_unit_routine_depth = scope.routine_depth;
+        self.dispatch.eval_dispatch_floor = scope.dispatch_floor;
+        self.module.monkey_typing = scope.monkey_typing;
+    }
+
+    // Cost: O(1).
+    fn put_back_env_entry(&mut self, key: Symbol, saved: Option<Value>) {
+        match saved {
+            Some(value) => {
+                self.env.insert_sym_noting(key, value);
+            }
+            None => {
+                self.env.remove_sym(key);
             }
         }
-        self.module.eval_import_chain = frame.import_chain;
-        self.module.eval_import_unit = frame.import_unit;
-        self.module.eval_unit_region = frame.region;
-        self.module.eval_unit_capture_key = frame.capture_key;
-        self.module.eval_context_lexicals = frame.context_lexicals;
-        self.module.eval_unit_block_depth = frame.block_depth;
-        self.module.eval_unit_routine_depth = frame.routine_depth;
-        self.dispatch.eval_dispatch_floor = frame.dispatch_floor;
-        self.module.monkey_typing = frame.monkey_typing;
     }
 
     /// Compile a lane unit with the thread's shared compiler. `None` when that
@@ -321,18 +359,14 @@ impl Interpreter {
     /// The lane compiles the parser's statements; the full path compiles what
     /// their RakuAST lowers to. They are the same statements (ADR-23291 D2).
     #[cfg(debug_assertions)]
-    fn assert_lane_tree_agrees(&self, stmts: &[Stmt], op_names: &[String]) {
-        let (_, world) = self.eval_world_names();
-        let lowered = crate::rakuast::frontend::finish_eval_unit(
-            stmts,
-            crate::rakuast::frontend::eval_scope(world, Vec::new(), Vec::new(), op_names),
-        )
-        .map(|lowered| format!("{lowered:?}"));
+    pub(super) fn assert_lane_tree_agrees(&self, stmts: &[Stmt], scope: crate::scope::NameScope) {
+        let lowered = crate::rakuast::frontend::finish_eval_unit(stmts, scope)
+            .map(|lowered| format!("{lowered:?}"));
         // A refused conversion (`None`) fails the comparison too.
         assert_eq!(
             Some(format!("{stmts:?}")),
             lowered.ok(),
-            "the EVAL expression lane compiles other statements than RakuAST lowers to"
+            "an EVAL lane compiles other statements than RakuAST lowers to"
         );
     }
 

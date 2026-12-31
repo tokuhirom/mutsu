@@ -209,6 +209,10 @@ impl Interpreter {
         value: &Value,
         source: Option<&str>,
     ) -> Option<(Value, bool)> {
+        // The general store settles an element that is bound to itself.
+        if value.names_missing_element() {
+            return None;
+        }
         if let ValueView::ContainerRef(cell) = value.view() {
             // An element (or otherwise already promoted) source: the
             // destination becomes that very container.
@@ -225,8 +229,17 @@ impl Interpreter {
             return None;
         }
         match self.env().get(source).map(Value::view) {
-            Some(ValueView::ContainerRef(cell)) => {
-                Some((Value::container_ref(cell.clone()), false))
+            // The code that a parameter `&f` holds is not in the container of
+            // an outer `&f` (#25828).
+            Some(ValueView::ContainerRef(cell))
+                if !source.starts_with('&')
+                    || crate::value::identity::values_identical(
+                        &Value::container_ref(cell.clone()),
+                        value,
+                    ) =>
+            {
+                let shared = Value::container_ref(cell.clone());
+                (!shared.names_missing_element()).then_some((shared, false))
             }
             // A readonly `&code` source with no cell (`my &f := {...}`, a
             // `my sub`) has no container to share: the element holds the code

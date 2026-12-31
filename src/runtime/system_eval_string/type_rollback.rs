@@ -8,7 +8,7 @@ use crate::symbol::Symbol;
 /// The type-registry tables an `EVAL` unit may declare into, as they were
 /// before it ran. Every table is copy-on-write, so taking this is O(1) per
 /// table, except `method_rows`.
-pub(super) struct EvalTypeSnapshot {
+pub(crate) struct EvalTypeSnapshot {
     roles: crate::runtime::registry::RoleTable,
     user_declared_roles: crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
     role_candidates: crate::runtime::registry::Sharded<String, crate::runtime::registry_cow_table::CowTable<Vec<RoleCandidateDef>>>,
@@ -32,7 +32,7 @@ impl Interpreter {
     /// `Registry::type_stamp` that the types changed, at each `EVAL` (#25382).
     // Cost: O(t) for the tables (reference-count bumps), plus O(m) for the
     // method rows, m = user classes with method rows.
-    pub(super) fn snapshot_eval_types(&self) -> EvalTypeSnapshot {
+    pub(crate) fn snapshot_eval_types(&self) -> EvalTypeSnapshot {
         let roles_snapshot = self.types.registry().roles.clone();
         let user_declared_roles_snapshot = self.types.registry().user_declared_roles.clone();
         let role_candidates_snapshot = self.types.registry().role_candidates.clone();
@@ -87,7 +87,7 @@ impl Interpreter {
     // Cost: O(t + w) when the unit wrote no type table (t = tables, w = the
     // unit's own environment entries); otherwise O(T + E), T = registry types,
     // E = environment entries.
-    pub(super) fn restore_eval_types(
+    pub(crate) fn restore_eval_types(
         &mut self,
         snap: EvalTypeSnapshot,
         result: &Result<Value, RuntimeError>,

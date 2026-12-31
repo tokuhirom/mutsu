@@ -21,7 +21,11 @@ pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_context_outers;
 mod eval_expression_lane;
+#[cfg(debug_assertions)]
+mod eval_lane_audit;
 pub(crate) mod eval_pure_unit;
+mod eval_reads_lane;
+mod eval_unit_parse;
 pub(crate) mod hash_type_arguments;
 pub(crate) mod minmax_bounds;
 mod module_check_restart;

@@ -440,7 +440,7 @@ impl Interpreter {
     /// The first store into `cell`, the container of the element `terminal`
     /// stands for, with the element's default and type.
     // Cost: O(1) plus the type check of `val`.
-    fn store_first_element_value(
+    pub(super) fn store_first_element_value(
         &mut self,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         terminal: &crate::value::EntryTerminal,
