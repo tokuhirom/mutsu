@@ -1302,6 +1302,16 @@ impl Interpreter {
                     Some((source_name, inner, _)) => (inner.clone(), Some(source_name.resolve())),
                     None => (raw_val, None),
                 };
+                // `$_ := v` of a value: a List, a Range or a Seq is put in a
+                // cell below, which does not say that it is no container.
+                let topic_value_kind = (is_rebind && name == "_")
+                    .then(|| {
+                        crate::vm::vm_value_binding::value_declaration_readonly_kind(
+                            &raw_val,
+                            bind_source.as_deref(),
+                        )
+                    })
+                    .flatten();
                 // ADR-0040's store boundary, Proxy half, as `SetLocal` applies it:
                 // `=` reads its RHS in value context, so a `Proxy` assigned into
                 // a variable is FETCHed before the typed-scalar check and the
@@ -1487,11 +1497,12 @@ impl Interpreter {
                     // it to a Hash would drop the subclass and its methods.
                     self.check_associative_bind_value(&name, &raw_val, trait_init)?;
                     raw_val
-                } else if name.starts_with('%')
-                    && (is_bind_ctx || is_rebind)
-                    && matches!(raw_val.deref_container().view(), ValueView::Hash(..))
-                {
-                    // `%h := $hash` binds the Hash itself, exactly as the
+                } else if name.starts_with('%') && (is_bind_ctx || is_rebind) && {
+                    let bound = raw_val.deref_container();
+                    matches!(bound.view(), ValueView::Hash(..)) || bound.is_quanthash()
+                } {
+                    // `%h := $hash` binds the Hash (or the Set, Bag or Mix)
+                    // itself, exactly as the
                     // `SetLocal` twin does (`vm_var_assign_set_local.rs`, its
                     // `is_bind` arm). Coercing it like an assignment took a
                     // snapshot of a shared node, so a by-name bind (a closure
@@ -1690,6 +1701,9 @@ impl Interpreter {
                     val = self.decay_nil_elements_for_store_into(&name, old.as_ref(), val)?;
                     let old = old.unwrap_or(Value::NIL);
                     val = self.array_container_writethrough_value(None, &name, val, &old)?;
+                } else if name == "@__ANON_ARRAY__" && !raw_mode && !is_bind_ctx && !is_rebind {
+                    // `(my @ = Nil, 1)` is a new array.
+                    val = self.decay_nil_elements_for_store_into(&name, None, val)?;
                 }
                 // `@!a = @e` / `%!h = %e` has copy semantics: the attribute gets
                 // its own container. The name-keyed `@` path above copies through
@@ -2096,9 +2110,13 @@ impl Interpreter {
                         &resolved_source,
                         bind_source_slot,
                     );
-                    self.env_mut()
-                        .insert_sym_noting(alias_key, Value::str(resolved_source.clone()));
-                    self.lexicals.mark_sigilless_alias_seen();
+                    // The topic of a `given` ends with its block, and a record by
+                    // name would outlive it.
+                    if name != "_" || self.topic_state.given_topic_depth == 0 {
+                        self.env_mut()
+                            .insert_sym_noting(alias_key, Value::str(resolved_source.clone()));
+                        self.lexicals.mark_sigilless_alias_seen();
+                    }
                     // Propagate readonly status from the source variable.
                     // Binding to a readonly parameter should make the target
                     // readonly as well (persisted in env for cross-scope survival).
@@ -2367,7 +2385,12 @@ impl Interpreter {
                         // class stack to avoid clobbering unrelated package vars.
                         self.bind_our_var_of_method_class(name_sym, &container);
                         if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
-                            self.lexicals.unmark_readonly_sym(name_sym);
+                            match topic_value_kind {
+                                Some(kind) => self.lexicals.mark_readonly_sym_with(name_sym, kind),
+                                None => {
+                                    self.lexicals.unmark_readonly_sym(name_sym);
+                                }
+                            }
                             self.show_rebound_topic_in_slot(code, &container);
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
@@ -3094,14 +3117,17 @@ impl Interpreter {
                     if is_rebind && self.topic_state.given_topic_depth > 0 {
                         // `$_ := value` replaces this topic's binding; later
                         // writes must not reach its former given/with source.
-                        if val.is_container_ref() {
+                        let kind = topic_value_kind
+                            .or_else(|| self.bind_source_kind(bind_source.as_deref(), &val));
+                        if let Some(kind) = kind {
+                            self.lexicals.mark_readonly_sym_with(name_sym, kind);
+                        } else if val.is_container_ref() {
                             self.lexicals.unmark_readonly_sym(name_sym);
                         } else {
-                            let kind = bind_source
-                                .as_deref()
-                                .and_then(|source| self.source_readonly_kind(source))
-                                .unwrap_or(crate::ast::ReadonlyKind::Immutable);
-                            self.lexicals.mark_readonly_sym_with(name_sym, kind);
+                            self.lexicals.mark_readonly_sym_with(
+                                name_sym,
+                                crate::ast::ReadonlyKind::Immutable,
+                            );
                         }
                         self.show_rebound_topic_in_slot(code, &val);
                         self.topic_state.given_topic_rebound = true;
@@ -3932,7 +3958,7 @@ impl Interpreter {
                                 | OpCode::MarkVarDeclContext
                                 | OpCode::MarkScalarBindContext
                                 | OpCode::MarkParamRawBindContext
-                                | OpCode::MarkRebindContext
+                                | OpCode::MarkRebindContext { .. }
                                 // The target of a method assignment.
                                 | OpCode::ReplaceBelow(_)
                         )
@@ -4009,7 +4035,7 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::MarkRebindContext => {
+            OpCode::MarkRebindContext { .. } => {
                 self.rebind_context().set(true);
                 *ip += 1;
             }
@@ -8001,6 +8027,19 @@ impl Interpreter {
                 writeback,
             } => {
                 self.sync_source_line(code, *ip);
+                if !*writeback
+                    && let Some(OpCode::AssignThroughTargets(crate::opcode::ThroughSource::Hyper)) =
+                        code.ops.get(*ip + 1)
+                    && self.store_each_hyper_func_pair(
+                        code,
+                        *name_idx,
+                        (*dwim_left, *dwim_right),
+                        compiled_fns,
+                    )?
+                {
+                    *ip += 2;
+                    return Ok(());
+                }
                 self.run_take_deferring_op(|vm| {
                     let mutated = vm.exec_hyper_func_op(
                         code,
@@ -8033,9 +8072,14 @@ impl Interpreter {
                 meta,
                 op,
                 right_outer,
+                through,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_meta_op_assign(*meta, *op, *right_outer)?;
+                if *through {
+                    self.exec_meta_assign_through(*meta, *op, *right_outer)?;
+                } else {
+                    self.exec_meta_op_assign(*meta, *op, *right_outer)?;
+                }
                 *ip += 1;
             }
 

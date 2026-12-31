@@ -221,6 +221,11 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
         let b = coerce_to_set(&r, &mut originals);
         return Ok(Value::set_typed(combine_sets(op, a, b), originals));
     }
+    // What is taken from a Mix is a Set, whatever weighs its pairs.
+    let r = match op == SetOp::Diff && set_level(&l) == SetLevel::Mix {
+        true => read_as_set(&r),
+        false => r,
+    };
     let level = op
         .operand_level(&l)
         .max(op.operand_level(&r))
@@ -233,13 +238,13 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
             Value::set_typed(combine_sets(op, a, b), originals)
         }
         SetLevel::Bag => {
-            let a = operand_bag_counts(&l, &mut originals);
-            let b = operand_bag_counts(&r, &mut originals);
+            let a = operand_bag_counts(&l, &mut originals)?;
+            let b = operand_bag_counts(&r, &mut originals)?;
             Value::bag_typed_big(combine_bags(op, a, b), originals)
         }
         SetLevel::Mix => {
-            let a = operand_mix_weights(&l, &mut originals);
-            let b = operand_mix_weights(&r, &mut originals);
+            let a = operand_mix_weights(&l, &mut originals)?;
+            let b = operand_mix_weights(&r, &mut originals)?;
             Value::mix_with_original_keys(combine_mixes(op, a, b), originals)
         }
     };
@@ -251,9 +256,48 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
     Ok(shape_result(op, left, &l, mutable, result))
 }
 
+/// `operand`, read as a Set where it is a list or a hash, beside a Bag or a Mix.
+// Cost: O(1) for a QuantHash, else O(e), e = elements of the operand.
+fn read_as_set(operand: &Value) -> Value {
+    if set_level(operand) != SetLevel::Set || matches!(operand.view(), ValueView::Set(..)) {
+        return operand.clone();
+    }
+    let mut originals = ValueMap::default();
+    let elements = coerce_to_set(operand, &mut originals);
+    // The elements go on into a Bag or a Mix, which holds them without a `$`.
+    for elem in originals.values_mut() {
+        *elem = elem.clone().deitemize_element();
+    }
+    Value::set_typed(elements, originals)
+}
+
+/// The operands of a chain as Rakudo reads them: a list or a hash is a Set
+/// before a Bag or a Mix beside it raises the level, so what its pairs hold
+/// only selects them. `infix:<(-)>(%(a => 5), <c>, bag(<x>))` is `Bag(a)`.
+/// `(|)` and `(&)` go from left to right and weigh the pairs behind the first
+/// Bag or Mix. `(+)`, `(.)` and the binary forms weigh all of them.
+// Cost: O(k), k = operands, plus O(n) for the n elements of those read so.
+fn read_as_sets_first(op: SetOp, operands: &[Value]) -> std::borrow::Cow<'_, [Value]> {
+    let first_weighed = operands.iter().position(|v| set_level(v) != SetLevel::Set);
+    let as_sets = match (op, first_weighed) {
+        (SetOp::Addition | SetOp::Multiply, _) | (_, None) => 0,
+        _ if operands.len() < 3 => 0,
+        (SetOp::Union | SetOp::Intersect, Some(first)) => first,
+        (SetOp::Diff | SetOp::SymDiff, Some(_)) => operands.len(),
+    };
+    if as_sets == 0 {
+        return operands.into();
+    }
+    let read = |(at, operand): (usize, &Value)| match at < as_sets {
+        true => read_as_set(operand),
+        false => operand.clone(),
+    };
+    operands.iter().enumerate().map(read).collect()
+}
+
 /// A set operator over three or more operands, in every form: one call, not a
 /// fold of its binary form. Every operand is read at the highest level among
-/// them, and `(^)` takes the distance between the two largest weights of a key.
+/// them (see [`read_as_sets_first`] for one without weights of its own), and `(^)` takes the distance between the two largest weights of a key.
 // Cost: O(n), n = elements of all operands.
 pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeError> {
     debug_assert!(!args.is_empty());
@@ -264,26 +308,33 @@ pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeEr
     if operands.iter().any(is_lazy_set_operand) {
         return Err(op.lazy_error(false, false));
     }
+    let read = read_as_sets_first(op, &operands);
     let result = if op == SetOp::SymDiff {
-        set_sym_diff_multi(&operands)
+        set_sym_diff_multi(&read)?
     } else {
         let levels = operands.iter().map(|v| op.operand_level(v));
         let level = levels.max().unwrap_or(op.floor()).max(op.floor());
         let mut originals = ValueMap::default();
         match level {
             SetLevel::Set => {
-                let sets = operands.iter().map(|v| coerce_to_set(v, &mut originals));
+                let sets = read.iter().map(|v| coerce_to_set(v, &mut originals));
                 let set = sets.reduce(|a, b| combine_sets(op, a, b));
                 Value::set_typed(set.unwrap_or_default(), originals)
             }
             SetLevel::Bag => {
-                let bags = operands.iter().map(|v| operand_bag_counts(v, &mut originals));
-                let bag = bags.reduce(|a, b| combine_bags(op, a, b));
+                let bags: Vec<_> = read
+                    .iter()
+                    .map(|v| operand_bag_counts(v, &mut originals))
+                    .collect::<Result<_, _>>()?;
+                let bag = bags.into_iter().reduce(|a, b| combine_bags(op, a, b));
                 Value::bag_typed_big(bag.unwrap_or_default(), originals)
             }
             SetLevel::Mix => {
-                let mixes = operands.iter().map(|v| operand_mix_weights(v, &mut originals));
-                let mix = mixes.reduce(|a, b| combine_mixes(op, a, b));
+                let mixes: Vec<_> = read
+                    .iter()
+                    .map(|v| operand_mix_weights(v, &mut originals))
+                    .collect::<Result<_, _>>()?;
+                let mix = mixes.into_iter().reduce(|a, b| combine_mixes(op, a, b));
                 Value::mix_with_original_keys(mix.unwrap_or_default(), originals)
             }
         }

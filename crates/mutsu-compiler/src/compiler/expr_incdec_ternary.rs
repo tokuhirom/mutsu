@@ -53,13 +53,17 @@ impl Compiler {
             return true;
         }
         if let Expr::DoStmt(stmt) = expr.peel_parens()
-            && matches!(stmt.as_ref(), Stmt::TempMethodAssign { .. })
-            && let Some(accessor) = crate::rakuast::assign_target::temporized_lvalue_of(stmt)
+            && (matches!(
+                stmt.as_ref(),
+                Stmt::TempMethodAssign { .. } | Stmt::SyntheticBlock(_)
+            ) || matches!(stmt.as_ref(), Stmt::Let { index, nested_lvalue, .. }
+                    if index.is_some() || *nested_lvalue))
+            && let Ok((mut body, lvalue)) =
+                crate::rakuast::assign_target::temporized_lvalue(expr.peel_parens().clone())
         {
-            // `(temp $o.x)++`: save the attribute, then step the accessor.
-            self.compile_expr(expr);
-            self.code.emit(OpCode::Pop);
-            self.compile_expr(&Self::incdec_of(Box::new(accessor), &op, postfix));
+            // `(temp $o.x)++`: save the attribute or the element, then step it.
+            body.push(Stmt::Expr(Self::incdec_of(Box::new(lvalue), &op, postfix)));
+            self.compile_expr(&Expr::desugar_block(body));
             return true;
         }
         if let Some(var) = Self::bound_scalar(expr) {
