@@ -61,7 +61,7 @@ impl Interpreter {
             Ok(None) => {}
             Err(e) => return Some(Err(e)),
         }
-        if !Self::forwards_to_next_candidate(name)
+        if !Self::leaves_seq_args_unread(name)
             && let Err(e) = self.reify_map_grep_seq_args(&args)
         {
             return Some(Err(e));

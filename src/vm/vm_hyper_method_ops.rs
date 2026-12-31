@@ -840,8 +840,11 @@ impl Interpreter {
             // ADR-0058: an element that is itself a `.map` / `.grep` Seq
             // (`(<a b>, <c>).map({ $_.grep(...) })».join`) has not run its
             // callback; the method sees (and the recursion below walks) the
-            // elements, so run it first.
-            self.reify_map_grep_seq(item)?;
+            // elements, so run it first; so is a gather, and a Seq a variable
+            // or an attribute holds (`($s, 1)».elems`).
+            if item.with_deref(Value::holds_seq_body) {
+                self.pull_argument_seq(&item.deref_container(), true)?;
+            }
             // Special case: CALL-ME on callable items (from >>.(args) syntax).
             // Instead of method dispatch, invoke the item directly as a callable.
             // A Junction of callables is called as `$j(args)` is: the call

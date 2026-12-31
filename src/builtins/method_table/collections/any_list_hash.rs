@@ -86,13 +86,17 @@ fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
 /// The elements of an `Array`, `Seq` or `Slip` receiver, or the one Pair, when
 /// a key among them is a type object, code or an object: a hash built from them
 /// stringifies that key with a warning or a user `Str`, which only the
-/// interpreter can do (`Interpreter::build_hash_from_items_warning`). `None`
+/// interpreter can do (`Interpreter::build_hash_from_items_warning`), as it
+/// alone can run an unread Seq among them (`[@a.map(&f), 1].hash`). `None`
 /// for any other receiver or a list with no such element.
 // Cost: O(e), e = elements of the receiver.
 pub(crate) fn list_runs_str(target: &Value) -> Option<Vec<Value>> {
     let runs_str = |item: &Value| match item.view() {
         ValueView::ValuePair(key, _) => crate::Interpreter::key_runs_str(key),
-        _ => crate::Interpreter::key_runs_str(item),
+        _ => {
+            item.with_deref(|item| item.seq_body_of().is_some_and(|body| body.needs_touch()))
+                || crate::Interpreter::key_runs_str(item)
+        }
     };
     match target.view() {
         ValueView::Array(items, _) => items.iter().any(runs_str).then(|| items.to_vec()),

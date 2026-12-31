@@ -665,6 +665,8 @@ impl Interpreter {
         // An array with the list as its tail pulls it an element at a time.
         let readable = |v: &Value| match v.view() {
             ValueView::LazyList(_) => Some(Value::lazy_tailed_array(v.clone())),
+            // `gather {...} cmp 1`: a list of one.
+            _ if v.is_scalar_leaf() => Some(Value::array(vec![v.clone()])),
             _ => get_list_elements(v).is_some().then(|| v.clone()),
         };
         let (Some(left), Some(right)) = (readable(left), readable(right)) else {

@@ -282,7 +282,7 @@ impl Interpreter {
         name: &str,
         args: &'a [Value],
     ) -> Result<std::borrow::Cow<'a, [Value]>, RuntimeError> {
-        if !Self::has_builtin_seq_read(args) || Self::forwards_to_next_candidate(name) {
+        if !Self::has_builtin_seq_read(args) || Self::leaves_seq_args_unread(name) {
             return Ok(std::borrow::Cow::Borrowed(args));
         }
         let args = self.builtin_args_read(name, args)?;
