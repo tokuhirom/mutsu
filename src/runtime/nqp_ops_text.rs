@@ -134,28 +134,20 @@ impl Interpreter {
                     None => Ok(boxed),
                 }
             }
-            // The VM-level null: `VMNull` (see `nqp_hash_key::vm_null`).
-            // `null_s` stays Nil: a `str` slot has no null (TODO below).
+            // The VM-level null: `VMNull` (see `nqp_hash_key::vm_null`), and
+            // the null string, which a `str` slot takes
+            // (`box_native::is_null_string`).
             // Cost: O(1).
-            "null_s" => Ok(Value::NIL),
-            "null" => Ok(crate::runtime::nqp_hash_key::vm_null()),
-            // TODO: compile a real null-string sentinel. MoarVM's `null_s` is
-            // DISTINCT from the empty string, and the distinction is load-
-            // bearing for the idiom this exists to serve: a `str` attribute is
-            // set to `nqp::null_s` to mean "nothing buffered" and tested with
-            // `isnull_s` (String::Utils's paragraph iterator). mutsu has no such
-            // sentinel — storing Nil in a `str` attribute yields "" — so
-            // `isnull_s` has to count "" as null here, which makes it answer 1
-            // for a genuinely empty string too. The correct fix is a null-string
-            // value that stays distinguishable through a native `str` slot.
+            "null" | "null_s" => Ok(crate::runtime::nqp_hash_key::vm_null()),
+            // A `str` attribute that nothing was stored into is null in MoarVM
+            // and "" here, so `isnull_s` counts "" as null too, also a string
+            // that was made empty.
             // Cost: O(1).
             "isnull" | "isnull_s" => {
                 let v = args.first().cloned().unwrap_or(Value::NIL);
-                let null = if op == "isnull_s" {
-                    v.is_nil() || matches!(v.view(), ValueView::Str(s) if s.is_empty())
-                } else {
-                    crate::runtime::nqp_hash_key::is_nqp_null(&v)
-                };
+                let null = crate::runtime::nqp_hash_key::is_nqp_null(&v)
+                    || (op == "isnull_s"
+                        && matches!(v.view(), ValueView::Str(s) if s.is_empty()));
                 Ok(Value::int(null as i64))
             }
 
