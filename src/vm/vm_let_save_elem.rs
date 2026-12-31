@@ -19,7 +19,14 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let key = self.stack.pop().unwrap_or(Value::NIL);
         let raw_container = self.stack.pop().unwrap_or(Value::NIL);
-        let container = raw_container.deref_container().descalarize().clone();
+        let mut container = raw_container.deref_container().into_descalarized();
+        // `temp $p<a>` of a `$p` bound to a Proxy: an element of what it holds.
+        if container.is_proxy_value() {
+            container = self
+                .auto_fetch_proxy(&container)?
+                .deref_container()
+                .into_descalarized();
+        }
         // The elements of an `is Hash` / `is Array` object are its storage's.
         // The save keeps the object, not the storage: a store detaches a
         // storage that something else holds, so the restore looks it up again.
@@ -70,6 +77,19 @@ impl Interpreter {
         let by_value = self.element_reference(&container, &key, positional);
         let is_container = by_value.is_some()
             || matches!(container.view(), ValueView::Array(..) | ValueView::Hash(_));
+        // A Set, a Bag or a Mix has no containers and never gets one.
+        if !is_container
+            && matches!(
+                container.view(),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+        {
+            return Err(RuntimeError::localizer_no_container(if is_temp {
+                "temp"
+            } else {
+                "let"
+            }));
+        }
         if !is_container {
             // Nothing to address yet: ask the compiled code to save the element
             // again once the assignment has vivified the path. The vivified
@@ -86,6 +106,16 @@ impl Interpreter {
                 self.stack.push(Value::FALSE);
             }
             return Ok(());
+        }
+        // An element bound to a Proxy: the store goes through it, so what it
+        // fetches is saved, and stored back the same way.
+        if !vivified {
+            let held = element_value_for_save(&container, &key);
+            if held.is_proxy_value() {
+                self.save_referenced_elements(&held, is_temp)?;
+                self.stack.push(Value::FALSE);
+                return Ok(());
+            }
         }
         // The container of an element is what is saved, so that a store of
         // another one in its place (`@a = 5, 6`, `@a.shift`) is kept.
