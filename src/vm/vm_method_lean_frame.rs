@@ -97,6 +97,7 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] with parameters whose omitted value is computed too,
     /// by the default prologue the frame runs before the body
     /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`),
+    /// or with a `where` clause it runs there (`vm_method_where_prologue`),
     /// and with a plain `*%h`, a `$x is raw`, a `:$x is raw` or a trailing `|c`, whose
     /// arguments the plan's replay checked and promoted
     /// (`method_call_plan_admits`).
@@ -123,6 +124,9 @@ const LEAN_REFUSES: FrameNeeds = FrameNeeds::NONE
     .with(FrameNeeds::STATE)
     .with(FrameNeeds::CLASS_DECL)
     .with(FrameNeeds::INNER_ROUTINE);
+
+/// What a default or a `where` clause the frame runs may not use either.
+pub(super) const LEAN_CHUNK_REFUSES: FrameNeeds = LEAN_REFUSES.with(FrameNeeds::DISPATCHER);
 
 impl LeanShapes {
     /// The body features the frame does not provide for these shapes. A body
@@ -204,9 +208,12 @@ pub(crate) fn lean_frame_eligible_with(
             );
             let deferred =
                 shapes == LeanShapes::DefaultedMethod && lean_default_deferred(def, idx, pd);
+            // The frame runs such a clause ahead of the body.
+            let where_deferred = shapes == LeanShapes::DefaultedMethod
+                && super::vm_method_where_prologue::lean_where_deferred(def, idx, pd);
             (lean_param_ok_where(
                 pd,
-                shapes == LeanShapes::GuardedMethod,
+                shapes == LeanShapes::GuardedMethod || where_deferred,
                 shapes != LeanShapes::PhaseStep,
                 deferred,
             )
@@ -279,12 +286,7 @@ pub(super) fn lean_default_deferred(
             .code
             .chunks()
             .and_then(|chunks| chunks.default_chunk.as_ref())
-            .is_none_or(|chunk| {
-                !chunk
-                    .code
-                    .frame_needs()
-                    .any_of(LEAN_REFUSES.with(FrameNeeds::DISPATCHER))
-            })
+            .is_none_or(|chunk| !chunk.code.frame_needs().any_of(LEAN_CHUNK_REFUSES))
 }
 
 /// Whether a name a lean frame's env holds is the frame's own, kept out of
@@ -335,6 +337,9 @@ pub(super) struct LeanMethodCall<'a> {
     pub(super) slot_body: Option<&'a CompiledCode>,
     /// The slot body declares a `my` (`MethodCallPlan::slot_overlay`).
     pub(super) slot_overlay: bool,
+    /// No one has asked the parameters' `where` clauses: the frame runs those
+    /// it may (`MethodDef::where_prologue`), and the plan has no others.
+    pub(super) runs_wheres: bool,
     /// The slot body passes a parameter on (`MethodCallPlan::slot_marks_params`).
     pub(super) slot_marks_params: bool,
     /// The phase step's attributive-parameter slots
@@ -553,6 +558,7 @@ impl Interpreter {
             slot_overlay: _,
             slot_marks_params: _,
             attr_slots,
+            runs_wheres,
         } = call;
         let owner_class: &str = owner_sym.as_str();
         let (role_attrs_cell, inner_attrs_cell) =
@@ -743,6 +749,11 @@ impl Interpreter {
             }
         }
         drop(args);
+        let where_values = if runs_wheres {
+            super::vm_method_where_prologue::where_values(method_def, &param_values)
+        } else {
+            Vec::new()
+        };
 
         let class_val = Value::package(owner_sym);
         self.inject_method_body_statics(owner_sym, method_def);
@@ -759,7 +770,10 @@ impl Interpreter {
             &param_values,
             method_def,
             cc,
-            cc.static_name_lookup || cc.needs_reflective_capture || !deferred_defaults.is_empty(),
+            cc.static_name_lookup
+                || cc.needs_reflective_capture
+                || !deferred_defaults.is_empty()
+                || !where_values.is_empty(),
         );
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
         for i in own_constraint_binds {
@@ -912,10 +926,14 @@ impl Interpreter {
             explicit_return,
             explicit_origin,
             fail_bypass,
-        } = match if deferred_defaults.is_empty() {
+        } = match if deferred_defaults.is_empty() && where_values.is_empty() {
             Ok(())
         } else {
-            self.run_method_default_prologue(method_def, owner_sym, cc, &deferred_defaults)
+            self.run_method_where_prologue(
+                (method_def, owner_sym, cc),
+                &deferred_defaults,
+                &where_values,
+            )
         } {
             Ok(()) => self.run_compiled_method_body(
                 cc,
