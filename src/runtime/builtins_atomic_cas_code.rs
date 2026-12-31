@@ -85,7 +85,13 @@ impl Interpreter {
         // A narrow native-int array refuses before the block ever runs (#12008).
         self.refuse_narrow_element(name)?;
         loop {
-            let current = cell.load();
+            let held = cell.load();
+            if held.is_proxy_value() {
+                return Err(super::builtins_atomic_cas::proxy_load_refusal());
+            }
+            // An element that is not there yet is made by the store.
+            let missing = held.is_hash_entry_ref_value();
+            let current = if missing { held.hash_entry_read() } else { held.clone() };
             let new_val = {
                 let call_args = if let ValueView::Sub(sub) = code.view() {
                     if sub.params.is_empty() && sub.empty_sig {
@@ -99,6 +105,11 @@ impl Interpreter {
                 self.call_sub_value(code.clone(), call_args)?
             };
             let answer = new_val.clone();
+            if missing {
+                let stored = Self::itemize_value_for_element_store(new_val);
+                self.write_missing_element(&held, stored)?;
+                return Ok(Self::itemize_scalar_store_value(answer));
+            }
             // The cell is a `Scalar`, so an aggregate is itemized on the way
             // in, as a plain `=` store does.
             let new_val = match container {
@@ -107,7 +118,10 @@ impl Interpreter {
                     self.check_atomic_elem_type(name, &new_val)?;
                     Self::itemize_value_for_element_store(new_val)
                 }
-                None => self.atomic_cell_store_value(name, cell, new_val)?,
+                None => {
+                    let new_val = self.atomic_cell_store_value(name, cell, new_val)?;
+                    Self::itemize_scalar_store_value(new_val)
+                }
             };
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             if crate::runtime::builtins_atomic::cas_retry_matches(&current, &guard) {
