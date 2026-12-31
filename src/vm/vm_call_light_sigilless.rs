@@ -538,6 +538,17 @@ impl Interpreter {
         }
     }
 
+    /// Record that the parameter `storage_sym` stands for the caller's
+    /// aggregate variable `source` ([`typed_term_source`]).
+    // Cost: O(1) env writes.
+    pub(super) fn alias_light_term(&mut self, storage_sym: Symbol, source: Symbol) {
+        self.mark_light_sigilless_param(storage_sym, true);
+        self.lexicals.sigilless_alias_seen = true;
+        let key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(storage_sym);
+        self.env_mut()
+            .insert_sym_noting(key, Value::str(source.resolve()));
+    }
+
     /// Record a light-bound sigilless parameter's mutability in the callee
     /// frame's env, as the general binder does: a read-only term gets the
     /// `__mutsu_sigilless_readonly::` mark, a writable one shadows any mark or
@@ -613,6 +624,12 @@ fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
 /// general binder's alias record knows.
 // Cost: O(1).
 pub(super) fn is_untyped_aggregate(value: &Value) -> bool {
+    is_plain_aggregate(value) && !is_typed_aggregate(value)
+}
+
+/// Whether the Array or Hash `value` has a declared element or key type.
+// Cost: O(1).
+pub(super) fn is_typed_aggregate(value: &Value) -> bool {
     let untyped = |value_type: &Option<String>, key_type: &Option<String>| {
         value_type
             .as_deref()
@@ -628,35 +645,64 @@ pub(super) fn is_untyped_aggregate(value: &Value) -> bool {
         value
     };
     match value.view() {
-        // A List of containers binds element-wise, as a slice does.
-        ValueView::Array(items, kind) => {
-            untyped(&items.value_type, &items.key_type)
-                && !kind.is_itemized()
-                && (kind.is_real_array()
-                    || kind.is_shaped()
-                    || !light_sigilless_array_is_slice(value))
-        }
-        ValueView::Hash(map) => {
-            !value.hash_is_itemized() && untyped(&map.value_type, &map.key_type)
-        }
+        ValueView::Array(items, _) => !untyped(&items.value_type, &items.key_type),
+        ValueView::Hash(map) => !untyped(&map.value_type, &map.key_type),
         _ => false,
     }
 }
 
-/// Whether a `\x` of a call with named arguments binds `arg` as a read-only
-/// term: a value with no container behind it, or an `@`/`%` variable's own
-/// aggregate. A `$` variable keeps the general binder, which aliases it.
+/// Whether `value` is an Array, List or Hash a `\x` binds as it is, whatever
+/// its declared types.
+// Cost: O(1).
+fn is_plain_aggregate(value: &Value) -> bool {
+    // The cell of a captured variable holds the aggregate.
+    let held;
+    let value = if value.is_container_ref() {
+        held = value.deref_container();
+        &held
+    } else {
+        value
+    };
+    match value.view() {
+        // A List of containers binds element-wise, as a slice does.
+        ValueView::Array(items, kind) => {
+            !kind.is_itemized()
+                && (kind.is_real_array()
+                    || kind.is_shaped()
+                    || !light_sigilless_array_is_slice(value))
+        }
+        ValueView::Hash(map) => !value.hash_is_itemized(),
+        _ => false,
+    }
+}
+
+/// Whether a `\x` of a call with named arguments binds `arg` as it is: a value
+/// with no container behind it, or an `@`/`%` variable's own aggregate (a typed
+/// one with a record of the variable's name, [`typed_term_source`]). A `$`
+/// variable is no such argument: its cell has to be shared first.
 // Cost: O(1), as `light_sigilless_array_is_slice`.
 pub(super) fn light_term_value_arg(arg: &Value) -> bool {
     match arg.as_varref() {
         Some((name, value, index)) => {
-            index.is_none() && name.as_str().starts_with(['@', '%']) && is_untyped_aggregate(value)
+            index.is_none() && name.as_str().starts_with(['@', '%']) && is_plain_aggregate(value)
         }
         None => {
             !(arg.is_container_ref() || arg.is_hash_entry_ref_value())
                 && light_sigilless_plain_bind(arg).is_some()
         }
     }
+}
+
+/// The `@`/`%` variable whose typed aggregate `arg` carries: what the refusal
+/// of a store through the term names (`expected Int`, "an element of @a"), so
+/// the parameter keeps an alias record of it, as the general binder's does.
+// Cost: O(1).
+pub(super) fn typed_term_source(arg: &Value) -> Option<Symbol> {
+    arg.as_varref()
+        .filter(|(name, value, _)| {
+            name.as_str().starts_with(['@', '%']) && is_typed_aggregate(value)
+        })
+        .map(|(name, ..)| name)
 }
 
 /// A cell that is not a read-only binding (`my $x := 5` holds one, and
