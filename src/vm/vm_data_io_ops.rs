@@ -374,6 +374,11 @@ impl Interpreter {
     // Cost: O(1) for a settled value, else pulling what is rendered of it.
     fn read_for_output(&mut self, kind: OutputKind, value: &Value) -> Result<Value, RuntimeError> {
         let mut value = value.clone().into_deref();
+        // Other threads may restructure what is rendered (ADR-0068).
+        if let Some(copy) = crate::value::container_tree::rendered_copy(&value, kind.renders_gist())
+        {
+            value = copy;
+        }
         // ADR-0058: rendering reads elements through pure code, so a
         // still-deferred `.map` Seq must run its callback first.
         // What a Pair holds is read below, as far as its gist shows it.

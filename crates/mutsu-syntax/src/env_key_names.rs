@@ -104,11 +104,17 @@ pub fn is_plain_user_lexical(name: &str) -> bool {
     }
 }
 
-/// [`is_plain_user_lexical`], or the `@_` a routine declares: a class in the
-/// routine reads both as variables of the scope around it.
+/// [`is_plain_user_lexical`], a scalar with a capitalized name (`$EPS`), or
+/// the `@_` a routine declares: a class in the routine reads them all as
+/// variables of the scope around it. Only for names known to be variables:
+/// the key of `$F` is that of a type `F`. A term key (`\F`) is refused as
+/// [`is_plain_user_lexical`] refuses it.
 // Cost: that of `is_plain_user_lexical`.
 pub fn is_declaring_scope_lexical(name: &str) -> bool {
-    name == "@_" || is_plain_user_lexical(name)
+    name == "@_"
+        || is_plain_user_lexical(name)
+        || (name.starts_with(|c: char| c.is_ascii_uppercase())
+            && !crate::qualified::has_separator(name))
 }
 
 /// True for a plain code lexical's env key: `&` followed by an ASCII

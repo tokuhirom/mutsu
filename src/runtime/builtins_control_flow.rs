@@ -747,6 +747,18 @@ impl Interpreter {
         if args.len() < 2 {
             return Ok(Value::array(vec![]));
         }
+        let own_operand;
+        let args = if matches!(args[0].as_str(), Some("++" | "--")) {
+            args
+        } else {
+            // Other threads may restructure the list (ADR-0068). The steps
+            // write to its elements.
+            own_operand = [
+                args[0].clone(),
+                crate::value::container_read::read_operand(args[1].clone()),
+            ];
+            &own_operand[..]
+        };
         if args[0].as_str() == Some("|") {
             return Ok(hyper_slip(&args[1]));
         }

@@ -169,6 +169,19 @@ fn stays_one_element(value: &Value) -> bool {
     }
 }
 
+/// The containers of the elements of the Array `array`, all read under one
+/// hold of its stripe (ADR-0068).
+// Cost: O(n), n = elements.
+fn element_cells(array: &Value) -> Vec<Value> {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+    let ValueView::Array(items, _) = array.view() else {
+        return Vec::new();
+    };
+    (0..items.len())
+        .filter_map(|i| array.array_slot_ref(i, true))
+        .collect()
+}
+
 pub fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
     match v.view() {
         // A list consumer observes the cell's value, but its result still
@@ -248,11 +261,8 @@ pub fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
         // itemized (`[1, [2, 3]].flat.raku` is `(1, $[2, 3]).Seq`).
         ValueView::Array(items, ArrayKind::Array) => {
             if flatten_arrays {
-                let len = items.len();
-                for i in 0..len {
-                    if let Some(cell) = v.array_slot_ref(i, true) {
-                        flat_val(&cell, out, false);
-                    }
+                for cell in element_cells(v) {
+                    flat_val(&cell, out, false);
                 }
             } else {
                 out.push(Value::array_with_kind(items.clone(), ArrayKind::ItemArray));
@@ -261,7 +271,11 @@ pub fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
         // A shaped (native) array (`array[int].new(:shape(10), …)`) flattens its
         // elements like a list — `flat 0, @native, 11` splices the native array's
         // values in. Multi-dim shaped arrays descend into their leaves.
-        ValueView::Array(items, ArrayKind::Shaped) => {
+        ValueView::Array(_, ArrayKind::Shaped) => {
+            let own = crate::value::container_read::shared_snapshot(v);
+            let ValueView::Array(items, _) = own.as_ref().unwrap_or(v).view() else {
+                return;
+            };
             for item in items.iter() {
                 flat_val(item, out, true);
             }

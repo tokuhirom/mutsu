@@ -503,7 +503,7 @@ impl Compiler {
     /// constraints of `param_defs`, harvested by compiling each expression as
     /// a standalone analysis chunk (the same throwaway-compile technique
     /// [`Self::record_type_body_captures_uncompiled`] uses). Filtered to plain
-    /// user lexicals: a standalone chunk owns no locals, so EVERY name it
+    /// variables: a standalone chunk owns no locals, so EVERY name it
     /// touches looks free, and attribute/dynamic/special names resolve through
     /// their own stores rather than the enclosing lexical env.
     pub fn decl_time_param_free_var_syms(
@@ -635,7 +635,9 @@ impl Compiler {
         code.free_var_syms
             .iter()
             .copied()
-            .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+            // A type name is no variable read, so a capitalized name here is
+            // a `$M` or `$EPS`.
+            .filter(|sym| sym.with_str(crate::env::is_declaring_scope_lexical))
             .collect()
     }
 
