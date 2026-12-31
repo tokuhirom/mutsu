@@ -27,6 +27,27 @@ impl Compiler {
         }
     }
 
+    /// The variable or term inside the parentheses of `f(($x))`, which passes
+    /// what `f($x)` does; any other argument as it is. Not for the source of a
+    /// `:=`, where `($x)` binds the container the parentheses answer.
+    // Cost: O(d), d = parentheses around the argument.
+    pub(super) fn peel_variable_parens(arg: &Expr) -> &Expr {
+        let bare = arg.peel_parens();
+        let variable = matches!(
+            bare,
+            Expr::Var(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::CodeVar(_)
+                | Expr::BareWord(_)
+        );
+        if variable && matches!(arg, Expr::Grouped(_)) {
+            bare
+        } else {
+            arg
+        }
+    }
+
     /// The element `arg` assigns to, when `arg` is an element assignment whose
     /// subscripts can be named a second time without evaluating anything.
     // Cost: O(d), d = subscript chain depth.
