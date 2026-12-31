@@ -16,11 +16,20 @@ pub(crate) fn vm_null() -> Value {
     Value::package(crate::sym!("VMNull"))
 }
 
-/// Whether `value` is NQP's null: [`vm_null`], or `Nil`, which the other
+/// The null string (`nqp::null_s`). A `str` or `Str` slot takes it
+/// (`box_native::is_null_string`), which it does not of [`vm_null`].
+// Cost: O(1).
+pub(crate) fn vm_null_string() -> Value {
+    Value::package(crate::sym!("VMNullStr"))
+}
+
+/// Whether `value` is NQP's null: [`vm_null`], [`vm_null_string`], or `Nil`, which the other
 /// absent answers (`getlexdyn` of a missing name, ...) still use.
 // Cost: O(1).
 pub(crate) fn is_nqp_null(value: &Value) -> bool {
-    value.is_nil() || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("VMNull"))
+    value.is_nil()
+        || matches!(value.view(), ValueView::Package(name)
+            if name == crate::sym!("VMNull") || name == crate::sym!("VMNullStr"))
 }
 
 /// `nqp::atkey` on `hash` when it is a `Hash` storage, else `None` (the op
