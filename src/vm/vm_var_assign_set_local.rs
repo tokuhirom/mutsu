@@ -1437,7 +1437,8 @@ impl Interpreter {
             && let ValueView::Seq(body) = raw_popped.view()
         {
             let name = &code.locals[idx];
-            if name.starts_with('@') || name.starts_with('%') {
+            // An itemized Seq is the array's one element, unread.
+            if name.starts_with('@') && !body.view().is_item() || name.starts_with('%') {
                 // This assignment holds the only reference to the Seq and
                 // copies its values out, so a not-yet-run array `.grep` need
                 // not alias its matches to the source's slots.

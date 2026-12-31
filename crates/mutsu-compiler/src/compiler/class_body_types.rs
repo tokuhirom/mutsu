@@ -506,6 +506,21 @@ impl Compiler {
             .and_then(|frame| registered_enum_key(frame, name))
     }
 
+    /// [`Self::written_enum_key`] of a key declared further on, where a scope
+    /// around has a constant or a sigilless variable of the name.
+    // Cost: O(1) for a name that is no such term, else O(s), s = scope frames.
+    pub(super) fn enum_key_over_term(&self, name: &str) -> Option<String> {
+        let over_term = self.names_sigilless_binding(name)
+            || self.names_term_constant(name)
+            || self.enclosing_term_constants.contains(name)
+            || self.outer_constant_names.contains(name);
+        if !over_term {
+            return None;
+        }
+        self.enum_key_further_on(name)?;
+        self.written_enum_key(name)
+    }
+
     /// The constant of the bare word `name`, which names `registered` here. A
     /// key read ahead of its enum is noted for a compile of this code apart
     /// from the scopes around it (`CompiledCode::keys_read_ahead`), unless a

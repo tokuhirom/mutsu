@@ -1287,6 +1287,7 @@ mod rebound_scalars;
 mod regex_qq_thunks;
 mod repeated_constants;
 mod retry_scan;
+mod role_value_params;
 mod static_call_args;
 mod stmt;
 mod stmt_nested_decl;

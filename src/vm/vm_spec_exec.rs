@@ -647,25 +647,7 @@ impl Interpreter {
                             self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?
                         }
                     };
-                let plain = match v.view() {
-                    ValueView::Hash(h) => !h.composition.is_composed(),
-                    ValueView::Array(a, crate::value::ArrayKind::Array) => {
-                        !a.composition.is_composed()
-                    }
-                    // An accessor that is not `is rw` has only its value to
-                    // give (`try_ref_accessor_site_front`).
-                    _ => {
-                        v.is_inert_scalar_store_payload()
-                            && !super::vm_accessor_lane::accessor_lane_is_rw(
-                                run.spec
-                                    .accessor_slots
-                                    .get(usize::from(memo))?
-                                    .load(std::sync::atomic::Ordering::Relaxed)
-                                    as u32,
-                            )
-                    }
-                };
-                if !plain {
+                if !self.spec_ref_read_ok(run, (at, memo), target, &v) {
                     return None;
                 }
                 stack.set_top(v)?;

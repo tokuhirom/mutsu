@@ -539,6 +539,7 @@ mod array_plain_read;
 mod array_raw_writes;
 pub mod array_shared_store;
 /// The instance-attribute map (`Symbol -> Value`); see [`AttrMap`].
+mod attr_cell_store;
 mod attr_detach;
 mod attr_extra;
 mod attr_map;

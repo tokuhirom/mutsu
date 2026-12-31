@@ -1379,6 +1379,8 @@ impl Compiler {
     pub fn add_role_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
         let expanded = Self::with_expression_methods(stmt);
         let stmt = expanded.as_ref().unwrap_or(stmt);
+        let marked = super::role_value_params::with_readonly_marks(stmt);
+        let stmt = marked.as_ref().unwrap_or(stmt);
         let Stmt::RoleDecl {
             name,
             custom_traits,

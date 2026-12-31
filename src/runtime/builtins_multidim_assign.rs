@@ -1296,6 +1296,9 @@ impl Interpreter {
             ));
         };
         let target = call.invocant.clone();
+        // `(gather {...}).AT-POS(1) = v` reads the invocant; the value may be
+        // stored unread.
+        self.pull_argument_seq(&target.deref_container(), true)?;
         // `$d.$m() = v` with a native/accessor Method object assigns through
         // the object's own candidate, not the invocant's override (#10344).
         let method = match self.types.bound_method_object_name(call.method, &target) {
@@ -1343,8 +1346,7 @@ impl Interpreter {
         // receives grep's lazy Seq as the rvalue.  Force it eagerly so an
         // `@`/`%` accessor's in-place replacement (`replace_container_contents`)
         // sees a concrete source rather than an unconsumed lazy generator.
-        self.reify_map_grep_seq(&value)?;
-        // A `$`-sigil accessor keeps the (now-forced) Seq AS a Seq: raku
+        // A `$`-sigil accessor keeps the unread Seq AS a Seq: raku
         // records the `$` container on the Seq handle rather than replacing
         // the value, so `$obj.w = (1,2,3).Seq` stays a Seq to every later
         // consumer (`itemize_attr_store_value`'s own `Seq` arms retag the
@@ -1353,6 +1355,7 @@ impl Interpreter {
         let value = if value.is_seq_value()
             && !self.method_lvalue_is_scalar_attr(&target, &method, &method_args)
         {
+            self.reify_map_grep_seq(&value)?;
             crate::runtime::coerce_to_array(value)
         } else {
             value

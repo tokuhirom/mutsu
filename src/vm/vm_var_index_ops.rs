@@ -1304,6 +1304,7 @@ impl Interpreter {
         // A plain `gather` index (`@a[gather { take 1; take 2 }]`) holds only an
         // empty seed until it is pulled (ADR-11678): run it the same way.
         self.reify_gather_seq(&index)?;
+        self.pull_seqs_of_subscript(&index)?;
         if is_positional && matches!(index.view(), ValueView::Seq(_)) {
             index = self.object_subscript(index)?;
         }
