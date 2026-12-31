@@ -1187,6 +1187,16 @@ impl Interpreter {
             SOp::AttrHashStore(idx) => {
                 self.spec_attr_hash_store(run, idx, stack, (stores, effected))?;
             }
+            SOp::TopicCell(k) => stack.push(super::vm_spec_loop_source::array_item(
+                locals.get(usize::from(k))?,
+                false,
+            )?)?,
+            SOp::OwnElemStep { k, how } => {
+                self.spec_own_elem_step(locals.get(usize::from(k))?, how, stack)?;
+            }
+            SOp::AttrElemStep { slot, how } => {
+                self.spec_attr_elem_step(run, (slot, how), stack, (stores, effected))?;
+            }
             SOp::Deopt => return None,
             SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;
