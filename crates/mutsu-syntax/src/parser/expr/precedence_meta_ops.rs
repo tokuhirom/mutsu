@@ -42,7 +42,8 @@ pub(in crate::parser) use meta_bracket::{
 };
 pub(in crate::parser) use reverse_assoc::is_list_associative;
 pub(super) use reverse_assoc::{
-    ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix, reversed_spelling_at,
+    ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_between, reversed_infix,
+    reversed_spelling_at,
 };
 pub(super) use set_ops::{
     mixin_value_adverb, redeclared_infix, redeclared_set_algebra, set_algebra_at,
