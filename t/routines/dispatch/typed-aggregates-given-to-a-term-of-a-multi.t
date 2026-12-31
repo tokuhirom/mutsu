@@ -2,7 +2,7 @@ use Test;
 
 # A `\h` beside named arguments, given a typed array or hash, is that container:
 # it stores into it, checks what is stored, and an error names the variable.
-plan 28;
+plan 34;
 
 my proto sub pp(|) {*}
 my multi sub pp(\h, $k, :$z) {
@@ -112,4 +112,35 @@ for ^3 {
     like @m[2], /'@first'/, 'the first by its name';
     like @m[3], /'@second'/, 'the second by its';
     ok @m[0] eq @m[2] && @m[1] eq @m[3], 'each round the same';
+}
+# A whole assignment leaves the variable's container as it was for the next
+# call, also where a cell holds it.
+{
+    state Int @a = 1, 2;
+    sub empty(\h, :$n) { h[0] = 5; h = (); 1 }
+    empty(@a, :n) for ^2;
+    is-deeply @a, Array[Int].new, 'emptied twice';
+
+    my int @i = 1, 2;
+    sub refill(\h, :$n) { my \z = h; z = 4, 5; 1 }
+    my &block = { refill(@i, :n) };
+    block() for ^2;
+    is-deeply @i, array[int].new(4, 5), 'a native array stays native';
+
+    my %h{Int} = 1 => 2;
+    sub keyed(\h, :$n) { h{3} = 1; my \z = h; z = 4, 5; 1 }
+    sub relay(%h) { keyed(%h, :n) }
+    relay(%h) for ^2;
+    is-deeply %h.keys.List, (4,), 'a hash is emptied first';
+    is %h{4}, 5, 'and filled';
+}
+# The refusal names the variable an alias stands for.
+{
+    my Int @b = 1, 2;
+    my @a := @b;
+    sub bad(\h, :$n) { h = "x", 1; 1 }
+    for ^2 {
+        try bad(@a, :n);
+        like $!.message, /'@b'/, 'an alias goes by the name of its array';
+    }
 }
