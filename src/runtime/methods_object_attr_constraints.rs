@@ -568,7 +568,6 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut fetcher = Value::NIL;
         let mut storer = Value::NIL;
-        let mut extra_attrs = AttrMap::new();
 
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
@@ -584,8 +583,35 @@ impl Interpreter {
             }
         }
 
+        let class_sym = Symbol::intern(class_name);
+        let attributes = self.proxy_subclass_seeds(class_sym)?;
+        let subclass_attrs =
+            crate::value::proxy_subclass_attrs(class_sym, attributes);
+        Ok(Value::proxy_parts(
+            fetcher,
+            storer,
+            Some((class_sym, subclass_attrs)),
+            false,
+        ))
+    }
+
+    /// The attributes a fresh object of the `Proxy` subclass `class_sym` holds.
+    // Cost: O(a), a = attributes; the first call per class builds each seed.
+    fn proxy_subclass_seeds(&mut self, class_sym: Symbol) -> Result<AttrMap, RuntimeError> {
+        let class_name = class_sym.as_str();
+        let plan = self.native_ctor_plan(class_sym);
         let class_attrs_info = self.class_attributes_shared(class_name);
         let attr_type_constraints = self.attribute_type_constraints_shared(class_name);
+        if let Some(seeds) = plan.proxy_slots.get() {
+            let mut seeds = seeds.clone();
+            for attr in class_attrs_info.iter().filter(|attr| attr.sigil != '$') {
+                let own =
+                    self.seed_attr_value(class_name, &attr.name, attr.sigil, &attr_type_constraints);
+                seeds.insert(attr.name.clone(), own);
+            }
+            return Ok(seeds);
+        }
+        let mut seeds = AttrMap::with_layout(plan.layout.clone());
         for attr in class_attrs_info.iter() {
             // `is default(...)` is recorded under the class that declares the
             // attribute (a parent Proxy subclass, for an inherited one).
@@ -599,18 +625,16 @@ impl Interpreter {
                 Some(is_default) if attr.sigil == '$' => is_default,
                 _ => self.seed_attr_value(class_name, &attr.name, attr.sigil, &attr_type_constraints),
             };
-            extra_attrs.insert(attr.name.clone(), seeded);
+            seeds.insert(attr.name.clone(), seeded);
         }
-        self.enforce_attribute_where_constraints(class_name, &class_attrs_info, &extra_attrs)?;
-
-        let subclass_attrs =
-            crate::value::proxy_subclass_attrs(Symbol::intern(class_name), extra_attrs);
-        Ok(Value::proxy_parts(
-            fetcher,
-            storer,
-            Some((Symbol::intern(class_name), subclass_attrs)),
-            false,
-        ))
+        self.enforce_attribute_where_constraints(class_name, &class_attrs_info, &seeds)?;
+        // A `where` clause is the program's code: it runs for every object.
+        let clauses = plan.has_subset_attr
+            || class_attrs_info.iter().any(|attr| attr.where_constraint.is_some());
+        if !clauses {
+            let _ = plan.proxy_slots.set(seeds.clone());
+        }
+        Ok(seeds)
     }
 
     /// Create a Collation instance with the given level settings.

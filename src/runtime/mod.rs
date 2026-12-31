@@ -21,7 +21,11 @@ pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_context_outers;
 mod eval_expression_lane;
+#[cfg(debug_assertions)]
+mod eval_lane_audit;
 pub(crate) mod eval_pure_unit;
+mod eval_reads_lane;
+mod eval_unit_parse;
 pub(crate) mod hash_type_arguments;
 pub(crate) mod minmax_bounds;
 mod module_check_restart;
@@ -1382,6 +1386,10 @@ pub(crate) struct NativeCtorPlan {
     /// Whether a kernel can express this class's construction at all,
     /// settled on first use.
     pub(crate) ctor_kernel_class_ok: std::sync::OnceLock<bool>,
+    /// The attributes a fresh object of this class starts with when the class
+    /// is a `Proxy` subclass (`construct_proxy_subclass`), settled on first
+    /// use; each object gets its own arrays and hashes.
+    pub(crate) proxy_slots: std::sync::OnceLock<crate::value::AttrMap>,
 }
 
 /// The no-initializer seed of one `$`-sigil attribute, precomputed per class

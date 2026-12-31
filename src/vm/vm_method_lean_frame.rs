@@ -31,6 +31,7 @@
 
 use super::vm_call_light_raw::light_raw_param_ok;
 use super::vm_method_capture_param::capture_signature_light;
+use super::vm_method_container_params::method_named_container_param_ok as raw_named_param_ok;
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
@@ -96,7 +97,7 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] with parameters whose omitted value is computed too,
     /// by the default prologue the frame runs before the body
     /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`),
-    /// and with a plain `*%h`, a `$x is raw` or a trailing `|c`, whose
+    /// and with a plain `*%h`, a `$x is raw`, a `:$x is raw` or a trailing `|c`, whose
     /// arguments the plan's replay checked and promoted
     /// (`method_call_plan_admits`).
     DefaultedMethod,
@@ -215,6 +216,7 @@ pub(crate) fn lean_frame_eligible_with(
                 || (shapes == LeanShapes::DefaultedMethod
                     && (crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd)
                         || light_raw_param_ok(pd)
+                        || (raw_named_param_ok(pd) && (pd.default.is_none() || deferred))
                         || (pd.is_plain_capture()
                             && capture_signature_light(&def.param_defs))))
                 || (shapes == LeanShapes::SlurpyMethod
@@ -244,6 +246,7 @@ pub(crate) fn lean_frame_eligible_with(
                     ) && (lean_type_ok(tc)
                         // Asked by the replay's admission of the argument.
                         || light_raw_param_ok(pd)
+                        || raw_named_param_ok(pd)
                         // The element type of an `int @x`, compared with the
                         // argument's own per call.
                         || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
@@ -357,6 +360,11 @@ impl Interpreter {
         // precomputed plan, an omitted one by its constant default.
         let named_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
             if !pd.named {
+                return true;
+            }
+            // A `:$x is raw`, given or not: `method_call_plan_admits` asked
+            // (`method_container_args_light`).
+            if raw_named_param_ok(pd) {
                 return true;
             }
             if let Some(plan) = def.plain_named_fast(idx)
@@ -605,7 +613,7 @@ impl Interpreter {
         let mut next_arg = 0usize;
         let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
         let mut own_constraint_binds: Vec<usize> = Vec::new();
-        // `$x is raw` parameters bound to a value, not a container.
+        // `$x is raw` and `:$x is raw` parameters bound to a value, not a container.
         let mut raw_readonly_params: Vec<Symbol> = Vec::new();
         // Omitted parameters whose default the prologue runs
         // (`LeanShapes::DefaultedMethod`).
@@ -674,6 +682,10 @@ impl Interpreter {
                                 val
                             }
                         }
+                    }
+                    super::vm_named_param_bind::NamedParamBind::RawReadonly => {
+                        raw_readonly_params.push(param_syms[idx]);
+                        val
                     }
                     _ => val,
                 };

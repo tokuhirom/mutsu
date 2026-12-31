@@ -837,16 +837,17 @@ impl Interpreter {
                 Ok(acc)
             }
             OpAssoc::Chain => {
-                // Chain-associative: all pairwise comparisons must be true
+                // Chain-associative: the answer is that of the last pair asked,
+                // the first that is false.
+                let mut answer = Value::truth(true);
                 for pair in elements.windows(2) {
-                    let r = self.call_row_combiner(
-                        combiner,
-                        vec![pair[0].clone(), pair[1].clone()])?;
-                    if !r.truthy() {
-                        return Ok(Value::truth(false));
+                    let pair = vec![pair[0].clone(), pair[1].clone()];
+                    answer = self.call_row_combiner(combiner, pair)?;
+                    if !answer.truthy() {
+                        break;
                     }
                 }
-                Ok(Value::truth(true))
+                Ok(answer)
             }
             OpAssoc::Left => {
                 // Left-associative (default): fold from left

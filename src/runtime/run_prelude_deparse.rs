@@ -149,7 +149,7 @@ fn prepend_deparse_prelude(stmts: &mut Vec<Stmt>) {
 
 /// Whether a unit calls `.DEPARSE` or names `RakuAST::Deparse`.
 // Cost: O(n), n = size of the unit's AST.
-fn mentions_deparse(stmts: &[Stmt]) -> bool {
+pub(super) fn mentions_deparse(stmts: &[Stmt]) -> bool {
     use crate::ast::Expr;
     use crate::ast_visit::{Visit, walk_expr};
     #[derive(Default)]
