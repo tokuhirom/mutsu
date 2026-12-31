@@ -196,9 +196,11 @@ impl Interpreter {
             // The hidden variable's slot and those of variables further out
             // come before the scope's own.
             self.restore_prior_marks(code, &prior_marks, restore, |sym, slot| {
-                shadowed_slots
-                    .iter()
-                    .any(|&(name, hidden)| name == sym && slot <= hidden)
+                shadowed_slots.iter().any(|&(name, hidden)| {
+                    name == sym
+                        && hidden != crate::runtime::topic_state::LoopLocals::NO_SLOT
+                        && slot <= hidden
+                })
             });
         }
         if let Some(scope) = self.topic_state.loop_local_vars.pop() {

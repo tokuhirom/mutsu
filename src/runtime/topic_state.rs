@@ -24,6 +24,7 @@ pub(crate) struct LoopLocals {
     /// The slot of the enclosing variable each declared name shadows, where
     /// the chunk has one: the only slot the scope's exit gives its value back
     /// to. The name's other slots are further enclosing variables.
+    /// [`Self::NO_SLOT`]: the hidden variable is an enclosing routine's.
     pub(crate) shadowed_slots: Vec<(Symbol, u32)>,
     /// Whether the scope opened inside a loop's condition
     /// (`while (do { for @a { my $x } })`): its own declarations are not the
@@ -32,6 +33,9 @@ pub(crate) struct LoopLocals {
 }
 
 impl LoopLocals {
+    /// The "slot" of a hidden variable that has none in the running chunk.
+    pub(crate) const NO_SLOT: u32 = u32::MAX;
+
     /// Record the mark `kind` that `name` carried before this scope declared
     /// it; only the first record of a name counts.
     // Cost: O(m), m = names recorded in this scope.

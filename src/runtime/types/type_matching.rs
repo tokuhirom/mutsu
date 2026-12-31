@@ -1170,7 +1170,10 @@ impl Interpreter {
         value: &Value,
         why: &mut Option<Box<RuntimeError>>,
     ) -> bool {
-        if core_scalar_satisfies(constraint, value) && !self.core_name_subset_applies(constraint) {
+        if (core_scalar_satisfies(constraint, value)
+            || (constraint == "str" && crate::runtime::box_native::is_null_string("a str", value)))
+            && !self.core_name_subset_applies(constraint)
+        {
             return true;
         }
         // The check recurses through subset bases, parameterizations and type
