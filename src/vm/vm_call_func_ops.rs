@@ -3789,7 +3789,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         proto: &crate::ast::FunctionDef,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
@@ -3837,6 +3837,15 @@ impl Interpreter {
         // — it is the dispatcher, not a candidate; the candidate's own
         // `nextsame` frame is set up by the proto-dispatch handler when `{*}`
         // runs.
+        // The candidate that `{*}` runs takes the same containers as the body,
+        // and would look a captured variable up by name from inside it (#25885).
+        {
+            let sources: Option<&[Option<String>]> = match &site.arg_sources {
+                Some(sources) => sources.as_ref().map(|sources| sources.as_slice()),
+                None => self.dispatch.pending_call_arg_sources().map(Vec::as_slice),
+            };
+            self.seat_captured_arguments(&proto.param_defs, &mut args, sources);
+        }
         self.dispatch.push_proto_dispatch_frame(
             name.to_string(),
             args.clone(),

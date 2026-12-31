@@ -15119,6 +15119,12 @@ impl CompiledCode {
             | OpCode::CallMethodMut {
                 arg_sources_idx, ..
             }
+            | OpCode::CallMethodDynamic {
+                arg_sources_idx, ..
+            }
+            | OpCode::CallMethodDynamicMut {
+                arg_sources_idx, ..
+            }
             | OpCode::CallOnValue {
                 arg_sources_idx, ..
             }
