@@ -138,6 +138,31 @@ impl Compiler {
         }
     }
 
+    /// The variable whose container `arg` hands a parameter that binds it
+    /// raw: `$v`, `my $v = 3`, `$v = 3`, or a sigilless name.
+    // Cost: O(g + t), g = grouping parens, t = custom traits of a declaration.
+    pub(super) fn raw_arg_container_name(&self, arg: &Expr) -> Option<String> {
+        match arg {
+            Expr::Var(name) => (!name.contains("::")).then(|| name.clone()),
+            _ => self
+                .scalar_decl_container_name(arg)
+                .or_else(|| Self::scalar_assign_container_name(arg))
+                .map(str::to_string)
+                .or_else(|| self.sigilless_arg_name(arg)),
+        }
+    }
+
+    /// The storage name of the sigilless variable `arg` is.
+    // Cost: O(1).
+    pub(super) fn sigilless_arg_name(&self, arg: &Expr) -> Option<String> {
+        match arg {
+            Expr::BareWord(name) if self.sigilless_locals.contains(name.as_str()) => {
+                Some(self.sigilless_storage_key(name))
+            }
+            _ => None,
+        }
+    }
+
     /// The variable an expression-position `my $x = v` declares, when the
     /// declaration's value is that variable's Scalar container: a plain,
     /// named, non-constant, non-native `$` scalar assigned (not bound) by `my`,

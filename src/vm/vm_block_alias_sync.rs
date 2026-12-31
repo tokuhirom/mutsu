@@ -11,8 +11,9 @@ use crate::runtime::Interpreter;
 use crate::value::{Value, ValueView};
 
 impl Interpreter {
-    // Cost: O(min(a, A) + s), a = alias keys ever bound in the process, A =
-    // alias keys this chunk's slots carry, s = slots carrying one of them;
+    // Cost: O(min(a, A) + s * o), a = alias keys ever bound in the process, A =
+    // alias keys this chunk's slots carry, s = slots carrying one of them, o =
+    // the block's own slots;
     // O(1) for a program that never bound one.
     pub(super) fn sync_block_exit_alias_targets(
         &mut self,
@@ -77,6 +78,15 @@ impl Interpreter {
             if owned_slots.contains(&idx)
                 || self.locals[idx].is_nil()
                 || code.hiding_block_slots.contains(&slot)
+            {
+                continue;
+            }
+            // The record is of the block's own variable of this name, which
+            // the block bound: the enclosing one is bound elsewhere
+            // (`my $x := $y; { my $x := $q }` gave `$q` the container of `$y`).
+            if owned_slots
+                .iter()
+                .any(|&own| code.locals_sym.get(own) == code.locals_sym.get(idx))
             {
                 continue;
             }

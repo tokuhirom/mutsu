@@ -259,7 +259,9 @@ impl Interpreter {
     /// loop's own sequence.
     // Cost: O(1) amortized, as `exec_take_op`.
     pub(super) fn exec_take_loop_value_op(&mut self) -> Result<(), RuntimeError> {
-        let val = self.stack.pop().unwrap_or(Value::NIL);
+        // A call may answer a variable's container (`{ f() }`, `-> Int $x { $i }`):
+        // the loop hands over what it holds now.
+        let val = self.stack.pop().unwrap_or(Value::NIL).deref_container();
         let val = self.taken_value(val)?;
         self.take_innermost(val)
     }
