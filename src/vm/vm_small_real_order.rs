@@ -61,6 +61,6 @@ impl Interpreter {
         !declared.is_empty()
             && ["Date", "DateTime", "Instant", "Duration"]
                 .iter()
-                .any(|class| declared.contains(*class))
+                .any(|class| declared.contains(class))
     }
 }
