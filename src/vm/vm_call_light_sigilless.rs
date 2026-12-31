@@ -783,13 +783,13 @@ fn is_plain_aggregate(value: &Value) -> bool {
     };
     match value.view() {
         // A List of containers binds element-wise, as a slice does.
-        ValueView::Array(items, kind) => {
+        ValueView::Array(_, kind) => {
             !kind.is_itemized()
                 && (kind.is_real_array()
                     || kind.is_shaped()
                     || !light_sigilless_array_is_slice(value))
         }
-        ValueView::Hash(map) => !value.hash_is_itemized(),
+        ValueView::Hash(_) => !value.hash_is_itemized(),
         _ => false,
     }
 }
