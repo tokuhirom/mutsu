@@ -160,10 +160,9 @@ impl Interpreter {
         let (left, right) = match right.view() {
             // Elements are compared, or searched for regexes: other threads
             // may restructure the lists (ADR-0068).
-            ValueView::Array(..) | ValueView::Hash(..) => (
-                crate::value::container_read::read_operand(left),
-                crate::value::container_read::read_operand(right),
-            ),
+            ValueView::Array(..) | ValueView::Hash(..) => {
+                crate::value::container_read::read_operands(left, right)
+            }
             // Any other matcher may be code that writes to the left side.
             _ => (left, right),
         };

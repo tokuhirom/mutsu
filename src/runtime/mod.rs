@@ -492,7 +492,10 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
     // rewrites the appended element. Only a bind aliases.
     flattened
         .into_iter()
-        .map(|v| v.into_deref().itemize_for_element_store())
+        .map(|mut v| {
+            v.read_missing_element();
+            v.into_deref().itemize_for_element_store()
+        })
         .collect()
 }
 

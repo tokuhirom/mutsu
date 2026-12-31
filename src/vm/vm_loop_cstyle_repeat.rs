@@ -151,7 +151,7 @@ impl Interpreter {
                 && !spec.collect
             {
                 let hot = iterations > 0;
-                kernel_at = (!hot).then_some(256);
+                kernel_at = (!hot).then(super::vm_loop_kernel::hot_iterations);
                 let shape = super::vm_loop_kernel_types::LoopShape::While {
                     cond: (cond_start, body_start),
                     body_end: loop_end,

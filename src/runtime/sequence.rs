@@ -141,11 +141,8 @@ impl Interpreter {
         // eager), and its elements become the deduction seeds.
         let left_array = left.deref_container();
         if left_array
-            .with_array_inplace(|data, _| {
-                data.is_lazy()
-                    && data.lazy_tail.as_deref().is_some_and(|tail| {
-                        !matches!(tail.source.view(), ValueView::LazyList(ll) if ll.is_lazy_infinite())
-                    })
+            .read_lazy_tail(|_, tail| {
+                !matches!(tail.source.view(), ValueView::LazyList(ll) if ll.is_lazy_infinite())
             })
             .unwrap_or(false)
         {

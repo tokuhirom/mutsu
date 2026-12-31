@@ -6341,9 +6341,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::ForgetSlot(slot) => {
-                if let Some(slot) = self.locals.get_mut(*slot as usize) {
-                    *slot = Value::NIL;
-                }
+                self.forget_slot(code, *slot as usize);
                 *ip += 1;
             }
 
@@ -6399,16 +6397,8 @@ impl Interpreter {
                 }
                 if let Some(val) = self.get_env_with_main_alias(name) {
                     match val.view() {
-                        ValueView::Array(arc, _) => {
-                            super::vm_for_source_detach::hand_over_before_clear(&arc);
-                            // SAFETY: aliased in-place clear of a shared container;
-                            // see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).clear_items() };
-                        }
-                        ValueView::Hash(arc) => {
-                            // SAFETY: aliased in-place clear; see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).map.clear() };
-                        }
+                        ValueView::Array(arc, _) => crate::vm::vm_helpers::clear_array_node(&arc),
+                        ValueView::Hash(arc) => crate::vm::vm_helpers::clear_hash_node(&arc),
                         // Slice 2a: a `=`-array-shared source (`my $r = @ary`) holds
                         // the aggregate inside a shared `ContainerRef` cell; clear it
                         // through the cell so every alias (`$r`) observes the empty.
@@ -6421,15 +6411,8 @@ impl Interpreter {
                 // Also update locals if present
                 if let Some(slot) = self.find_local_slot(code, name) {
                     match self.locals[slot].view() {
-                        ValueView::Array(arc, _) => {
-                            super::vm_for_source_detach::hand_over_before_clear(&arc);
-                            // SAFETY: aliased in-place clear; see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).clear_items() };
-                        }
-                        ValueView::Hash(arc) => {
-                            // SAFETY: aliased in-place clear; see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).map.clear() };
-                        }
+                        ValueView::Array(arc, _) => crate::vm::vm_helpers::clear_array_node(&arc),
+                        ValueView::Hash(arc) => crate::vm::vm_helpers::clear_hash_node(&arc),
                         ValueView::ContainerRef(cell) => {
                             crate::vm::vm_helpers::clear_aggregate_cell(&cell)
                         }

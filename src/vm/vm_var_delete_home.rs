@@ -83,10 +83,7 @@ impl Interpreter {
         let tailed_root = self
             .place_env_get(place, &var_name)
             .map(Value::deref_container)
-            .filter(|root| {
-                root.with_array_inplace(|data, _| data.is_lazy())
-                    .unwrap_or(false)
-            });
+            .filter(super::has_lazy_tail);
         if let (Some(root), Some(index)) = (&tailed_root, self.stack.last().cloned()) {
             self.reify_array_for_index(root, &index)?;
         }

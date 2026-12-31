@@ -330,7 +330,8 @@ impl Compiler {
         let pair_value_capture = pair_of_two
             && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
                 || self.scalar_decl_container_name(&args[1]).is_some()
-                || Self::scalar_assign_container_name(&args[1]).is_some());
+                || Self::scalar_assign_container_name(&args[1]).is_some()
+                || self.sigilless_arg_name(&args[1]).is_some());
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = is_core_type_term(target, "List")
@@ -341,7 +342,7 @@ impl Compiler {
             && modifier.is_none()
             && !quoted
             && args.len() == 2
-            && matches!(&args[1], Expr::Var(n) if !n.contains("::"));
+            && self.raw_arg_container_name(&args[1]).is_some();
         let immutable_topic_cb = self.method_binds_immutable_topic(target, &mname);
         let positional_indices = Self::arg_positional_indices(args);
         let deferred_slips = Self::deferred_slips(args);
@@ -465,13 +466,7 @@ impl Compiler {
             }
             if (pair_value_capture || attribute_value_capture)
                 && i == 1
-                && let Some(n) = match arg {
-                    Expr::Var(n) => Some(n.as_str()),
-                    // `Pair.new("a", my $v = 3)`, `Pair.new("a", $v = 3)`
-                    _ => self
-                        .scalar_decl_container_name(arg)
-                        .or_else(|| Self::scalar_assign_container_name(arg)),
-                }
+                && let Some(n) = self.raw_arg_container_name(arg)
             {
                 // ADR-0021's `ContainerizePair` (just emitted above by
                 // `compile_method_arg_with_escape`, since a bare `$v` is not
@@ -484,7 +479,7 @@ impl Compiler {
                 // `emit_wrap_var_ref` itself (does `n` resolve to a local of
                 // THIS frame?), which does not care what op precedes it, so
                 // the op is simply left in place now.
-                self.emit_wrap_var_ref(n);
+                self.emit_wrap_var_ref(&n);
             }
         }
         self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
@@ -583,10 +578,9 @@ impl Compiler {
                     && !quoted
                     && args.len() == 2
                     && i == 1
-                    && let Expr::Var(source) = arg
-                    && !source.contains("::")
+                    && let Some(source) = self.raw_arg_container_name(arg)
                 {
-                    self.emit_wrap_var_ref(source);
+                    self.emit_wrap_var_ref(&source);
                 }
             }
             let name_idx = self.code.add_constant(Value::str(name_resolved));
@@ -1233,10 +1227,9 @@ impl Compiler {
                 && !quoted
                 && args.len() == 2
                 && i == 1
-                && let Expr::Var(source) = arg
-                && !source.contains("::")
+                && let Some(source) = self.raw_arg_container_name(arg)
             {
-                self.emit_wrap_var_ref(source);
+                self.emit_wrap_var_ref(&source);
             }
             // ADR-0067's argument producer, as in the sibling loop: this path
             // serves a receiver that is not a plain variable (`S.new.take(...)`,
