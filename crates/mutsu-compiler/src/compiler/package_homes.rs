@@ -55,10 +55,11 @@ impl Compiler {
             homes.insert(name.clone(), package);
         }
         // The scopes ahead of the current package's body are in the table.
-        let from = self.package_body_frame.unwrap_or(0);
+        let body = self.package_body_frames();
+        let from = body.as_ref().map_or(0, |body| body.start);
         for (at, frame) in self.local_scopes.iter().enumerate().skip(from) {
             for name in frame.all_declared_names() {
-                if self.package_body_frame == Some(at) {
+                if body.as_ref().is_some_and(|body| body.contains(&at)) {
                     homes.insert(name.clone(), package);
                 } else {
                     homes.remove(name);
@@ -114,6 +115,17 @@ impl Compiler {
         };
     }
 
+    /// The scope frames that make up the body of the package being compiled:
+    /// more than one where a `CATCH` puts the body in a region of its own
+    /// (`ScopeFrame::no_block`).
+    // Cost: O(1).
+    fn package_body_frames(&self) -> Option<std::ops::Range<usize>> {
+        let at = self.package_body_frame?;
+        let open = self.local_scopes.get(at..).unwrap_or_default();
+        let wraps = open.iter().take_while(|frame| frame.no_block).count();
+        Some(at..at + (wraps + 1).min(open.len()))
+    }
+
     /// Hand a nested body's compiler the names that a block standing in a
     /// package body declares around it, of those the package's body declares
     /// too: the package store holds the body's variable, which the nested code
@@ -129,13 +141,17 @@ impl Compiler {
                 sub.body_block_names.insert(name.clone());
             }
         };
-        if let Some(at) = self.package_body_frame {
-            let mut scopes = self.local_scopes.iter().skip(at);
-            let Some(body) = scopes.next() else {
-                return;
-            };
-            for name in scopes.flat_map(|frame| frame.all_declared_names()) {
-                if body.declares(name) {
+        if let Some(body) = self.package_body_frames() {
+            let blocks = self
+                .local_scopes
+                .iter()
+                .skip(body.end)
+                .flat_map(|frame| frame.all_declared_names());
+            for name in blocks {
+                if self.local_scopes[body.clone()]
+                    .iter()
+                    .any(|frame| frame.declares(name))
+                {
                     add(name);
                 }
             }
