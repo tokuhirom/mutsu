@@ -388,20 +388,35 @@ pub fn restores_pointy_given_topic(stmt: &super::Stmt) -> bool {
     }
 }
 
+/// Whether `expr` is the value of the topic that a pointy block's parameter
+/// takes, as the parser writes it.
+// Cost: O(1).
+pub fn is_pointy_topic_value(expr: &super::Expr) -> bool {
+    match expr {
+        super::Expr::GivenPointyTopic => true,
+        super::Expr::Itemize(inner) => matches!(**inner, super::Expr::GivenPointyTopic),
+        _ => false,
+    }
+}
+
+/// Whether `stmt` binds the plain `$_` of `given EXPR -> $_ { ... }`, the
+/// block's own topic, to the topic's value.
+// Cost: O(1).
+pub fn binds_plain_pointy_topic(stmt: &super::Stmt) -> bool {
+    matches!(stmt, super::Stmt::Assign { name, expr, op: super::AssignOp::Bind, .. }
+        if name == "_" && is_pointy_topic_value(expr))
+}
+
 /// Whether `stmt` binds the parameter of a pointy `given`/`with` body to the
 /// topic, which the parser puts ahead of the body's own statements.
 // Cost: O(n), n = statements of the sequence.
 pub fn binds_pointy_topic(stmt: &super::Stmt) -> bool {
     match stmt {
         super::sequence!(stmts) => stmts.iter().any(|stmt| match stmt {
-            super::Stmt::VarDecl { expr, .. } => match expr {
-                super::Expr::GivenPointyTopic => true,
-                super::Expr::Itemize(inner) => matches!(**inner, super::Expr::GivenPointyTopic),
-                _ => false,
-            },
+            super::Stmt::VarDecl { expr, .. } => is_pointy_topic_value(expr),
             _ => false,
         }),
-        _ => false,
+        _ => binds_plain_pointy_topic(stmt),
     }
 }
 

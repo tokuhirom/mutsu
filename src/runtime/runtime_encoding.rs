@@ -318,17 +318,22 @@ impl Interpreter {
     /// A routine or closure body is a lexical scope of its own but pushes no
     /// enum frame, so each entry also records the invocation it was declared
     /// in: an `enum` inside a `supply { }` body run from a tap is not a sibling
-    /// of a same-named key declared by the unit that called it.
-    pub(crate) fn register_enum_bare_name(&mut self, name: &str, enum_type: &str) {
+    /// of a same-named key declared by the unit that called it. Nor does the
+    /// body of a loop, an `if` or a `when` push one: `scope` is its number
+    /// (`OpCode::RegisterEnum`, #25742).
+    pub(crate) fn register_enum_bare_name(&mut self, name: &str, enum_type: &str, scope: u32) {
         let invocation = self
             .routine_stack()
             .last()
             .map_or(0, |frame| frame.invocation_id);
         // Check only the current scope for the same name from a different enum
         if let Some(current_scope) = self.types.enum_scope_names.last()
-            && current_scope
-                .iter()
-                .any(|(n, inv)| n == name && *inv == invocation)
+            && current_scope.iter().any(|entry| {
+                // The next pass of a loop declares the same enum again.
+                entry.name == name
+                    && (entry.invocation, entry.scope) == (invocation, scope)
+                    && entry.enum_type != enum_type
+            })
             && let Some(prev) = self.enum_bare_value(name)
             && let ValueView::Enum {
                 enum_type: prev_type,
@@ -339,11 +344,22 @@ impl Interpreter {
             crate::runtime::cow_table_mut(&mut self.types.poisoned_enum_aliases)
                 .insert(name.to_string(), enum_type.to_string());
         }
-        if let Some(scope) = self.types.enum_scope_names.last_mut() {
-            scope.push((name.to_string(), invocation));
+        // A loop's next pass finds its key noted already.
+        if let Some(current_scope) = self.types.enum_scope_names.last_mut()
+            && !current_scope.iter().any(|entry| {
+                entry.name == name
+                    && (entry.invocation, entry.scope) == (invocation, scope)
+                    && entry.enum_type == enum_type
+            })
+        {
+            current_scope.push(super::type_state::DeclaredEnumKey {
+                name: name.to_string(),
+                invocation,
+                scope,
+                enum_type: enum_type.to_string(),
+            });
         }
     }
-
 
 
     /// Resolve a nested class short name to its qualified form through the owner
@@ -930,8 +946,8 @@ impl crate::runtime::type_state::TypeState {
     /// that were introduced in the exiting scope.
     pub(crate) fn pop_enum_scope(&mut self) {
         if let Some(names) = self.enum_scope_names.pop() {
-            for (name, _) in names {
-                crate::runtime::cow_table_mut(&mut self.poisoned_enum_aliases).remove(&name);
+            for key in names {
+                crate::runtime::cow_table_mut(&mut self.poisoned_enum_aliases).remove(&key.name);
             }
         }
     }

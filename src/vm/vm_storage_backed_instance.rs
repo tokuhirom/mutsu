@@ -304,7 +304,7 @@ impl Interpreter {
             self.assign_storage_element(attributes, index, val.clone())?;
             return Ok(val);
         };
-        let mut values = self.assignment_rhs_values(&val)?.into_iter();
+        let mut values = self.slice_source_values(&val, keys.len())?.into_iter();
         let filler = Self::native_fill_for_constraint(storage_element_type(attributes).as_deref());
         let mut assigned = Vec::with_capacity(keys.len());
         for key in &keys {

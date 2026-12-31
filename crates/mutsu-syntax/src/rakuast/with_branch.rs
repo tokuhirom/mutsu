@@ -203,11 +203,8 @@ pub fn with_then_branch(
         // (`@p := $_` for aliasing, `@p = $_.list` for `is copy`) so the `given`
         // mechanism handles topic-source writeback (alias) or a flattened fresh
         // copy (matching `given @a -> @p`).
-        // `-> $_` needs no bind at all: `given` already installs the topic.
-        if pointy_routes_through_given
-            && !pointy_is_topic
-            && let Some(ref pd) = param_def
-        {
+        // `-> $_` is bound too, so that a plain one is read-only.
+        if pointy_routes_through_given && let Some(ref pd) = param_def {
             let may_be_junction = !matches!(&cond_expr, Expr::ArrayVar(_) | Expr::HashVar(_));
             given_body = given_pointy_body(pd.clone(), given_body, may_be_junction);
         }
@@ -248,6 +245,10 @@ pub fn with_then_branch(
             with_kind: block_topic,
         }];
     } else if route_through_given_tmp || pointy_is_topic {
+        let body = match param_def {
+            Some(ref pd) if pointy_is_topic => given_pointy_body(pd.clone(), body, true),
+            _ => body,
+        };
         with_body = vec![Stmt::Given {
             topic: as_topic_param(tmp_var.clone()),
             body,

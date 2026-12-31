@@ -74,10 +74,7 @@ impl Interpreter {
         // Array flattens (`$c.h<p q> = $x` with `my $x = [1, 2]` stores 1 and
         // 2), matching the named-variable slice store.
         let rhs = &args[index_pos + 1];
-        let values = match rhs.view() {
-            ValueView::Array(items, _) => items.to_vec(),
-            _ => crate::runtime::utils::value_to_list(rhs),
-        };
+        let values = self.slice_source_values(rhs, keys.len())?;
         let mut element_args = args.to_vec();
         let mut stored = Vec::with_capacity(keys.len());
         for (i, key) in keys.into_iter().enumerate() {

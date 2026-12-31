@@ -154,6 +154,9 @@ impl Interpreter {
         let index = call.index.clone();
         let raw_value = call.value.clone();
         let is_bind = Self::is_bind_index_value(&raw_value);
+        if !is_bind && !positional && matches!(index.view(), ValueView::Whatever) {
+            return Err(crate::vm::vm_plain_value_element_store::every_key_store_error());
+        }
         let (value, bind_source) = Self::unwrap_bind_index_value(raw_value);
         // An assignment copies the value into the element's own container. A
         // shared cell (an imported constant read from a method's closure comes as
