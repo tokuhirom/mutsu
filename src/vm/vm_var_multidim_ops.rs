@@ -1961,7 +1961,7 @@ impl Interpreter {
                     Ok((0..items.len() as i64).map(Value::int).collect())
                 }
                 ValueView::Hash(map, ..) => {
-                    Ok(map.keys().map(|k| Value::str(k.to_string())).collect())
+                    Ok(map.keys().map(|k| map.typed_key(k)).collect())
                 }
                 _ => Ok(vec![]),
             },
@@ -2456,7 +2456,7 @@ impl Interpreter {
                         // For hashes, * means all existing keys
                         if let ValueView::Hash(map, ..) = current.view() {
                             let keys: Vec<Value> =
-                                map.keys().map(|k| Value::str(k.to_string())).collect();
+                                map.keys().map(|k| map.typed_key(k)).collect();
                             let result = Value::real_array(keys);
                             resolved.push(result);
                             continue;
