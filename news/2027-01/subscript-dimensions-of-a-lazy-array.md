@@ -10,6 +10,6 @@ Rakudo (#25967).
 For any array:
 
 - `@a[0..1; 0] := 9` replaced the row `@a[0]`. It now dies with
-  `Cannot bind to Array slice`, and `@a[0..1][0] := 9` is refused too.
+  `X::Bind::Slice`, and `@a[0..1][0] := 9` is refused too.
 - `$_ = 9 for @a[*; 0]` and `f(@a[1; 0])` with a raw parameter wrote into a row
   that is a `List`. Its elements are values, and the store is refused.

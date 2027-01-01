@@ -70,10 +70,17 @@ impl Interpreter {
         }
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let target = self.subscripted_variable(code, name, target_slot);
-        Err(RuntimeError::new(format!(
-            "Cannot bind to {} slice",
-            crate::runtime::utils::value_type_name(&target.deref_container())
-        )))
+        let type_name = crate::runtime::utils::value_type_name(&target.deref_container());
+        let mut attrs = crate::value::ValueMap::default();
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!("Cannot bind to {type_name} slice")),
+        );
+        attrs.insert(
+            "type".to_string(),
+            Value::package(Symbol::intern(type_name)),
+        );
+        Err(RuntimeError::typed("X::Bind::Slice", attrs))
     }
 
     /// Read the arrays that `target[d1; d2; …]` walks as far as it asks for

@@ -1,6 +1,6 @@
 use Test;
 
-plan 78;
+plan 77;
 
 # Subscripts of several dimensions over arrays with unread elements, and binds to their slices (#25967).
 
@@ -139,12 +139,12 @@ is do { my @a = [1,2],[3,4]; @a[0][0,1] := (8,9); (@a).gist }, '[[8 9] [3 4]]',
 is do { my @a = [1,2],[3,4]; my $x = 5; @a[0;0] := $x; $x = 7; (@a).gist }, '[[7 2] [3 4]]',
     'my @a = [1,2],[3,4]; my $x = 5; @a[0;0] := $x; $x = 7';
 my @plain = [1, 2], [3, 4];
-throws-like { @plain[0..1; 0] := 9 }, X::AdHoc, message => 'Cannot bind to Array slice', 'a bind to a slice of rows is refused';
-throws-like { @plain[0; *] := 9 }, X::AdHoc, message => 'Cannot bind to Array slice', 'and one to a whole row';
-dies-ok { @plain[0..1][0] := 9 }, 'a bind below a slice is refused';
+throws-like { @plain[0..1; 0] := 9 }, X::Bind::Slice, message => 'Cannot bind to Array slice', 'a bind to a slice of rows is refused';
+throws-like { @plain[0; *] := 9 }, X::Bind::Slice, message => 'Cannot bind to Array slice', 'and one to a whole row';
+throws-like { @plain[0..1][0] := 9 }, X::Bind, 'a bind below a slice is refused';
 is-deeply @plain, [[1, 2], [3, 4]], 'the array is as it was';
 my %plain = a => {b => 1};
-throws-like { %plain{"a"; *} := 9 }, X::AdHoc, message => 'Cannot bind to Hash slice', 'and for a hash';
+throws-like { %plain{"a"; *} := 9 }, X::Bind::Slice, message => 'Cannot bind to Hash slice', 'and for a hash';
 throws-like { my @l = lazy [1, 2], [3, 4]; @l[*; 0] }, X::Cannot::Lazy, 'all rows of a lazy array';
 throws-like { my @l = lazy [1, 2], [3, 4]; @l[*-1; 0] = 1 }, X::Cannot::Lazy, 'its last row';
 my @rows = (1, 2), (3, 4);

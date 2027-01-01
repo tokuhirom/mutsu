@@ -6946,9 +6946,10 @@ impl Interpreter {
                     && super::vm_multidim_lazy_rows::names_several(index)
             })
         {
-            return Err(RuntimeError::new(
-                "Cannot use bind operator with this left-hand side",
-            ));
+            let message = "Cannot use bind operator with this left-hand side";
+            let mut attrs = ValueMap::default();
+            attrs.insert("message".to_string(), Value::str(message.to_string()));
+            return Err(RuntimeError::typed("X::Bind", attrs));
         }
         if is_bind_value
             && self.bind_shaped_multidim_leaf(
