@@ -114,6 +114,8 @@ pub struct LightPull {
     pub topic: bool,
     /// The twin ends in a subscript of the topic.
     pub topic_element: bool,
+    /// The twin hands out the container of its topic.
+    pub lists_topic: bool,
 }
 
 /// Where a deferred `.map`/`.grep` keeps what it computed about its callback
