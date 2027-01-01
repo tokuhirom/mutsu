@@ -261,11 +261,11 @@ impl Interpreter {
                     })
                     .flatten()
             });
-        if let Some(proto) = &proto_def
-            && imported_real_proto
+        if let Some(proto) = self
+            .family_proto_of(proto_def.as_ref().filter(|_| imported_real_proto), &function_entries)
         {
+            self.add_joined_candidates(name, &proto, &target_single, &mut function_entries);
             self.module.record_imported_proto(target_pkg, name, module, proto, symbol_tags);
-            self.add_joined_candidates(name, proto, &target_single, &mut function_entries);
         }
         // A proto with no candidates whose body answers the call itself is
         // an ordinary routine (#10696): it imports as one (#13994).
