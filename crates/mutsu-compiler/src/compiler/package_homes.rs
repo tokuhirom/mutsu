@@ -483,8 +483,8 @@ impl Compiler {
     /// package body declares around it, of those the package's body or a scope
     /// around that declares too: the package store holds that variable, which
     /// the nested code does not mean (`CompiledCode::body_block_free`).
-    // Cost: O(d), d = the names declared around the site; O(1) outside a
-    // package body.
+    // Cost: O(d * s), d = the names declared around the site, s = the scopes of
+    // the body; O(1) outside a package body.
     pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
         // A variable of this routine is nearer than one of the block around it
         // for a closure. A sub holds it by name, and finds no other one.
@@ -500,6 +500,27 @@ impl Compiler {
         let mut add = |name: &String| {
             sub.body_block_names.insert(name.clone());
         };
+        // The same for the variables of a closure that the body makes.
+        if self.is_closure_block
+            && !self.lexically_in_routine
+            && let Some(around) = &self.around_body
+        {
+            let of_body = |name: &str| {
+                let mut body = around.scopes.iter().filter(|(body, _)| *body);
+                body.any(|(_, frame)| frame.declares(name))
+            };
+            let ours = |name: &str| self.local_scopes.iter().any(|f| f.declares_our(name));
+            self.local_map
+                .keys()
+                .chain(
+                    self.local_scopes
+                        .iter()
+                        .flat_map(|f| f.all_declared_names()),
+                )
+                .chain(&self.for_param_names)
+                .filter(|name| of_body(name) && !ours(name))
+                .for_each(&mut add);
+        }
         if let Some(body) = self.package_body_frames() {
             let blocks = self.local_scopes.iter().skip(body.end).flat_map(|frame| {
                 let names = frame.all_declared_names();
