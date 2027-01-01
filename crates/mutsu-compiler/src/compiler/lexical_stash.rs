@@ -676,9 +676,27 @@ impl Compiler {
         }
     }
 
+    /// [`Self::note_scope_routine`] for a declaration that can be a `multi`.
+    // Cost: O(d), d = the active scopes' routines.
+    pub(super) fn note_scope_sub(&mut self, name: Symbol, multi: bool) {
+        self.note_scope_routine(name);
+        let decl = (self.declaring_level(), name);
+        if multi && !self.scope_multi_decls.contains(&decl) {
+            self.scope_multi_decls.push(decl);
+        }
+    }
+
+    /// The level of the scope whose declarations are compiled now: one about to
+    /// be entered when its frame is still pending (a `for` body hoists its
+    /// routines before its frame is pushed).
+    // Cost: O(1).
+    pub(super) fn declaring_level(&self) -> usize {
+        self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some())
+    }
+
     /// Note that the innermost scope frame declares the routine `name`.
     pub fn note_scope_routine(&mut self, name: Symbol) {
-        let level = self.local_scopes.len();
+        let level = self.declaring_level();
         if !self.scope_routine_decls.contains(&(level, name)) {
             self.scope_routine_decls.push((level, name));
         }

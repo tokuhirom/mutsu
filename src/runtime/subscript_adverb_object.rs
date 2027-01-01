@@ -77,6 +77,15 @@ pub(super) fn answers_missing(args: &[Value]) -> bool {
     }
 }
 
+/// Whether the adverb `args` ask for needs the values of the elements: all but
+/// `:k` do.
+// Cost: O(1).
+pub(super) fn answers_values(args: &[Value]) -> bool {
+    args.get(2)
+        .and_then(|mode| row_of_mode(&mode.to_string_value()))
+        .is_none_or(|(row, _)| !matches!(row, Row::Key))
+}
+
 impl Interpreter {
     /// The answer of the subscript adverb `args` ask for, when their target is
     /// an object with its own `AT-POS` and the subscript a `[ ]` with no list

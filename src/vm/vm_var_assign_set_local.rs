@@ -3409,7 +3409,15 @@ impl Interpreter {
                     )
                     .and_then(|slot| self.locals.get(slot))
                     .filter(|held| held.is_container_ref())
-                    .or_else(|| self.env().get(&effective_source))
+                    .or_else(|| {
+                        // Not a caller's variable of the name, when the code
+                        // means the one of its own file or package.
+                        self.env().get(&effective_source).filter(|shown| {
+                            !effective_source.starts_with(['@', '%'])
+                                || shown.deref_container().same_binding(&val)
+                                || !self.names_own_container(&effective_source, &val)
+                        })
+                    })
                     .map(Value::view)
                     {
                         Some(ValueView::ContainerRef(arc)) => arc.clone(),
@@ -3482,9 +3490,13 @@ impl Interpreter {
                     // reverting to a stale value (same as the scalar path below).
                     // See `propagate_bind_to_ancestor_frames`'s doc comment for
                     // what actually carries the binding across the call chain.
+                    // The variable of the routine's own package or file is no
+                    // calling frame's.
+                    let source_is_no_callers = effective_source_is_own_lexical
+                        || self.names_own_container(&effective_source, &source_container);
                     self.propagate_bind_to_ancestor_frames(
                         &effective_source,
-                        effective_source_is_own_lexical,
+                        source_is_no_callers,
                         &source_container,
                     );
                 }

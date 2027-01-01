@@ -3695,6 +3695,12 @@ impl Compiler {
                 {
                     return;
                 }
+                if !rw_branch
+                    && !*is_statement_modifier
+                    && self.compile_pointy_block_without_topic(topic, body, element_tagged)
+                {
+                    return;
+                }
                 // A pointy `-> $_ is copy` block starts with a parser-generated
                 // lexical declaration carrying `VarMarks::pointy_copy`: the
                 // topic becomes a fresh, writable copy with NO writeback to the
@@ -3988,7 +3994,17 @@ impl Compiler {
                 // `given` of an `is rw` routine, keep their by-name machinery.
                 // ADR-22515: a `when`/`default` ladder is slot-closed clause by
                 // clause, and flattens into jumps.
-                let ladder_shape = (!has_element_source
+                // Whether the body may run between `GivenEnter` and
+                // `GivenLeave`, with no scope of its own around it.
+                let needs_no_scope = (*is_statement_modifier
+                    || !self.branch_takes_names_back(body) && !Self::has_let_deep(body))
+                    && !Self::given_body_needs_phaser_scope(body)
+                    && !Self::has_catch_or_control(body)
+                    && !super::body_scans::declares_dynamic_local(body);
+                // A ladder kept as clause ops matches the `$_` of the env, so
+                // it may not have a slot.
+                let ladder_shape = (needs_no_scope
+                    && !has_element_source
                     && !has_pointy_topic_binding
                     && pointy_param_idx.is_none()
                     && !rw_branch
@@ -4011,13 +4027,7 @@ impl Compiler {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let takes_succeed = !ladder && Self::takes_succeed_calls(body);
-                let inline_given = topic_slot.is_some()
-                    && (*is_statement_modifier || !self.branch_takes_names_back(body))
-                    && (*is_statement_modifier || !Self::has_let_deep(body))
-                    && !Self::given_body_needs_phaser_scope(body)
-                    && !Self::has_catch_or_control(body)
-                    && !super::body_scans::declares_dynamic_local(body);
-                let ladder = ladder && inline_given;
+                let inline_given = topic_slot.is_some() && needs_no_scope;
                 let given_idx = if inline_given {
                     self.code.emit(OpCode::GivenEnter {
                         slot: topic_slot.unwrap(),
@@ -4843,7 +4853,7 @@ impl Compiler {
                 let idx = self.add_sub_decl_plan(stmt, pass);
                 self.code.emit(OpCode::RegisterDecl(idx));
                 if name_expr.is_none() {
-                    self.note_scope_routine(*name);
+                    self.note_scope_sub(*name, *multi);
                 }
                 // Also compile the body to bytecode for VM-native dispatch. This
                 // runs even for a runtime-resolved name (`sub ::($n) {...}`): the
@@ -4899,9 +4909,10 @@ impl Compiler {
                 let is_cached = custom_traits.iter().any(|(t, _)| t == "cached");
                 self.next_body_outer_args =
                     spans.as_ref().map(|s| s.outer_args).unwrap_or_default();
-                let escapes_block = self.holds_block_routines
+                let outlives_block = self.holds_block_routines
                     || (*scope == crate::ast::SubScope::Our || *is_export)
                         && self.our_sub_outlives_block();
+                let escapes_block = outlives_block || self.holds_hidden_lexsubs(*name);
                 self.next_body_escapes_block = escapes_block;
                 if let Some(key) = self.compile_sub_body_with_deprecation(
                     &name_str,
@@ -4968,6 +4979,7 @@ impl Compiler {
                         &name_str,
                         fp,
                         &compiled_routine_keys,
+                        outlives_block,
                         escapes_block,
                     )
                 } else {

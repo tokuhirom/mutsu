@@ -608,6 +608,7 @@ impl Interpreter {
                 inst,
                 &index,
                 super::subscript_adverb_object::answers_missing(args),
+                super::subscript_adverb_object::answers_values(args),
             )?;
             assoc_keys = ordered;
             view
@@ -1175,6 +1176,17 @@ impl Interpreter {
             let own = self.declares_element_accessor(inst, "DELETE-KEY");
             for (idx, row) in indices.iter().zip(rows.iter_mut()) {
                 if !row.2 && !keep_missing {
+                    continue;
+                }
+                // The elements of an `is Hash` instance are its storage's.
+                if !own
+                    && let Some(mut storage) =
+                        crate::vm::vm_storage_backed_instance::backing_container(inst)
+                {
+                    if storage.is_immutable_map() {
+                        return Err(crate::vm::vm_storage_backed_instance::map_keeps_values(inst));
+                    }
+                    Self::delete_from_storage(&mut storage, idx.clone())?;
                     continue;
                 }
                 let removed =

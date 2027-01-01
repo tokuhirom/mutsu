@@ -30,9 +30,23 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let scope_depth = self.topic_state.inline_given_scopes.len();
-        self.exec_inline_given_enter(code, slot, topic_readonly, None);
-        let result = self.run_range(code, *ip + 1, body_end as usize, compiled_fns);
+        let given_ip = *ip;
+        let end = body_end as usize;
+        // A lazy `gather` or a parked `await` that suspended in the body goes
+        // on where it stopped (#20566), with the scope records it left open.
+        let resumed = self.clause_gather_resume(code, given_ip);
+        let open = resumed.and_then(|_| self.open_given_scope_of(slot as usize));
+        let scope_depth = match open {
+            Some(depth) => depth,
+            None => {
+                let depth = self.topic_state.inline_given_scopes.len();
+                self.exec_inline_given_enter(code, slot, topic_readonly, None);
+                depth
+            }
+        };
+        let stack_base = self.topic_state.inline_given_scopes[scope_depth].stack_base;
+        let start = resumed.unwrap_or(given_ip + 1);
+        let result = self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns));
         match result {
             Ok(()) => self.exec_inline_given_leave(),
             Err(e) if e.is_succeed() => {
@@ -40,11 +54,19 @@ impl Interpreter {
                 self.stack.push(e.return_value.unwrap_or(Value::NIL));
             }
             Err(e) => {
+                let e = if super::vm_try_catch_gather::is_suspension(&e) {
+                    match self.park_clause_gather_suspend(code, given_ip, end, e, stack_base) {
+                        Ok(e) => return Err(e),
+                        Err(e) => e,
+                    }
+                } else {
+                    e
+                };
                 self.unwind_inline_given_scopes(scope_depth);
                 return Err(e);
             }
         }
-        *ip = body_end as usize;
+        *ip = end;
         Ok(())
     }
 
@@ -157,6 +179,15 @@ impl Interpreter {
         }
     }
 
+    /// The record of the suspended `given` that keeps its topic in `slot`.
+    // Cost: O(s), s = open scope records.
+    fn open_given_scope_of(&self, slot: usize) -> Option<usize> {
+        self.topic_state
+            .inline_given_scopes
+            .iter()
+            .rposition(|scope| scope.slot == slot && scope.ladder_ip.is_none())
+    }
+
     /// Restore every inline given scope opened after `depth`, newest first.
     // Cost: O(s), s = scopes exited by the control signal or exception.
     pub(super) fn unwind_inline_given_scopes(&mut self, depth: usize) {
@@ -223,6 +254,61 @@ impl Interpreter {
             };
             Some((i, target))
         })?;
+        self.go_on_in_ladder(depth, succeed, e);
+        Some(target as usize)
+    }
+
+    /// As [`Self::ladder_catch`], for a range ending at `end` that was resumed
+    /// inside a ladder: the ladder's record is older than the run. An open
+    /// ladder that holds `op_ip` and ends within the range is the range's own;
+    /// a range run afresh inside a ladder ends no later than that ladder.
+    // Cost: O(1) unless a succeed/proceed arrives; then O(s + c), s = open
+    // scope records, c = clauses of the ladder.
+    #[cold]
+    pub(super) fn resumed_ladder_catch(
+        &mut self,
+        code: &CompiledCode,
+        op_ip: usize,
+        end: usize,
+        e: &RuntimeError,
+    ) -> Option<usize> {
+        let succeed = e.is_any_succeed();
+        if !succeed && !e.is_proceed() {
+            return None;
+        }
+        let scopes = &self.topic_state.inline_given_scopes;
+        let (depth, target) = (0..scopes.len()).rev().find_map(|i| {
+            let gip = scopes[i].ladder_ip? as usize;
+            let OpCode::GivenEnter {
+                catch: Some(catch), ..
+            } = code.ops.get(gip)?
+            else {
+                return None;
+            };
+            let ladder_end = catch.end as usize;
+            if !(gip < op_ip && op_ip < ladder_end && ladder_end < end) {
+                return None;
+            }
+            let op_ip = op_ip as u32;
+            let target = if succeed {
+                catch.end
+            } else {
+                catch
+                    .clauses
+                    .iter()
+                    .find(|c| (c.body_start..c.body_end).contains(&op_ip))?
+                    .next
+            };
+            Some((i, target))
+        })?;
+        self.go_on_in_ladder(depth, succeed, e);
+        Some(target as usize)
+    }
+
+    /// Leave the scopes above the catching ladder's record at `depth`, with
+    /// the value of a `succeed` on the stack.
+    // Cost: O(s), s = the scopes left.
+    fn go_on_in_ladder(&mut self, depth: usize, succeed: bool, e: &RuntimeError) {
         self.unwind_inline_given_scopes(depth + 1);
         let stack_base = self.topic_state.inline_given_scopes[depth].stack_base;
         self.stack.truncate(stack_base);
@@ -230,6 +316,5 @@ impl Interpreter {
             self.stack
                 .push(e.return_value.clone().unwrap_or(Value::NIL));
         }
-        Some(target as usize)
     }
 }

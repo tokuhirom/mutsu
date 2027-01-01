@@ -297,7 +297,7 @@ impl Walker<'_> {
         self.add_types(mentions, &mut blocks)?;
         if !full {
             let shell = crate::ast::NestedTypeShell { homes: Vec::new(), ours: Vec::new(),
-                packages: Vec::new(),
+                body_types: Vec::new(), packages: Vec::new(),
                 decl: decl.clone(),
             };
             return Some(FrameBlock::nest(blocks, vec![Stmt::Block(vec![
