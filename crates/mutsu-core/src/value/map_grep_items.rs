@@ -53,6 +53,19 @@ fn is_live_upstream(source: &crate::value::SeqSource) -> bool {
     )
 }
 
+/// Whether the list at the bottom of the `.map`/`.grep` stages from `source`
+/// down holds a `Proxy`.
+// Cost: O(c + n), c = chained stages, n = elements of that list.
+fn source_holds_proxy(source: &crate::value::SeqSource) -> bool {
+    let crate::value::SeqSource::MapGrep { items, .. } = source else {
+        return false;
+    };
+    match items {
+        MapGrepItems::Chain(chain) => chain.with_source(|upstream| source_holds_proxy(upstream)),
+        items => items.with_items(|values| values.iter().any(Value::holds_proxy)),
+    }
+}
+
 impl std::fmt::Debug for MapGrepChain {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MapGrepChain").finish_non_exhaustive()
@@ -105,6 +118,18 @@ impl MapGrepChain {
     // Cost: O(1).
     pub fn upstream_only_reads(&self) -> bool {
         matches!(self.lock().source, crate::value::SeqSource::Pure(_))
+    }
+
+    /// Whether `test` holds for the callback of the upstream and of every
+    /// `.map`/`.grep` it is chained onto, none of them over a list that holds
+    /// a `Proxy` (reading one runs its `FETCH`). `test` runs under the lock,
+    /// so it must not run user code.
+    // Cost: O(c + n), c = chained stages, n = elements of the list below them,
+    // plus `test` for each stage.
+    pub fn upstream_callbacks_all(&self, test: &dyn Fn(&Value) -> bool) -> bool {
+        let state = self.lock();
+        crate::value::seq_body::callbacks_all(&state.source, test)
+            && !source_holds_proxy(&state.source)
     }
 
     /// Run `f` over the upstream source, which must not run user code.
