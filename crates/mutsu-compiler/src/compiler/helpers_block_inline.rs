@@ -288,15 +288,15 @@ impl Compiler {
         }
     }
 
-    /// Whether the block `stmts` declares an array or a hash under the name of
-    /// one that a scope around this chunk may declare. Such a block runs as a
+    /// Whether the block `stmts` declares a variable under the name of one that
+    /// a scope around this chunk may declare. Such a block runs as a
     /// scope: an edit of the variable by name then knows that it is open.
     // Cost: O(n), n = size of the part of `stmts` in the block's own scope.
-    fn declares_container_of_outer_name(&self, stmts: &[Stmt]) -> bool {
+    fn declares_outer_name(&self, stmts: &[Stmt]) -> bool {
         super::body_scans::own_level_names(stmts)
             .iter()
             .any(|name| {
-                name.starts_with(['@', '%'])
+                !name.starts_with('&')
                     && !self.local_map.contains_key(name.as_str())
                     && self.enclosing_scope_may_declare(name)
             })
@@ -324,8 +324,8 @@ impl Compiler {
     // Cost: O(n), n = size of the block body.
     pub(super) fn compile_tail_block_inline(&mut self, stmts: &[Stmt]) {
         let state_reset = self.emit_nested_block_state_reset(stmts);
-        let scoped = super::body_scans::declares_lexical_type(stmts)
-            || self.declares_container_of_outer_name(stmts);
+        let scoped =
+            super::body_scans::declares_lexical_type(stmts) || self.declares_outer_name(stmts);
         if (scoped || Self::body_has_toplevel_when(stmts) || Self::stmts_declare_routines(stmts))
             && !Self::has_catch_or_control(stmts)
         {

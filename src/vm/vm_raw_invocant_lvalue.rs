@@ -193,8 +193,7 @@ impl Interpreter {
         {
             let cell = self.locals[idx].clone().into_container_ref();
             self.locals[idx] = cell.clone();
-            let sym = code.locals_sym.get(idx).copied();
-            self.set_env_with_main_alias_sym(name, sym, cell.clone());
+            self.publish_slot_cell(code, idx, cell.clone());
             return Some(cell);
         }
         existing?;
@@ -245,8 +244,7 @@ impl Interpreter {
             if is_role_mixed_array(&current) {
                 let cell = current.into_container_ref();
                 self.locals[idx] = cell.clone();
-                let sym = code.locals_sym.get(idx).copied();
-                self.set_env_with_main_alias_sym(name, sym, cell.clone());
+                self.publish_slot_cell(code, idx, cell.clone());
                 return Some(cell);
             }
         }

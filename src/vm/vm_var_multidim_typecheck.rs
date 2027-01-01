@@ -49,6 +49,80 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Check `value`, which a slice store puts at `key` of `row`, against the
+    /// element type of `row`. The elements are stored one after the other, so
+    /// those before a refused one keep their values.
+    // Cost: O(1), plus one type check when `row` declares a type.
+    pub(super) fn leaf_type_check(
+        &mut self,
+        row: &Value,
+        key: &Value,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let (ty, positional) = match row.view() {
+            ValueView::Array(array, _) => (array.value_type.clone(), true),
+            ValueView::Hash(map) => (map.value_type.clone(), false),
+            _ => return Ok(()),
+        };
+        match ty.filter(|ty| !matches!(ty.as_str(), "Any" | "Mu")) {
+            Some(ty) => self.leaf_value_check(&ty, key, positional, value),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuse `value` as the element at `key` of a container with elements of
+    /// type `ty`. A `Nil` resets the element; only a `:D` one, or a native one
+    /// (which the store itself refuses), has no reset value.
+    // Cost: one type check.
+    fn leaf_value_check(
+        &mut self,
+        ty: &str,
+        key: &Value,
+        positional: bool,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let resets = value.is_nil()
+            && !ty.ends_with(":D")
+            && !crate::runtime::native_types::is_native_array_element_type(ty);
+        if resets || self.declared_type_accepts(ty, value)? {
+            return Ok(());
+        }
+        let index = crate::vm::vm_var_multidim_helpers::index_to_usize(key).filter(|_| positional);
+        if let Some(refusal) = self.native_element_refusal(ty, value, index) {
+            return Err(refusal);
+        }
+        Err(self.typecheck_assignment_failure(ty, value, None))
+    }
+
+    /// `rest`, the dimensions below an element that got the container `made`,
+    /// with a block in the first one (`*-1`) already asked: it gets the number
+    /// of elements of the missing element, a list of one, and not that of the
+    /// empty container. `None` when nothing changes.
+    // Cost: O(d), d = dimensions, and only with a block there.
+    pub(super) fn dims_below_made_level(
+        &mut self,
+        made: Option<&Value>,
+        rest: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let Some(first) = made.and(rest.first()) else {
+            return Ok(None);
+        };
+        let asks = crate::runtime::utils::holds_code(first)
+            || first
+                .as_list_items()
+                .is_some_and(|items| items.iter().any(crate::runtime::utils::holds_code));
+        if !asks {
+            return Ok(None);
+        }
+        let mut keys = self.resolve_assign_dim(&Value::NIL, first)?;
+        let mut dims = rest.to_vec();
+        dims[0] = match first.as_list_items() {
+            None if keys.len() == 1 => keys.remove(0),
+            _ => Value::array(keys),
+        };
+        Ok(Some(dims))
+    }
+
     /// Check a multi-dim store of `value` at `dims` under `root` (the
     /// variable's current value, named `var_name` in messages). `value` is
     /// `None` for a slice store, whose leaves each take a different value:
@@ -108,20 +182,8 @@ impl Interpreter {
                     })
                 });
             if rest.is_empty() || one_item {
-                // A `Nil` resets the element; only a `:D` one, or a native
-                // one (which the store itself refuses), has no reset value.
-                if let (Some(ty), Some(value)) = (&ty, value)
-                    && (!value.is_nil()
-                        || ty.ends_with(":D")
-                        || crate::runtime::native_types::is_native_array_element_type(ty))
-                    && !self.declared_type_accepts(ty, value)?
-                {
-                    let index = crate::vm::vm_var_multidim_helpers::index_to_usize(&key)
-                        .filter(|_| positional);
-                    if let Some(refusal) = self.native_element_refusal(ty, value, index) {
-                        return Err(refusal);
-                    }
-                    return Err(self.typecheck_assignment_failure(ty, value, None));
+                if let (Some(ty), Some(value)) = (&ty, value) {
+                    self.leaf_value_check(ty, &key, positional, value)?;
                 }
                 continue;
             }
@@ -146,5 +208,109 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+}
+
+/// Whether the element a multi-dimensional store descends into was there
+/// before. A store that is refused before it put anything in leaves no level
+/// behind: rakudo makes the levels with the first store.
+pub(super) enum MissingLevel {
+    /// It was there, or the store goes into the element itself.
+    Held,
+    /// It was missing; an array had this many elements.
+    Missing(usize),
+}
+
+impl MissingLevel {
+    // Cost: O(1) expected.
+    pub(super) fn of(target: &Value, key: &Value, rest: &[Value]) -> Self {
+        if rest.is_empty() {
+            return Self::Held;
+        }
+        let (held, len) = match target.view() {
+            ValueView::Array(array, _) => {
+                let index = crate::vm::vm_var_multidim_helpers::index_to_usize(key);
+                let held = index.filter(|&i| !array.hole_at(i));
+                (
+                    held.and_then(|i| array.items().get(i).cloned()),
+                    array.len(),
+                )
+            }
+            ValueView::Hash(map) if map.key_type.is_none() => {
+                (map.get(Value::hash_key_encode(key).as_str()).cloned(), 0)
+            }
+            ValueView::Hash(_) => return Self::Held,
+            _ => (None, 0),
+        };
+        match held {
+            None => Self::Missing(len),
+            Some(_) => Self::Held,
+        }
+    }
+
+    /// Hand on what the store below the element answered, after taking back a
+    /// level that it left empty.
+    // Cost: O(1); O(n) for a refused store, n = elements the array had grown by.
+    pub(super) fn settle(
+        self,
+        target: &mut Value,
+        key: &Value,
+        stored: Result<Option<()>, RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        let (Self::Missing(len), true) = (self, stored.is_err()) else {
+            return stored.map(|_| ());
+        };
+        let empty = |level: &Value| {
+            level.with_deref(|level| match level.descalarize().view() {
+                ValueView::Array(array, _) => array.is_empty(),
+                ValueView::Hash(map) => map.is_empty(),
+                other => matches!(other, ValueView::Nil | ValueView::Package(..)),
+            })
+        };
+        if target.as_list_items().is_some() {
+            let index = crate::vm::vm_var_multidim_helpers::index_to_usize(key);
+            target.with_array_mut(|items, _| {
+                if !index.and_then(|i| items.get(i)).is_none_or(empty) {
+                    return;
+                }
+                let items = crate::value::gc_data_mut(items);
+                let hole = items.array_hole_value();
+                match index
+                    .filter(|&i| i < len)
+                    .and_then(|i| items.elem_slot_raw(i))
+                {
+                    Some(slot) => *slot = hole,
+                    None => items.truncate(len),
+                }
+            });
+        } else {
+            let key = Value::hash_key_encode(key);
+            target.with_hash_mut(|map| {
+                if map.get(key.as_str()).is_some_and(empty) {
+                    crate::value::gc_data_mut(map).remove(key.as_str());
+                }
+            });
+        }
+        stored.map(|_| ())
+    }
+}
+
+/// How many elements a block in a subscript (`*-1`) is told `level` has: a
+/// value that is no list is a list of one, also a missing one.
+// Cost: O(1).
+pub(super) fn level_elems(level: &Value) -> i64 {
+    match level.view() {
+        ValueView::Array(items, ..) => items.len() as i64,
+        ValueView::Hash(_) => 0,
+        _ => 1,
+    }
+}
+
+/// The refusal of a store at a negative index.
+// Cost: O(1).
+pub(super) fn refuse_negative_index(key: &Value) -> Result<(), RuntimeError> {
+    match key.with_deref(Value::as_int) {
+        Some(at) if at < 0 => Err(RuntimeError::out_of_range("Index", key.clone(), "0..^Inf")),
+        _ => Ok(()),
     }
 }

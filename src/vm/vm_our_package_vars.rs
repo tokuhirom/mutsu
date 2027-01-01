@@ -344,6 +344,11 @@ impl Interpreter {
         // an `rsplit_once` per step — both are decided by text the source
         // fixed once (#8899).
         let cur_sym = self.current_package_sym();
+        // An `EVAL` in a role's method runs under the class's package; the
+        // variable of the role's body is nearer than the class's.
+        if self.role_body_lexical_home(cur_sym, name).is_some() {
+            return None;
+        }
         let frame = self.routine_stack().last();
         // The class of a method declared in `package A { class B { … } }` is
         // nearer than `A`, which is its `lexical_package` (#25054). So is the
@@ -357,7 +362,8 @@ impl Interpreter {
         let candidates = [
             nested_package,
             frame.and_then(|f| f.lexical_package),
-            self.running_method_class(),
+            self.running_method_class()
+                .filter(|_| !self.is_composition_scope(cur_sym)),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -381,6 +387,9 @@ impl Interpreter {
                 || crate::qualified::is_routine_scoped_package(package)
             {
                 break;
+            }
+            if package != owner && !self.package_body_encloses(owner, package) {
+                continue;
             }
             // The same exclusions and memoized key used by the VM's read
             // and write paths; no caller-frame names enter this lookup.

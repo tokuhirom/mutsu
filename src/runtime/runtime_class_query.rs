@@ -422,6 +422,14 @@ impl Interpreter {
     // Cost: O(1) when no such class exists; else one map probe and
     // O(d) for the declaring package's depth d.
     pub(crate) fn package_body_encloses(&self, class: Symbol, outer: Symbol) -> bool {
+        // The scope of a role's body in a class stands where the role does, not
+        // in the class.
+        if self.is_composition_scope(class) {
+            use crate::runtime::registration_role_composition_scope::role_of_composition_scope;
+            return role_of_composition_scope(class).is_none_or(|role| {
+                crate::qualified::package_ancestors(role).any(|around| around == outer)
+            });
+        }
         let registry = self.types.registry();
         if registry.class_decl_packages.is_empty() {
             return true;
