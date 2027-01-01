@@ -1370,7 +1370,11 @@ impl Interpreter {
         [
             self.candidate_scope_lexical_package()
                 .or_else(|| frame.and_then(|f| f.lexical_package)),
-            self.types.method_class_stack_top_sym(),
+            // A block that a method calls is no code of the method's class: its
+            // own package answers for it.
+            self.types
+                .method_class_stack_top_sym()
+                .filter(|_| !frame.is_some_and(|f| f.is_block && f.def_file.is_some())),
             frame.map(|f| f.package),
             Some(cur),
         ]
@@ -3705,9 +3709,10 @@ impl Interpreter {
     }
 
     pub(super) fn find_local_slot(&self, code: &CompiledCode, name: &str) -> Option<usize> {
-        code.local_slots_named(name)
-            .first()
-            .map(|&slot| slot as usize)
+        let slot = *code.local_slots_named(name).first()?;
+        code.local_sym(slot as usize)
+            .is_none_or(|sym| self.local_in_scope(code, sym))
+            .then_some(slot as usize)
     }
 
     /// The slot a value written to the env as `name` belongs to. Of two
@@ -3726,7 +3731,7 @@ impl Interpreter {
         {
             return Some(shown as usize);
         }
-        slots.first().map(|&slot| slot as usize)
+        self.find_local_slot(code, name)
     }
 
     pub(crate) fn update_local_if_exists(&mut self, code: &CompiledCode, name: &str, val: &Value) {
@@ -3994,11 +3999,11 @@ impl Interpreter {
         // its caller's env (no frame root of its own) would otherwise find
         // the caller's same-named variable here.
         self.running_code()
-            .is_some_and(|code| code.is_routine && code.locals.iter().any(|local| local == name))
-            && self
-                .env()
-                .get_sym_in_frame(name_sym.unwrap_or_else(|| Symbol::intern(name)))
-                .is_some()
+            .filter(|code| code.is_routine && code.locals.iter().any(|local| local == name))
+            .is_some_and(|code| {
+                let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+                self.env().get_sym_in_frame(sym).is_some() && self.local_in_scope(code, sym)
+            })
     }
 
     pub(crate) fn locals_get_by_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {

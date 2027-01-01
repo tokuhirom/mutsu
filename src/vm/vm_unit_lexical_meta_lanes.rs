@@ -105,11 +105,12 @@ impl Interpreter {
         let found = self.declared_meta_lane(lane)?;
         let text = name.as_str();
         if !text.starts_with('&')
-            && self.running_code().is_some_and(|code| {
-                self.module.code_is_loaded_module_code(code) && !code.is_routine_scoped_free(name)
-            })
+            && let Some(code) = self.running_code()
+            && self.module.code_is_loaded_module_code(code)
+            && !code.is_routine_scoped_free(name)
             && self.env().get_sym_in_frame(lane).is_none()
             && (self.unit_lexical_slot(text, Some(name)).is_some()
+                || self.package_scope_lexical_in(code, text).is_some()
                 || self.our_package_container_for(text, Some(name)).is_some()
                 || self.our_package_scalar_for(text, Some(name)).is_some())
         {

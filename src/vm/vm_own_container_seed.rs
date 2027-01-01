@@ -12,11 +12,37 @@ use super::*;
 impl Interpreter {
     /// Whether `sym`, looked up by name now, is a local of the running `code`:
     /// it declares the name, and not in a block that is over.
+    ///
+    /// The declaration of such a block puts the variable into the frame's env.
+    /// A call through a code object puts there what the routine closes over
+    /// too, which can be the main file's variable of the spelling: that one is
+    /// not the one in the slot.
     // Cost: O(1) for a name without a slot; else O(s + d), s = the body's
     // locals that hide an outer variable, d = the frame's env tiers.
     pub(super) fn local_in_scope(&self, code: &CompiledCode, sym: Symbol) -> bool {
-        !code.local_slots_of(sym).is_empty()
-            && (!code.local_hides_outer(sym) || self.env().get_sym_in_frame(sym).is_some())
+        let slots = code.local_slots_of(sym);
+        if slots.is_empty() {
+            return false;
+        }
+        if !code.local_hides_outer(sym) {
+            return true;
+        }
+        let Some(held) = self.env().get_sym_in_frame(sym) else {
+            return false;
+        };
+        let same = |local: &Value| match held.view() {
+            ValueView::ContainerRef(cell) => {
+                matches!(local.view(), ValueView::ContainerRef(c) if crate::gc::Gc::ptr_eq(&c, &cell))
+            }
+            // What a store by name was given for its time (`with_own_lexical_seeded`).
+            ValueView::Array(..) | ValueView::Hash(..) => local
+                .deref_container()
+                .same_binding(&held.deref_container()),
+            _ => true,
+        };
+        slots
+            .iter()
+            .any(|&slot| self.locals.get(slot as usize).is_some_and(same))
     }
 
     /// The `our` variable of the running package that the code's reads of
@@ -78,8 +104,8 @@ impl Interpreter {
     /// Run `store`, which finds its target in the env, on the file-scope
     /// variable `name` of the running routine's file, when that is what the
     /// code means: the env shows none there or the caller's of the name.
-    // Cost: O(1) for a name the code has a slot of; else two by-name lookups
-    // around `store`.
+    // Cost: O(1) in the program's own code and for a name the code has a slot
+    // of; else two by-name lookups around `store`.
     fn with_file_lexical_seeded<T>(
         &mut self,
         code: &CompiledCode,
@@ -88,9 +114,12 @@ impl Interpreter {
     ) -> T {
         let sym = code.const_sym(name_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        let own = (!self.local_in_scope(code, sym) && !crate::qualified::is_qualified(sym))
-            .then(|| self.unit_lexical_slot(name, Some(sym)))
-            .flatten();
+        // The env has the program's own variables for the program's own code.
+        let program = self.io.unit_of_source_sym(code.source_file) == crate::runtime::main_unit();
+        let own =
+            (!program && !self.local_in_scope(code, sym) && !crate::qualified::is_qualified(sym))
+                .then(|| self.unit_lexical_slot(name, Some(sym)))
+                .flatten();
         let Some(own) = own else {
             return store(self);
         };

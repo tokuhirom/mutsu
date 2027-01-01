@@ -511,7 +511,7 @@ impl Interpreter {
         let mut inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> = None;
         let old_hash_arc = if name.starts_with('%') {
             let current = self.get_env_with_main_alias(&name).or_else(|| {
-                code.locals.iter().position(|n| n == &name).and_then(|idx| {
+                self.find_local_slot(code, &name).and_then(|idx| {
                     if idx < self.locals.len() {
                         Some(self.locals[idx].clone())
                     } else {
@@ -540,7 +540,7 @@ impl Interpreter {
         let mut inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> = None;
         let old_array_arc = if name.starts_with('@') {
             let current = self.get_env_with_main_alias(&name).or_else(|| {
-                code.locals.iter().position(|n| n == &name).and_then(|idx| {
+                self.find_local_slot(code, &name).and_then(|idx| {
                     if idx < self.locals.len() {
                         Some(self.locals[idx].clone())
                     } else {
@@ -668,10 +668,8 @@ impl Interpreter {
             // back to the local slot (then env). Without this, an `@arr = (...)`
             // used as an expression (`is (@arr = ()), ...`) reads the stale
             // unshaped local and silently shrinks a fixed-dimension array.
-            let local_val = code
-                .locals
-                .iter()
-                .position(|n| n == &name)
+            let local_val = self
+                .find_local_slot(code, &name)
                 .and_then(|idx| self.locals.get(idx).cloned());
             let env_val = self.get_env_with_main_alias(&name);
             // Read through a shared `ContainerRef` cell: a `$scalar = @arr` share
@@ -943,10 +941,8 @@ impl Interpreter {
         }
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {
-            let current_proxy = code
-                .locals
-                .iter()
-                .position(|n| n == &name)
+            let current_proxy = self
+                .find_local_slot(code, &name)
                 .and_then(|idx| {
                     if idx < self.locals.len() {
                         crate::vm::vm_call_helpers::bound_proxy(&self.locals[idx])
@@ -995,10 +991,8 @@ impl Interpreter {
         // so an expression-context assignment mutates the shared cell instead of
         // detaching the alias. Mirrors the SetLocal / AssignExprLocal write-through.
         {
-            let current = code
-                .locals
-                .iter()
-                .position(|n| n == &name)
+            let current = self
+                .find_local_slot(code, &name)
                 .and_then(|idx| self.locals.get(idx).cloned())
                 .or_else(|| self.get_env_with_main_alias(&name));
             if let Some(ValueView::ContainerRef(arc)) = current.as_ref().map(Value::view) {
@@ -1047,7 +1041,7 @@ impl Interpreter {
                 }
                 let cell = self.materialize_entry_cell(&terminal, val.clone())?;
                 let cell_val = Value::container_ref(cell);
-                if let Some(idx) = code.locals.iter().position(|n| n == &name)
+                if let Some(idx) = self.find_local_slot(code, &name)
                     && idx < self.locals.len()
                 {
                     self.locals[idx] = cell_val.clone();

@@ -4844,7 +4844,13 @@ impl Interpreter {
         } else {
             // A hoisted sub of this scope may have put this variable's own
             // cell there already (`vm_hoist_capture_cells.rs`).
-            let current = self.env().get_sym(name_sym);
+            let current = if shadows_by_name {
+                // A caller's variable of the name is not what this one hides,
+                // and must not be put into this frame at the block's end.
+                self.env().get_sym_in_frame(name_sym)
+            } else {
+                self.env().get_sym(name_sym)
+            };
             match self.shadowed_by_hoist_cell(current) {
                 Some(before) => before,
                 None => current.cloned(),

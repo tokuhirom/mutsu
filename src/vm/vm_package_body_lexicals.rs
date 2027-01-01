@@ -280,9 +280,7 @@ impl Interpreter {
         }
         let code = self.running_code()?;
         let sym = crate::qualified::known_symbol(name);
-        if self.local_in_scope(code, sym)
-            || self.escaping_our_write_cell(code, name).is_some()
-        {
+        if self.local_in_scope(code, sym) || self.escaping_our_write_cell(code, name).is_some() {
             return None;
         }
         let cell = self

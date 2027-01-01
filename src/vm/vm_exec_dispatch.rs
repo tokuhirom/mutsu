@@ -5680,7 +5680,7 @@ impl Interpreter {
                     if target_slot.is_some() {
                         push(self)?;
                     } else {
-                        self.with_package_lexical_seeded(code, *target_name_idx, push)?;
+                        self.with_own_lexical_seeded(code, *target_name_idx, push)?;
                     }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
