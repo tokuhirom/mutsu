@@ -483,7 +483,10 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             if r_peek.starts_with(".=") {
                 return Err(PError::expected("chained .= (handled as expression)"));
             }
-            if crate::parser::stmt::simple_expr_stmt::infix_follows_call(r_after_call) {
+            // So is a list that starts with the assignment (`$x .= succ, 5`).
+            if crate::parser::stmt::simple_expr_stmt::infix_follows_call(r_after_call)
+                || r_peek.starts_with(',') && !r_peek.starts_with(",,")
+            {
                 return Err(PError::expected("infix after .= (handled as expression)"));
             }
         }

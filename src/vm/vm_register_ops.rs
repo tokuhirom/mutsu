@@ -147,6 +147,26 @@ impl Interpreter {
         *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-routines"))
     }
 
+    /// The variables that a routine around a stored regex literal declares, of
+    /// those the literal holds, separated by spaces
+    /// (`carrier_regex_own_names`).
+    // Cost: O(1).
+    pub(crate) fn regex_own_names_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-own-names"))
+    }
+
+    /// Add `sym` to a `regex_own_names_key` list, marked when the routine of the
+    /// literal declares it (`CompiledCode::hides_held`).
+    // Cost: O(n), n = the name's length.
+    pub(super) fn add_regex_own_name(names: &mut String, sym: Symbol, own: bool) {
+        if own {
+            names.push('=');
+        }
+        names.push_str(sym.as_str());
+        names.push(' ');
+    }
+
     /// Add the routine bound as `amp` (`&name`) to a `regex_routines_key` list.
     // Cost: O(n), n = `amp`'s length.
     pub(super) fn add_regex_routine(routines: &mut String, amp: &str) {
@@ -180,6 +200,8 @@ impl Interpreter {
     ) -> Value {
         let mut scope: ValueMap = ValueMap::default();
         let mut routines = String::new();
+        let mut own_names = String::new();
+        let in_routine = code.lexically_in_routine || code.is_routine;
         let mut held = crate::runtime::regex::regex_held_rules::HeldRules::new();
         for (sym, slot) in captures {
             let name = sym.resolve();
@@ -255,6 +277,11 @@ impl Interpreter {
             }
             if name.starts_with('&') {
                 Self::add_regex_routine(&mut routines, &name);
+            } else if facts.has_code
+                && (is_local && in_routine || code.is_routine_scoped_free(*sym))
+            {
+                let own = is_local || code.hides_held.contains(sym);
+                Self::add_regex_own_name(&mut own_names, *sym, own);
             }
             scope.insert(name.to_string(), v);
         }
@@ -312,6 +339,7 @@ impl Interpreter {
             // Always present, so that a regex matched by another's code does
             // not read the routines of that one.
             scope.insert(Self::regex_routines_key().resolve(), Value::str(routines));
+            scope.insert(Self::regex_own_names_key().resolve(), Value::str(own_names));
             scope.insert(
                 Self::regex_routine_context_key().resolve(),
                 Value::truth(code.lexically_in_routine || code.is_routine),
