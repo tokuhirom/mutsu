@@ -64,19 +64,157 @@ impl Compiler {
         }
         let mut body_declared = std::collections::HashSet::new();
         crate::ast::collect_all_my_decl_names(body, &mut body_declared);
-        let declared_as_state = body.iter().any(|s| {
-            matches!(
-                s,
-                Stmt::VarDecl {
-                    name: declared,
-                    is_state: true,
-                    ..
-                } if declared == name
-            )
-        });
-        if body_declared.contains(name.as_str()) && !declared_as_state {
+        if body_declared.contains(name.as_str()) && !outlives_pass(body, name) {
             return None;
         }
         Some(name.clone())
     }
+
+    /// The body of the `for` whose values `stmt` copies: the right side of an
+    /// assignment to an `@` or `%` variable. No container of the list is seen.
+    // Cost: O(1), plus the parentheses around the loop.
+    pub(super) fn copied_loop(stmt: &Stmt) -> Option<&[Stmt]> {
+        let source = match stmt {
+            Stmt::VarDecl {
+                name,
+                expr,
+                bind: None,
+                constant: None,
+                marks,
+                ..
+            } if !marks.bound => (name, expr),
+            Stmt::Assign {
+                name,
+                expr,
+                op: AssignOp::Assign,
+                target_is_sigilless: false,
+            } => (name, expr),
+            _ => return None,
+        };
+        let (name, expr) = source;
+        if !name.starts_with(['@', '%']) {
+            return None;
+        }
+        let Expr::DoStmt(source) = expr.peel_parens() else {
+            return None;
+        };
+        match source.as_ref() {
+            Stmt::For { body, .. } if !body.is_empty() => Some(body),
+            _ => None,
+        }
+    }
+
+    /// Let the end of a collecting loop's body take the value of the variable
+    /// it answers instead of the variable's container
+    /// ([`OpCode::GetLocalAsPassValue`]), when the pass declares that variable,
+    /// untyped, and nothing in the body can hold on to it.
+    // Cost: O(n), n = nodes of the body.
+    pub(super) fn fuse_pass_value(&mut self, body: &[Stmt]) {
+        let end = self.code.ops.len();
+        let Some(
+            [
+                OpCode::GetLocal(slot),
+                OpCode::WrapVarRef { slot: wrapped, .. },
+                OpCode::CaptureVarCell,
+            ],
+        ) = end.checked_sub(3).map(|at| &self.code.ops[at..])
+        else {
+            return;
+        };
+        let slot = *slot;
+        if slot != *wrapped {
+            return;
+        }
+        let declared = body.iter().find_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                type_constraint: None,
+                is_state: false,
+                is_our: false,
+                is_dynamic: false,
+                bind: None,
+                constant: None,
+                custom_traits,
+                ..
+            } if custom_traits.is_empty() && self.local_map.get(name.as_str()) == Some(&slot) => {
+                Some(name)
+            }
+            _ => None,
+        });
+        if let Some(name) = declared
+            && super::for_topic_alias::copied_topic_unobservable(body)
+        {
+            let name_idx = self.code.add_constant(Value::str(format!("${name}")));
+            self.code.ops[end - 3] = OpCode::GetLocalAsPassValue { slot, name_idx };
+        }
+    }
+
+    /// The declaration of a scalar that is all of the statement `tail`, in
+    /// parentheses.
+    // Cost: O(d), d = pairs of parentheses, plus the copy of the declaration.
+    pub(super) fn parenthesized_declaration(tail: Option<&Stmt>) -> Option<Stmt> {
+        let Some(Stmt::Expr(expr @ Expr::Grouped(_))) = tail else {
+            return None;
+        };
+        match expr.peel_parens() {
+            Expr::DoStmt(stmt)
+                if matches!(&**stmt, Stmt::VarDecl { name, .. }
+                    if !name.starts_with(['@', '%', '&'])) =>
+            {
+                Some((**stmt).clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the last statement of a value-collecting `for` body names a
+    /// container that the list of the loop's values keeps: a variable of the
+    /// body itself, which each pass makes anew, an element of a variable, or
+    /// what a branch of an `if` answers. A variable of the code around the loop
+    /// is [`Self::collected_tail_container_name`]; the topic and the parameters
+    /// are values.
+    // Cost: O(n), n = statements of the body.
+    pub(super) fn collects_containers(&self, body: &[Stmt]) -> bool {
+        if crate::ast::block_return::declared(body).is_some() {
+            return false;
+        }
+        match body.last() {
+            Some(
+                Stmt::VarDecl { .. }
+                | Stmt::If { .. }
+                | Stmt::Given { .. }
+                | Stmt::When { .. }
+                | Stmt::Default(_)
+                | Stmt::Block(_),
+            ) => true,
+            Some(Stmt::Assign { name, .. }) => declares_scalar(body, name),
+            Some(Stmt::Expr(expr)) => match expr.peel_parens() {
+                Expr::Var(name) => Self::is_dynamic_scalar(name) || declares_scalar(body, name),
+                Expr::DoBlock { .. } => true,
+                // A method answers for itself whether it hands out a container.
+                Expr::BareWord(_) | Expr::MethodCall { .. } => false,
+                expr => self.names_tail_container(expr) || self.is_container_choice(expr),
+            },
+            _ => false,
+        }
+    }
+}
+
+/// Whether `body` declares the scalar `name` with `my`, so that each pass has
+/// its own.
+// Cost: O(n), n = nodes of `body`.
+fn declares_scalar(body: &[Stmt], name: &str) -> bool {
+    let mut declared = std::collections::HashSet::new();
+    crate::ast::collect_all_my_decl_names(body, &mut declared);
+    declared.contains(name) && !outlives_pass(body, name)
+}
+
+/// Whether `body` declares `name` with `state` or `our`: one variable for all
+/// passes.
+// Cost: O(n), n = statements of `body`.
+fn outlives_pass(body: &[Stmt], name: &str) -> bool {
+    body.iter().any(|stmt| {
+        matches!(stmt, Stmt::VarDecl { name: declared, is_state, is_our, .. }
+            if (*is_state || *is_our) && declared == name)
+    })
 }

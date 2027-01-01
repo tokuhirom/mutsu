@@ -1665,6 +1665,18 @@ impl Value {
         }
     }
 
+    /// What an element that copies `self` holds: the value of a container, and
+    /// for an element that is not there what a read of it answers.
+    // Cost: O(1), but O(p) for a missing element, p = the entry's path.
+    pub fn into_copied_element(self) -> Value {
+        let held = self.into_deref();
+        if held.is_hash_entry_ref_value() {
+            held.hash_entry_read()
+        } else {
+            held
+        }
+    }
+
     /// [`Value::into_deref`] of a clone of `self`, without cloning a cell
     /// handle that is only read through: the owned read of a closure's
     /// captured container.

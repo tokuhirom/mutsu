@@ -329,6 +329,14 @@ impl Compiler {
             collect,
         } = parts;
 
+        // The list of a collecting loop holds the topic itself when the last
+        // statement may choose it (`do for @a { $_ // 0 }`).
+        let topic_collected = collect
+            && self.copied_loop_body != body.as_ptr() as usize
+            && matches!(body.last(), Some(Stmt::Expr(tail)) if Self::chooses_topic(tail));
+        let topic_unobservable = |body: &[Stmt]| {
+            !topic_collected && super::for_topic_alias::topic_alias_unobservable(body)
+        };
         // `for ($a) { $_++ }` writes `$a` as `for $a { $_++ }` does.
         let topic_loop = param.is_none() && params.is_empty() && !explicit_zero_params;
         let iterable = match (iterable, iterable.peel_parens()) {
@@ -422,13 +430,18 @@ impl Compiler {
         // `collect` is exactly "this caller wants the body's trailing value", which is
         // what decides whether the phaser lowering must preserve it across appended
         // NEXT/LEAVE bodies.
-        let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+        let (pre_stmts, mut loop_body, post_stmts) = self.expand_loop_phasers(
             body,
             label.as_deref(),
             collect,
             last_params,
             super::helpers_phasers::PhasedLoop::For { owns_topic },
         );
+        // `do for @a { (my $q = 3) }` collects `$q` as `my $q = 3` does.
+        if collect && let Some(declared) = Self::parenthesized_declaration(loop_body.last()) {
+            loop_body.pop();
+            loop_body.push(declared);
+        }
         for s in &pre_stmts {
             self.compile_stmt_of_sunk_block(s);
         }
@@ -622,9 +635,7 @@ impl Compiler {
                     && Self::is_dot_twigil_scalar(name)
                     && (has_raw
                         || has_rw && !has_copy
-                        || param.is_none()
-                            && params.is_empty()
-                            && !super::for_topic_alias::topic_alias_unobservable(body)) =>
+                        || param.is_none() && params.is_empty() && !topic_unobservable(body)) =>
             {
                 name.strip_prefix('.')
             }
@@ -685,9 +696,7 @@ impl Compiler {
             self.emit_slice_fatalize(None);
         } else if let Some((target, index, is_positional)) =
             self.loop_slice_through_expression(&normalized_iterable)
-            && (param.is_none()
-                && params.is_empty()
-                && !super::for_topic_alias::topic_alias_unobservable(body)
+            && (param.is_none() && params.is_empty() && !topic_unobservable(body)
                 || has_rw && !has_copy)
         {
             // `for $x[0, 1] { $_ = 9 }`, `for ($o.list[1..2]) <-> $t { }`: the
@@ -732,9 +741,7 @@ impl Compiler {
             self.code.emit(OpCode::ForAccessorItem(idx));
         } else if (has_raw
             || has_rw && !has_copy
-            || param.is_none()
-                && params.is_empty()
-                && !super::for_topic_alias::topic_alias_unobservable(body))
+            || param.is_none() && params.is_empty() && !topic_unobservable(body))
             && let Some(name) = self.sigilless_loop_source_name(iterable)
         {
             // `my \x = $s; for x { $_ = 5 }`: the container `x` is bound to
@@ -744,9 +751,7 @@ impl Compiler {
             self.code.emit(OpCode::ForElementSource(None));
         } else if (has_raw
             || has_rw && !has_copy
-            || param.is_none()
-                && params.is_empty()
-                && !super::for_topic_alias::topic_alias_unobservable(body))
+            || param.is_none() && params.is_empty() && !topic_unobservable(body))
             && (Self::itemized_operand(iterable.peel_parens()).is_some()
                 || Self::container_behind_item(iterable).is_some())
         {
@@ -781,9 +786,7 @@ impl Compiler {
             // reads its items.
             let writes_items = has_raw
                 || has_rw && !has_copy
-                || param.is_none()
-                    && params.is_empty()
-                    && !super::for_topic_alias::topic_alias_unobservable(body);
+                || param.is_none() && params.is_empty() && !topic_unobservable(body);
             self.slip_elements_copied =
                 !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
             let writes_cut_list = !writes_items
@@ -867,7 +870,7 @@ impl Compiler {
             if topic_loop
                 && !has_rw
                 && Self::for_iterable_is_values_alias(iterable)
-                && super::for_topic_alias::topic_alias_unobservable(body)
+                && topic_unobservable(body)
             {
                 self.demote_trailing_values_call_to_read();
             }
@@ -1156,7 +1159,7 @@ impl Compiler {
             && !has_rw
             && !has_copy
             && !has_raw
-            && super::for_topic_alias::topic_alias_unobservable(&loop_body);
+            && topic_unobservable(&loop_body);
         // A topic loop over a range literal reads `$_` from a mirror slot
         // while the env's `_` stays bound per item (`for_topic_mirror`).
         let topic_mirror = topic_local.is_none()
@@ -1257,11 +1260,8 @@ impl Compiler {
         // Nor by a loop that only reads its items. They come as values then,
         // and storing them back by index would hit the wrong variable when an
         // item before it was a Slip (`for $slip, $a { @r.push($_) }`).
-        let may_write_items = has_raw
-            || has_rw
-            || param.is_none()
-                && params.is_empty()
-                && !super::for_topic_alias::topic_alias_unobservable(body);
+        let may_write_items =
+            has_raw || has_rw || param.is_none() && params.is_empty() && !topic_unobservable(body);
         let source_var_names = if has_copy && params.is_empty() || !may_write_items {
             Vec::new()
         } else {
@@ -1447,9 +1447,7 @@ impl Compiler {
                     }),
                 failed_source: self.for_failed_source(iterable),
                 owns_topic,
-                topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(
-                    &loop_body,
-                ),
+                topic_alias_unobservable: topic_unobservable(&loop_body),
             })));
         // Register sigilless for-params (`-> \v`, `-> \k, \v`) as sigilless
         // locals while compiling the body so postfix/prefix `++`/`--` on the
@@ -1661,7 +1659,20 @@ impl Compiler {
             // can use the env-only scoped constraint opcode.
             let in_when_block = self.in_when_block;
             let succeed_taker = self.emit_succeed_taker_of_body(&loop_body);
+            // What the last statement names is collected as its container.
+            let names_container = self.copied_loop_body != body.as_ptr() as usize
+                && self.collects_containers(&loop_body);
+            let branch = self.rw_tail_branch;
+            let block = self.rw_tail_block;
+            // The source of a `:=` wants containers already.
+            self.rw_tail_branch |= names_container;
+            self.rw_tail_block |= names_container;
             self.compile_scope_restored_body_value(&loop_body, is_statement_modifier);
+            if names_container {
+                self.fuse_pass_value(&loop_body);
+            }
+            self.rw_tail_branch = branch;
+            self.rw_tail_block = block;
             self.close_succeed_taker(succeed_taker);
             self.in_when_block = in_when_block;
             // Emitted AFTER that call, so outside the body's own `let`/`temp`

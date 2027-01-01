@@ -74,7 +74,7 @@ impl Interpreter {
                 continue;
             };
             // An element that a variable was written for is what it holds.
-            if arg.is_container_ref() {
+            if arg.names_container() {
                 *arg = arg.deref_container();
             }
             let arg = &*arg;

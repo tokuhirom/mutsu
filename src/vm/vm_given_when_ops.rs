@@ -212,7 +212,12 @@ impl Interpreter {
             && matches!(
                 saved_topic.as_ref().map(Value::view),
                 Some(ValueView::ContainerRef(_))
-            ) {
+            )
+            // A loop that keeps its item in a slot leaves an older `$_` here.
+            && saved_topic
+                .as_ref()
+                .is_some_and(|outer| super::vm_given_topic_alias::given_source_holds(outer, &topic))
+        {
             saved_topic.clone().unwrap_or(topic)
         } else if let Some(cell) = alias_cell {
             // `given $x { ... }` binds `$_` to `$x`'s container, as rakudo
