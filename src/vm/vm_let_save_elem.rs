@@ -44,8 +44,13 @@ impl Interpreter {
             }));
         }
         // An object with its own `AT-KEY` / `AT-POS`: the container that
-        // answers is saved, and a value is refused.
-        if let Some(accessor) = self.object_subscript_accessor(&saved_in, is_positional) {
+        // answers is saved, and a value is refused. The method of the other
+        // subscript does not answer for this one.
+        let own = if is_positional { "AT-POS" } else { "AT-KEY" };
+        let accessor = self
+            .object_subscript_accessor(&saved_in, is_positional)
+            .filter(|accessor| *accessor == own);
+        if let Some(accessor) = accessor {
             let index =
                 crate::vm::vm_positional_index_key::protocol_method_key(accessor, key.clone());
             let element =

@@ -24,7 +24,8 @@
 //!   lazy list, which are exactly the shapes the arm or the probes before it
 //!   treat specially;
 //! * a callback that is a code object (`Sub`), so no named-argument filter,
-//!   Pair handling or coercion applies to it;
+//!   Pair handling or coercion applies to it, or, for `.grep` and
+//!   `.first`, a matcher compared by value or type (`is_plain_matcher`);
 //! * nothing that can replace the builtin: no user override of the method on
 //!   `Array` (`native_lever_a_user_override`), no wrap chain, no user
 //!   `^find_method`, no pending accessor-ref request.
@@ -78,7 +79,8 @@ impl Interpreter {
         Some(self.try_compiled_method_or_interpret_sym(source, method, args.to_vec()))
     }
 
-    /// Answer `@a.map(&f)`, `@a.grep(&f)` or `@a.first(&f)` at a
+    /// Answer `@a.map(&f)`, `@a.grep(&f)` or `@a.first(&f)` (the last two also
+    /// with a matcher that is no callback, [`is_plain_matcher`]) at a
     /// `CallMethodMut` site from its deferred map or its row, popping the
     /// receiver and the callback. `None`: the call keeps the dispatch chain,
     /// with the stack as it was.
@@ -113,7 +115,8 @@ impl Interpreter {
         }
         // A lazy array (ADR-19760) maps through its lazy view instead.
         if !matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy())
-            || !matches!(self.stack.last()?.view(), ValueView::Sub(_))
+            || !(matches!(self.stack.last()?.view(), ValueView::Sub(_))
+                || (method != "map" && is_plain_matcher(self.stack.last()?)))
         {
             return None;
         }
@@ -180,4 +183,18 @@ impl Interpreter {
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "map-rw-lane");
         Some(answer)
     }
+}
+
+/// A matcher `.grep` and `.first` smartmatch the elements against without a
+/// callback: a number, a string or a type object (`@a.first(5)`,
+/// `@a.grep(Int)`). Anything else keeps the chain: a `Bool` is refused there, a
+/// `Junction` threads, and a regex sets the caller's `$/`.
+// Cost: O(1), a tag probe.
+fn is_plain_matcher(matcher: &Value) -> bool {
+    use crate::value::DispatchShape as S;
+    matches!(matcher.view(), ValueView::Package(_))
+        || matches!(
+            matcher.dispatch_shape(),
+            Some(S::Int | S::Num | S::Rat | S::Str)
+        )
 }

@@ -151,20 +151,68 @@ impl Interpreter {
 
     /// The container a `$_` argument of the call that pushed the running
     /// frame was read from, when the caller's topic is no slot of its frame.
-    // Cost: O(d) env probe, d = scope depth.
-    pub(crate) fn caller_env_topic_cell(&self, arg: &Value) -> Option<Value> {
-        if arg.varref_slot()? != u32::MAX
+    /// One that the caller assigned to holds a plain value: it gets a
+    /// container, which the caller and what keeps the parameter share, as
+    /// `bind_light_sigilless_args` gives it one.
+    /// `slot` is the topic's slot by the call site's map, for an argument
+    /// that carries none (a method's, a code object's).
+    // Cost: O(d) env probe, d = scope depth, plus O(l) over the caller's
+    // locals when the call site does not tell the topic's slot.
+    pub(crate) fn caller_env_topic_cell(
+        &mut self,
+        arg: &Value,
+        slot: Option<u32>,
+    ) -> Option<Value> {
+        if arg
+            .varref_slot()
+            .or(slot)
+            .is_some_and(|slot| slot != u32::MAX)
             || self.name_is_readonly_binding_for("_", Some(crate::symbol::wk::topic()))
         {
             return None;
         }
-        let frame = self.call_frames.last()?;
-        let cell = frame.saved_env.get_sym(crate::symbol::wk::topic())?;
-        (cell.is_container_ref()
-            && cell
-                .deref_container()
-                .same_binding(&crate::runtime::types::unwrap_varref_value(arg.clone())))
-        .then(|| cell.clone())
+        let topic = crate::symbol::wk::topic();
+        let frame = self.call_frames.last_mut()?;
+        // Without a word on the slot, the env of a caller that keeps a topic in
+        // one has a copy of it.
+        if arg.varref_slot().or(slot).is_none() {
+            if frame.caller_code == 0 {
+                return None;
+            }
+            // SAFETY: `caller_code` is the address of the `CompiledCode` the
+            // caller was running when it pushed this frame; that caller is
+            // suspended until the frame pops, so its code is alive while the
+            // frame is on `call_frames` (as in `caller_topic_slot_cell`).
+            let caller = unsafe { &*(frame.caller_code as *const CompiledCode) };
+            if caller.locals_sym.iter().any(|sym| {
+                *sym == topic
+                    || *sym == crate::symbol::wk::loop_topic()
+                    || crate::symbol::wk::is_topic_slot_sym(*sym)
+            }) {
+                return None;
+            }
+        }
+        let held = frame.saved_env.get_sym(topic)?;
+        if !held
+            .deref_container()
+            .same_binding(&crate::runtime::types::unwrap_varref_value(arg.clone()))
+        {
+            return None;
+        }
+        if held.is_container_ref() {
+            return Some(held.clone());
+        }
+        if held.is_proxy_value()
+            || held.is_varref()
+            || matches!(held.view(), ValueView::HashEntryRef { .. })
+            || crate::vm::vm_call_light_sigilless::is_untyped_aggregate(held)
+            || crate::vm::vm_call_light_sigilless::is_typed_aggregate(held)
+        {
+            return None;
+        }
+        let cell = held.clone().into_container_ref();
+        frame.saved_env.insert_sym(topic, cell.clone());
+        Some(cell)
     }
 
     /// `current`, what `$_` reads, or the cell that the running body shares its

@@ -320,12 +320,19 @@ impl Interpreter {
 
     /// Bind `&name` in the env for each routine the running `code` declares in
     /// the scope of its `EVAL` call `site`, closing over this activation: the
-    /// closures of the `EVAL`'s unit capture them from there.
+    /// closures of the `EVAL`'s unit capture them from there. Answers each name
+    /// bound and what this frame's own tier held under it
+    /// ([`Self::exec_eval_site`]).
     // Cost: O(r * p + capture), r = the scope's routines, p = `code`'s routine
     // declarations.
-    pub(super) fn bind_eval_site_lexsubs(&mut self, code: &CompiledCode, site: u32) {
+    fn bind_eval_site_lexsubs(
+        &mut self,
+        code: &CompiledCode,
+        site: u32,
+    ) -> Vec<(Symbol, Option<Value>)> {
+        let mut bound = Vec::new();
         let Some(scope) = code.eval_scopes.get(site as usize) else {
-            return;
+            return bound;
         };
         for &name in &scope.routines {
             let Some(plan) = code.sub_decl_plans_named(name).next() else {
@@ -333,7 +340,7 @@ impl Interpreter {
                 if code.is_routine
                     && let Some(val) = self.enclosing_lexsub_binding(code, name)
                 {
-                    self.env_mut().insert(format!("&{name}"), val);
+                    bound.push(self.bind_for_eval(name, val));
                 }
                 continue;
             };
@@ -348,9 +355,52 @@ impl Interpreter {
             }
             if matches!(val.view(), ValueView::Sub(_)) {
                 let val = self.capture_lexsub_activation(code, val);
-                self.env_mut().insert(format!("&{name}"), val);
+                bound.push(self.bind_for_eval(name, val));
             }
         }
+        bound
+    }
+
+    // Cost: O(1).
+    fn bind_for_eval(&mut self, name: Symbol, val: Value) -> (Symbol, Option<Value>) {
+        let amp = crate::runtime::dispatch_key::amp_sym(name);
+        let env = self.env_mut();
+        let held = env.remove_overlay_sym(amp);
+        env.insert_sym(amp, val);
+        (amp, held)
+    }
+
+    /// Run the `EVAL` call at `ip + 1` with the routines of its scope bound by
+    /// name. The bindings end with the call: a sub of an inner block that
+    /// declares a routine of the name reads its own. Answers the next `ip`.
+    // Cost: as `bind_eval_site_lexsubs`, plus the call when it bound something.
+    pub(super) fn exec_eval_site(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        site: u32,
+        compiled_fns: &CompiledFns,
+    ) -> Result<usize, RuntimeError> {
+        let bound = self.bind_eval_site_lexsubs(code, site);
+        self.eval.site = Some((std::ptr::from_ref(code) as usize, site));
+        let mut next_ip = ip + 1;
+        if bound.is_empty() {
+            return Ok(next_ip);
+        }
+        let result = self.exec_one_single(
+            code,
+            &mut next_ip,
+            compiled_fns,
+            crate::vm::vm_poll::DispatchPolls::enter(code),
+        );
+        let env = self.env_mut();
+        for (amp, held) in bound {
+            env.remove_overlay_sym(amp);
+            if let Some(held) = held {
+                env.insert_sym(amp, held);
+            }
+        }
+        result.map(|()| next_ip)
     }
 
     /// Whether a `&name` in the env is not the routine `name` around the
@@ -502,6 +552,19 @@ impl Interpreter {
             .functions
             .get(&key)
             .is_some_and(|def| def.body_fingerprint() == plan.routine_metadata.body_fingerprint)
+    }
+
+    /// The plain operator sub `name` that an open block of the running code
+    /// declares.
+    // Cost: O(p), p = the code's declarations of `name`, plus its code object.
+    pub(crate) fn own_active_operator(&self, name: &str) -> Option<Value> {
+        let code = self.running_code()?;
+        let plan = code
+            .sub_decl_plans_named(Symbol::lookup(name)?)
+            .find(|plan| !plan.multi && self.is_registered_routine_of(plan))?;
+        let key = crate::qualified::qualified(self.current_package_sym(), plan.name);
+        let def = self.types.routines().functions.get(&key)?.clone();
+        Some(self.sub_value_from_function_def((*def).clone()))
     }
 
     /// The slot of `code` that holds the free variable `var` of `routine`, a
@@ -869,6 +932,9 @@ impl Interpreter {
             return None;
         }
         let boxed = self.cell_of_captured_local(Some(code), slot, name, cur.into_container_ref());
+        if name.starts_with('&') {
+            self.register_container_cell_constraint_for_name(&boxed, name);
+        }
         self.locals[slot] = boxed.clone();
         if shadowed {
             // A plain `my` is writable; a parameter's mark cannot be told here.

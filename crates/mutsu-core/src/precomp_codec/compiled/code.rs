@@ -195,6 +195,7 @@ impl Encode for CompiledCode {
             needs_cell_free_vars,
             has_calls,
             has_once,
+            single_clone,
             // A run-time copy for a slot frame; never encoded.
             slot_frame_body: _,
             // Computed on first use.
@@ -248,6 +249,7 @@ impl Encode for CompiledCode {
             shared_inline_plans: _,
             shape_inline_plans: _,
             named_edits: _,
+            hiding_locals,
             light_closure_shape: _,
             topic_param_code: _,
             topic_element_code: _,
@@ -450,6 +452,7 @@ impl Encode for CompiledCode {
         needs_cell_free_vars.encode(encoder)?;
         has_calls.encode(encoder)?;
         has_once.encode(encoder)?;
+        single_clone.encode(encoder)?;
         uses_callframe.encode(encoder)?;
         uses_capture.encode(encoder)?;
         uses_samewith.encode(encoder)?;
@@ -474,6 +477,7 @@ impl Encode for CompiledCode {
         native_divisions.encode(encoder)?;
         interp_part_names.encode(encoder)?;
         free_var_rebinds.encode(encoder)?;
+        hiding_locals.encode(encoder)?;
         // The descriptor chain, innermost first (ADR-21159); its ids are kept,
         // so a decoded chunk keeps its identity.
         static_info
@@ -668,6 +672,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             needs_cell_free_vars: Decode::decode(decoder)?,
             has_calls: Decode::decode(decoder)?,
             has_once: Decode::decode(decoder)?,
+            single_clone: Decode::decode(decoder)?,
             slot_frame_body: false,
             frame_needs_memo: Default::default(),
             uses_callframe: Decode::decode(decoder)?,
@@ -710,6 +715,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             native_divisions: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
+            hiding_locals: Decode::decode(decoder)?,
             static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<
                 crate::static_code_info::StaticCodeLink,
             > as Decode<
