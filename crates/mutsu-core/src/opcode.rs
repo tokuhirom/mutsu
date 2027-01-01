@@ -16068,11 +16068,20 @@ impl CompiledCode {
             .collect();
         let mut free_rebinds: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         let mut own_rebinds: Vec<Symbol> = Vec::new();
-        for sym in self.rebound_free_names.iter().chain(
-            self.closure_compiled_codes
-                .iter()
-                .flat_map(|n| n.free_var_rebinds.iter()),
-        ) {
+        // A type's body binds too: a `BEGIN` in it that ran at parse time
+        // leaves the containers it used, which the variables of this code
+        // adopt after an earlier type's methods captured them (#25999).
+        let type_body_rebinds = self.type_body_rebinds();
+        for sym in self
+            .rebound_free_names
+            .iter()
+            .chain(
+                self.closure_compiled_codes
+                    .iter()
+                    .flat_map(|n| n.free_var_rebinds.iter()),
+            )
+            .chain(&type_body_rebinds)
+        {
             if sym.with_str(|s| own.contains(s)) {
                 own_rebinds.push(*sym);
             } else {

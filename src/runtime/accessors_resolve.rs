@@ -246,7 +246,7 @@ impl Interpreter {
     /// cell (#20983).
     // Cost: O(1) for a proto of the program's top level; else one code
     // object built.
-    fn adopt_routine_proto_cell(dispatcher: Value, proto: &FunctionDef) -> Value {
+    pub(crate) fn adopt_routine_proto_cell(dispatcher: Value, proto: &FunctionDef) -> Value {
         if proto.scope_depth == 0 || proto.dispatchee().is_some() {
             return dispatcher;
         }
@@ -1318,7 +1318,7 @@ impl Interpreter {
     /// (`name`, spelled in full) holds, or `None` when no `our &bare` assigned
     /// one.
     // Cost: O(1) hash probes, plus the key's length.
-    fn package_code_variable(&self, name: &str, bare: &str) -> Option<Value> {
+    pub(crate) fn package_code_variable(&self, name: &str, bare: &str) -> Option<Value> {
         let package = self.current_package_sym();
         let value = if leading_pseudo_packages(name).1 == Some("OUR")
             && !crate::qualified::is_global_package(package)

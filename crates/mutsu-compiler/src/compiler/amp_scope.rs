@@ -337,6 +337,13 @@ impl Compiler {
                 .iter()
                 .map(|sym| sym.as_str().to_string()),
         );
+        // And those that only an `EVAL` in the body can name.
+        self.routine_scoped_names.extend(
+            origin
+                .evalled_routine_names()
+                .into_iter()
+                .map(|sym| sym.as_str().to_string()),
+        );
         // A word that `origin` reads beside a `$`-variable of its name.
         self.types_beside_scalars
             .extend(origin.ops.iter().filter_map(|op| match op {

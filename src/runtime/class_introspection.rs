@@ -19,8 +19,10 @@ pub(crate) enum UserMethodOrAccessor {
 /// declaration (see `Interpreter::find_public_class_attribute`).
 #[derive(Clone, Copy)]
 pub(crate) struct PublicAttributeShape {
+    /// The class that declares it: the attribute's type is the one declared
+    /// there, not that of a private namesake further down.
+    pub(crate) owner: Symbol,
     pub(crate) sigil: char,
-    pub(crate) is_public: bool,
     pub(crate) is_rw: bool,
 }
 
@@ -1018,33 +1020,22 @@ impl crate::runtime::type_state::TypeState {
         class_name: &str,
         name: &str,
     ) -> Option<PublicAttributeShape> {
+        // The accessor is a method: a private attribute of a derived class with
+        // the same name does not hide it (#26014).
         let mro = self.class_mro(class_name);
-        let mut found: Vec<(Symbol, PublicAttributeShape)> = Vec::new();
-        for cn in mro.iter().rev() {
-            if let Some(class_def) = self.registry().classes.get(cn.as_str()) {
-                for attr in class_def.attributes.iter().filter(|a| a.name == name) {
-                    // Same override rule as `collect_class_attributes`: a
-                    // redeclaration of the same name and sigil replaces the
-                    // base-class slot, public or not, and a public attribute
-                    // of a derived class replaces a public one of another
-                    // sigil.
-                    if let Some(pos) = found.iter().position(|(owner, a)| {
-                        a.sigil == attr.sigil || (owner != cn && a.is_public && attr.is_public)
-                    }) {
-                        found.remove(pos);
-                    }
-                    found.push((
-                        *cn,
-                        PublicAttributeShape {
-                            sigil: attr.sigil,
-                            is_public: attr.is_public,
-                            is_rw: attr.is_rw,
-                        },
-                    ));
-                }
-            }
-        }
-        found.into_iter().map(|(_, a)| a).find(|a| a.is_public)
+        mro.iter().find_map(|class| {
+            self.registry()
+                .classes
+                .get(class.as_str())?
+                .attributes
+                .iter()
+                .rfind(|attr| attr.name == name && attr.is_public)
+                .map(|attr| PublicAttributeShape {
+                    owner: *class,
+                    sigil: attr.sigil,
+                    is_rw: attr.is_rw,
+                })
+        })
     }
 
     /// Collect a class's attributes in *introspection* order — the order

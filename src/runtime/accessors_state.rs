@@ -340,6 +340,11 @@ impl Interpreter {
             if !name.is_empty() && !name.starts_with('<') {
                 return None;
             }
+            // A called block written in the mainline of a unit, handed to the
+            // sub: it lies outside the sub.
+            if frame.is_block && frame.callable_id != 0 && frame.outer_id == 0 {
+                return None;
+            }
         }
         None
     }
@@ -1202,7 +1207,26 @@ impl Interpreter {
         {
             return OnceKey::Block { scope, op: op_ip };
         }
-        match self.env.callable_id() {
+        // A named routine called through its code object runs under the id of
+        // that object, which each thread and each capture makes anew: its clone
+        // is the registration it holds, as for its `state` variables.
+        let registration = self
+            .routine_stack
+            .last()
+            .filter(|frame| candidate != 0 && !frame.is_block && frame.name != crate::sym!(""))
+            // Each clone of an `our sub` has the id of its code object.
+            .filter(|frame| {
+                let key = crate::qualified::qualified(frame.package, frame.name);
+                self.our_scoped_routine(key).is_none()
+            })
+            .and_then(|frame| {
+                let key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+                    frame.package,
+                    frame.name,
+                );
+                self.env.get_sym(key).and_then(Value::as_int)
+            });
+        match registration.or_else(|| self.env.callable_id()) {
             Some(id) if id >= 0 => OnceKey::Callable {
                 id,
                 op: op_ip,
