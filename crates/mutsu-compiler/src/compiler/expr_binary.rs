@@ -1137,9 +1137,16 @@ impl Compiler {
                 element(self.native_element_arg_type(expr)?)
             }
             Expr::BareWord(name) => element(self.native_term_type(name)?),
-            Expr::Call { name, args, .. } => self
-                .native_abs_call(*name, args)
-                .map(|_| NativeOperand::Element { signed: true }),
+            // The `abs` of an element, of a bound name or of an `abs` is an
+            // `Int`, which `+` does not wrap; that of a variable is native.
+            Expr::Call { name, args, .. } => {
+                self.native_abs_call(*name, args)?;
+                let of_element = matches!(
+                    self.native_operand(&args[0])?,
+                    NativeOperand::Element { .. }
+                );
+                (!of_element).then_some(NativeOperand::Element { signed: true })
+            }
             _ => None,
         }
     }

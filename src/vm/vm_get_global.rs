@@ -21,6 +21,11 @@ impl Interpreter {
         // `GetGlobalDeferred` hands a pending `HashEntryRef` bind token
         // over whole; every other value reads exactly like `GetGlobal`.
         let is_topic = code.const_sym(name_idx) == crate::symbol::wk::topic();
+        if is_topic && let Some(item) = self.tail_topic_item(code, *ip) {
+            self.stack.push(item);
+            *ip += 4;
+            return Ok(());
+        }
         if !self.control.left_catches.is_empty() && name == "!" {
             self.settle_resumed_error();
         }

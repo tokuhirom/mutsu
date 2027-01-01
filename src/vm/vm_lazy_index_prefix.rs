@@ -115,6 +115,11 @@ impl Interpreter {
                 read.push(if is_unread_index(&item) {
                     self.lazy_index_within(item, target, whole)?
                 } else {
+                    // The reading of `target` up to its index waited for the
+                    // lazy lists beside it.
+                    if !whole {
+                        self.reify_array_for_index(target, &item)?;
+                    }
                     item
                 });
             }

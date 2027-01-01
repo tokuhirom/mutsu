@@ -296,7 +296,8 @@ impl Interpreter {
     ) -> InlineLoopPlan {
         let copied_pair_topic =
             pair_values_copied && super::resolution_map_grep::copied_pair_topic_block(data);
-        let (code, fns) = self.compile_loop_block_cached(data, copied_pair_topic);
+        let appends_value = matches!(kind, InlineLoopKind::Map | InlineLoopKind::MapRw);
+        let (code, fns) = self.compile_loop_block_cached(data, copied_pair_topic, appends_value);
         let param_syms: Vec<Symbol> = data.params.iter().map(|p| data.param_storage_sym(p)).collect();
         let mut temporaries: Vec<Symbol> = Vec::with_capacity(param_syms.len() + 3);
         let push = |temporaries: &mut Vec<Symbol>, k: Symbol| {

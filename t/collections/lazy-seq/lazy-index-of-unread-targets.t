@@ -1,6 +1,6 @@
 use Test;
 
-plan 25;
+plan 32;
 
 # A lazy subscript of an array whose own elements are not read yet.
 {
@@ -71,4 +71,32 @@ plan 25;
     is-deeply @s[0, 1, 2], (4, 5, 6), 'nor a store';
     my @u[3];
     is-deeply @u[lazy 0..2], (), 'an element without a value is not there';
+}
+
+# An index that is read, beside a lazy list: the array is read up to it too.
+{
+    my @a = lazy 1..6;
+    is-deeply @a[(lazy 0..1), 2], ((1, 2), 3), 'a plain index behind a lazy one';
+}
+{
+    my @a = lazy 1..6;
+    is-deeply @a[4, (lazy 0..1)]:exists, (True, (True, True)), 'one before it exists';
+}
+{
+    my @a = lazy 1..6;
+    is-deeply @a[2, (lazy 0..1)]:delete, (3, (1, 2)), 'one before it is deleted';
+    is-deeply @a[^5], (Any, Any, Any, 4, 5), 'and the rest keeps its place';
+}
+{
+    my @a = lazy 1..6;
+    @a[(lazy 0..1), 2] = (8, 9), 7;
+    is-deeply @a[^5], ((8, 9), 7, Any, 4, 5), 'a store keeps the rest in place';
+}
+{
+    my @a = lazy 1..6;
+    is-deeply @a[(lazy 0..1), (2, (lazy 3..4))], ((1, 2), (3, (4, 5))), 'in a nested list';
+}
+{
+    my @a = lazy 1..*;
+    is-deeply @a[20, (lazy 0..1), 25], (21, (1, 2), 26), 'of an endless array';
 }

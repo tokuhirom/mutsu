@@ -174,6 +174,7 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::AttrElemStore(_)
                 | SOp::AttrHashStore(_)
                 | SOp::AttrElemStep { .. }
+                | SOp::AttrDelete(_)
                 | SOp::CArrayStore(_)
                 | SOp::FreePush(_)
                 | SOp::FreeHashStore(_)

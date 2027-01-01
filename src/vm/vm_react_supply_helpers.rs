@@ -417,7 +417,7 @@ impl Interpreter {
             }
         }
         self.async_state.supply_stream_consumers.truncate(idx);
-        if !reached {
+        if !reached && !self.reader_of_callback_ended(consumer_cb) {
             for cb in last_callbacks {
                 match self.call_react_callback(&cb.clone(), Vec::new()) {
                     Err(e) if e.is_react_done() => {
