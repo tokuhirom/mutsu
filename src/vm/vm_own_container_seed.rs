@@ -10,6 +10,15 @@
 use super::*;
 
 impl Interpreter {
+    /// Whether `sym`, looked up by name now, is a local of the running `code`:
+    /// it declares the name, and not in a block that is over.
+    // Cost: O(1) for a name without a slot; else O(s + d), s = the body's
+    // locals that hide an outer variable, d = the frame's env tiers.
+    pub(super) fn local_in_scope(&self, code: &CompiledCode, sym: Symbol) -> bool {
+        !code.local_slots_of(sym).is_empty()
+            && (!code.local_hides_outer(sym) || self.env().get_sym_in_frame(sym).is_some())
+    }
+
     /// The `our` variable of the running package that the code's reads of
     /// `name` answer while the env shows none or another variable of the
     /// spelling, the main file's that a closure took along: its key in the `our` store and
@@ -26,7 +35,7 @@ impl Interpreter {
         if crate::qualified::is_global_package(package)
             || crate::qualified::is_routine_scoped_package(package)
             || crate::qualified::is_qualified(sym)
-            || !code.local_slots_of(sym).is_empty()
+            || self.local_in_scope(code, sym)
         {
             return None;
         }
@@ -79,7 +88,7 @@ impl Interpreter {
     ) -> T {
         let sym = code.const_sym(name_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        let own = (code.local_slots_of(sym).is_empty() && !crate::qualified::is_qualified(sym))
+        let own = (!self.local_in_scope(code, sym) && !crate::qualified::is_qualified(sym))
             .then(|| self.unit_lexical_slot(name, Some(sym)))
             .flatten();
         let Some(own) = own else {

@@ -643,7 +643,7 @@ impl Interpreter {
         // and `builtins_dispatch_next`.
         let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
         if code.locals.iter().any(|n| n == name) {
-            return true;
+            return self.local_in_scope(code, Symbol::intern(name));
         }
         // A closure body does not list the enclosing lexicals it captures in
         // its own `locals`, but `compute_upvalues` — run ONLY for

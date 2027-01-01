@@ -20,6 +20,31 @@ impl CompiledCode {
         self.body_block_free.contains(&name)
     }
 
+    /// Whether the local `name` is declared in this body where an outer
+    /// variable of the name is known, which the rest of the body may mean:
+    /// `{ my $n = 9 }; $n++`. The declaration then binds the name in the
+    /// frame's env for as long as it is in scope.
+    // Cost: O(s), s = such locals, mostly none; the first ask O(n), n = ops.
+    pub fn local_hides_outer(&self, name: Symbol) -> bool {
+        self.hiding_locals
+            .get_or_init(|| {
+                let mut found: Vec<Symbol> = Vec::new();
+                for op in &self.ops {
+                    if let OpCode::SetVarDynamic {
+                        name_idx,
+                        shadows_by_name: true,
+                        ..
+                    } = op
+                        && !found.contains(&self.const_sym(*name_idx))
+                    {
+                        found.push(self.const_sym(*name_idx));
+                    }
+                }
+                found.into_boxed_slice()
+            })
+            .contains(&name)
+    }
+
     /// The free variables that this body, or a closure in it, edits in place
     /// by name; sorted by name.
     // Cost: O(1) once settled; the first ask O(n + c), n = ops of the body and

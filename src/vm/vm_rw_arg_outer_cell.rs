@@ -88,7 +88,9 @@ impl Interpreter {
         // cells (ADR-0024's `UNIT<mainline>` bucket) and a routine-nested
         // sub's aliases already reach `WrapVarRef` through their own capture
         // paths, which keep a same-named shadow in the caller apart.
-        if crate::qualified::is_global_package(self.current_package_sym()) {
+        if crate::qualified::is_global_package(self.current_package_sym())
+            && !self.module.code_is_loaded_module_code(code)
+        {
             return None;
         }
         self.unit_lexical_slot(name, Some(sym))

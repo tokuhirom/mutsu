@@ -280,7 +280,7 @@ impl Interpreter {
         }
         let code = self.running_code()?;
         let sym = crate::qualified::known_symbol(name);
-        if !code.local_slots_of(sym).is_empty()
+        if self.local_in_scope(code, sym)
             || self.escaping_our_write_cell(code, name).is_some()
         {
             return None;
@@ -308,7 +308,7 @@ impl Interpreter {
             || !(crate::env::is_plain_user_lexical(name)
                 || crate::runtime::term_names::term_spelling(name).is_some())
             || name.starts_with(['@', '%', '&'])
-            || !code.local_slots_of(sym).is_empty()
+            || self.local_in_scope(code, sym)
             || self.escaping_our_write_cell(code, name).is_some()
         {
             return None;
@@ -395,7 +395,7 @@ impl Interpreter {
         let seed = if name.starts_with(['@', '%'])
             && !self.lexicals.package_lexicals.read().is_empty()
             // A forced capture's slot is a nested block's own `my` (#23556).
-            && (code.local_slots_of(sym).is_empty() || code.forced_free_var_syms.contains(&sym))
+            && (!self.local_in_scope(code, sym) || code.forced_free_var_syms.contains(&sym))
             // A package-qualified name the read answers from `our_vars` first.
             && !((crate::qualified::is_package_hash(sym) || crate::qualified::is_package_array(sym))
                 && self.get_our_var(name).is_some())

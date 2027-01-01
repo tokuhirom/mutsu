@@ -10560,6 +10560,9 @@ pub struct CompiledCode {
     pub shape_inline_plans: crate::map_grep_plan_data::ShapeInlinePlans,
     /// The free variables edited in place by name (`opcode/named_edits.rs`).
     pub named_edits: std::sync::OnceLock<Box<[Symbol]>>,
+    /// The locals that hide an outer variable the body also uses
+    /// (`opcode/named_edits.rs`).
+    pub hiding_locals: std::sync::OnceLock<Box<[Symbol]>>,
     /// Whether the light closure call can run this body, and what it needs
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
@@ -11873,6 +11876,7 @@ impl CompiledCode {
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             named_edits: std::sync::OnceLock::new(),
+            hiding_locals: std::sync::OnceLock::new(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
