@@ -66,73 +66,39 @@ impl Interpreter {
         })
     }
 
-    /// The `our` container `name` of the package that the running routine is
-    /// declared in, when the env shows another variable of the name: the one of
-    /// the routine's caller, which a closure there made a cell (#26062).
-    // Cost: O(1) for a name that the env does not show as a cell; else as
-    // `our_package_container_for` and `unit_lexical_slot`.
+    /// The container of the `our` variable `name`, an `@` or a `%`, that a
+    /// routine `code` of the current package means, when the env shows another
+    /// variable of the name as a cell: one of the routine's caller, which a
+    /// closure there captured (#26062). A plain value there is passed by in
+    /// favour of the package's everywhere.
+    // Cost: O(1) for a name that the env shows no cell of; else O(d) probes,
+    // d = depth of the package.
     pub(super) fn our_container_behind_env_cell(
         &self,
         code: &CompiledCode,
-        sym: Symbol,
+        name: Symbol,
     ) -> Option<Value> {
-        let shown = self.env().get_sym(sym)?;
-        if !shown.is_container_ref() {
-            return None;
-        }
-        let name = sym.as_str();
-        if code.is_routine_scoped_free(sym) && !code.our_over_my.contains(&sym) {
-            return None;
-        }
-        let held = self.our_package_container_for(name, Some(sym))?;
-        Self::other_container(shown, held)
-            .filter(|_| self.unit_lexical_slot(name, Some(sym)).is_none())
-    }
-
-    /// As [`Self::our_container_behind_env_cell`], for free variable `i`, `sym`,
-    /// of the closure `cc` that `code` makes. A variable of the name that an
-    /// inner block of `code` declares is not the closure's.
-    // Cost: as `our_container_behind_env_cell`.
-    pub(super) fn our_container_to_capture(
-        &self,
-        code: &CompiledCode,
-        cc: &CompiledCode,
-        parent_slot: Option<&Option<u32>>,
-        sym: Symbol,
-    ) -> Option<Value> {
-        if !sym.with_str(|s| s.starts_with(['@', '%'])) || cc.is_routine_scoped_free(sym) {
-            return None;
-        }
-        if code.local_slots_of(sym).is_empty() {
-            return self.our_container_behind_env_cell(code, sym);
-        }
-        if !matches!(parent_slot, Some(None))
-            || cc.captures_own_declaration.contains(&sym)
-            || !code.is_routine
-            || code.is_routine_scoped_free(sym)
-            || code.my_over_our.contains(&sym)
+        let shown = self.env().get_sym(name)?;
+        if !shown.is_container_ref()
+            || !name.as_str().starts_with(['@', '%'])
+            || code.my_over_our.contains(&name)
+            || !self.lexicals.our_var_unqualified_exists_sym(name)
         {
             return None;
         }
-        let shown = self.env().get_sym(sym).filter(|v| v.is_container_ref())?;
-        let key = crate::vm::vm_env_helpers::package_qualified_candidate(
-            sym,
-            self.current_package_sym(),
-        )?;
-        Self::other_container(shown, self.get_our_var(key.as_str())?.into_deref())
-    }
-
-    /// `held`, unless the cell `shown` holds the same Array or Hash.
-    // Cost: O(1).
-    fn other_container(shown: &Value, held: Value) -> Option<Value> {
+        let held = crate::qualified::package_ancestors(self.current_package_sym())
+            .filter_map(|package| {
+                crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
+            })
+            .find_map(|key| self.get_our_var_sym(key))?
+            .into_deref();
         (!crate::vm::vm_method_dispatch::cheaply_unchanged(&held, &shown.clone().into_deref()))
             .then_some(held)
     }
 
     /// Assign `val` to the `our` container `name` that `code` means although a
-    /// `my` of the name is around, or the caller's variable of the name
-    /// ([`Self::our_container_behind_env_cell`]), and report whether there is
-    /// one: the by-name stores would find that variable.
+    /// `my` of the name is around, and report whether there is one: the by-name
+    /// stores would find that `my`.
     // Cost: O(m), m = the names the chunk records (none for most code); then as
     // `our_package_container_key`, plus the copy of the elements.
     pub(super) fn our_container_write_over_my(
@@ -145,9 +111,7 @@ impl Interpreter {
         use crate::vm::vm_var_assign_ops::{
             array_inplace_reassign, cell_store_preserving_container_identity, hash_inplace_refill,
         };
-        if !code.our_over_my.contains(&sym)
-            && self.our_container_behind_env_cell(code, sym).is_none()
-        {
+        if !code.our_over_my.contains(&sym) {
             return false;
         }
         let Some(key) = self.our_package_container_key(name) else {

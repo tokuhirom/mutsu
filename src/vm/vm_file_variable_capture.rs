@@ -10,10 +10,9 @@ use super::*;
 
 impl Interpreter {
     /// The variable `name` of the file that the running routine `code` is
-    /// declared in, for its closure `cc`: unless a routine around them declares
-    /// one of the name, and when the env shows a container under that name. A
-    /// plain value there is never captured as a binding: the closure asks the
-    /// store itself.
+    /// declared in, for its closure `cc`: unless a routine around them
+    /// declares one of the name, and when the env shows a container under that name. A plain value there
+    /// is never captured as a binding: the closure asks the store itself.
     // Cost: O(r), r = variables of the routines around it that the code reads;
     // O(1) more in a program whose files keep no variable or whose env has no
     // container of the name; else as `unit_lexical_slot`.
@@ -43,7 +42,7 @@ impl Interpreter {
         cc: &CompiledCode,
         env: &mut Env,
     ) {
-        if self.lexicals.unit_lexicals.read().is_empty() && self.lexicals.our_vars_is_empty() {
+        if self.lexicals.unit_lexicals.read().is_empty() {
             return;
         }
         for (i, sym) in cc.free_var_syms.iter().enumerate() {
@@ -58,10 +57,7 @@ impl Interpreter {
             let cell = sym
                 .with_str(|name| self.package_body_routine_read(code, name))
                 .filter(Value::is_container_ref)
-                .or_else(|| self.file_variable_of_routine(code, cc, *sym))
-                .or_else(|| {
-                    self.our_container_to_capture(code, cc, cc.free_var_parent_slots.get(i), *sym)
-                });
+                .or_else(|| self.file_variable_of_routine(code, cc, *sym));
             if let Some(cell) = cell {
                 env.insert_sym(*sym, cell);
             }

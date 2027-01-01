@@ -428,8 +428,8 @@ impl Interpreter {
     /// package bodies that it edits by name (`CompiledCode::named_edits`) under
     /// their names where the env shows another variable, the caller's or the
     /// main file's: `module M { my $z = [1]; our sub f { $z.push: 2 } }; my $z =
-    /// [9]; M::f`. The displaced bindings go to `saved`, for
-    /// `restore_class_body_statics`. The current package is the routine's.
+    /// [9]; M::f`. So are its `our` arrays and hashes (#26062). The displaced
+    /// bindings go to `saved`, for `restore_class_body_statics`. The current package is the routine's.
     // Cost: O(1) for a body without such an edit or a program without package
     // variables; else O(e), e = named edits.
     pub(super) fn show_package_variables(
@@ -437,7 +437,7 @@ impl Interpreter {
         code: &CompiledCode,
         saved: &mut Vec<(Symbol, Option<Value>)>,
     ) {
-        if self.lexicals.package_lexicals.read().is_empty() {
+        if self.lexicals.package_lexicals.read().is_empty() && self.lexicals.our_vars_is_empty() {
             return;
         }
         let current = self.current_package_sym();
@@ -457,20 +457,24 @@ impl Interpreter {
                 continue;
             };
             let package = code.package_home(name).unwrap_or(current);
-            let table = self.lexicals.package_lexicals.read();
-            let Some(own) = table
+            let own = self
+                .lexicals
+                .package_lexicals
+                .read()
                 .get(package.as_str())
                 .and_then(|names| names.get(name.as_str()))
+                .cloned();
+            let own = match own {
                 // Shown by the calling routine of the package, it is not
                 // where the frame looks past its caller.
-                .filter(|own| {
-                    !own.same_binding(shown) || self.env().overlay_get_sym(name).is_none()
-                })
-                .cloned()
-            else {
+                Some(own) => (!own.same_binding(shown)
+                    || self.env().overlay_get_sym(name).is_none())
+                .then_some(own),
+                None => self.our_container_behind_env_cell(code, name),
+            };
+            let Some(own) = own else {
                 continue;
             };
-            drop(table);
             saved.push((name, self.env().overlay_get_sym(name).cloned()));
             self.env_mut().insert_sym_noting(name, own);
         }

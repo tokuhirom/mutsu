@@ -223,14 +223,6 @@ impl Interpreter {
         {
             self.env_mut().insert(name.clone(), cell);
         }
-        // So is the container of a package's `our @a`, where the env shows the
-        // caller's variable of the name (#26062).
-        if slot.is_none()
-            && let Some(held) =
-                self.our_container_behind_env_cell(code, crate::symbol::Symbol::intern(&name))
-        {
-            self.env_mut().insert(name.clone(), held);
-        }
         // §1.4/§1.5: when the compiler baked THIS frame's slot for `name`, read the
         // pre-scope value straight from the live slot rather than from `env` by
         // name. The slot is always current; `env` is only a mirror and can be stale

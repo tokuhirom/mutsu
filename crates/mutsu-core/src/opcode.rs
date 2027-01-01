@@ -15460,6 +15460,19 @@ impl CompiledCode {
                 _ => None,
             };
             reads.extend(named(Self::op_name_const_idx(op)));
+            // `{ my @x }; my &c = { @x }`.
+            for closure in Self::op_closure_code_idxs(op)
+                .filter_map(|idx| self.closure_compiled_codes.get(idx as usize))
+            {
+                reads.extend(
+                    closure
+                        .free_var_syms
+                        .iter()
+                        .zip(&closure.free_var_parent_slots)
+                        .filter(|(_, slot)| slot.is_none())
+                        .filter_map(|(sym, _)| outer(sym.as_str())),
+                );
+            }
             writes.extend(named(self.op_name_write_const_idx(op)));
             writes.extend(named(self.op_container_mutate_const_idx(op)));
             writes.extend(
