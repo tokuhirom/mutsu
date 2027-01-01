@@ -272,6 +272,14 @@ impl Interpreter {
         {
             return value;
         }
+        // So is an array or a hash, which the name means itself, not as an item.
+        if name.starts_with(['@', '%'])
+            && !crate::qualified::is_qualified_str(name)
+            && let Some(value) = self.get_env_with_main_alias(name)
+            && !value.is_nil()
+        {
+            return value.into_deref();
+        }
         // `::('s')` names the TERM `s`, not the scalar `$s`. An enum key is stored
         // in its own key namespace (#7914), so probe it before the plain `env` key
         // — which, being sigil-less, belongs to `$s`.

@@ -2056,6 +2056,9 @@ pub struct Compiler {
     around_body: Option<std::rc::Rc<package_homes::AroundBody>>,
     /// The index in `local_scopes` of the current package's body.
     package_body_frame: Option<usize>,
+    /// The package body being compiled, or one around it, stands in a block or
+    /// a routine.
+    package_in_block: bool,
     /// What the class body being compiled declares at its own level
     /// (`my_over_our.rs`).
     class_body_names: Option<my_over_our::ClassBodyNames>,
@@ -3157,6 +3160,7 @@ impl Compiler {
             package_homes: None,
             around_body: None,
             package_body_frame: None,
+            package_in_block: false,
             class_body_names: None,
             types_beside_scalars: Default::default(),
             class_body_types: Default::default(),
