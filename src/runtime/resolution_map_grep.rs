@@ -398,7 +398,7 @@ fn answers_topic_container(code: &CompiledCode) -> bool {
     matches!(
         code.ops.as_slice(),
         [
-            OpCode::GetGlobal(read, ..),
+            OpCode::GetGlobal(read, _),
             OpCode::WrapVarRef { name_idx, .. },
             OpCode::MakeArray(1),
             OpCode::MakeListSlip(0),
