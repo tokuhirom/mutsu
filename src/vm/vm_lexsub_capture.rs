@@ -370,7 +370,7 @@ impl Interpreter {
         (amp, held)
     }
 
-    /// Run the `EVAL` call at `ip + 1` with the routines of its scope bound by
+    /// Run the `EVAL` call after `ip` with the routines of its scope bound by
     /// name. The bindings end with the call: a sub of an inner block that
     /// declares a routine of the name reads its own. Answers the next `ip`.
     // Cost: as `bind_eval_site_lexsubs`, plus the call when it bound something.
@@ -403,12 +403,25 @@ impl Interpreter {
         if bound.is_empty() {
             return Ok(next_ip);
         }
-        let result = self.exec_one_single(
-            code,
-            &mut next_ip,
-            compiled_fns,
-            crate::vm::vm_poll::DispatchPolls::enter(code),
-        );
+        // A context mark can stand between the site and its call.
+        let result = loop {
+            let is_call = matches!(
+                code.ops[next_ip],
+                OpCode::CallFunc { .. }
+                    | OpCode::CallFuncNamed { .. }
+                    | OpCode::CallMethod { .. }
+                    | OpCode::CallMethodMut { .. }
+            );
+            let ran = self.exec_one_single(
+                code,
+                &mut next_ip,
+                compiled_fns,
+                crate::vm::vm_poll::DispatchPolls::enter(code),
+            );
+            if is_call || ran.is_err() {
+                break ran;
+            }
+        };
         let env = self.env_mut();
         for (amp, held) in bound {
             env.remove_overlay_sym(amp);
