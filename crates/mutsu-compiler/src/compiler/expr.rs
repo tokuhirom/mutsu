@@ -1057,6 +1057,10 @@ impl Compiler {
                             // `Crane::In.in(container, @path) = $value` inside a
                             // `\container` routine.
                             .or_else(|| c.sigilless_local_container_name(alias_elem))
+                            // `(&c, 1)`: the variable `&c`.
+                            .or_else(|| {
+                                (!is_arg_list).then(|| c.code_variable_key(alias_elem)).flatten()
+                            })
                             // ...and so does a `my $x = v` declaration among
                             // the elements (`(my $s = 0; $s = 5; 1)`): its
                             // value is the declared Scalar (#18230).

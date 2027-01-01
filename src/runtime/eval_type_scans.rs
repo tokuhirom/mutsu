@@ -1142,7 +1142,7 @@ impl<'a> TypeArgs<'a> {
                 if parameter {
                     self.check_declared(tc, UndeclaredType::Parameter);
                 } else if marks.type_from_of {
-                    self.check_declared(tc, UndeclaredType::OfTrait);
+                    self.check_declared(returned.unwrap_or(tc), UndeclaredType::OfTrait);
                 } else if !marks.type_from_trait {
                     let declarator = match (is_state, is_our) {
                         (true, _) => "state",

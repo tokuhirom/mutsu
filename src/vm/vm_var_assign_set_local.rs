@@ -1250,6 +1250,12 @@ impl Interpreter {
         if source.starts_with('\\') {
             return None;
         }
+        // A `&` variable holds nothing but code.
+        if source.starts_with('&') {
+            return self
+                .var_type_constraint(source)
+                .or_else(|| Some("Callable".to_string()));
+        }
         match crate::vm::vm_local_cell_adoption::bind_source_local_slot(
             code,
             bind_source_slot,
@@ -3514,10 +3520,17 @@ impl Interpreter {
             // type object LITERAL (`my \x := Int`) is a different shape --
             // no source variable, so `bind_source` is `None` and it never
             // reaches here; it stays correctly immutable.
+            // `my &c := $x` shares the container of `$x`, as `$y := $x` does.
+            let code_bound_to_scalar = name.starts_with('&')
+                && !resolved_source.starts_with(['@', '%', '&', '\\', '!', '.', '*'])
+                && !self.name_is_readonly_binding_for(&resolved_source, None);
             let val_is_simple_scalar = !matches!(
                 val.view(),
                 ValueView::Array(..) | ValueView::Hash(..) | ValueView::Sub(..)
-            );
+            )
+                // `&c` names a variable here: a routine's name is no source.
+                || resolved_source.starts_with('&')
+                || code_bound_to_scalar;
             // A same-scope DECLARATION bind (`my $t := $s`, `my \x := $s`) of a
             // plain scalar used to fall through to the `local_bind_pairs` slot
             // pair above, which is frame-local: it reconciles the two slots
@@ -3589,7 +3602,9 @@ impl Interpreter {
                 || param_alias_cell)
                 && !name.starts_with('@')
                 && !name.starts_with('%')
-                && !name.starts_with('&')
+                && (!name.starts_with('&')
+                    || resolved_source.starts_with('&')
+                    || code_bound_to_scalar)
             {
                 // Reuse the source's existing cell when it already has one, so a
                 // further bind joins the same cell instead of minting a rival.
@@ -3727,14 +3742,14 @@ impl Interpreter {
                         // type (promoted before the type was recorded) gets it
                         // here, so a write through the new alias is checked.
                         if crate::value::lookup_container_constraint(&arc).is_none()
-                            && !resolved_source.starts_with(['@', '%', '&'])
+                            && !resolved_source.starts_with(['@', '%'])
                             && let Some(ty) = self.bind_source_scalar_type(
                                 code,
                                 bind_source_slot,
                                 &resolved_source,
                             )
                         {
-                            let display = if resolved_source.starts_with('$') {
+                            let display = if resolved_source.starts_with(['$', '&']) {
                                 resolved_source.clone()
                             } else {
                                 format!("${}", resolved_source)
@@ -3779,6 +3794,14 @@ impl Interpreter {
                         fresh
                     }
                 };
+                // `&c` is another name of it: what reads `&c` must not take the
+                // container for a code variable's own.
+                if code_bound_to_scalar
+                    && matches!(container.view(), ValueView::ContainerRef(cell)
+                        if cell.descriptor_name().is_none())
+                {
+                    crate::value::name_container_cell(&container, &resolved_source);
+                }
                 self.locals[idx] = container.clone();
                 // `my $alias := $src` binds the new name to `$src`'s Scalar,
                 // so the alias is exactly as writable as that container: decide
@@ -4375,9 +4398,8 @@ impl Interpreter {
                     .locals_sym
                     .get(idx)
                     .is_some_and(|sym| code.dynamic_declared_sym.contains(sym))
-                || name.starts_with(['@', '%']))
+                || name.starts_with(['@', '%', '&']))
             && !val.is_container_ref()
-            && !name.starts_with('&')
             && matches!(
                 self.env().get(name).map(Value::view),
                 Some(ValueView::ContainerRef(_))

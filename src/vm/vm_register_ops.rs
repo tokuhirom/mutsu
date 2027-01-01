@@ -1292,6 +1292,13 @@ impl Interpreter {
             if code.captured_mutated_locals.contains(sym) || code.free_var_writes.contains(sym) {
                 continue;
             }
+            // And so must a variable that a call is given, whose parameter can
+            // write it (`if 1 { my $c = 1; my $f = { $c + 1 }; f($c) }`).
+            if !code.scalar_bind_locals.contains(sym)
+                && code.needs_cell_unvouched_locals.contains(sym)
+            {
+                continue;
+            }
             // And so must a variable whose container the closure hands out
             // (`for ^3 { my $k = 5; @s.push: { $k } }`): its declaration
             // boxed it, afresh for each iteration. A `:=` alias has no cell of
@@ -1996,6 +2003,11 @@ impl Interpreter {
                 // again has no cell; found by name, once the routine is gone,
                 // it would be the body's.
                 if let Some(held) = self.body_block_value(code, *sym) {
+                    return Some(held);
+                }
+                // Nor does the variable of a routine around the running nested
+                // sub, which the sub holds as an alias.
+                if let Some(held) = self.nested_sub_binding(code, *sym) {
                     return Some(held);
                 }
                 // The variable of the package body that the creating routine is

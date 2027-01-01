@@ -131,9 +131,8 @@ impl Interpreter {
         if self.type_matches_value(target, arg) {
             return Some(arg.clone());
         }
-        if let Some(src) = source
-            && !self.type_matches_value(src, arg)
-        {
+        // `T()` is `T(Any)`.
+        if !self.type_matches_value(source.unwrap_or("Any"), arg) {
             return None;
         }
         // Converting an unhandled Failure throws it, which is for the binding
@@ -539,6 +538,15 @@ impl Interpreter {
                 return Ok(false);
             }
             if !has_variadic_positional && positional_arg_count > positional_max_count {
+                return Ok(false);
+            }
+            if positional_arg_count > 1
+                && self.nominal_types_refuse_before_where(
+                    &positional_params,
+                    args,
+                    &positional_indices,
+                )
+            {
                 return Ok(false);
             }
             // `p` walks the *positional* argument slots; `arg_idx` is the raw

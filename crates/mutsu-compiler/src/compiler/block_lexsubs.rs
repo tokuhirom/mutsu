@@ -49,7 +49,8 @@ impl Compiler {
     pub(super) fn note_block_lexsubs(&mut self, stmts: &[Stmt]) {
         let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
         for stmt in stmts {
-            if let Some(name) = Self::plain_lexsub_name(stmt)
+            if let Some(name) =
+                Self::plain_lexsub_name(stmt).or_else(|| self.hiding_our_sub(stmt, level))
                 && !self.block_lexsub_decls.contains(&(level, name))
             {
                 self.block_lexsub_decls.push((level, name));
@@ -71,10 +72,8 @@ impl Compiler {
             matches!(stmt, Stmt::SubDecl { scope, is_export, .. }
                 if *scope == crate::ast::SubScope::Our || *is_export)
         };
-        if self.decl_scope_depth > 0
-            && !self.is_routine
-            && !self.lexically_in_routine
-            && self.binds_lexsub_free_vars()
+        if (self.decl_scope_depth > 0 || self.is_closure_block)
+            && self.our_sub_outlives_block()
             && stmts.iter().any(escapes)
         {
             self.note_block_lexsubs(stmts);
@@ -245,6 +244,39 @@ impl Compiler {
             return None;
         }
         (Self::plain_lexsub_ident(*name) || name.with_str(is_new_operator)).then_some(*name)
+    }
+
+    /// The name of an `our sub` declared at `level` that hides a routine of a
+    /// scope around it: past the block the name means that one again, so the
+    /// closures of the block read this one as a binding too.
+    // Cost: O(r), r = the routines declared around; O(1) for another statement.
+    fn hiding_our_sub(&self, stmt: &Stmt, level: usize) -> Option<Symbol> {
+        let Stmt::SubDecl {
+            name,
+            name_expr: None,
+            is_export: false,
+            multi: false,
+            scope: crate::ast::SubScope::Our,
+            signature_alternates,
+            custom_traits,
+            ..
+        } = stmt
+        else {
+            return None;
+        };
+        let hides = self
+            .scope_routine_decls
+            .iter()
+            .any(|(at, decl)| *at < level && decl == name)
+            || self
+                .inherited_scope_routine_decls
+                .iter()
+                .any(|(_, decl)| decl == name);
+        (hides
+            && signature_alternates.is_empty()
+            && custom_traits.iter().all(|(t, _)| t.starts_with("__"))
+            && Self::plain_lexsub_ident(*name))
+        .then_some(*name)
     }
 
     /// Whether `name` is a plain identifier. A builtin's name counts: past the

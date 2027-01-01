@@ -371,6 +371,25 @@ impl Interpreter {
                 }
             }
         }
+        // The variables of the routine around the running nested sub.
+        if let Some(cc) = &compiled_code
+            && code.declared_in_routine
+        {
+            for &name in &cc.free_var_syms {
+                let Some(held) = self.nested_sub_binding(code, name) else {
+                    continue;
+                };
+                let vouched = if held.is_container_ref() {
+                    &mut own_cell_captures
+                } else {
+                    &mut authoritative_captures
+                };
+                if !vouched.contains(&name) {
+                    vouched.push(name);
+                }
+                env.insert_sym(name, held);
+            }
+        }
         // The same in a module body, whose blocks record them per `our sub`.
         if let Some(cc) = &compiled_code
             && code.is_routine
@@ -620,7 +639,15 @@ impl Interpreter {
                 }
             }
         }
-        matches!(result, Ok(v) if return_value_escapes_routine(v))
+        // An `our sub` is the package's, which keeps it.
+        let of_package = |v: &Value| match v.view() {
+            ValueView::Sub(data) => {
+                let key = crate::qualified::qualified(data.package, data.name);
+                self.our_routine_behind_lexical(key).is_some()
+            }
+            _ => false,
+        };
+        matches!(result, Ok(v) if return_value_escapes_routine(v) && !of_package(v))
     }
 }
 

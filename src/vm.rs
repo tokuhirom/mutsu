@@ -415,6 +415,8 @@ mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
 mod vm_lexsub_free_store;
+mod vm_lexsub_thread_cells;
+pub(crate) use vm_lexsub_thread_cells::LexSubThreadCells;
 mod vm_set_upvalue;
 pub(crate) use vm_data_io_ops::{OutputKind, refuse_joined_junction};
 mod vm_array_share_mark;
