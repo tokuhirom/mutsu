@@ -572,23 +572,23 @@ mod declaration_plan_tests {
             typed[6],
             ClassBodyOp::LeavePhaser { chunk: Some(_), .. }
         ));
-        // `sub f { has $.w }` is itself a `SubDecl` (another `ClassSub`),
-        // whose nested `has $.w` is the last op, appended at the tail.
+        // `sub f { has $.w }` is itself a `SubDecl` (another `ClassSub`). Its
+        // nested `has $.w` comes ahead of it, as does that in a method's
+        // control-flow block (#8441): the code that holds a `has` finds the
+        // attribute there when it runs.
         assert!(matches!(
             typed[7],
-            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if *name == crate::sym!("f")
-        ));
-        assert!(matches!(typed[8], ClassBodyOp::Method));
-        // The nested `has` are found in a `sub` and in a method's control-flow
-        // block alike (#8441), in source order.
-        assert!(matches!(
-            typed[9],
             ClassBodyOp::Attr { name, .. } if *name == crate::sym!("w")
         ));
         assert!(matches!(
-            typed[10],
+            typed[8],
+            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if *name == crate::sym!("f")
+        ));
+        assert!(matches!(
+            typed[9],
             ClassBodyOp::Attr { name, .. } if *name == crate::sym!("v")
         ));
+        assert!(matches!(typed[10], ClassBodyOp::Method));
         // `our ($p, $q) := ...` nests its bind group inside the outer
         // destructuring `SyntheticBlock`: the outer one is looked through, the
         // bind group stays one `Other` op so it compiles with its context.
