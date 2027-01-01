@@ -162,6 +162,10 @@ pub(crate) struct LexicalState {
     /// The packages whose bodies have run inside the one that is running now,
     /// at any depth: they see its variables (#25789).
     pub(crate) nested_package_bodies: Vec<Symbol>,
+    /// Where the package body stands that last ran for a package: the address
+    /// of its code and its position there. A body that runs again finds what
+    /// its previous run left in `package_lexicals`.
+    pub(crate) package_body_ran_at: HashMap<Symbol, (usize, usize)>,
     /// Names in `package_lexicals` that are class-body `my` statics
     /// (`class C { my $x = ...; method m { $x } }`), keyed by class. These are
     /// stored in `package_lexicals` so a method's BARE `$x` read/write and the
@@ -510,6 +514,7 @@ impl LexicalState {
             hll_syms: rustc_hash::FxHashMap::default(),
             package_lexicals: Default::default(),
             nested_package_bodies: Vec::new(),
+            package_body_ran_at: HashMap::default(),
             class_body_static_names: Default::default(),
             class_body_static_types: Default::default(),
             unit_lexicals: Default::default(),
@@ -604,6 +609,7 @@ impl LexicalState {
             hll_syms: rustc_hash::FxHashMap::default(),
             package_lexicals: self.package_lexicals.share(),
             nested_package_bodies: Vec::new(),
+            package_body_ran_at: self.package_body_ran_at.clone(),
             class_body_static_names: self.class_body_static_names.share(),
             class_body_static_types: self.class_body_static_types.share(),
             // ADR-17216 §2.5: compunit statics are one world table (#18136).

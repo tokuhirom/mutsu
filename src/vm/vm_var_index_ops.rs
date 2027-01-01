@@ -177,6 +177,7 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        self.lazy_index_on_top(|vm| vm.stack[vm.stack.len() - 2].clone(), !is_positional)?;
         if is_positional {
             self.positional_store_index_on_top(None)?;
         }
@@ -454,6 +455,7 @@ impl Interpreter {
             return Ok(());
         }
         self.fetch_proxied_aggregate(1)?;
+        self.lazy_index_on_top(|vm| vm.stack[vm.stack.len() - 2].clone(), !is_positional)?;
         self.seq_subscript_on_top()?;
         if is_positional
             && terminal
@@ -550,6 +552,23 @@ impl Interpreter {
             let n = self.stack.len();
             self.stack.truncate(n - 2);
             self.stack.push(cell);
+            return Ok(());
+        }
+        // `f(k => $buf[0])` may write its `$k`. The container holds the
+        // element's value; a write of it does not reach the Buf.
+        if terminal
+            && !raw_list_elem
+            && is_positional
+            && let [.., target, index] = self.stack.as_slice()
+            && matches!(index.view(), ValueView::Int(_))
+            && Self::is_mutable_buf(target)
+        {
+            self.exec_index_op_with_positional(true)?;
+            if let Some(element) = self.stack.last_mut()
+                && matches!(element.view(), ValueView::Int(_) | ValueView::Num(_))
+            {
+                *element = std::mem::replace(element, Value::NIL).into_container_ref();
+            }
             return Ok(());
         }
         let index = self.stack.pop().unwrap();
@@ -1643,6 +1662,9 @@ impl Interpreter {
             && let ValueView::Package(name) = target.view()
             && !self.has_user_method(name.as_str(), "AT-POS")
         {
+            if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
+                index = self.lazy_index_within(index, &target, false)?;
+            }
             let result = self.index_type_object(&target, &index)?;
             self.stack.push(result);
             return Ok(());
@@ -1767,6 +1789,9 @@ impl Interpreter {
         // whose arguments bind as given.
         if is_positional && !matches!(target.view(), ValueView::Package(_)) {
             index = crate::vm::vm_positional_index_key::positional_index_as_int(index);
+        }
+        if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
+            index = self.lazy_index_within(index, &target, !is_positional)?;
         }
         // A not-yet-read `IO::Handle.lines`/`.words` Seq (ADR-0034's
         // `SeqSource::IoLines`, formerly the separate `LazyIoLines`) must be

@@ -1,6 +1,5 @@
 //! Split out of native_supply_methods.rs. See that file for the shared
 //! helpers and the `QuitOutcome` enum.
-use crate::value::HostValueExt;
 use super::native_methods::*;
 use super::supply_tap_stream::{TapStep, TapStream};
 use super::*;
@@ -98,11 +97,7 @@ impl Interpreter {
                 // the callback synchronously on the emitting thread. This is
                 // the single chokepoint every registration flavor below
                 // funnels through, so substituting the three callbacks here
-                // (before any of them) covers all of them uniformly. The
-                // `scheduler_interval` check excludes `Supply.interval`'s own
-                // scheduler wiring (`cue_scheduler_interval` below), which
-                // already delivers on the scheduler for a different reason
-                // (it drives the ticks, not just delivery).
+                // (before any of them) covers all of them uniformly.
                 let (new_tap_cb, new_done_cb, new_quit_cb, new_delay_seconds, scheduled_pump_id) =
                     self.wrap_scheduled_callbacks(&attrs, tap_cb, done_cb, quit_cb, delay_seconds);
                 tap_cb = new_tap_cb;
@@ -178,24 +173,6 @@ impl Interpreter {
                         register_supplier_tap(supplier_id as u64, tap_cb.clone(), delay_seconds);
                         outer_tap_registered = true;
                     }
-                }
-
-                // A scheduler-driven `Supply.interval` has no timer of its own:
-                // hand the scheduler a tick block now that something is
-                // listening, so `$scheduler.cue(&code, :every, :in)` drives the
-                // emissions. Works for any Scheduler, including a user-written
-                // one (roast's `FakeScheduler`), which is the point — mutsu used
-                // to reach this only through its own native `tap-ok`.
-                if attrs.contains_key("scheduler")
-                    && let Some(interval) = attrs.get("scheduler_interval").map(Value::to_f64)
-                    && let Some(ValueView::Int(sid)) = attrs.get("supplier_id").map(Value::view)
-                {
-                    let scheduler = attrs.get("scheduler").cloned().unwrap_or(Value::NIL);
-                    let delay = attrs
-                        .get("scheduler_delay")
-                        .map(Value::to_f64)
-                        .unwrap_or(0.0);
-                    self.cue_scheduler_interval(scheduler, sid as u64, interval, delay)?;
                 }
 
                 // Build a Tap handle referencing the registered subscription so
@@ -439,11 +416,6 @@ impl Interpreter {
                 // from a chained on-demand source; `native_tap`'s "close" walks
                 // them recursively.
                 let mut upstream_taps: Vec<Value> = Vec::new();
-                // Close-registry ids for every channel-backed act-loop worker
-                // this tap spawns (a supply block can hold several such
-                // `whenever` sources); recorded on the Tap handle so `.close`
-                // can stop the workers.
-                let mut act_loop_close_ids: Vec<Value> = Vec::new();
                 // Values the on-demand body already streamed to this tap, and
                 // whether the tap callback stopped it (`done`/`last`).
                 let mut streamed = 0usize;
@@ -915,45 +887,6 @@ impl Interpreter {
                                         Value::int(tid as i64),
                                     ]));
                                 }
-                                // A scheduler-driven `Supply.interval` source is
-                                // ticked by its Scheduler's `.cue`, which a plain
-                                // `register_supplier_tap` never calls. A scheduler
-                                // that refuses (`CurrentThreadScheduler` cannot
-                                // honour `:every`) quits this supply, as Rakudo's
-                                // does.
-                                if let Some(interval) = inner_attrs
-                                    .as_map()
-                                    .get(crate::sym!("scheduler_interval"))
-                                    .map(Value::to_f64)
-                                    && let Some(scheduler) =
-                                        inner_attrs.as_map().get(crate::sym!("scheduler")).cloned()
-                                {
-                                    let delay = inner_attrs
-                                        .as_map()
-                                        .get(crate::sym!("scheduler_delay"))
-                                        .map(Value::to_f64)
-                                        .unwrap_or(0.0);
-                                    if let Err(err) = self.cue_scheduler_interval(
-                                        scheduler, sid as u64, interval, delay,
-                                    ) {
-                                        let reason = err.exception_value();
-                                        self.close_opening_block(emitter_supplier_id, &upstream_taps)?;
-                                        if let Some(ref qf) = quit_cb {
-                                            self.call_block_quit_handler(close_supplier_id, qf.clone(), reason)?;
-                                        } else {
-                                            return Err(Self::runtime_error_from_supply_reason(
-                                                reason,
-                                            ));
-                                        }
-                                        return Ok((
-                                            Value::make_instance(
-                                                crate::sym!("Tap"),
-                                                HashMap::new(),
-                                            ),
-                                            attrs,
-                                        ));
-                                    }
-                                }
                                 for v in collected {
                                     self.call_supply_tap(body_cb.clone(), vec![v])?;
                                 }
@@ -1096,7 +1029,12 @@ impl Interpreter {
                                 let driver = self.fork_for_callback();
                                 let close_flag = rx.close_flag();
                                 let close_id = register_act_loop_close(close_flag.clone());
-                                act_loop_close_ids.push(Value::int(close_id as i64));
+                                // An upstream tap like any other: the end of the
+                                // block closes it, whichever way it ends.
+                                upstream_taps.push(crate::runtime::whenever_end::act_loop_tap(
+                                    close_id,
+                                    inner_attrs.as_map().get(crate::sym!("listener-id")).cloned(),
+                                ));
                                 let inner_attrs_map = inner_attrs.as_map();
                                 let is_lines = matches!(
                                     inner_attrs_map.get("is_lines").map(Value::view),
@@ -1896,7 +1834,6 @@ impl Interpreter {
                 if shared_on_demand {
                     close_supplier_id = None;
                     upstream_taps.clear();
-                    act_loop_close_ids.clear();
                 }
                 if let Some(cid) = close_supplier_id {
                     tap_handle_attrs
@@ -1905,12 +1842,6 @@ impl Interpreter {
                 if !upstream_taps.is_empty() {
                     tap_handle_attrs
                         .insert("upstream_taps".to_string(), Value::array(upstream_taps));
-                }
-                if !act_loop_close_ids.is_empty() {
-                    tap_handle_attrs.insert(
-                        "act_loop_close_ids".to_string(),
-                        Value::array(act_loop_close_ids),
-                    );
                 }
                 if let Some(pump_id) = scheduled_pump_id {
                     tap_handle_attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));
@@ -1961,8 +1892,7 @@ impl Interpreter {
     }
 
 
-    /// ADR-0028 Slice 2: classify `attrs`'s `"scheduler"` (if any, and not a
-    /// `"scheduler_interval"` tick wiring — see the chokepoint comment) and
+    /// ADR-0028 Slice 2: classify `attrs`'s `"scheduler"` (if any) and
     /// substitute the emit/done/quit callbacks so delivery genuinely defers,
     /// exactly like the `"tap"|"act"` chokepoint above. Shared by that
     /// chokepoint and by the registration paths Slice 1 left bypassing it: a
@@ -1981,8 +1911,7 @@ impl Interpreter {
         mut delay_seconds: f64,
     ) -> (Value, Option<Value>, Option<Value>, f64, Option<u64>) {
         let mut scheduled_pump_id: Option<u64> = None;
-        if attrs.contains_key("scheduler") && !attrs.contains_key("scheduler_interval") {
-            let scheduler = attrs.get("scheduler").cloned().unwrap_or(Value::NIL);
+        if let Some(scheduler) = attrs.get("scheduler").cloned() {
             // A scheduler may be a concrete instance (`$*SCHEDULER`) or a bare
             // type object used directly (`CurrentThreadScheduler`, undefined
             // but a legal Scheduler.cue invocant — real Raku dispatches
@@ -2062,49 +1991,6 @@ impl Interpreter {
         (tap_cb, done_cb, quit_cb, delay_seconds, scheduled_pump_id)
     }
 
-    /// Cue a scheduler-driven `Supply.interval`'s ticks on its Scheduler.
-    ///
-    /// The block handed to `.cue` is synthesized rather than parsed: its body
-    /// is a call to the internal `__mutsu_interval_tick` method on a Supplier
-    /// literal, so the scheduler holds an ordinary first-class `Callable` it
-    /// can store and invoke whenever its clock says to (the same idiom as
-    /// `promise_keeper_block` in `methods_promise_class`).
-    fn cue_scheduler_interval(
-        &mut self,
-        scheduler: Value,
-        supplier_id: u64,
-        interval: f64,
-        delay: f64,
-    ) -> Result<(), RuntimeError> {
-        let mut supplier_attrs = HashMap::new();
-        supplier_attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
-        let supplier = Value::make_instance(crate::sym!("Supplier"), supplier_attrs);
-        let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
-            target: Box::new(crate::ast::Expr::Host(crate::ast::HostValue::new(supplier))),
-            name: crate::sym!("__mutsu_interval_tick"),
-            args: Vec::new(),
-            modifier: None,
-            quoted: false, sugar: false,
-        })];
-        let tick = Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
-            body: std::sync::Arc::new(body),
-            is_bare_block: true,
-            ..crate::value::SubData::empty(crate::sym!("GLOBAL"), crate::sym!(""))
-        }));
-        let args = vec![
-            tick,
-            Value::pair("every".to_string(), Value::num(interval)),
-            Value::pair("in".to_string(), Value::num(delay)),
-        ];
-        self.call_method_with_values(scheduler, "cue", args)?;
-        Ok(())
-    }
-
-
-
-
-
-
 }
 
 /// Resolve the `supply_id` whose channel should be drained for `attrs`.
@@ -2167,7 +2053,7 @@ fn scheduled_shim_method_name(kind: &str) -> &'static str {
 }
 
 /// A zero-or-one-param synthesized callable whose body is a single
-/// `MethodCall` on `instance` — the same idiom as `cue_scheduler_interval`.
+/// `MethodCall` on `instance` — the same idiom as `interval_tick_block`.
 /// `"done"` shims take no parameter (Raku's `done()` is zero-arg); the
 /// `"emit"`/`"quit"` shims take one (the emitted value / quit exception)
 /// and forward it verbatim, so a single template covers both.

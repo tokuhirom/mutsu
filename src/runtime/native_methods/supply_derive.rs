@@ -375,6 +375,10 @@ impl Interpreter {
             }
             // Cost: O(1) plus the source's own tap.
             "__mutsu_derive_start" => self.derive_start(attributes, arg.deref_container()),
+            // Cost: O(1) plus the scheduler's `.cue`.
+            "__mutsu_interval_start" => {
+                self.start_scheduler_interval(attributes, arg.deref_container())
+            }
             // Cost: O(1) plus one call of the transform callable.
             "__mutsu_derive_emit" => {
                 let emitter = attributes.get("emitter").cloned().unwrap_or(Value::NIL);
@@ -561,6 +565,8 @@ impl Interpreter {
         if let ValueView::Instance { attributes, .. } = emitter.view()
             && let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
         {
+            // Seen by `derive_start` when the callbacks are not registered yet.
+            super::state::supplier_mark_block_closed(sid as u64);
             for cb in super::state_supplier::take_supplier_close_callbacks(sid as u64) {
                 self.call_sub_value(cb, vec![])?;
             }
@@ -724,6 +730,12 @@ impl Interpreter {
             register_supplier_close_callback(sid as u64, closer);
             for closer in closers {
                 register_supplier_close_callback(sid as u64, closer);
+            }
+            // The stage may have ended while its source was being tapped (a
+            // `head` of a source that emits on another thread, or in the tap),
+            // and found no close callback: release the source now.
+            if super::state::supplier_block_is_closed(sid as u64) {
+                self.release_derive_source(&emitter)?;
             }
         }
         Ok(Value::NIL)

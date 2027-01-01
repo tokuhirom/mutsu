@@ -6,6 +6,7 @@
 //! compiled here instead, once, when the routine or closure owning the
 //! signature is compiled, and stored in the `ParamCode` slot every clone of the
 //! parse node shares.
+use super::my_over_our::sorted_symbols;
 use super::*;
 use crate::opcode::NamedPackage;
 use crate::param_code::ParamCode;
@@ -761,6 +762,11 @@ impl Compiler {
         if super::outer_ref::names_outer_scope(body) {
             self.seed_param_chunk_scopes(&mut chunk_compiler, &package.bound);
         }
+        self.inherit_our_beside_my(&mut chunk_compiler);
+        for name in &package.bound {
+            chunk_compiler.our_over_my.remove(name);
+            chunk_compiler.my_over_our.remove(name);
+        }
         // A bare `h()` reaches a `my &h` visible at the declaration exactly as
         // it would in the routine's body: as the `&h(...)` call (#22041).
         chunk_compiler.param_chunk_visible_amps = self.visible_amp_call_targets();
@@ -801,7 +807,11 @@ impl Compiler {
             .local_types
             .extend(package.natives.iter().cloned());
         let hands_out_container = chunk_compiler.raw_default_tail;
+        let my_over_our = sorted_symbols(&chunk_compiler.my_over_our);
+        let our_over_my = sorted_symbols(&chunk_compiler.our_over_my);
         let (mut code, fns) = chunk_compiler.compile(body);
+        code.my_over_our = my_over_our;
+        code.our_over_my = our_over_my;
         // The routine can write to the variable it takes the container of, so
         // it captures that variable as one it writes.
         if hands_out_container {
@@ -818,6 +828,7 @@ impl Compiler {
             .filter(|sym| sym.with_str(|name| package.bound.iter().any(|bound| bound == name)))
             .copied()
             .collect();
+        code.package_homes = self.param_chunk_homes(&package.bound);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),
             fns: std::sync::Arc::new(fns),

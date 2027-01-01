@@ -282,6 +282,10 @@ impl Interpreter {
         if !self.lex_free_guards_hold(name, kind) || code.free_var_rebinds.contains(&name_sym) {
             return None;
         }
+        // The variable of a package body is in the package's store.
+        if !code.package_homes.is_empty() && code.package_home(name_sym).is_some() {
+            return None;
+        }
         if self.env().frame_capture_holds_name(name, Some(name_sym)) {
             return self.lex_free_captured_cell(name_sym, kind);
         }

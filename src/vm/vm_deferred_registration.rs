@@ -137,6 +137,9 @@ impl Interpreter {
         } else {
             None
         };
+        if plan.multi && !exports && alias_tags.is_none() {
+            self.note_joined_family(package, &name);
+        }
         let alias_keys = alias_tags
             .as_deref()
             .map(|tags| {

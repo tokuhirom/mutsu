@@ -60,6 +60,16 @@ impl Interpreter {
         })
     }
 
+    /// Whether `held` is a List or a Seq, whose items cannot be replaced.
+    // Cost: O(1).
+    fn is_immutable_items(held: &Value) -> bool {
+        held.with_deref(|held| match held.descalarize().view() {
+            ValueView::Array(_, kind) => kind.is_immutable_list(),
+            ValueView::Seq(_) => true,
+            _ => false,
+        })
+    }
+
     /// The container that is item `at` of the immutable List `list`; `None`
     /// for another value, or an item that is a plain value.
     // Cost: O(1).
@@ -144,8 +154,10 @@ impl Interpreter {
         let target = call.invocant.deref_container();
         let method = call.method.to_string_value();
         let method_args = Self::sub_call_args_from_value(call.method_args);
-        // An endless range among the indices needs the size of the array.
-        if !crate::vm::vm_positional_index_key::names_endless_range(call.index)
+        // An endless range or a lazy list among the indices needs the array.
+        let unread = crate::vm::vm_lazy_index_prefix::is_unread_index(call.index);
+        if !unread
+            && !crate::vm::vm_positional_index_key::names_endless_range(call.index)
             && let Some(keys) =
                 crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(call.index)
         {
@@ -305,6 +317,15 @@ impl Interpreter {
         // `$p.a[*-1] = v`: an index that depends on the number of elements
         // is known only now. `*` and an open Range name several elements.
         let index = self.length_relative_store_index(index, &current);
+        let index = if unread {
+            let read = self.lazy_index_within(index, &current, is_bind || !positional)?;
+            match positional {
+                true => crate::vm::vm_positional_index_key::positional_indices_as_int(read),
+                false => read,
+            }
+        } else {
+            index
+        };
         if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(&index) {
             return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, (positional, container));
         }
@@ -330,6 +351,11 @@ impl Interpreter {
         {
             stored?;
             return Ok(value);
+        }
+        // Any other item of a List or a Seq is no container.
+        if !is_bind && positional && Self::is_immutable_items(&current) {
+            let list = current.deref_container().descalarize().clone();
+            return Err(self.assignment_ro_error_for(list));
         }
         // An element that IS a `Proxy` (`@bound[1] := item(...)`) mediates its
         // own store, whatever handed the aggregate back.

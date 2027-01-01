@@ -101,7 +101,7 @@ impl Interpreter {
 /// Build the zero-arg thunk `Value` handed to a `Scheduler.cue` call: a
 /// synthesized `SubData` whose body is a single `MethodCall` on a literal
 /// `__ScheduledTapPump` instance carrying only `cue_thunk_id` — the same
-/// synthesized-callable idiom `cue_scheduler_interval` uses for
+/// synthesized-callable idiom `interval_tick_block` uses for
 /// `__mutsu_interval_tick`. Empty env and no captures make invoking it
 /// from whatever thread the scheduler chooses trivially safe.
 fn build_scheduled_cue_run_thunk(thunk_id: u64) -> Value {

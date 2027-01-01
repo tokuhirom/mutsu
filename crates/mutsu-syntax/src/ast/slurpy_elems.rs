@@ -118,6 +118,12 @@ impl<'ast> Visit<'ast> for Exposed {
             }
             return;
         }
+        // `temp %h<k> = 9` spells its variable by name.
+        if let Stmt::Let { name, .. } = stmt
+            && name.starts_with(['@', '%'])
+        {
+            self.names.push(name.clone());
+        }
         walk_stmt(self, stmt);
     }
 }
@@ -157,4 +163,37 @@ pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
         pd.elems_exposed = exposed.names.contains(&pd.name);
         pd.elems_slipped = exposed.slipped.contains(&pd.name);
     }
+}
+
+/// Whether `body`, a method's, may write or hand out an element of `%_`.
+// Cost: O(b), b = size of the body.
+pub fn exposes_implicit_named(body: &[Stmt]) -> bool {
+    let mut exposed = Exposed::default();
+    for stmt in body {
+        exposed.visit_stmt(stmt);
+    }
+    exposed.names.iter().any(|name| name == "%_")
+}
+
+/// Set the marks of [`mark_exposed_slurpies`] on the implicit `*%_` among
+/// `params`, a method's, whose parser never sees the parameter. `observed` is
+/// false when the compiled body is known not to name `%_`.
+// Cost: O(p), p = parameters; O(b) more for an observed `%_`, b = size of the
+// body.
+pub fn mark_implicit_named(params: &mut [ParamDef], body: &[Stmt], observed: bool) {
+    if !observed {
+        return;
+    }
+    let Some(pd) = params
+        .iter_mut()
+        .find(|pd| pd.name == "%_" && fills_with_bare_values(pd))
+    else {
+        return;
+    };
+    let mut exposed = Exposed::default();
+    for stmt in body {
+        exposed.visit_stmt(stmt);
+    }
+    pd.elems_exposed = exposed.names.iter().any(|name| name == "%_");
+    pd.elems_slipped = exposed.slipped.iter().any(|name| name == "%_");
 }

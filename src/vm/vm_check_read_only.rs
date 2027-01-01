@@ -605,10 +605,16 @@ impl Interpreter {
                     .map(Value::view),
                 Some(ValueView::Bool(true))
             );
-        Err(if sigilless {
-            self.immutable_value_error(name)
-        } else {
-            RuntimeError::readonly_variable()
+        if sigilless {
+            return Err(self.immutable_value_error(name));
+        }
+        // A constant or a `:=` of a value has no container to be read-only.
+        let bound = Self::free_binding_may_decide(name)
+            .then(|| self.free_var_binding_decision(code, name, name_sym))
+            .flatten();
+        Err(match bound {
+            Some(FreeVarBinding::Readonly(kind, bound)) => readonly_binding_error(kind, &bound),
+            _ => RuntimeError::readonly_variable(),
         })
     }
 }

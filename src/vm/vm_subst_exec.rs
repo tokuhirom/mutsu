@@ -528,6 +528,17 @@ impl Interpreter {
         }
     }
 
+    /// The `Proxy` that `$_` is, bound itself or in the topic's cell: an element
+    /// of a native array among them.
+    // Cost: O(c), c = binding cells in front of the value.
+    pub(super) fn proxy_of_topic(&self) -> Option<Value> {
+        let held = self.env().get("_")?;
+        if !held.is_container_ref() && !held.is_proxy_value() {
+            return None;
+        }
+        Some(held.clone().into_deref()).filter(Value::is_proxy_value)
+    }
+
     /// Write a destructive `s///` result back to the topic, throwing
     /// `X::Assignment::RO` when the topic is bound read-only (e.g. a
     /// `method ro($_) {...}` / `sub ($x is readonly) {...}` parameter). Only
@@ -559,8 +570,13 @@ impl Interpreter {
             Some(ValueView::ContainerRef(arc)) => Some(arc.clone()),
             _ => None,
         };
-        let topic_is_cell = topic_cell.is_some();
+        // It stores through itself and stays the topic.
+        let topic_proxy = self.proxy_of_topic();
+        let topic_is_cell = topic_cell.is_some() || topic_proxy.is_some();
         match topic_cell {
+            _ if let Some(proxy) = topic_proxy => {
+                self.store_proxy_lvalue(&proxy, result.clone())?;
+            }
             // A typed element refuses the text (`my Int @a = 1; for @a { s/1/x/ }`).
             Some(arc) => {
                 let stored = self.coerce_container_cell_store(&arc, result.clone())?;

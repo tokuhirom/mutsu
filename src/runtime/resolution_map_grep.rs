@@ -754,6 +754,7 @@ impl Interpreter {
             );
             code.package = origin.package;
             code.body_block_free = origin.body_block_free.clone();
+            code.routine_scoped_free = origin.routine_scoped_free.clone();
             // A closure the body creates freezes the callback's read-only
             // `&` parameters, as one created by a call of the callback does.
             code.readonly_code_params = origin.readonly_code_params.clone();
