@@ -312,13 +312,17 @@ impl Interpreter {
         }
         if let ValueView::ContainerRef(held) = cell.view()
             && crate::value::lookup_container_constraint(&held).is_none()
-            && let Some(constraint) = self.caller_source_type(source, slot.unwrap_or(u32::MAX), arg)
+            && let Some(constraint) = self
+                .caller_source_type(source, slot.unwrap_or(u32::MAX), arg)
+                // A `&` variable holds nothing but code.
+                .or_else(|| source.starts_with('&').then(|| "Callable".to_string()))
         {
-            crate::value::register_container_constraint_named(
-                &held,
-                &constraint,
-                &format!("${source}"),
-            );
+            let display = if source.starts_with('&') {
+                source.to_string()
+            } else {
+                format!("${source}")
+            };
+            crate::value::register_container_constraint_named(&held, &constraint, &display);
         }
     }
 

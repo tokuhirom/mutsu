@@ -84,6 +84,10 @@ impl Interpreter {
         let ValueView::Sub(data) = func.view() else {
             return Ok(literal_first_scan(func, target, live, from_end));
         };
+        // `live` reads the elements' values, and a `\x` is the element.
+        if super::vm_closure_light_terms::is_container_term(&data, 0) {
+            return Ok(declined);
+        }
         let Some((mut block, _)) = self.light_front_block(&data, 1) else {
             return Ok(declined);
         };

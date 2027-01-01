@@ -328,7 +328,10 @@ impl Compiler {
             && self.raw_arg_container_name(&args[1]).is_some();
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
-        let list_item_capture = is_core_type_term(target, "List")
+        // `Map.new("k", $v)` gives each value a container when an argument is
+        // in one.
+        let list_item_capture = (is_core_type_term(target, "List")
+            || is_core_type_term(target, "Map"))
             && name.as_str() == "new"
             && modifier.is_none()
             && !quoted;
@@ -388,7 +391,7 @@ impl Compiler {
             let cells = self.method_argument_source(&mname, arg);
             let arg = cells.as_ref().unwrap_or(arg);
             if !(pair_value_capture || attribute_value_capture)
-                && (list_item_capture && self.compile_list_choice_element(arg)
+                && (list_item_capture && self.compile_held_argument(arg)
                     || !list_item_capture
                         && self.compile_method_choice_arg(
                             &mname,
@@ -932,7 +935,7 @@ impl Compiler {
                     self.code.emit(OpCode::Pop);
                 }
                 self.compile_expr(delete_index);
-                let slot = self.local_map.get(&var_name).copied();
+                let slot = self.delete_container_slot(&var_name);
                 let name_idx = self.variable_name_constant(&var_name);
                 self.emit_lex_import_subscript(*delete_positional);
                 self.note_subscript_key(delete_index, *delete_positional);

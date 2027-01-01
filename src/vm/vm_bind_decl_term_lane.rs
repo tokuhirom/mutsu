@@ -30,7 +30,7 @@ impl Interpreter {
     ) -> bool {
         if !self.mark_ctx.only_term_alias_declaration_marks()
             || self.array_share_source_pending()
-            || !self.locals.get(idx).is_some_and(Self::bind_decl_replaces)
+            || !self.bind_decl_replaces(code, idx)
         {
             return false;
         }

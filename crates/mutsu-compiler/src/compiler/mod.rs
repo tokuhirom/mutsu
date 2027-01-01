@@ -5945,6 +5945,8 @@ impl Compiler {
             {
                 None
             }
+            // Nor is a declared routine a variable.
+            Expr::CodeVar(name) if self.code_name_is_routine(&format!("&{name}")) => None,
             // A constant is its value.
             Expr::BareWord(name) if self.names_term_constant(name) => None,
             Expr::BareWord(name) => Some(name.to_string()),
