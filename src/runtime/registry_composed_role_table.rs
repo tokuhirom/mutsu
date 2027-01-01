@@ -314,14 +314,24 @@ impl ComposedRoleTable {
 
     /// Restore every entry of `snapshot` that `self` no longer has, keeping
     /// the ones it still has (an EVAL rollback).
-    // Cost: O(s + R), s = the snapshot's overlay entries.
+    // Cost: O(m), m = overlay entries of the shards written since the snapshot;
+    // plus O(R) when a catalogue row was hidden since.
     pub(crate) fn refill_from(&mut self, snapshot: &ComposedRoleTable) {
-        for (name, roles) in snapshot.overlay.iter() {
-            if !self.contains_key(name) {
-                self.overlay.insert(name.clone(), roles.clone());
-            }
+        let lost: Vec<(String, Roles)> = snapshot
+            .overlay
+            .iter_not_in(&self.overlay)
+            .filter(|(name, _)| !self.contains_key(name))
+            .map(|(name, roles)| (name.clone(), roles.clone()))
+            .collect();
+        for (name, roles) in lost {
+            self.overlay.insert(name, roles);
         }
-        if self.catalogue.is_some() && snapshot.catalogue == self.catalogue {
+        let same_rows = match (&self.hidden, &snapshot.hidden) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        if !same_rows && self.catalogue.is_some() && snapshot.catalogue == self.catalogue {
             for index in 0..ROWS {
                 if self.is_hidden(index)
                     && !snapshot.is_hidden(index)
