@@ -34,6 +34,41 @@
 use super::vm_container_lane::LeanLane;
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
+use crate::value::HashData;
+
+/// Whether deleting `key` from `hash` is a plain removal: an ordinary Hash,
+/// and no deferred bind token or Proxy behind the key (the general delete's).
+/// An element container (a `:=` binding, or one `.values` promoted) is
+/// removed and read through, as `try_fast_hash_delete` does.
+// Cost: O(1) expected (one hash probe).
+pub(super) fn removes_plainly(hash: &HashData, key: &str) -> bool {
+    !(hash.has_type_meta()
+        || hash.has_typed_keys()
+        || hash.default.is_some()
+        || hash.bare_values
+        || hash.storage_cells
+        || hash.pseudo_stash_6e)
+        && !hash
+            .map
+            .get(key)
+            .is_some_and(|entry| entry.is_hash_entry_ref_value() || entry.is_proxy_value())
+}
+
+/// Remove `key` from a hash for which [`removes_plainly`] holds; the removed
+/// entry as it was stored, or `Any` for an absent one (there is no
+/// `is default` and no element type). The caller holds the guard of the node.
+// Cost: O(1) expected (one removal).
+pub(super) fn remove_plain_entry(hash: &crate::gc::Gc<HashData>, key: &str) -> Value {
+    // SAFETY: audited aliased in-place container write (see
+    // `value::aliased_mut`), the removal `try_fast_hash_delete` makes through
+    // the shared node. No borrow into this node is live across the write:
+    // `hash` is a `Gc` handle, and the caller's guard excludes every other
+    // thread from the node. The key borrows the VM stack, not the node.
+    let data: &mut HashData = unsafe { crate::value::gc_contents_mut(hash) };
+    data.map
+        .remove(key)
+        .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))
+}
 
 impl Interpreter {
     /// Delete the entry of the `%` local in `slot` that the key on top of the
@@ -82,21 +117,7 @@ impl Interpreter {
         else {
             return false;
         };
-        if hash.has_type_meta()
-            || hash.has_typed_keys()
-            || hash.default.is_some()
-            || hash.bare_values
-            || hash.storage_cells
-            || hash.pseudo_stash_6e
-        {
-            return false;
-        }
-        // A deferred bind token or a Proxy entry is the general delete's. An
-        // element container (a `:=` binding, or one `.values` promoted) is
-        // removed and read through, as `try_fast_hash_delete` does.
-        if let Some(entry) = hash.map.get(key)
-            && (entry.is_hash_entry_ref_value() || entry.is_proxy_value())
-        {
+        if !removes_plainly(&hash, key) {
             return false;
         }
         let node = crate::gc::Gc::as_ptr(&hash) as usize;
@@ -104,21 +125,9 @@ impl Interpreter {
             return false;
         }
         // ---- commit ----
-        // SAFETY: audited aliased in-place container write (see
-        // `value::aliased_mut`), the removal `try_fast_hash_delete` makes
-        // through the shared node. No borrow into this node is live across
-        // the write: `hash` is a `Gc` handle, the `ValueView` and any cell
-        // guard it came from are dropped above, and `guard` excludes every
-        // other thread from the node. The key borrows the VM stack, not the
-        // node.
-        let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(&hash) };
-        // An absent key deletes to `Any`: no `is default` and no element type
-        // (both checked above).
-        let removed = data.map.remove(key);
+        let removed = remove_plain_entry(&hash, key);
         drop(guard);
-        let removed = removed
-            .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))
-            .into_deref();
+        let removed = removed.into_deref();
         self.stack.pop();
         self.stack.push(removed);
         true

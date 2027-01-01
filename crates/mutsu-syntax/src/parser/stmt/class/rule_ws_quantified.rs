@@ -105,6 +105,21 @@ pub(super) fn mark_separated_quantifier_backtracking(out: &mut String) {
     }
 }
 
+/// Whether `out` ends in a quantified atom with a sigil alias (`$<x>=(a)+`)
+/// and a blank, as in front of the `%` of its separator. Rakudo parses such a
+/// term in one piece, separator included: the blank in front of the `%` does
+/// not count.
+// Cost: O(n), n = length of `out` (one backward scan for the atom's start).
+pub(super) fn is_aliased_repetition(out: &str) -> bool {
+    let term = out.trim_end();
+    term.len() < out.len()
+        && backtrackable_term_atom_end(term)
+            .filter(|atom_end| *atom_end < term.len())
+            .map(|atom_end| term[..atom_end].trim_end())
+            .and_then(|atom| last_atom_start(atom).map(|start| &atom[..start]))
+            .is_some_and(is_sigil_alias_target)
+}
+
 /// Whether the body of a `<…>` assertion is a call that can backtrack: a
 /// named rule, a method or a lexical/variable regex. Lookarounds, character
 /// classes, code assertions and `<.ws>` itself have a single end.
