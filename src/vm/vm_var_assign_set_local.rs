@@ -3409,7 +3409,15 @@ impl Interpreter {
                     )
                     .and_then(|slot| self.locals.get(slot))
                     .filter(|held| held.is_container_ref())
-                    .or_else(|| self.env().get(&effective_source))
+                    .or_else(|| {
+                        // Not a caller's variable of the name, when the code
+                        // means the one of its own file or package.
+                        self.env().get(&effective_source).filter(|shown| {
+                            !effective_source.starts_with(['@', '%'])
+                                || shown.deref_container().same_binding(&val)
+                                || !self.names_own_container(&effective_source, &val)
+                        })
+                    })
                     .map(Value::view)
                     {
                         Some(ValueView::ContainerRef(arc)) => arc.clone(),
