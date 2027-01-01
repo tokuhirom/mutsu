@@ -369,7 +369,10 @@ impl Interpreter {
                     // miss is no entry to vivify, but `Nil` (6.c) or an
                     // `X::NoSuchSymbol` Failure (6.e), which the plain read
                     // answers.
-                    ValueView::Hash(h) => h.declared_type.as_deref() != Some("PseudoStash"),
+                    // `%h[0]` is no entry either: a Hash is one item there.
+                    ValueView::Hash(h) => {
+                        !is_positional && h.declared_type.as_deref() != Some("PseudoStash")
+                    }
                     // A Capture holds the containers of the arguments.
                     ValueView::Array(..) | ValueView::Capture { .. } => true,
                     ValueView::Instance { class_name, .. } => class_name == crate::sym!("Stash"),

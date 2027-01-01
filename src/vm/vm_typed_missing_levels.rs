@@ -30,10 +30,58 @@ impl Interpreter {
         if of_type {
             return Ok(Some(made));
         }
-        if loan_env!(self, declared_type_matches(ty, &made)) {
+        if self.declared_type_accepts(ty, &made)? {
             return Ok(None);
         }
         Err(self.type_check_element_failure(slot, ty, &made))
+    }
+
+    /// The container that a multi-dimensional store makes for the element `key`
+    /// of `target`, when `target` declares the type of its elements and has no
+    /// such element; `None` when a plain one will do or nothing is missing.
+    // Cost: O(1) without an element type or for the last dimension; else as
+    // `fresh_level_of_type`.
+    pub(super) fn missing_level_of_type(
+        &mut self,
+        target: &Value,
+        key: &Value,
+        rest: &[Value],
+        positional: bool,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if rest.is_empty() {
+            return Ok(None);
+        }
+        let (ty, held) = match target.view() {
+            ValueView::Array(array, _) => {
+                let index = crate::vm::vm_var_multidim_helpers::index_to_usize(key);
+                let held = index.and_then(|index| array.items().get(index).cloned());
+                (array.value_type.clone(), held)
+            }
+            ValueView::Hash(map) => {
+                let held = if map.key_type.is_some() {
+                    map.get(crate::runtime::utils::value_which_key(key).as_str())
+                } else {
+                    map.get(Value::hash_key_encode(key).as_str())
+                };
+                (map.value_type.clone(), held.cloned())
+            }
+            _ => return Ok(None),
+        };
+        let Some(ty) = ty.filter(|ty| !matches!(ty.as_str(), "Any" | "Mu")) else {
+            return Ok(None);
+        };
+        let missing = held.is_none_or(|held| {
+            matches!(
+                held.deref_container().view(),
+                ValueView::Nil | ValueView::Package(..)
+            )
+        });
+        if !missing {
+            return Ok(None);
+        }
+        Ok(self
+            .fresh_level_of_type(&ty, positional, "element")?
+            .map(Value::itemize_for_element_store))
     }
 
     /// Create the missing levels of `token` that go into a typed container.

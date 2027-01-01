@@ -123,6 +123,19 @@ impl Interpreter {
         if var_name.is_some_and(|name| name.starts_with('%')) {
             return Ok(());
         }
+        // `our Int $x;`: the package has no such variable yet, so `GetOurVar`
+        // answered `Any`. The variable starts as its own type.
+        if !bind_mode
+            && !has_explicit_initializer
+            && !var_name.is_some_and(|name| name.starts_with(['@', '&']))
+            && matches!(value.view(), ValueView::Package(name) if name == crate::symbol::wk::any())
+        {
+            let own = self.nominal_type_object_sym_for_constraint(constraint);
+            value = Value::package(own);
+            if let Some(top) = self.stack.last_mut() {
+                *top = value.clone();
+            }
+        }
         // `my int @c = @a`: the check and the store read one copy of a list that
         // other threads may restructure (ADR-0068).
         if !bind_mode && !parameter_mode && var_name.is_some_and(|name| name.starts_with('@')) {
