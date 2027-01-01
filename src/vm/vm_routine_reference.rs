@@ -273,6 +273,11 @@ impl Interpreter {
             .get_sym(wk::multi_dispatch_candidates())?
             .clone()
             .into_array()?;
+        // A proto without candidates is a routine of its own at every read:
+        // no declaration holds a cell for its family.
+        if candidates.is_empty() {
+            return None;
+        }
         let candidates = candidates
             .iter()
             .map(|candidate| self.candidate_without_reading_frame(candidate, name))

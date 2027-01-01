@@ -2,7 +2,7 @@ use Test;
 
 # `&p` of a `multi` family, read again and again: a later read may answer the
 # dispatcher an earlier one built, so every shape is read more than once.
-plan 38;
+plan 41;
 
 proto p(|) {*}
 multi p(Int $x) { "i$x" }
@@ -117,3 +117,8 @@ class C { method m { my &f = &p; f(5) } }
 is C.new.m ~ C.new.m, 'i5i5', 'read in a method';
 
 is await((^4).map({ start { my &f = &p; f($_) } })).join(','), 'i0,i1,i2,i3', 'read in threads';
+
+proto late(|) {*}
+for 1, 2 { my $f = &late; is $f.candidates.elems, 0, "a proto without candidates, read $_" }
+&late.add_dispatchee(sub (Str $) { 's' });
+is &late.candidates.elems, 1, 'and one added later';
