@@ -82,7 +82,7 @@ impl Compiler {
     /// Whether the site is in a routine of the unit: the top level of an `EVAL`
     /// that a routine runs is none.
     // Cost: O(1).
-    fn declares_in_routine(&self) -> bool {
+    pub(super) fn declares_in_routine(&self) -> bool {
         (self.is_routine || self.lexically_in_routine) && !self.is_mainline && !self.in_eval_unit
     }
 
@@ -538,6 +538,15 @@ impl Compiler {
                 }
             }
         }
+    }
+
+    /// Whether the body of the package around this routine declares `name`.
+    // Cost: O(s), s = the scopes open around the routine from the body on.
+    pub(super) fn around_body_declares(&self, name: &str) -> bool {
+        self.around_body.as_ref().is_some_and(|around| {
+            let mut body = around.scopes.iter().filter(|(body, _)| *body);
+            around.own.contains(name) || body.any(|(_, frame)| frame.declares(name))
+        })
     }
 
     /// The table for a signature expression (a default, a `where`) of a

@@ -320,6 +320,42 @@ impl Interpreter {
         })
     }
 
+    /// [`Self::run_subst_with_qq_thunks`] for the `s///` of `code`. Code in
+    /// the pattern of a routine's `s///` learns which variables are the
+    /// routine's, as that of a regex literal does (`capture_regex_closure`).
+    // Cost: O(p) plus the run, p = the pattern's length; for a pattern with
+    // code in a routine also O(l * h), l = locals and free variables of `code`,
+    // h = those that hide an outer one.
+    fn run_subst_of_literal(
+        &mut self,
+        code: &CompiledCode,
+        op: &SubstOp,
+        qq_thunks: Option<&[(Symbol, u32)]>,
+    ) -> Result<SubstOutcome, RuntimeError> {
+        let in_routine = code.lexically_in_routine || code.is_routine;
+        if !(in_routine && op.pattern.contains('{')) {
+            return self.run_subst_with_qq_thunks(op, qq_thunks);
+        }
+        let locals = code
+            .locals_sym
+            .iter()
+            .filter(|sym| self.local_in_scope(code, **sym));
+        let mut names = String::new();
+        for sym in locals.chain(&code.routine_scoped_free) {
+            let own = code.hides_held.contains(sym) || !code.local_slots_of(*sym).is_empty();
+            Self::add_regex_own_name(&mut names, *sym, own);
+        }
+        let key = Self::regex_own_names_key();
+        let saved = self.env().get_sym(key).cloned();
+        self.env_mut().insert_sym(key, Value::str(names));
+        let outcome = self.run_subst_with_qq_thunks(op, qq_thunks);
+        match saved {
+            Some(saved) => self.env_mut().insert_sym(key, saved),
+            None => self.env_mut().remove_sym(key),
+        };
+        outcome
+    }
+
     /// [`Self::run_subst`] with the pattern's `"..."` qq thunks (see
     /// `OpCode::Subst::qq_thunks`) installed for the duration of the match,
     /// the way a regex literal's scope is installed around `~~`: each thunk
@@ -383,7 +419,7 @@ impl Interpreter {
             qq_thunks,
         )?;
         let outcome = crate::runtime::runtime_init::surface_regex_error(
-            self.run_subst_with_qq_thunks(&op, qq_thunks),
+            self.run_subst_of_literal(code, &op, qq_thunks),
         )?;
         self.drain_pending_local_updates_after_call(code);
         if outcome.matched {
@@ -457,7 +493,7 @@ impl Interpreter {
             return Ok(());
         }
         let outcome = crate::runtime::runtime_init::surface_regex_error(
-            self.run_subst_with_qq_thunks(&op, qq_thunks),
+            self.run_subst_of_literal(code, &op, qq_thunks),
         )?;
         self.drain_pending_local_updates_after_call(code);
         // S/// sets $/ to the match (without mutating $_) and yields the string.

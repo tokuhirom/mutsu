@@ -124,11 +124,14 @@ impl Interpreter {
             return Ok(());
         }
         // `our Int $x;`: the package has no such variable yet, so `GetOurVar`
-        // answered `Any`. The variable starts as its own type.
+        // answered `Any` (`Callable` for `our Int &c;`). The variable starts as
+        // its own type.
+        let code_var = var_name.is_some_and(|name| name.starts_with('&'));
         if !bind_mode
             && !has_explicit_initializer
-            && !var_name.is_some_and(|name| name.starts_with(['@', '&']))
-            && matches!(value.view(), ValueView::Package(name) if name == crate::symbol::wk::any())
+            && !var_name.is_some_and(|name| name.starts_with('@'))
+            && matches!(value.view(), ValueView::Package(name) if name == crate::symbol::wk::any()
+                || code_var && name == crate::sym!("Callable"))
         {
             let own = self.nominal_type_object_sym_for_constraint(constraint);
             value = Value::package(own);
