@@ -593,6 +593,12 @@ impl Compiler {
                     });
                     return;
                 }
+                if let Some(registered) = self.unit_scoped_type_at_site(name) {
+                    let ty = Value::package(Symbol::intern(&registered));
+                    let idx = self.code.add_constant(ty);
+                    self.code.emit(OpCode::LoadConst(idx));
+                    return;
+                }
                 // `UNIT::errno` naming a lexical class declared in
                 // this compunit is that class, read by its bare name so a
                 // closure (a `Proxy` FETCH) captures the binding.
