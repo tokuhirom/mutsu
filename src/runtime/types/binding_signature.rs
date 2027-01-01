@@ -3771,6 +3771,7 @@ impl Interpreter {
                             // (`\c`, ADR-12441).
                             let source_is_plain_scalar = source_name
                                 .strip_prefix(crate::runtime::term_names::TERM_PREFIX)
+                                .or_else(|| source_name.strip_prefix('&'))
                                 .unwrap_or(&source_name)
                                 .as_bytes()
                                 .first()
@@ -4719,7 +4720,15 @@ impl Interpreter {
                                     rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
                                 }
                                 value = match existing {
-                                    Some(cell) => cell,
+                                    Some(cell) => {
+                                        if cell_key.starts_with('&') {
+                                            // Made for a capture, before
+                                            // anything could store into it.
+                                            let arg = &args[positional_idx];
+                                            self.carry_caller_descriptor(&cell, &cell_key, None, arg);
+                                        }
+                                        cell
+                                    }
                                     // A sigilless caller variable (`my \hit = ...`)
                                     // owns no Scalar: unless it already holds a
                                     // cell, binding the parameter to it must not

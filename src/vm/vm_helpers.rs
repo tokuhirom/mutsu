@@ -109,7 +109,10 @@ impl Interpreter {
         // `my Str @a` / `my Int %h` record the ELEMENT type under the
         // sigiled name; a cell holding the whole aggregate must not check
         // `@a = ()` against it (the typed container checks its elements).
-        let constraint = declared(self).filter(|_| !name.starts_with(['@', '%']));
+        // A `&` variable holds nothing but code.
+        let constraint = declared(self)
+            .filter(|_| !name.starts_with(['@', '%']))
+            .or_else(|| name.starts_with('&').then(|| "Callable".to_string()));
         // A binding cell only leads to the variable's container: what the
         // declaration says about that one must not outlive a rebind (#25692).
         let cell = if name.starts_with(['@', '%', '&']) {

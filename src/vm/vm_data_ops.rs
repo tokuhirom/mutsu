@@ -625,7 +625,7 @@ impl Interpreter {
         inner: Value,
         slot_hint: Option<u32>,
     ) -> Value {
-        let box_references = !name.starts_with(['@', '%', '&']);
+        let box_references = !name.starts_with(['@', '%']);
         // The container of another variable the program bound `name` to does
         // not take this one's name.
         let rebound = slot_hint.is_some_and(|slot| self.slot_is_rebound(code, slot as usize, name));
