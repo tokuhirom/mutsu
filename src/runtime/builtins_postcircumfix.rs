@@ -303,6 +303,13 @@ impl Interpreter {
                 .core_subscript(target.clone(), index.clone(), is_positional)
                 .map(Some);
         }
+        let one_index = matches!(index.descalarize().view(), ValueView::Int(_));
+        if deletes && one_index && is_positional && adverbs.len() == 1 {
+            // The array ends at its last element left.
+            return self
+                .try_compiled_method_or_interpret(target.clone(), "DELETE-POS", vec![index.clone()])
+                .map(Some);
+        }
         if deletes {
             self.dispatch.skip_postcircumfix_overload = true;
             self.stack.push(target.clone());
