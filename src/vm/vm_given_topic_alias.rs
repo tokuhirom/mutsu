@@ -53,7 +53,7 @@ impl Interpreter {
             Some((name, slot, _)) if name == crate::symbol::wk::topic()
                 && slot.is_none_or(|slot| slot == u32::MAX)
         );
-        if names_topic && self.topic_is_bound_element(code) && code.hands_on_containers() {
+        if names_topic && self.topic_is_bound_element(code) && code.hands_on_containers_to_code() {
             self.capture_topic_element(code, topic);
         }
     }
@@ -101,7 +101,7 @@ impl Interpreter {
         if source == "_"
             && own_slot.is_none()
             && self.topic_is_bound_element(code)
-            && code.hands_on_containers()
+            && code.hands_on_containers_to_code()
         {
             return self.capture_topic_element(code, topic);
         }
