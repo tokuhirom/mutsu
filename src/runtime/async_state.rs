@@ -70,6 +70,8 @@ pub(crate) struct AsyncState {
     /// written directly in the body, and a nested sub's closure never captured
     /// the emitter. Pushed around a `whenever` body invoked as a live-supplier
     /// tap, where the emitter is recovered from the callback's captured env.
+    /// A running `react` block stands on it as Nil: it has no emitter to emit
+    /// to or to end, and hides those around it.
     pub(crate) active_supply_emitters: Vec<Value>,
     /// A derived supply stage released its source tap while it was handed a
     /// value; the stream delivering that value stops (`supply_tap_stream`).
