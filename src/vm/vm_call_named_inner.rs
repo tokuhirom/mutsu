@@ -128,7 +128,7 @@ impl Interpreter {
             // A frame that skips its callers for a lexical (ADR-12529 phase 3).
             // The binder below still resolves each argument's source variable
             // in the caller's scope, so it runs with links suppressed.
-            if let Some(capture) = activation {
+            if let Some(capture) = activation.filter(|held| held.is_activation_capture()) {
                 // A code object of its declaring activation: that capture is
                 // the frame's lexical outer, answering ahead of the per-routine
                 // stores (`Env::frame_capture_holds`).
@@ -172,7 +172,21 @@ impl Interpreter {
                 fn_package_sym,
                 fn_name_sym,
             );
-            let resolved_callable_id = self.frame_callable_id(cf, callable_key);
+            // A routine held past the block that declares it runs as the
+            // registration its code object was made in.
+            let held_id = activation
+                .filter(|_| !cf.code.state_locals.is_empty())
+                .and_then(|held| {
+                    held.get_sym(crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+                        cf.package_sym(),
+                        fn_name_sym,
+                    ))
+                })
+                .and_then(Value::as_int);
+            let resolved_callable_id = match held_id {
+                Some(id) => id,
+                None => self.frame_callable_id(cf, callable_key),
+            };
             callable_id = (resolved_callable_id != 0).then_some(resolved_callable_id as u64);
             // Only bound when non-zero; readers handle the missing case.
             if resolved_callable_id != 0 {
