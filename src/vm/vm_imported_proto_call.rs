@@ -59,7 +59,7 @@ impl Interpreter {
             e
         };
         if self
-            .try_multi_light_call((code, true), name_sym, *arity, compiled_fns, &site)
+            .try_multi_light_call((Some(code), true), name_sym, *arity, compiled_fns, &site)
             .map_err(|e| raise(self, e))?
         {
             return Ok(true);
@@ -95,7 +95,7 @@ impl Interpreter {
             .filter(|sources| sources.len() == args.len());
         let result = self
             .run_trivial_proto_winner(
-                code,
+                Some(code),
                 (name, name_sym),
                 &def,
                 (args, arg_sources),

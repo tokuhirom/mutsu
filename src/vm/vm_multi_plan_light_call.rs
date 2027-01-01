@@ -56,7 +56,7 @@ impl Interpreter {
     // stage program's value checks.
     pub(super) fn multi_plan_light_winner(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         key: &crate::runtime::FuncMultiResolveKey,
@@ -110,11 +110,11 @@ impl Interpreter {
                         name,
                         argc,
                         args,
-                        Some(code),
+                        code,
                         super::vm_call_eligibility::LightBindTrust::Constraints,
                     ))
                     || (Self::def_takes_named_light(&w.def)
-                        && self.multi_named_light_bind_admits(cf, name, args, Some(code)))
+                        && self.multi_named_light_bind_admits(cf, name, args, code))
             })
         });
         if !admitted {
