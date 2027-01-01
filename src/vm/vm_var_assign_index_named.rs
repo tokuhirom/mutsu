@@ -8446,22 +8446,28 @@ hash.insert(
                     Some((_, cell)) => Value::container_ref(cell.clone()),
                     None => val.clone(),
                 };
-                // SAFETY: aliased in-place mutation of a shared hash so the change
-                // is visible to all holders of the same Arc; see `gc_contents_mut`.
-                let hd = unsafe { crate::value::gc_contents_mut(&arc) };
                 // An object hash (`%.u{Str:D}`) is `.WHICH`-keyed and records the
                 // key object in `original_keys`. A raw stringified key here landed
                 // beside the `.WHICH`-keyed entry the named store writes, so a
                 // write through an alias and one through the accessor diverged.
-                if hd.key_type.is_some() {
-                    let which = self.which_key(&idx);
+                let which = arc.key_type.is_some().then(|| self.which_key(&idx));
+                // Other threads stay out while the map is changed; the value it
+                // held is let go of afterwards (#26033).
+                let structure =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, &target);
+                // SAFETY: aliased in-place mutation of a shared hash so the change
+                // is visible to all holders of the same Arc; see `gc_contents_mut`.
+                let hd = unsafe { crate::value::gc_contents_mut(&arc) };
+                let displaced = if let Some(which) = which {
                     hd.original_keys
                         .get_or_insert_with(ValueMap::default)
                         .insert(which.clone(), object_hash_key_value(&idx));
-                    Value::hash_insert_through(&mut hd.map, which, stored);
+                    Value::hash_replace_through_str(&mut hd.map, &which, stored)
                 } else {
-                    Value::hash_insert_through(&mut hd.map, key.clone(), stored);
-                }
+                    Value::hash_replace_through_str(&mut hd.map, &key, stored)
+                };
+                drop(structure);
+                drop(displaced);
                 // For a fresh-cell bind, write the cell back to the source var
                 // so both sides alias the same container.
                 if let Some((Some(src), cell)) = &bind_cell {
@@ -8483,6 +8489,10 @@ hash.insert(
                             val,
                         )?;
                     }
+                    // Other threads stay out while the array is changed.
+                    let structure = crate::value::container_lock::ContainerStructGuard::acquire_for(
+                        None, &target,
+                    );
                     // SAFETY: aliased in-place mutation of a shared array so the
                     // change is visible to all holders of the same Arc; see
                     // `gc_contents_mut`.
@@ -8519,6 +8529,7 @@ hash.insert(
                             })?;
                         }
                     }
+                    drop(structure);
                     // For a fresh-cell bind, write the cell back to the source var.
                     if let Some((Some(src), cell)) = &bind_cell {
                         let cell_val = Value::container_ref(cell.clone());
