@@ -1375,6 +1375,9 @@ impl Interpreter {
         let sym = Symbol::intern(name);
         let files = self.lexicals.unit_lexicals.read();
         for package in crate::qualified::package_ancestors(current) {
+            if package != current && !self.package_body_encloses(current, package) {
+                continue;
+            }
             if files
                 .get(package.as_str())
                 .is_some_and(|names| names.contains_key(name))
@@ -1807,9 +1810,9 @@ impl Interpreter {
         {
             return false;
         } else {
-            match crate::qualified::package_ancestors(cur_sym)
-                .find(|pkg| *pkg != cur_sym && holds(pkg.as_str()))
-            {
+            match crate::qualified::package_ancestors(cur_sym).find(|pkg| {
+                *pkg != cur_sym && holds(pkg.as_str()) && self.package_body_encloses(cur_sym, *pkg)
+            }) {
                 Some(pkg) => pkg,
                 None => return false,
             }

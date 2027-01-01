@@ -362,7 +362,8 @@ impl Interpreter {
         let candidates = [
             nested_package,
             frame.and_then(|f| f.lexical_package),
-            self.running_method_class(),
+            self.running_method_class()
+                .filter(|_| !self.is_composition_scope(cur_sym)),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -386,6 +387,9 @@ impl Interpreter {
                 || crate::qualified::is_routine_scoped_package(package)
             {
                 break;
+            }
+            if package != owner && !self.package_body_encloses(owner, package) {
+                continue;
             }
             // The same exclusions and memoized key used by the VM's read
             // and write paths; no caller-frame names enter this lookup.
