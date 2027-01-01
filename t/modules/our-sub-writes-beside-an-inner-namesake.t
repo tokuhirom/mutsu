@@ -4,7 +4,7 @@ use Test;
 # An `our sub` that writes an outer variable while one of its inner blocks
 # declares a variable of the same name (#26073).
 
-plan 25;
+plan 29;
 
 module Plain {
     my $n = 1;
@@ -76,3 +76,21 @@ is assigning(), '2 3', "an assignment in a grep block leaves the file's variable
 is OUR::<&through-a-closure>(), 2, 'a closure writes the outer variable';
 is OUR::<&through-a-closure>(), 3, '... again';
 is (do { my $n = 7; my &w = { $n .= succ }; w(); $n }), 8, 'and one of a block writes its own';
+
+# What a closure holds is not what the sub it calls means by the name.
+module Called {
+    my $n = 100;
+    our sub plain          { $n++; $n }
+    our sub with-code(&c)  { (1, 2).map({ c($n); $n++ }).eager; $n }
+}
+{
+    my $n = 1;
+    my &caller = { my &held = { $n++ }; held(); Called::plain() };
+    is caller(), 101, "a sub called from a closure that holds such a name";
+    my &handing = { Called::with-code(-> $x { $n += $x }) };
+    is handing(), 103, '... also one that calls a closure of the caller back';
+    is $n, 205, "and the caller's variable has what its closures stored";
+    my sub own { my $n = 7; my &f = { $n .= succ }; f(); $n }
+    my &both = { my &held = { $n }; held(); own() };
+    is both(), 8, 'a sub with a variable of its own';
+}
