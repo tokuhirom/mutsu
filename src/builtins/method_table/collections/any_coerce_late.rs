@@ -229,6 +229,14 @@ fn map(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
             Some(t),
         )));
     }
+    // `Map.new` takes an object that is no `Iterable` as one item.
+    if let Some(object) = plain_object(i, t) {
+        if !i.type_matches_value("Iterable", &object) {
+            return Some(Err(i.odd_object_error(&object)));
+        }
+        let hash = i.coerce_object_to_hash(object);
+        return Some(hash.and_then(crate::builtins::map_hash_coerce::to_map));
+    }
     // A list is read as `Map.new` reads it.
     if matches!(
         t.view(),
@@ -264,16 +272,57 @@ fn hash_coerce(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
             Value::hash(ValueMap::default())
         }));
     }
+    if let Some(hash) = own_or_plain_hash(i, t) {
+        return Some(hash);
+    }
     if let Some(items) = super::any_list_hash::list_runs_str(t) {
         return Some(i.build_hash_from_items_warning(items));
     }
     Some(crate::builtins::map_hash_coerce::to_hash(t.clone(), true))
 }
 
-/// An instance's `.hash` is the interpreter's (its own `hash`, a `Map` or
-/// `Hash` subclass), so this row declines it.
+/// The object in `t`, when its class has no built-in parent.
+// Cost: O(d), d = MRO depth.
+fn plain_object(i: &mut Interpreter, t: &Value) -> Option<Value> {
+    let object = t.deref_container();
+    let object = object.descalarize();
+    let ValueView::Instance { class_name, .. } = object.view() else {
+        return None;
+    };
+    i.types
+        .is_user_class_with_built_in_roles(class_name.as_str())
+        .then(|| object.clone())
+}
+
+/// `.hash` of such an object: what its `iterator` or `list` yields, as
+/// `my % = $object` stores it. `None` for any other receiver.
+// Cost: O(d + n), d = MRO depth, n = elements the object lists.
+fn plain_object_hash(i: &mut Interpreter, t: &Value) -> Answer {
+    let object = plain_object(i, t)?;
+    Some(i.coerce_object_to_hash(object))
+}
+
+/// What `.Hash` of such an instance starts from: its own `hash`,
+/// where the class has one.
+// Cost: as `plain_object_hash`, or one call of the method.
+fn own_or_plain_hash(i: &mut Interpreter, t: &Value) -> Answer {
+    let object = t.deref_container();
+    let object = object.descalarize();
+    if let ValueView::Instance { class_name, .. } = object.view()
+        && i.has_user_method(class_name.as_str(), "hash")
+    {
+        return Some(i.try_compiled_method_or_interpret(object.clone(), "hash", Vec::new()));
+    }
+    plain_object_hash(i, t)
+}
+
+/// The `.hash` of a `Map` or `Hash` subclass instance is the interpreter's, so
+/// this row declines it.
 // Cost: O(n), n = elements of the receiver.
 fn hash(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    if let Some(hash) = plain_object_hash(i, t) {
+        return Some(hash);
+    }
     if matches!(t.view(), ValueView::Instance { .. }) {
         return None;
     }

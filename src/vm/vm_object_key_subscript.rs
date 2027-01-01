@@ -61,6 +61,17 @@ impl Interpreter {
             return Ok(None);
         }
         let keys = match index.view() {
+            // `$o{*}` of an `is Hash` instance that reads through its own
+            // `AT-KEY`: each key of its storage.
+            ValueView::Whatever if is_instance && self.has_own_at_key(target) => {
+                let Some(storage) =
+                    crate::vm::vm_storage_backed_instance::backing_container(target)
+                else {
+                    return Ok(None);
+                };
+                let keys = self.try_compiled_method_or_interpret(storage, "keys", Vec::new());
+                Some(crate::runtime::value_to_list(&keys?))
+            }
             ValueView::Str(_)
             | ValueView::Enum { .. }
             | ValueView::Pair(..)

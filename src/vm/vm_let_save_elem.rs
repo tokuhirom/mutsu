@@ -54,7 +54,14 @@ impl Interpreter {
                 || element.is_proxy_value()
                 || matches!(element.view(), ValueView::HashEntryRef { .. })
             {
-                self.save_referenced_elements(&element, is_temp)?;
+                let held = if element.is_proxy_value() {
+                    element.clone()
+                } else {
+                    element.deref_container()
+                };
+                let old = self.auto_fetch_proxy(&held)?;
+                self.control
+                    .let_saves_push_elem(element, Value::NIL, old, is_temp);
                 if !vivified {
                     self.stack.push(Value::FALSE);
                 }
