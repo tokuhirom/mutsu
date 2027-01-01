@@ -10589,8 +10589,8 @@ pub struct CompiledCode {
     /// function of the body alone, so each `.map` over a fresh closure of the
     /// same block reads it instead of walking the body again.
     pub native_rw_map_body: std::sync::OnceLock<Option<bool>>,
-    /// See [`Self::hands_on_containers`].
-    pub hands_on_containers: std::sync::OnceLock<bool>,
+    /// See [`Self::container_use`].
+    pub(crate) container_use: std::sync::OnceLock<container_use::ContainerUse>,
     /// Memo of [`Self::capture_hidden_set`].
     pub capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
@@ -11872,7 +11872,7 @@ impl CompiledCode {
             take_reach: std::sync::OnceLock::new(),
             callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
-            hands_on_containers: std::sync::OnceLock::new(),
+            container_use: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
