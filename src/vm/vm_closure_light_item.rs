@@ -126,6 +126,11 @@ impl Interpreter {
         callee: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        #[cfg(feature = "jit")]
+        if let Some(value) = self.try_cell_leaf_value(callee, args) {
+            self.dispatch.value_call_bare_args = Default::default();
+            return Some(Ok(value));
+        }
         self.try_native_call_closure_light_container(callee, args)
             .map(|result| result.map(|value| value.deref_container()))
     }

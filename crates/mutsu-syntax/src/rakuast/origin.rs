@@ -204,6 +204,7 @@ pub fn is_origin(field: &RakuAstField) -> bool {
         || field.name == Some(TRACE_FIELD)
         || field.name == Some(BEGIN_LEFT)
         || field.name == Some(BEGIN_VALUE)
+        || field.name == Some(super::begin_at_parse_view::RAN_AT_PARSE)
 }
 
 /// The hidden field on the phaser of a `Str.AST` unit's `BEGIN` that ran

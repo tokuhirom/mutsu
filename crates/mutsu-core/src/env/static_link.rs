@@ -106,9 +106,20 @@ pub fn with_static_links_honoured<R>(f: impl FnOnce() -> R) -> R {
 /// Whether two bindings of one name hold the same variable: the same value,
 /// or the same container seen through a shared cell (a store into a
 /// captured variable seeds the cell's container under the name).
+///
+/// The container of `a` is taken out of its cell before `b` is followed: one
+/// of the two may be a cell that holds the other (a binding cell and the
+/// variable's own), and following both at once would lock that one twice.
 // Cost: O(1).
 pub(super) fn same_variable(a: &Value, b: &Value) -> bool {
-    a.same_binding(b) || a.with_deref(|a| b.with_deref(|b| a.same_binding(b)))
+    if a.same_binding(b) {
+        return true;
+    }
+    if !a.is_container_ref() {
+        return b.is_container_ref() && b.with_deref(|b| a.same_binding(b));
+    }
+    let held = a.deref_container();
+    b.with_deref(|b| held.same_binding(b))
 }
 
 /// Whether a static link skips the caller frames for `key`: a plain user

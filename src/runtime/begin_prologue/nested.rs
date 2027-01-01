@@ -185,7 +185,7 @@ pub(super) fn lift_in_stmt<'a>(
         begin_scope: 0,
         lifting_declaration: false,
         lifting_constant: false,
-        replays_only: false,
+        in_package_block: false,
         line: None,
     };
     walker.walk_stmt(stmt, None);
@@ -209,9 +209,8 @@ struct Walker<'a> {
     /// of the `EVAL`'s caller, by name.
     lifting_constant: bool,
     /// The statement being walked is a block or a conditional of a package
-    /// body, whose own `BEGIN`s run with the declaration: only what one that
-    /// ran at parse time left behind is lifted.
-    replays_only: bool,
+    /// body. Only its `BEGIN`s are lifted.
+    in_package_block: bool,
     /// The line marker ahead of the current statement, which a lifted BEGIN
     /// keeps: an error it raises names that line.
     line: Option<Stmt>,
@@ -531,7 +530,11 @@ impl Walker<'_> {
     /// unit-level slot. Returns whether the body was lifted.
     fn lift(&mut self, body: &[Stmt], slot: Option<&str>, kind: &PhaserKind) -> bool {
         let begin = *kind == PhaserKind::Begin;
-        if begin && self.lifted.halted || self.replays_only && !walk::is_replay(body) {
+        // What one that ran at parse time left in a block of a package body is
+        // bindings alone, with no effect an earlier `BEGIN` has to run before:
+        // made when the block runs, they would replace what the unit stored.
+        let halted = self.lifted.halted && !(self.in_package_block && is_bind_replay(body));
+        if begin && halted || !begin && self.in_package_block {
             return false;
         }
         if !begin && !self.may_lift_phaser(body) {
@@ -917,4 +920,15 @@ impl Walker<'_> {
         };
         (copy_in, copy_out)
     }
+}
+
+/// Whether `body` is what a `BEGIN` that ran at parse time leaves: bindings of
+/// variables to their containers, then perhaps its value.
+// Cost: O(s), s = statements of `body`.
+fn is_bind_replay(body: &[Stmt]) -> bool {
+    let binds = match body {
+        [binds @ .., Stmt::Expr(Expr::Literal(_) | Expr::Host(_))] => binds,
+        all => all,
+    };
+    Stmt::is_begin_bind_replay(binds)
 }

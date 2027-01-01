@@ -458,6 +458,7 @@ mod vm_eval_capture_cells;
 mod vm_eval_unit_package_capture;
 mod vm_exec_dispatch;
 mod vm_exec_route;
+mod vm_file_variable_capture;
 pub(crate) mod vm_flipflop_ops;
 mod vm_for_loop_alias;
 mod vm_for_loop_autothread;
@@ -893,6 +894,8 @@ mod vm_bind_decl_lane;
 mod vm_bind_decl_term_lane;
 mod vm_bound_decont;
 mod vm_capture_cells;
+#[cfg(feature = "jit")]
+mod vm_cell_leaf;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
 mod vm_code_var_light_lane;
