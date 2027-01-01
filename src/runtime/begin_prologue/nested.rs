@@ -185,7 +185,7 @@ pub(super) fn lift_in_stmt<'a>(
         begin_scope: 0,
         lifting_declaration: false,
         lifting_constant: false,
-        replays_only: false,
+        in_package_block: false,
         line: None,
     };
     walker.walk_stmt(stmt, None);
@@ -209,9 +209,8 @@ struct Walker<'a> {
     /// of the `EVAL`'s caller, by name.
     lifting_constant: bool,
     /// The statement being walked is a block or a conditional of a package
-    /// body, whose own `BEGIN`s run with the declaration: only what one that
-    /// ran at parse time left behind is lifted.
-    replays_only: bool,
+    /// body. Only its `BEGIN`s are lifted.
+    in_package_block: bool,
     /// The line marker ahead of the current statement, which a lifted BEGIN
     /// keeps: an error it raises names that line.
     line: Option<Stmt>,
@@ -531,7 +530,7 @@ impl Walker<'_> {
     /// unit-level slot. Returns whether the body was lifted.
     fn lift(&mut self, body: &[Stmt], slot: Option<&str>, kind: &PhaserKind) -> bool {
         let begin = *kind == PhaserKind::Begin;
-        if begin && self.lifted.halted || self.replays_only && !walk::is_replay(body) {
+        if begin && self.lifted.halted || !begin && self.in_package_block {
             return false;
         }
         if !begin && !self.may_lift_phaser(body) {

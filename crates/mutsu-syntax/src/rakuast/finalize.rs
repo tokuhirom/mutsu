@@ -294,13 +294,16 @@ impl Finalize<'_> {
     fn view_statement(&mut self, stmt: &mut Stmt) {
         let names = self.names;
         let line = self.line;
-        let converted = super::view::view_stmt(names, stmt).and_then(|node| match node {
-            Some(node) => {
-                super::infix_func::note_declaration(names, &node);
-                super::shadowed_terms::note_keyword_declaration(names, &node);
-                super::origin::with_line(line, || super::lower::lower_stmt(names, &node)).map(Some)
-            }
-            None => Ok(None),
+        let converted = super::begin_at_parse_view::converting(|| {
+            super::view::view_stmt(names, stmt).and_then(|node| match node {
+                Some(node) => {
+                    super::infix_func::note_declaration(names, &node);
+                    super::shadowed_terms::note_keyword_declaration(names, &node);
+                    super::origin::with_line(line, || super::lower::lower_stmt(names, &node))
+                        .map(Some)
+                }
+                None => Ok(None),
+            })
         });
         match converted {
             Ok(Some(lowered)) => *stmt = lowered,

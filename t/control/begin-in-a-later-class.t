@@ -12,7 +12,7 @@ sub shows(Str $program, *@expected) {
     is-deeply @got.splice.List, @expected.List, $program;
 }
 
-plan 61;
+plan 69;
 
 class B1 { my $w = 4; { my $z1; BEGIN { $z1 = 3; $w = 5 };
 out $z1;
@@ -471,3 +471,65 @@ class C61 { our $z61 = 35; sub s { our sub g { $z61 := 44; out EVAL q[$z61] } };
 C61::g();
 shows Q«my $z = 3; class C { our $z = 35; sub s { our sub g { $z := 44; say EVAL q[$z] } }; s }; C::g()»,
     '44';
+
+# A method in a nested block: the class takes another way through the compiler
+# (#26028).
+
+my $z71 = 200;
+class B71 { constant k = $z71.defined; { method y { 1 } } };
+out $z71;
+out B71.y;
+shows Q«my $z = 200; class B { constant k = $z.defined; { method y { 1 } } }; say $z; say B.y»,
+    '200', '1';
+
+my $z72 = 200;
+class A72 { method m { $z72++ } };
+class B72 { constant k = $z72.defined; { method y { $z72 } }; BEGIN { $z72 } };
+out A72.m;
+out $z72;
+out B72.y;
+shows Q«my $z = 200; class A { method m { $z++ } }; class B { constant k = $z.defined; { method y { $z } }; BEGIN { $z } }; say A.m; say $z; say B.y»,
+    '200', '201', '201';
+
+my &c70; my $z73 = 200;
+class B73 { BEGIN { &c70 = { $z73++ } }; { method y { c70() } } };
+out B73.y;
+out $z73;
+shows Q«my &c; my $z = 200; class B { BEGIN { &c = { $z++ } }; { method y { c() } } }; say B.y; say $z»,
+    '200', '201';
+
+my $z74 = 200;
+class B74 { has $.a = BEGIN $z74.defined; { method y { $z74++ } }; BEGIN { $z74 } };
+out $z74;
+out B74.y;
+out $z74;
+out B74.new.a;
+shows Q«my $z = 200; class B { has $.a = BEGIN $z.defined; { method y { $z++ } }; BEGIN { $z } }; say $z; say B.y; say $z; say B.new.a»,
+    '200', '200', '201', 'False';
+
+my &c71; my $z75 = 200;
+class B75 { { BEGIN { &c71 = { $z75++ } }; method y { c71() } } };
+out B75.y;
+out $z75;
+shows Q«my &c; my $z = 200; class B { { BEGIN { &c = { $z++ } }; method y { c() } } }; say B.y; say $z»,
+    '200', '201';
+
+my @z76 = 3;
+class B76 { { BEGIN { @z76.push(4) }; method y { @z76 } } };
+out B76.y;
+out @z76;
+shows Q«my @z = 3; class B { { BEGIN { @z.push(4) }; method y { @z } } }; say B.y; say @z»,
+    '[3]', '[3]';
+
+my $z77 = 200;
+class B77 { { my $y77 = 4; constant k = $z77.defined; method y { k, $y77 } } };
+out B77.y;
+out $z77;
+shows Q«my $z = 200; class B { { my $y = 4; constant k = $z.defined; method y { k, $y } } }; say B.y; say $z»,
+    '(False 4)', '200';
+
+my \t70 = 5; my $z78 = 2;
+class B78 { constant k = $z78.defined; { method y { t70 + $z78 } } };
+out B78.y;
+shows Q«my \t = 5; my $z = 2; class B { constant k = $z.defined; { method y { t + $z } } }; say B.y»,
+    '7';

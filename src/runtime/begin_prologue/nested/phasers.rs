@@ -346,7 +346,7 @@ impl Walker<'_> {
             // What a `BEGIN` in a block left in the block's variables waits for
             // no statement of the body. The binding is made once, and the
             // block's run-time statements start from it.
-            self.replays_only = !walked
+            self.in_package_block = !walked
                 && in_package
                 && matches!(
                     member,
@@ -358,10 +358,10 @@ impl Walker<'_> {
                         | Stmt::Given { .. }
                         | Stmt::When { .. }
                 );
-            if walked || self.replays_only {
+            if walked || self.in_package_block {
                 self.walk_stmt(member, Some((i, false)));
             }
-            self.replays_only = false;
+            self.in_package_block = false;
         }
         if declares_begin {
             self.lifted.needs_prologue = true;
