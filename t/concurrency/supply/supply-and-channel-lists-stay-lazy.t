@@ -3,7 +3,7 @@ use Test;
 # #26047: the truth of a supply's or channel's list is whether it has an element.
 # #26049: a `+slurpy` keeps such a list lazy.
 
-plan 17;
+plan 18;
 
 sub done-at-once { supply { whenever Promise.in(.01) { done } } }
 
@@ -53,4 +53,13 @@ for &one-sigil, &no-sigil -> &f {
     $c.close;
     sub twice(+@m) { @m.sum, @m.elems }
     is-deeply twice($c.list), (6, 3), 'the elements can be read twice';
+}
+
+# `+@x` is an Array of them, which can be written (the review of #26067).
+{
+    my $c = Channel.new;
+    $c.send($_) for 1..3;
+    $c.close;
+    sub first-set(+@x) { @x[0] = 9; @x.^name, @x.List }
+    is-deeply first-set($c.list), ('Array', (9, 2, 3)), 'a +@x of a channel list can be assigned to';
 }

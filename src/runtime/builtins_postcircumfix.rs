@@ -348,13 +348,22 @@ impl Interpreter {
     }
 
     /// The built-in subscript as the candidate behind the last user one of the
-    /// family `name`. `None` when `name` is no subscript operator.
-    // Cost: O(1) plus the subscript.
+    /// family `name`. `None` when `name` is no subscript operator, and for an
+    /// adverb the built-in one does not take.
+    // Cost: O(a), a = arguments, plus the subscript.
     pub(crate) fn native_subscript_next_candidate(
         &mut self,
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        // The built-in candidates take no other adverb.
+        let unknown = |arg: &Value| match arg.view() {
+            ValueView::Pair(key, _) => !is_builtin_subscript_adverb(&key),
+            _ => false,
+        };
+        if args.iter().any(unknown) {
+            return None;
+        }
         match name {
             "postcircumfix:<[ ]>" => Some(self.builtin_postcircumfix_subscript(args, true)),
             "postcircumfix:<{ }>" => Some(self.builtin_postcircumfix_subscript(args, false)),
