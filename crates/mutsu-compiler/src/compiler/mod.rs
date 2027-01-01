@@ -1458,6 +1458,13 @@ pub struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// Those of `scope_routine_decls` that a `multi` declares.
+    scope_multi_decls: Vec<(usize, Symbol)>,
+    /// Those of `block_lexsub_decls` that a scope further in hides.
+    hidden_lexsub_decls: Vec<(usize, Symbol)>,
+    /// The scope level at which the mainline's hidden routines are recorded in
+    /// it (`note_hidden_lexsubs`), if any are.
+    hidden_lexsub_level: Option<usize>,
     /// The `my regex` / `token` / `rule` names of the active scopes with their
     /// scope level, which `MY::` lists as `&name`.
     scope_rule_decls: Vec<(usize, Symbol)>,
@@ -2674,6 +2681,10 @@ pub struct Compiler {
     /// block of a package body: it runs after the block, where the block's own
     /// routines are no longer registered, so it holds their bindings.
     next_body_escapes_block: bool,
+    /// The signature compiled now is that of a named sub that holds no binding
+    /// of the mainline's routines (`holds_hidden_lexsubs`): it calls them by
+    /// name, as the sub's body does.
+    signature_holds_none: bool,
     /// This is the body of such a sub: the subs in it take the bindings on.
     holds_block_routines: bool,
     /// [`Self::implicit_underscore`] of the nearest enclosing code that
@@ -3022,6 +3033,9 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            hidden_lexsub_decls: Vec::new(),
+            scope_multi_decls: Vec::new(),
+            hidden_lexsub_level: None,
             scope_rule_decls: Vec::new(),
             lexical_rules: Vec::new(),
             block_lex_marks: Vec::new(),
@@ -3290,6 +3304,7 @@ impl Compiler {
             outer_named_args: false,
             next_body_outer_args: Default::default(),
             next_body_escapes_block: false,
+            signature_holds_none: false,
             holds_block_routines: false,
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,
@@ -4013,6 +4028,7 @@ impl Compiler {
         compiled.enclosing_import_regions =
             self.import_region_chain.iter().rev().copied().collect();
         compiled.own_rewritten_routines = self.own_rewritten_routines();
+        self.note_lexsub_origins(&mut compiled);
         if !self.lexical_import_chain.is_empty() {
             compiled.enclosing_routine_decls = self
                 .inherited_scope_routine_decls
@@ -5366,6 +5382,9 @@ impl Compiler {
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
+        self.hidden_lexsub_decls
+            .retain(|&(level, _)| level <= depth);
+        self.scope_multi_decls.retain(|&(level, _)| level <= depth);
         self.scope_rule_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
             .retain(|&(level, _)| level <= depth);

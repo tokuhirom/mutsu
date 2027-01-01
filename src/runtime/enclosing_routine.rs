@@ -79,7 +79,7 @@ impl Interpreter {
             // A named sub's `&?ROUTINE` is the routine `&name` denotes, the
             // same object (`&?ROUTINE === &f`), not a fresh by-name stub.
             if !frame.is_method && !crate::qualified::is_qualified(frame.name) {
-                let by_name = self.resolve_code_var_scoped(frame.name.as_str(), true);
+                let by_name = self.resolve_code_var_scoped(frame.name.as_str(), super::accessors_resolve::CodeVarEnv::All);
                 if let ValueView::Sub(data) = by_name.view() {
                     // In a candidate of a `multi` it is that candidate.
                     let candidate = Self::candidate_running(&data, frame.code);

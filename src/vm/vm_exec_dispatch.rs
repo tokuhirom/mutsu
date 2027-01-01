@@ -2629,7 +2629,8 @@ impl Interpreter {
                     && !fresh_binding_decl
                     && bind_source.is_none()
                     && (self.our_package_scalar_write(&name, &val)
-                        || self.our_container_write_over_my(code, &name, name_sym, &val))
+                        || self.our_container_write_over_my(code, &name, name_sym, &val)
+                        || self.root_container_out_of_sight_write(&name, name_sym, &val))
                 {
                     *ip += 1;
                     return Ok(());
