@@ -121,6 +121,18 @@ impl Interpreter {
         }
     }
 
+    /// Put back the bindings that [`Self::enter_routine_package`] displaced in
+    /// the env of the routine's frame. A light frame runs in an env of its own,
+    /// so this comes before [`Self::finish_light_env`]: the entries are the
+    /// frame's, and the caller's env may have its own under the same names.
+    // Cost: O(s), s = displaced bindings.
+    #[inline]
+    pub(super) fn leave_routine_statics(&mut self, saved: &mut RoutinePackageSave) {
+        if let Some(shadowed) = saved.statics.take() {
+            self.restore_class_body_statics(shadowed.into_vec().into_iter());
+        }
+    }
+
     /// Restore the package saved by [`Self::enter_routine_package`].
     ///
     /// Writes only when the package actually differs from the saved one, which
@@ -129,11 +141,9 @@ impl Interpreter {
     /// `current_package`, this puts it back exactly as before — so no caller
     /// has to know whether the entry switched anything.
     #[inline]
-    pub(super) fn leave_routine_package(&mut self, saved: RoutinePackageSave) {
+    pub(super) fn leave_routine_package(&mut self, mut saved: RoutinePackageSave) {
+        self.leave_routine_statics(&mut saved);
         self.leave_routine_view(saved.view);
-        if let Some(shadowed) = saved.statics {
-            self.restore_class_body_statics(shadowed.into_vec().into_iter());
-        }
         if let Some(sym) = saved.package
             && sym != self.current_package_sym()
         {

@@ -66,6 +66,16 @@ impl Interpreter {
             return None;
         }
         let bare = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name)?;
+        // After `$x := $y` the stash still holds the container of the
+        // declaration, which an `OUR::` store finds.
+        if crate::qualified::is_global_package(self.current_package_sym())
+            && let Some(cell) = self.root_stash_scalar(&bare)
+            && self
+                .get_our_var(&bare)
+                .is_some_and(|bound| !bound.same_binding(cell))
+        {
+            return Some(format!("OUR::{bare}"));
+        }
         (!bare.starts_with(['*', '@', '%', '&'])
             && !self.has_our_var(name)
             && self.has_our_var(&bare))

@@ -236,6 +236,10 @@ impl Compiler {
             && !Self::is_named_arg_expr(&args[0])
             && matches!(target, Expr::ArrayVar(_))
             && self.code.locals.contains(&target_name)
+            // The slot of a block that ended is not the variable's.
+            && (self.local_map.contains_key(&target_name)
+                || target_name.starts_with(['@', '%'])
+                    && crate::value::attr_twigil_base(&target_name).is_some())
         {
             for arg in args {
                 // This bypasses the ordinary method-call argument loop below.
@@ -418,10 +422,14 @@ impl Compiler {
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
+            self.pending_topic_by_item_block = matches!(mname.as_str(), "map" | "grep" | "first")
+                && Self::is_bare_block_arg(arg)
+                && Self::makes_list_of_values(target);
             self.compile_method_arg_with_escape(arg, arg_esc);
             self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
+            self.pending_topic_by_item_block = false;
             self.pending_callback_native = None;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
@@ -729,7 +737,8 @@ impl Compiler {
         while let Expr::Grouped(inner) = target {
             target = inner;
         }
-        matches!(target, Expr::Var(_) | Expr::BareWord(_))
+        Self::makes_list_of_values(target)
+            || matches!(target, Expr::Var(_) | Expr::BareWord(_))
             // A routine answers a list of containers or of values, whichever
             // its body made (`sub f { @a[0, 1] }`, `sub f { (1, 2) }`).
             || matches!(target, Expr::Call { .. } | Expr::CallOn { .. })
@@ -766,6 +775,69 @@ impl Compiler {
                     && matches!(name.as_str(), "List" | "Seq" | "cache" | "flat")
                     && (matches!(target.peel_parens(), Expr::Var(_))
                         || Self::list_literal_has_bare_items(target)))
+    }
+
+    /// Whether the callback `code` answers a value that its last expression
+    /// computes (`{ $_ + 1 }`, `* + 1`).
+    // Cost: O(d), d = nesting of that expression.
+    fn computes_value(code: &Expr) -> bool {
+        match code {
+            Expr::AnonSub { body, .. }
+            | Expr::AnonSubParams { body, .. }
+            | Expr::Lambda { body, .. } => matches!(
+                crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers),
+                Some(Stmt::Expr(value)) if Self::expr_yields_container_less_value(value)
+            ),
+            Expr::WhateverCurry(value, _) => Self::expr_yields_container_less_value(value),
+            _ => false,
+        }
+    }
+
+    /// Whether `target` makes a new list whose items are values, save for the
+    /// containers it hands on (`@a.kv`): what it holds without a container is
+    /// immutable. Of the `.map` blocks only one that plainly computes its
+    /// value counts: the container that another one answers may be lost here.
+    // Cost: O(1), plus the nesting of a `.map` block's last expression.
+    fn makes_list_of_values(target: &Expr) -> bool {
+        match target.peel_parens() {
+            // The pairs of a hash.
+            Expr::MethodCall { target, name, .. }
+                if matches!(name.as_str(), "sort" | "list" | "List" | "Seq") =>
+            {
+                matches!(target.peel_parens(), Expr::HashVar(_))
+            }
+            Expr::MethodCall { name, args, .. } if name.as_str() == "map" => {
+                args.first().is_some_and(Self::computes_value)
+            }
+            Expr::MethodCall { name, .. } => matches!(
+                name.as_str(),
+                "antipairs"
+                    | "batch"
+                    | "categorize"
+                    | "classify"
+                    | "combinations"
+                    | "invert"
+                    | "keys"
+                    | "kv"
+                    | "maxpairs"
+                    | "minpairs"
+                    | "pairup"
+                    | "permutations"
+                    | "pick"
+                    | "produce"
+                    | "rotor"
+                    | "snip"
+            ),
+            Expr::Call { name, args, .. } => {
+                name.as_str() == "map" && args.first().is_some_and(Self::computes_value)
+            }
+            Expr::MetaOp { meta, .. } => matches!(meta.as_str(), "Z" | "X"),
+            Expr::Gather(_) | Expr::HyperOp { .. } | Expr::HyperMethodCall { .. } => true,
+            Expr::Binary { op, .. } => {
+                matches!(op, TokenKind::DotDotDot | TokenKind::DotDotDotCaret)
+            }
+            _ => false,
+        }
     }
 
     /// A directly-written bare block argument (`{ ... }`), the only shape whose
@@ -1208,6 +1280,9 @@ impl Compiler {
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
+            self.pending_topic_by_item_block = matches!(mname.as_str(), "map" | "grep" | "first")
+                && Self::is_bare_block_arg(arg)
+                && Self::makes_list_of_values(target);
             if let Some(containers) = containers_block {
                 self.compile_own_map_block(&mname, arg, containers, arg_esc);
             } else {
@@ -1215,6 +1290,7 @@ impl Compiler {
             }
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
+            self.pending_topic_by_item_block = false;
             self.pending_callback_native = None;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
@@ -1291,6 +1367,7 @@ impl Compiler {
         let pending = (
             self.pending_immutable_topic_block,
             self.pending_topic_site_block,
+            self.pending_topic_by_item_block,
         );
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         self.code.emit(OpCode::HasOwnMethod(name_idx));
@@ -1301,6 +1378,7 @@ impl Compiler {
         (
             self.pending_immutable_topic_block,
             self.pending_topic_site_block,
+            self.pending_topic_by_item_block,
         ) = pending;
         self.compile_method_arg_with_escape(containers, escaping);
         self.code.patch_jump(to_end);

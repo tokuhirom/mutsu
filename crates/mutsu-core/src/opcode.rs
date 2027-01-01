@@ -947,11 +947,13 @@ pub struct NestedMethodCaptureSpec {
 /// from a declaration nested inside a `sub`/`method`/control-flow block within
 /// a class body (`class C { method m { has $!g = 3 } }`, #8441 gap 1) — that
 /// case was already surfaced to the class's own composition by
-/// `collect_nested_has_decl_stmts` (opcode.rs), so reaching it here is a
-/// no-op, not a fresh declaration. At runtime the op checks whether a class is
+/// `collect_nested_has_decl_stmts` (opcode.rs), so reaching it here declares
+/// nothing: it hands the attribute its default, which reads the variables of
+/// the block. At runtime the op checks whether a class is
 /// currently being defined (`Interpreter::defining_class`): if so it registers
 /// the attribute onto that class; otherwise, if `enclosing_class` already has
-/// this exact attribute (the nested-declaration case above), it is a no-op;
+/// this exact attribute (the nested-declaration case above), only its default is
+/// bound;
 /// otherwise it throws the pre-built `error` (`X::Attribute::NoPackage` or
 /// `X::Attribute::Package`). Boxed to keep `size_of::<OpCode>()` small.
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -4643,6 +4645,11 @@ pub enum OpCode {
     /// have bound to another container, so that a reader by name does not take
     /// it for the variable of the same name around the block (#25692).
     ForgetSlot(u32),
+    /// Ahead of the store of a binding that a `BEGIN` left when it ran at parse
+    /// time: the container on top of the stack is the declared one of the
+    /// scalar that the constant names. When that is a root `our` variable, it
+    /// becomes what the package's stash holds, too (#26062).
+    PublishReplayedOur(u32),
 
     /// Clear an aggregate variable (@/%) in-place so references see the change.
     UndefineAggregate(u32),
@@ -9450,6 +9457,11 @@ pub struct CompiledCode {
     /// verdict, and the runtime decides from the receiver's List-vs-Array
     /// identity instead (`MapGrepPlanSlot::immutable_source`).
     pub topic_site_decided: bool,
+    /// The receiver of that call makes a new list (`.rotor`, `.map`, `.kv`,
+    /// `Z`): an item it holds without a container is a value, also in the Seq
+    /// of a routine whose other items are containers. See
+    /// `Compiler::makes_list_of_values`.
+    pub topic_by_item: bool,
     /// The names this block reads as native values, each with its type and
     /// whether it was declared with it: the native variables around it, and
     /// their aliases. The body of a
@@ -11740,6 +11752,7 @@ impl CompiledCode {
             pointy_alias_param: false,
             immutable_topic: false,
             topic_site_decided: false,
+            topic_by_item: false,
             visible_natives: Vec::new(),
             declarator_doc: Default::default(),
             writes_topic: false,
@@ -15460,6 +15473,19 @@ impl CompiledCode {
                 _ => None,
             };
             reads.extend(named(Self::op_name_const_idx(op)));
+            // `{ my @x }; my &c = { @x }`.
+            for closure in Self::op_closure_code_idxs(op)
+                .filter_map(|idx| self.closure_compiled_codes.get(idx as usize))
+            {
+                reads.extend(
+                    closure
+                        .free_var_syms
+                        .iter()
+                        .zip(&closure.free_var_parent_slots)
+                        .filter(|(_, slot)| slot.is_none())
+                        .filter_map(|(sym, _)| outer(sym.as_str())),
+                );
+            }
             writes.extend(named(self.op_name_write_const_idx(op)));
             writes.extend(named(self.op_container_mutate_const_idx(op)));
             writes.extend(

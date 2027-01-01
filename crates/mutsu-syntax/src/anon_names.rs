@@ -262,6 +262,16 @@ pub fn is_begin_value_slot(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Whether `name` is a slot that holds the value of a phaser written as an
+/// expression ([`is_begin_value_slot`], or one of `INIT`, `CHECK`, and of a
+/// `BEGIN` of the unit's own statements).
+// Cost: O(|name|).
+pub fn is_phaser_value_slot(name: &str) -> bool {
+    [BEGIN_VALUE_SLOT_PREFIX, "__init_value_", "__phaser_result_"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
 /// Whether `name` is an internal `__ANON_*__` marker the parser minted.
 // Cost: O(1).
 pub fn is_internal_anon_type_name(name: &str) -> bool {
