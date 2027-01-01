@@ -475,6 +475,8 @@ impl Interpreter {
             } else {
                 item.clone()
             };
+            // The bucket has containers of its own.
+            let mapped_item = mapped_item.into_deref();
 
             if bag_counts.is_some() || mix_counts.is_some() {
                 for path in bucket_paths.of(mapped)? {

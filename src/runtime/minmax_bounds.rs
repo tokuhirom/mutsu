@@ -151,7 +151,13 @@ fn widen(
         }
         // A `by` that stores into the element gets its container; the end is
         // what the element holds afterwards, except for the first one.
-        let key = order.key(if held.is_container_ref() { held } else { value })?;
+        let key = if !held.is_container_ref() {
+            order.key(value)?
+        } else if so_far.is_none() {
+            order.key(&crate::vm::vm_element_callbacks::start_value(held))?
+        } else {
+            order.key(held)?
+        };
         let Some(so_far) = so_far else {
             *so_far = Some(Fold {
                 bounds: Bounds {
