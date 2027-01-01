@@ -220,6 +220,14 @@ impl Interpreter {
         }
         let indices = self.resolve_multidim_indices(&target_val, &raw_indices)?;
         refuse_text_index(&target_val, &indices)?;
+        if is_positional_target(&target_val)
+            && let Some(index) = indices
+                .iter()
+                .filter_map(Value::as_int)
+                .find(|index| *index < 0)
+        {
+            return Err(crate::vm::vm_var_assign_typed::make_out_of_range_error(index));
+        }
         // A shaped array (`my @a[2;2]`) has fixed dimensions; an out-of-range
         // index in any dimension is an error (raku throws X::AdHoc), not a
         // silent no-op that yields Any.
