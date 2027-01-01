@@ -115,6 +115,31 @@ fn compare(cmp: CellLeafCmp, a: &Value, b: &Value) -> Option<bool> {
     }
 }
 
+/// Whether no two of `vars` name one container, as `$p` and `$q` do after
+/// `f($z, $z)` with `is rw` parameters or two `:=` to one element. Each
+/// variable has its own copy during a run, so a store to one would not reach
+/// the other.
+// Cost: O(v^2) pointer comparisons, v = the variables (at most
+// `MAX_CELL_LEAF_CELLS`).
+fn are_apart(vars: &[Var]) -> bool {
+    vars.len() < 2
+        || vars.iter().enumerate().all(|(n, var)| {
+            let Some(cell) = &var.cell else {
+                return true;
+            };
+            // A cell that holds another cell stands for that one.
+            cell.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_plain_scalar_store_slot()
+                && !vars[..n].iter().any(|other| {
+                    other
+                        .cell
+                        .as_ref()
+                        .is_some_and(|other| crate::gc::Gc::ptr_eq(cell, other))
+                })
+        })
+}
+
 /// Run `leaf` over `args` and `vars`: the body's value. Only `vars` changes.
 // Cost: O(n), n = ops of the leaf.
 fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> Option<Value> {
@@ -287,6 +312,9 @@ impl Interpreter {
         let mut vars: [Var; MAX_CELL_LEAF_CELLS] = Default::default();
         for (var, of) in vars.iter_mut().zip(&leaf.vars) {
             *var = self.cell_leaf_var(data, cc, shape, of)?;
+        }
+        if leaf.vars.iter().any(|of| of.written) && !are_apart(&vars[..leaf.vars.len()]) {
+            return None;
         }
         let value = run(leaf, cc, &params[..args.len()], &mut vars)?;
         if !self.commit_cell_leaf(&leaf.vars, &vars) {
