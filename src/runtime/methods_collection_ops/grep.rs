@@ -676,6 +676,8 @@ impl Interpreter {
         // So does one that writes the `$_` of a typed array.
         let cells = func.as_ref().is_some_and(|func| {
             binds_element_containers(func)
+                || matches!(func.view(), ValueView::Sub(data)
+                    if crate::runtime::callback_containers::closure_writes_topic(&data))
                 || crate::runtime::callback_containers::callback_writes_typed_elements(
                     &source, func,
                 )

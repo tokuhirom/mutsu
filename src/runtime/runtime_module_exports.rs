@@ -951,6 +951,7 @@ impl Interpreter {
         module: &str,
         tags: &[String],
     ) -> Result<(), RuntimeError> {
+        self.import_joined_families(module);
         let requested: HashSet<String> = if tags.is_empty() {
             ["DEFAULT".to_string()].into_iter().collect()
         } else {

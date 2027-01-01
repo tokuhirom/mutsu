@@ -683,6 +683,7 @@ mod rakuast_edit;
 pub mod rakuast_item_value;
 pub use rakuast_item_value::node_accessor_value;
 mod rakuast_replace_body;
+mod refill_contents;
 pub mod shaped_array;
 pub mod shaped_hash;
 pub use nanbox::CONTAINER_CELLS;

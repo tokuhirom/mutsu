@@ -198,13 +198,44 @@ impl Interpreter {
         }
     }
 
-    /// Cue `dispatch` through its user scheduler as
-    /// `.cue(&dispatcher, :catch)` (Rakudo's F1). If the scheduler cannot be
+    /// Run `waiter` once `promise` is resolved, as a reaction of the supply
+    /// block of serialize group `group` if there is one. When the promise is
+    /// resolved already and bound to a user scheduler, that scheduler is cued
+    /// with it, as rakudo's `.then` does; what its `.cue` dies of is returned,
+    /// and `waiter` does not run then.
+    // Cost: O(1), plus O(cue) for a user scheduler, cue = its `.cue` method,
+    // or the waiter when it runs here.
+    pub(crate) fn subscribe_to_promise(
+        &mut self,
+        promise: &SharedPromise,
+        waiter: crate::value::PromiseWaiter,
+        group: Option<u64>,
+    ) -> Result<(), RuntimeError> {
+        match promise.subscribe_for_dispatch(waiter, group) {
+            None => Ok(()),
+            Some(dispatch) => self.cue_dispatch(dispatch, false),
+        }
+    }
+
+    /// Cue `dispatch` through its user scheduler. If the scheduler cannot be
     /// called, the subscribers are dispatched the built-in way so no awaiter
     /// is stranded, and the error propagates.
+    // Cost: O(1) plus the user scheduler's `.cue`.
     fn cue_user_dispatch(
         &mut self,
         dispatch: crate::value::promise_wake::UserDispatch,
+    ) -> Result<(), RuntimeError> {
+        self.cue_dispatch(dispatch, true)
+    }
+
+    /// Cue `dispatch` as `.cue(&dispatcher, :catch)` (Rakudo's F1). If that
+    /// dies the error propagates, and the subscribers are dispatched the
+    /// built-in way when `run_refused`, else dropped.
+    // Cost: O(1) plus the user scheduler's `.cue`.
+    fn cue_dispatch(
+        &mut self,
+        dispatch: crate::value::promise_wake::UserDispatch,
+        run_refused: bool,
     ) -> Result<(), RuntimeError> {
         let scheduler = dispatch.scheduler().clone();
         let promise = dispatch.promise().clone();
@@ -219,7 +250,8 @@ impl Interpreter {
         match self.call_method_with_values(scheduler, "cue", vec![dispatcher, named_catch]) {
             Ok(_) => Ok(()),
             Err(e) => {
-                if let Some(dispatch) = crate::value::promise_wake::take_user_dispatch(id) {
+                let refused = crate::value::promise_wake::take_user_dispatch(id);
+                if let Some(dispatch) = refused.filter(|_| run_refused) {
                     dispatch.run_builtin();
                 }
                 Err(e)

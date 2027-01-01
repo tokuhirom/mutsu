@@ -69,37 +69,17 @@ impl Interpreter {
         name: &str,
         slot: Option<u32>,
     ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        if let Some(cell) = self
+            .native_element_of(name, slot)
+            .and_then(|held| crate::runtime::native_pos_ref::element_cell(&held))
+        {
+            return Some(cell);
+        }
         if let Some(slot) = slot.and_then(|slot| self.own_local_slot(name, slot)) {
             return self.atomic_local_slot_cell(name, slot, true);
         }
-        // A variable of the packages around the routine, which a read of the
-        // name answers too: the env can show the caller's.
-        if !name.starts_with(['@', '%', '&', '!', '.']) {
-            let bare = name.trim_start_matches('$');
-            if let Some((_, cell)) = self.our_package_scalar_cell(bare) {
-                return Some(cell);
-            }
-            if self.package_lexical_home(bare).is_some()
-                && let Some(cell) = self.box_package_scope_lexical_cell(bare)
-            {
-                return Some(cell);
-            }
-        }
-        if let Some(cell) = self.scalar_cell_target(name) {
-            return Some(cell);
-        }
-        if name.starts_with(['@', '%', '&', '!', '.']) {
-            return None;
-        }
         let bare = name.trim_start_matches('$');
-        if self.current_code != 0 {
-            // SAFETY: `current_code` is the address of the live bytecode frame's
-            // `CompiledCode`, kept alive for the whole frame by `vm_call_*`.
-            let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
-            if let Some(slot) = code.locals.iter().position(|n| n == bare) {
-                return self.atomic_local_slot_cell(name, slot, false);
-            }
-        }
+        let is_scalar = !name.starts_with(['@', '%', '&', '!', '.']);
         // A class-body `my` variable (e.g. `my atomicint $current-id`) read
         // via `⚛++`/`⚛--`/`cas` from an attribute default-value expression
         // has no frame-local slot to find above: default-value chunks
@@ -112,17 +92,114 @@ impl Interpreter {
         // binding is boxed above, so every alias (including a later atomic
         // op from a different frame/instance) reads and writes the SAME
         // cell instead of a stale by-value snapshot.
-        if let Some(cell) = self.box_package_scope_lexical_cell(bare) {
+        //
+        // After it comes a module's own file-scope variable. These and a
+        // package's `our` variable are asked
+        // before the env, which holds the same-named variable of the program
+        // that called the module, but not for a variable of the running routine
+        // or of one around it.
+        if is_scalar && let Some((_, cell)) = self.our_package_scalar_cell(bare) {
             return Some(cell);
         }
-        // A file-scope `my atomicint` of a loaded module, reached from one of
-        // its exported routines, is no local of the running frame and not in
-        // `env` either (that holds the importer's scope): it lives in the
-        // compunit's unit-lexical store, where a plain read finds it. Box it
-        // there so the atomic ops share the binding instead of falling back
-        // to the name-keyed lane, which knows nothing about it and answered
-        // the `atomicint` type object on the first fetch (#11455).
-        self.box_unit_scope_lexical_cell(bare)
+        if is_scalar
+            && !self.running_routine_binds(bare)
+            && let Some(cell) = self
+                .package_scope_lexical(bare)
+                .and_then(|_| self.box_package_scope_lexical_cell(bare))
+                .or_else(|| self.box_unit_scope_lexical_cell(bare))
+        {
+            return Some(cell);
+        }
+        if let Some(cell) = self.scalar_cell_target(name) {
+            return Some(cell);
+        }
+        if !is_scalar {
+            return None;
+        }
+        if self.current_code != 0 {
+            // SAFETY: `current_code` is the address of the live bytecode frame's
+            // `CompiledCode`, kept alive for the whole frame by `vm_call_*`.
+            let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
+            if let Some(slot) = code.locals.iter().position(|n| n == bare) {
+                return self.atomic_local_slot_cell(name, slot, false);
+            }
+        }
+        None
+    }
+
+    /// Whether the scalar `bare` that the running code names is one it declares
+    /// itself, or one of a routine around it.
+    // Cost: O(l + f), l = the code's locals, f = its free variables that an
+    // enclosing routine declares.
+    fn running_routine_binds(&self, bare: &str) -> bool {
+        self.running_code().is_some_and(|code| {
+            code.locals.iter().any(|local| local == bare)
+                || code.is_routine_scoped_free(crate::qualified::known_symbol(bare))
+        })
+    }
+
+    /// The reference to an element of a native array that the variable `name`
+    /// holds.
+    // Cost: O(1).
+    pub(super) fn native_element_of(&self, name: &str, slot: Option<u32>) -> Option<Value> {
+        let held = match slot.and_then(|slot| self.own_local_slot(name, slot)) {
+            Some(slot) => self.locals.get(slot)?,
+            None => self.env.get(name.trim_start_matches('$'))?,
+        };
+        held.with_deref(|held| {
+            crate::runtime::native_pos_ref::is_native_pos_ref(held).then(|| held.clone())
+        })
+    }
+
+    /// Refuse the atomic operation `what` (`"an atomic load"`) on a variable
+    /// that refers to an element of a native array other than `int`: only that
+    /// one has them.
+    // Cost: O(1).
+    pub(super) fn refuse_native_element(
+        &self,
+        name: &str,
+        slot: Option<u32>,
+        what: &str,
+    ) -> Result<(), RuntimeError> {
+        let refused = self
+            .native_element_of(name, slot)
+            .and_then(|held| crate::runtime::native_pos_ref::atomic_refusal(&held, what));
+        match refused {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// What the atomic store of `value` into the variable `name` puts there,
+    /// whose container is `cell`.
+    // Cost: O(1), plus the type check of an ordinary store.
+    pub(super) fn atomic_target_store_value(
+        &mut self,
+        name: &str,
+        slot: Option<u32>,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if self.native_element_of(name, slot).is_none() {
+            // A topic or a term has the default of the variable behind it.
+            if value.is_nil()
+                && let Some(default) = cell.default_value()
+            {
+                return Ok(default);
+            }
+            return self.atomic_cell_store_value(name, cell, value);
+        }
+        let value = value.into_deref();
+        let value = if matches!(value.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+            value
+        } else {
+            self.call_method_with_values(value, "Int", Vec::new())?
+        };
+        let kind = crate::runtime::native_pos_ref::NativeRefKind::Int;
+        match kind.unbox_error(&value) {
+            Some(error) => Err(error),
+            None => Ok(kind.native(&value)),
+        }
     }
 
     /// [`Self::atomic_scalar_cell`], or for a variable that was bound to another

@@ -85,6 +85,13 @@ impl crate::Interpreter {
             if is_object(start) && is_object(end))
     }
 
+    /// `$supply.list` or `$channel.list` not read to its end: a pure reader
+    /// would show too few elements.
+    // Cost: O(1).
+    fn is_unread_pull(value: &Value) -> bool {
+        matches!(value.view(), ValueView::LazyList(list) if list.is_unfinished_pull())
+    }
+
     fn list_needs_interpreter(value: &Value, above: &mut Ancestors) -> bool {
         // Tag-probed: this runs on every `~`/`eq` operand and every
         // interpolated value (`exec_string_concat_op`), so the overwhelmingly
@@ -93,7 +100,8 @@ impl crate::Interpreter {
         // kinds that can neither be a list nor wrap one, so a rejection here is
         // exactly the `_ => false` arm of the match.
         if !value.may_hide_a_stringifiable_list() && !value.is_pair_or_hash_value() {
-            return value.is_range() && Self::is_object_range(value);
+            return (value.is_range() && Self::is_object_range(value))
+                || (value.is_lazy_list_value() && Self::is_unread_pull(value));
         }
         // The list may arrive itemized (`$[...]`, e.g. bound to a `Mu $got`
         // parameter) or behind a `ContainerRef` cell; stringification looks
@@ -128,6 +136,7 @@ impl crate::Interpreter {
                 let node = crate::gc::Gc::as_ptr(&map) as usize;
                 Self::any_needs_interpreter(node, map.values(), above)
             }
+            ValueView::LazyList(_) => Self::is_unread_pull(value),
             _ => false,
         }
     }
@@ -331,6 +340,10 @@ impl crate::Interpreter {
                     *item = text.remove(0);
                 }
                 Ok(Value::hash(data))
+            }
+            ValueView::LazyList(list) if list.is_unfinished_pull() => {
+                let items = self.force_lazy_list_vm(&list)?;
+                Ok(Value::seq(self.resolve_elements(items.iter(), above)?))
             }
             ValueView::GenericRange { .. } if Self::is_object_range(value) => {
                 let items = crate::runtime::utils::value_to_list(value);

@@ -194,6 +194,8 @@ GitHub sorts each PR into a section by its label:
   conventional-commit prefix: `feat`/`fix`/`perf`/`docs`/`maintenance`, or `dependencies` for
   `*(deps):`.
 - Dependabot labels its own PRs `dependencies`.
+- A PR from a fork is not labelled automatically (its token is read-only, so `label-pr.yml` skips
+  it). Apply the label by hand with the same rules.
 
 **So keep the `type:` / `type(scope):` PR title convention.** It is the only thing driving both
 the label and the release-note section. A PR titled without a prefix falls through to "Other

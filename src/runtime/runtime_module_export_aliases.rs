@@ -351,10 +351,12 @@ impl Interpreter {
                 }
                 Some(recorded.iter().cloned().collect())
             }
-            None if self.module.module_load_stack.is_empty() => None,
-            None => self
-                .module.imported_exported_proto_tags(&package, name)
-                .map(|tags| tags.into_iter().collect()),
+            // A `multi` that extends an imported family is exported by its own
+            // `is export` alone.
+            None => {
+                self.note_joined_family(self.current_package_sym(), name);
+                None
+            }
         };
         if let Some(tags) = tags {
             self.register_exported_multi_candidates(&package, name, &tags, new_keys);

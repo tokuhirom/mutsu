@@ -7,6 +7,8 @@ mod capture_free_closure;
 pub mod compound_store_sites;
 mod container_use;
 pub mod default_prologue_scan;
+#[cfg(feature = "jit")]
+pub mod driver_states;
 pub mod fast_param_check;
 pub mod frame_needs;
 pub mod inline_param_admission;
@@ -6163,14 +6165,15 @@ pub enum OpCode {
         with_refinement: bool,
         keep_target: bool,
     },
-    /// `react { ... }`. Stack: `[] → []`.
+    /// `react { ... }`. Stack: `[block] → []`.
     ///
-    /// Runs the body `[ip+1, body_end)` (typically `whenever`s, which register
-    /// their taps), then runs the react event loop until every tap is done; a
-    /// `done` raised by the body skips straight to draining. The `done` signal
-    /// is swallowed here; an error from the loop is wrapped as the react's own
-    /// death. Locals the react changed through `env` are copied back afterwards.
-    ReactScope { body_end: u32 },
+    /// Without an awaiter of the program's own in `$*AWAITER`, calls the block
+    /// (typically `whenever`s, which register their taps), then runs the react
+    /// event loop until every tap is done; a `done` raised by the block skips
+    /// the loop. An awaiter of the program's own is handed the block as an
+    /// `Awaitable` instead, and decides when it runs. An error is wrapped as
+    /// the react's own death either way.
+    ReactScope,
     /// `whenever SUPPLY -> $p { ... }`. Stack: `[supply] → []`, or
     /// `[supply] → [Tap]` when `yields_value` (the `whenever` is the operand of
     /// `do`).
@@ -10312,6 +10315,9 @@ pub struct CompiledCode {
     /// only to throw it away. Over-approximating is always safe: a false
     /// positive just keeps the old behaviour.
     pub may_observe_named_slurpy: bool,
+    /// Whether the body of this method may write or hand out an element of its
+    /// implicit `*%_` (`slurpy_elems::exposes_implicit_named`).
+    pub exposes_named_slurpy: bool,
     /// True if this code, or a closure nested in it, reads `&?ROUTINE`. The
     /// creating frame then binds the enclosing routine into the closure it
     /// builds (`build_closure`), because `&?ROUTINE` is a lexical: a block that
@@ -10329,10 +10335,8 @@ pub struct CompiledCode {
     /// Such a body is a scope of its own that the caller never re-enters, so the
     /// names it declares with `my` are private to it: they must not be written
     /// back to the caller on exit, and the `whenever` closures created inside it
-    /// own them (see `exec_whenever_scope_op`). A `react { … }` block is NOT one
-    /// of these — it compiles inline into the enclosing frame, so its `my`
-    /// declarations genuinely ARE that frame's lexicals and stay shared. Set
-    /// during `compute_needs_env_sync`.
+    /// own them (see `exec_whenever_scope_op`). The block of a `react { … }` is
+    /// one of these too (`rakuast::react_block`). Set when the block compiles.
     pub is_supply_block_body: bool,
     /// ADR-0037 Slice 4: for an `EVAL ..., context => $ctx` unit whose `$ctx`
     /// named a *live* routine (`EvalContextRoutineState::Live(Some(id))`),
@@ -10949,6 +10953,8 @@ pub struct JitCodeState {
     /// `vm_jit::try_enter_range` on each `run_range` call once the JIT is on.
     /// A linear-scan Vec: chunks hold only a handful of distinct hot ranges.
     pub ranges: std::sync::Mutex<JitRangeTable>,
+    /// The states of the native loop drivers.
+    pub drivers: driver_states::DriverStates,
     /// Lock-free read cache over `ranges` for *settled* sub-ranges (ADR-0004
     /// J4d): once a range's entry word is final (a compiled function pointer
     /// or `JIT_ENTRY_BAILOUT`), it is published here as a write-once
@@ -11689,6 +11695,7 @@ impl CompiledCode {
             eval_mainline_closure: false,
             uses_dispatcher: false,
             may_observe_named_slurpy: false,
+            exposes_named_slurpy: false,
             reads_routine_magical: false,
             names_enclosing_scope: false,
             source_line: None,
@@ -17805,7 +17812,6 @@ impl CompiledCode {
             OpCode::FirstPhaser { body_end } => *body_end = target,
             OpCode::BeginOnceExpr { body_end, .. } => *body_end = target,
             OpCode::DoGivenExpr { body_end, .. } => *body_end = target,
-            OpCode::ReactScope { body_end, .. } => *body_end = target,
             _ => panic!("patch_body_end on opcode without body_end"),
         }
     }

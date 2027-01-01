@@ -47,7 +47,9 @@ impl Compiler {
     // the scopes open around the site.
     pub(super) fn binds_lexsub_free_vars(&self) -> bool {
         ((self.is_routine || self.lexically_in_routine) && !self.is_mainline)
-            || ((self.lexically_in_block || self.in_block_of_type_body())
+            || ((self.lexically_in_block
+                || self.in_block_of_type_body()
+                || self.in_block_of_package_body())
                 && !crate::qualified::is_global_package(Symbol::intern(&self.current_package)))
     }
 
