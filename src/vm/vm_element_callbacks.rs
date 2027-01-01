@@ -27,6 +27,12 @@ fn calls_back_on_elements(method: Symbol) -> bool {
     )
 }
 
+/// Whether an argument of `param` is bound with its container.
+// Cost: O(t), t = traits of the parameter.
+fn takes_container(param: &crate::ast::ParamDef) -> bool {
+    param.sigilless || param.traits.iter().any(|t| t == "rw" || t == "raw")
+}
+
 /// A container of its own for what `cell` holds, of the same type.
 // Cost: O(1).
 fn copied_container(cell: &Value) -> Value {
@@ -111,18 +117,22 @@ impl Interpreter {
         if let Some(first) = data.param_defs.iter().find(|pd| !pd.named)
             && first.name != "_"
         {
-            return first.sigilless || first.traits.iter().any(|t| t == "rw" || t == "raw");
+            return takes_container(first);
         }
         let Some(code) = data.compiled_code.as_ref() else {
             return false;
         };
-        code.writes_topic || self.hands_topic_to_container_parameter(code)
+        code.writes_topic || self.hands_topic_to_container_parameter(&data, code)
     }
 
     /// Whether `code` calls a named routine with `$_` and one of the routine's
     /// parameters takes the container of its argument.
     // Cost: O(n + c * r), as [`Self::may_store_into_element`].
-    fn hands_topic_to_container_parameter(&mut self, code: &CompiledCode) -> bool {
+    fn hands_topic_to_container_parameter(
+        &mut self,
+        data: &crate::value::SubData,
+        code: &CompiledCode,
+    ) -> bool {
         let topic = crate::symbol::wk::topic();
         let names_topic = |op: &OpCode| matches!(op, OpCode::WrapVarRef { name_idx, .. } if code.const_sym(*name_idx) == topic);
         let Some(first) = code.ops.iter().position(names_topic) else {
@@ -140,6 +150,18 @@ impl Interpreter {
                         },
                     },
                 ),
+            // A routine of the block the callback is written in.
+            OpCode::CallOnCodeVar {
+                upvalue: Some(index),
+                ..
+            } => data
+                .upvalues
+                .get(*index as usize)
+                .and_then(Option::as_ref)
+                .is_some_and(|called| {
+                    matches!(called.deref_container().view(), ValueView::Sub(called)
+                        if called.param_defs.iter().any(takes_container))
+                }),
             _ => false,
         })
     }
