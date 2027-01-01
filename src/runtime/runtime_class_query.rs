@@ -918,6 +918,24 @@ impl crate::runtime::type_state::TypeState {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// [`Self::registry_decl_generation`], moved by a change of the grammar
+    /// tokens too (they are methods, and live in the routine tables). It does
+    /// not move when a routine is installed or dropped: a routine that
+    /// declares a `my sub` does both on every call, and what a method call
+    /// resolves to, how its arguments are checked and the body compiled for
+    /// it do not depend on which subs are in scope (a compiled body asks the
+    /// function table's own version at a sub call). A memo of such facts is
+    /// keyed by this one (#17530).
+    // Cost: O(1), two or three atomic loads.
+    #[inline]
+    pub(crate) fn registry_type_generation(&self) -> u64 {
+        // Both only grow, and the token counter never nears 2^24.
+        let tokens = crate::runtime::regex_parse::TOKEN_DEFS_GEN
+            .load(std::sync::atomic::Ordering::Relaxed);
+        self.registry_decl_generation()
+            .wrapping_add(tokens.wrapping_mul(1 << 40))
+    }
+
     /// Write access to the shared declaration [`Registry`]. Same guard discipline
     /// as [`Self::registry`].
     #[inline]

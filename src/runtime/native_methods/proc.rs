@@ -13,10 +13,7 @@ use crate::value::AttrMap;
 pub(crate) fn proc_unsuccessful_sink_error(val: &Value) -> Option<RuntimeError> {
     // A tag probe first: almost every sunk value is not an Instance at all,
     // and a lazy Match (never a Proc) stays unforced.
-    if !val
-        .plain_instance_class()
-        .is_some_and(|c| c == crate::sym!("Proc"))
-    {
+    if !is_proc_object(val, val.plain_instance_class()?) {
         return None;
     }
     let ValueView::Instance { attributes, .. } = val.view() else {
@@ -66,7 +63,26 @@ pub(crate) type AttrWrites = Vec<(Symbol, Option<Value>)>;
 
 /// The attribute of a `Proc` that holds the stream options its constructor was
 /// given, as named arguments (`Interpreter::ctor_proc`).
-pub(crate) const PROC_OPTIONS: &str = "options";
+pub(crate) const PROC_OPTIONS: &str = "__mutsu_proc_options";
+
+/// Whether an object of a class derived from `Proc` has been made.
+static HAS_DERIVED_PROC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Note that an object of a class derived from `Proc` is being made.
+// Cost: O(1).
+pub(crate) fn note_derived_proc() {
+    HAS_DERIVED_PROC.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `val`, an instance of `class`, is a `Proc` or an object of a class
+/// derived from it.
+// Cost: O(1), one relaxed load for a program without such a class.
+pub(crate) fn is_proc_object(val: &Value, class: Symbol) -> bool {
+    class == crate::sym!("Proc")
+        || HAS_DERIVED_PROC.load(std::sync::atomic::Ordering::Relaxed)
+            && matches!(val.view(), ValueView::Instance { attributes, .. }
+                if attributes.contains_key(PROC_OPTIONS))
+}
 
 impl Interpreter {
     /// `Proc.spawn` / `Proc.shell` of a Proc with `attributes`: run a command

@@ -54,10 +54,16 @@ impl Interpreter {
             .or_else(|| self.current_thread_scheduler());
 
         if let Some(sched) = scheduler {
+            // The scheduler is handed what the caller wrote: an own clock adds
+            // it to its `Instant`, and a Num there would round the time.
+            let given = |at: usize, or: i64| {
+                crate::runtime::call_helpers::positional_value(args, at)
+                    .map_or(Value::int(or), Value::deref_container)
+            };
             return Ok(Self::make_scheduler_interval(
                 sched,
-                period_secs,
-                initial_delay,
+                given(0, 1),
+                given(1, 0),
             ));
         }
 
@@ -99,11 +105,11 @@ impl Interpreter {
     /// whose producer, [`Self::start_scheduler_interval`], cues this tap's own
     /// ticks. Rakudo's `Supply.interval` is a `Tappable` that does the same.
     // Cost: O(1).
-    fn make_scheduler_interval(scheduler: Value, every: f64, delay: f64) -> Value {
+    fn make_scheduler_interval(scheduler: Value, every: Value, delay: Value) -> Value {
         let mut producer_attrs = HashMap::new();
         producer_attrs.insert("scheduler".to_string(), scheduler);
-        producer_attrs.insert("every".to_string(), Value::num(every));
-        producer_attrs.insert("in".to_string(), Value::num(delay));
+        producer_attrs.insert("every".to_string(), every);
+        producer_attrs.insert("in".to_string(), delay);
         let producer = super::native_methods::native_method_shim(
             Value::make_instance(crate::sym!("__SupplyDerive"), producer_attrs),
             "__mutsu_interval_start",

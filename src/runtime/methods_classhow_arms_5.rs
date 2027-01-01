@@ -277,6 +277,7 @@ impl Interpreter {
                     .or_else(|| attr_map.get("is_rw"))
                     .map(|v| v.truthy())
                     .unwrap_or(false);
+                let sigil = attr_name_raw.chars().next().unwrap_or('$');
                 let type_constraint =
                     attr_attrs
                         .as_map()
@@ -284,8 +285,11 @@ impl Interpreter {
                         .and_then(|v| match v.view() {
                             ValueView::Package(name) => Some(name.resolve()),
                             _ => None,
+                        })
+                        .and_then(|tc| match sigil {
+                            '@' | '%' => element_type_of_container(&tc),
+                            _ => Some(tc),
                         });
-                let sigil = attr_name_raw.chars().next().unwrap_or('$');
                 // A typed scalar starts as the type object, as a declared one
                 // does; a native one starts at zero without a default.
                 let seed = type_constraint
@@ -676,5 +680,23 @@ impl crate::runtime::type_state::TypeState {
     // Cost: O(1).
     pub(crate) fn mop_candidates_applies(&self, args: &[Value]) -> bool {
         self.is_role_reference_value(&args[0])
+    }
+}
+
+/// The element type that the `:type` of a `@`/`%` attribute built by hand
+/// (`Attribute.new(:name<%!h>, :type(Hash))`) asks for: it names the container,
+/// as `Attribute.type` of a declared one does (`has Int %.h` answers
+/// `Associative[Int]`), and any other type is taken as the element's.
+// Cost: O(n), n = length of the name.
+fn element_type_of_container(container: &str) -> Option<String> {
+    let (base, element) = match container.split_once('[') {
+        Some((base, rest)) => (base, rest.strip_suffix(']')),
+        None => (container, None),
+    };
+    match base {
+        "Hash" | "Map" | "Associative" | "Array" | "List" | "Positional" => {
+            element.map(str::to_string)
+        }
+        _ => Some(container.to_string()),
     }
 }

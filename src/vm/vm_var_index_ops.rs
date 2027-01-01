@@ -369,7 +369,10 @@ impl Interpreter {
                     // miss is no entry to vivify, but `Nil` (6.c) or an
                     // `X::NoSuchSymbol` Failure (6.e), which the plain read
                     // answers.
-                    ValueView::Hash(h) => h.declared_type.as_deref() != Some("PseudoStash"),
+                    // `%h[0]` is no entry either: a Hash is one item there.
+                    ValueView::Hash(h) => {
+                        !is_positional && h.declared_type.as_deref() != Some("PseudoStash")
+                    }
                     // A Capture holds the containers of the arguments.
                     ValueView::Array(..) | ValueView::Capture { .. } => true,
                     ValueView::Instance { class_name, .. } => class_name == crate::sym!("Stash"),
@@ -2533,6 +2536,16 @@ impl Interpreter {
             // (`[5, 6, 7].Seq[0, 2]`): the elements at those positions, as a
             // List, `Nil` past the end.
             (ValueView::Seq(items), ValueView::Array(positions, ..)) => {
+                // A position in a container, a fraction, a nested list or a
+                // Callable names its element as it does in a List.
+                if !positions
+                    .iter()
+                    .all(|p| matches!(p.view(), ValueView::Int(_)))
+                {
+                    self.stack.push(Value::array(items.to_vec()));
+                    self.stack.push(index.clone());
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let mut out = Vec::with_capacity(positions.len());
                 for position in positions.iter() {
                     let element = match position.view() {

@@ -255,7 +255,7 @@ impl Interpreter {
         &mut self,
         key: &crate::runtime::PlainMethodLaneKey,
     ) -> Option<Option<std::sync::Arc<MethodCallPlan>>> {
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();
@@ -378,7 +378,7 @@ impl Interpreter {
         key: crate::runtime::PlainMethodLaneKey,
         plan: Option<std::sync::Arc<MethodCallPlan>>,
     ) {
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();

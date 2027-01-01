@@ -230,6 +230,31 @@ impl Interpreter {
         result
     }
 
+    /// Call the built-in `method` that may change the container `place`, the
+    /// variable named by constant `name_idx`, on the one the code means: the
+    /// write goes by name without a `slot` of it, also in the lane of
+    /// arrays that threads share.
+    // Cost: the method's, plus `with_own_lexical_seeded` for a name without a
+    // slot once a package body has lexicals or a thread was started.
+    pub(super) fn invoke_row_on_own(
+        &mut self,
+        code: &CompiledCode,
+        (name_idx, slot): (u32, Option<u32>),
+        place: &mut crate::builtins::method_table::ReceiverPlace<'_>,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let by_name = slot.is_none()
+            && (self.threads.shared_vars_active
+                || !self.lexicals.package_lexicals.read().is_empty());
+        if !by_name {
+            return crate::builtins::method_table::invoke_mut(self, place, method, args);
+        }
+        self.with_own_lexical_seeded(code, name_idx, |vm| {
+            crate::builtins::method_table::invoke_mut(vm, place, method, args)
+        })
+    }
+
     /// Record `stored`, what a store left of the container of `key`, which the
     /// code names `name`, in the `our` store.
     // Cost: as `refill_our_container`.

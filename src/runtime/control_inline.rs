@@ -63,7 +63,10 @@ impl Interpreter {
                 visible_locals,
                 reflective_control,
                 ..
-            } => (visible_locals.clone(), *reflective_control),
+            } => (
+                visible_locals.clone(),
+                *reflective_control || self.names_hide_each_other(code, visible_locals),
+            ),
             _ => unreachable!("CONTROL registration must name its TryCatch opcode"),
         };
         let installing_scope = crate::vm::HandlerInstallScope {
