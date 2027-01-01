@@ -1,5 +1,6 @@
 use crate::value::{Value, ValueView};
 
+use crate::raku_text::escape_raku_str;
 use crate::value::AttrMap;
 use crate::value::raku_repr::raku_value;
 
@@ -49,19 +50,14 @@ impl EscapedOrig {
     }
 }
 
-/// Append `orig` to `out` escaped as a double-quoted Raku string body.
+/// Append `orig` to `out` as the body of the string literal `Str.raku` writes.
+// Cost: O(n), n = length of `orig`.
 fn push_escaped_orig(orig: &str, out: &mut String) {
-    for c in orig.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '\0' => out.push_str("\\0"),
-            c => out.push(c),
-        }
-    }
+    let literal = escape_raku_str(orig);
+    let body = literal
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'));
+    out.push_str(body.unwrap_or(&literal));
 }
 
 fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOrig) {
