@@ -71,9 +71,11 @@ fn proto_params_arity_refusal(
         .iter()
         .any(|p| p.slurpy && !p.name.starts_with('%')))
     .then(|| params.iter().filter(positional).count());
+    // Only a bare `Pair` is a named argument; one in a variable or between
+    // parentheses is positional.
     let got = args
         .iter()
-        .filter(|a| !a.unwrap_varref().is_any_pair_value())
+        .filter(|a| !matches!(a.view(), ValueView::Pair(..)))
         .count();
     let message = if got < required {
         super::types::arity_message::too_few_positionals(required, max, got)
