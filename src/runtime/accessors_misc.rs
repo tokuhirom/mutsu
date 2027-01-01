@@ -337,8 +337,8 @@ impl Interpreter {
             crate::runtime::token_scope_stamps::note_unscoped_change();
         }
         // token_defs holds grammar token/rule bodies, which are methods (ADR-0019
-        // Phase E). Bump the canonical method generation unconditionally, exactly
-        // as unconditionally as the TOKEN_DEFS_GEN bump above, so every
+        // Phase E). Bump the canonical method generation exactly when
+        // TOKEN_DEFS_GEN is bumped above, so every
         // generation-keyed method cache (fast_method_cache, method_resolve_cache,
         // native_ctor_plan_cache, multi_resolve_cache, resolved_seq_cache,
         // private_zeroarg_method_cache, ...) self-invalidates through its own
@@ -362,7 +362,12 @@ impl Interpreter {
             registry.functions_mut().insert(key, def);
         }
         drop(guard);
-        self.types.registry_mut().bump_method_generation();
+        // An untouched token table leaves every method as it was: a routine
+        // that declares a `my sub` comes here on each call, and would retire
+        // the plans and compiled bodies of all methods (#17530).
+        if !tokens_unchanged {
+            self.types.registry_mut().bump_method_generation();
+        }
         // The routine registry just changed: a lexical (`my sub`) registered
         // inside the block was removed. Bump the function-namespace generation
         // so a subsequent call to that name re-resolves against the restored

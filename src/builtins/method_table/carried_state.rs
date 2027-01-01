@@ -1,7 +1,7 @@
 //! The owners of an instance that carries a built-in class's state (ADR-11276,
 //! #14126).
 //!
-//! An instance of a *user subclass* of `Proc::Async`, `Supplier` or
+//! An instance of a *user subclass* of `Proc`, `Proc::Async`, `Supplier` or
 //! `IterationBuffer` keeps the built-in's state in a reserved attribute, so its
 //! owner chain is not a function of its class name. This is the one probe that
 //! reads the instance's attributes once and maps the state attribute (or the
@@ -24,6 +24,7 @@ const FILE_SYSTEM: &[&str] = &["CompUnit::Repository::FileSystem"];
 
 const DATAGRAM: &[&str] = &["IO::Socket::Async::Datagram"];
 const PROC_ASYNC: &[&str] = &["Proc::Async"];
+const PROC: &[&str] = &["Proc"];
 const SUPPLIER: &[&str] = &["Supplier"];
 /// `IterationBuffer`'s owners, also answered for an instance of a P6opaque
 /// subclass, whose rows then refuse it (`Interpreter::carried_state_owners_of`).
@@ -31,7 +32,7 @@ pub(crate) const ITERATION_BUFFER: &[&str] = &["IterationBuffer"];
 
 /// The owners whose rows answer `target`, an instance of a built-in class or
 /// of a user subclass carrying its state; `None` for anything else.
-// Cost: O(1): a class-name test and up to three attribute-map probes.
+// Cost: O(1): a class-name test and up to five attribute-map probes.
 pub(crate) fn owners_of(target: &Value) -> Option<&'static [&'static str]> {
     // A lazy Match carries no such state; its `view()` would materialize it.
     if target.is_lazy_match_value() {
@@ -68,6 +69,9 @@ pub(crate) fn owners_of(target: &Value) -> Option<&'static [&'static str]> {
         })
     } else if attributes.contains_key(crate::symbol::wk::supplier_subclass()) {
         Some(SUPPLIER)
+    } else if attributes.contains_key(crate::runtime::native_methods::PROC_OPTIONS) {
+        // A class derived from `Proc`; `Proc` itself has a shape of its own.
+        Some(PROC)
     } else if attributes
         .get(crate::runtime::nqp_ops_list::iteration_buffer_items_key())
         .is_some_and(|items| matches!(items.view(), ValueView::Array(..)))

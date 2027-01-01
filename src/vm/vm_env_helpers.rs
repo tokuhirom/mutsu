@@ -1205,6 +1205,10 @@ impl Interpreter {
         if self.env().frame_capture_holds_name(name, name_sym) {
             return None;
         }
+        // So does a closure that holds the variable of a block.
+        if self.frame_holds_cell(name, name_sym) {
+            return None;
+        }
         // mutsu#9111: a routine-nested sub's own binding of its free variable.
         if let Some(found) = self.lexsub_alias_slot_sym(name, name_sym) {
             return Some(found.clone());
@@ -3881,7 +3885,7 @@ impl Interpreter {
     /// (`{ if 1 { my $f = 7 }; $f[0]++ }`): a search by name would find the
     /// nested one.
     // Cost: O(1) for a name without a slot, else O(f), f = free names of `code`.
-    fn names_outer_variable(code: &CompiledCode, name: &str) -> bool {
+    pub(super) fn names_outer_variable(code: &CompiledCode, name: &str) -> bool {
         code.local_slots_named(name).first().is_some_and(|&slot| {
             code.local_sym(slot as usize).is_some_and(|sym| {
                 code.free_var_syms.contains(&sym) || code.forced_free_var_syms.contains(&sym)

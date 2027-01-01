@@ -347,7 +347,7 @@ impl Interpreter {
     // Cost: O(1), a hash probe; O(p + l) to make one, p = parameters,
     // l = locals.
     pub(super) fn sub_spec_entry(&mut self, cf: &CompiledFunction) -> Arc<SubSpec> {
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         let key = Arc::as_ptr(&cf.code) as usize;
         if let Some(found) = self.caches.spec_subs.get(generation, &key) {
             return found.clone();
@@ -387,7 +387,7 @@ impl Interpreter {
         package: Symbol,
         params: usize,
     ) -> Arc<SubSpec> {
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         let key = Arc::as_ptr(cc) as usize;
         if let Some(found) = self.caches.spec_subs.get(generation, &key) {
             return found.clone();
