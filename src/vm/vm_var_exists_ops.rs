@@ -564,7 +564,11 @@ impl Interpreter {
                 target
             };
             let target = if kind == SubscriptKind::Positional && target.is_package_value() {
-                idx = super::vm_slice_index_tree::index_of_undefined(idx);
+                idx = if super::vm_lazy_index_prefix::is_unread_index(&idx) {
+                    self.lazy_index_within(idx, &target, false)?
+                } else {
+                    super::vm_slice_index_tree::index_of_undefined(idx)
+                };
                 // No place of an undefined value holds anything.
                 if matches!(idx.view(), ValueView::Array(..)) {
                     Value::array(Vec::new())
@@ -581,6 +585,9 @@ impl Interpreter {
                 idx = Value::array(crate::runtime::utils::value_to_list(&idx));
             }
             if kind != SubscriptKind::Positional {
+                if super::vm_lazy_index_prefix::is_unread_index(&idx) {
+                    idx = self.lazy_index_within(idx, &target, true)?;
+                }
                 idx = self.prepare_hash_subscript_index(&target, idx)?;
             }
             // A value with no keys answers `False` for each key, as an empty
