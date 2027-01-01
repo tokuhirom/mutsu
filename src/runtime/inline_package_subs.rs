@@ -135,6 +135,8 @@ impl Interpreter {
             drop(result);
         }
 
+        // The empty variables given to the subs of blocks, per declaration.
+        let mut given: HashMap<usize, Value> = HashMap::default();
         for (
             package,
             InlinePackageDecl {
@@ -142,6 +144,7 @@ impl Interpreter {
                 nested,
                 in_class,
                 outer_packages,
+                block_variables,
                 ..
             },
         ) in declarations
@@ -343,6 +346,14 @@ impl Interpreter {
                 Ok(crate::runtime::registration_sub::SubRegisterOutcome::Installed { .. })
             );
             self.set_current_package(saved_package);
+            if installed {
+                self.give_block_variables(
+                    (Symbol::intern(&package), name),
+                    &block_variables,
+                    &mut given,
+                    &compiled.code,
+                );
+            }
             if installed && !multi {
                 self.types.note_routine_ahead(Symbol::intern(&package), name, in_class);
             }
@@ -436,6 +447,79 @@ impl Interpreter {
         }
     }
 
+    /// The routine `name` of `package`, registered ahead and compiled to `code`,
+    /// stands in blocks that declare `variables`. Until one of them runs, the
+    /// routine has the variables of Rakudo's static frame: empty ones of its
+    /// own, not those of the same names further out.
+    // Cost: O(v * f), v = `variables`, f = the code's free names.
+    fn give_block_variables(
+        &mut self,
+        (package, name): (Symbol, Symbol),
+        variables: &[BlockVariable],
+        given: &mut HashMap<usize, Value>,
+        code: &crate::opcode::CompiledCode,
+    ) {
+        let cells: crate::value::ValueMap = variables
+            .iter()
+            // An `EVAL` can read each of them.
+            .filter(|var| !code.eval_site_chains.is_empty() || code.free_var_syms.contains(&var.name))
+            .map(|var| {
+                let mut cell = given
+                    .entry(var.declaration)
+                    .or_insert_with(|| {
+                        let empty = match var.name.as_str().as_bytes().first() {
+                            Some(b'@') => Value::real_array(Vec::new()),
+                            Some(b'%') => Value::hash(crate::value::HashData::default()),
+                            _ => Value::package(var.of.unwrap_or_else(crate::symbol::wk::any)),
+                        };
+                        empty.into_container_ref()
+                    })
+                    .clone();
+                // What the sub binds with `:=` it seats inside the cell.
+                if code.free_var_rebinds.contains(&var.name) && cell.is_container_ref() {
+                    cell = crate::vm::wrap_in_binding_cell(cell);
+                }
+                (var.name.resolve(), cell)
+            })
+            .collect();
+        if cells.is_empty() {
+            return;
+        }
+        // Readers ask `escaping_our_read` while this set is not empty. The
+        // variables themselves are not listed: a closure that is made when the
+        // block runs reads its own.
+        crate::runtime::cow_table_mut(&mut self.lexicals.escaping_our_lexical_names)
+            .insert(String::new());
+        let owner = (package, self.current_source_file().map(|file| Symbol::intern(&file)));
+        let subs = crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
+            .entry(name.resolve())
+            .or_default();
+        if !subs.contains(&owner) {
+            subs.push(owner);
+        }
+        crate::runtime::cow_table_mut(&mut self.lexicals.unreached_block_variables)
+            .insert(
+                (package, name),
+                Arc::new(crate::runtime::lexical_state::UnreachedBlock {
+                    cells,
+                    reached: Default::default(),
+                }),
+            );
+    }
+
+    /// The declaration of the `our sub` `name` of the current package is
+    /// reached: it means the variables of the block that runs.
+    // Cost: O(1), a table probe.
+    pub(crate) fn reach_block_variables(&self, name: Symbol) {
+        if self.lexicals.unreached_block_variables.is_empty() {
+            return;
+        }
+        let routine = (self.current_package_sym(), crate::qualified::last_segment(name));
+        if let Some(block) = self.lexicals.unreached_block_variables.get(&routine) {
+            block.reached.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
     /// Export the routine `name`, registered in package `source`, from the
     /// lexically enclosing package `outer` too, under `tags` (and `ALL`).
     ///
@@ -513,6 +597,27 @@ struct InlinePackageDecl {
     /// The packages lexically enclosing `package`, outermost first. An
     /// exported routine is exported from each of them too.
     outer_packages: Vec<String>,
+    /// The `my` variables that the blocks around the declaration, inside the
+    /// package body, declare before it, and their parameters.
+    block_variables: Vec<BlockVariable>,
+}
+
+/// A variable that a block declares.
+#[derive(Clone, Copy)]
+struct BlockVariable {
+    name: Symbol,
+    /// The type a scalar is declared with, where it is a plain name.
+    of: Option<Symbol>,
+    /// Which declaration it is: the subs of one block share its variables.
+    declaration: usize,
+}
+
+/// One scope around the place the collector is at.
+#[derive(Default)]
+struct VariableScope {
+    /// The body of a package or a class, not a block of one.
+    of_package: bool,
+    variables: Vec<BlockVariable>,
 }
 
 /// Finds the routines [`Interpreter::preregister_inline_package_subs`]
@@ -550,10 +655,36 @@ struct InlinePackageSubCollector {
     /// The `(package, name)` routine families left to the package body
     /// because a declaration of theirs names a package `constant`.
     deferred_families: std::collections::HashSet<(String, Symbol)>,
+    /// The scopes inside the outermost package, innermost last.
+    scopes: Vec<VariableScope>,
+    /// The parameters of the block whose body comes next.
+    parameters: Vec<BlockVariable>,
+    /// The variables of blocks seen so far.
+    declared: usize,
     out: Vec<InlinePackageDecl>,
 }
 
 impl InlinePackageSubCollector {
+    /// The variables seen so far that a block declares, where no package body
+    /// further in declares one of the name.
+    // Cost: O(v^2), v = the variables of the scopes.
+    fn block_variables(&self) -> Vec<BlockVariable> {
+        let mut nearer: Vec<Symbol> = Vec::new();
+        let mut of_blocks = Vec::new();
+        for scope in self.scopes.iter().rev() {
+            for var in scope.variables.iter().rev() {
+                if nearer.contains(&var.name) {
+                    continue;
+                }
+                nearer.push(var.name);
+                if !scope.of_package {
+                    of_blocks.push(*var);
+                }
+            }
+        }
+        of_blocks
+    }
+
     /// The collected declarations, without the families left to the
     /// package body.
     // Cost: O(d), d = collected declarations.
@@ -651,9 +782,14 @@ impl InlinePackageSubCollector {
         let mut constants = DirectConstantNames(std::collections::HashSet::new());
         walk_stmts(&mut constants, body);
         self.package_constants.push(constants.0);
+        self.scopes.push(VariableScope {
+            of_package: true,
+            ..Default::default()
+        });
         let saved = std::mem::replace(&mut self.exports_only, exports_only);
         walk_stmts(self, body);
         self.exports_only = saved;
+        self.scopes.pop();
         self.package_constants.pop();
         self.packages.pop();
     }
@@ -675,6 +811,7 @@ impl InlinePackageSubCollector {
                     nested: true,
                     in_class: false,
                     outer_packages: Vec::new(),
+                    block_variables: Vec::new(),
                 });
             }
             return;
@@ -735,6 +872,7 @@ impl InlinePackageSubCollector {
             nested: self.nested || self.exports_only,
             in_class: self.exports_only && !is_export,
             outer_packages: outer.to_vec(),
+            block_variables: self.block_variables(),
         });
     }
 
@@ -760,6 +898,31 @@ impl<'ast> Visit<'ast> for ReadsClass {
 }
 
 impl<'ast> Visit<'ast> for InlinePackageSubCollector {
+    // Cost: O(n), n = size of `body`'s subtree.
+    fn visit_stmts(&mut self, body: &'ast [Stmt]) {
+        if self.packages.is_empty() {
+            return walk_stmts(self, body);
+        }
+        self.scopes.push(VariableScope {
+            of_package: false,
+            variables: std::mem::take(&mut self.parameters),
+        });
+        walk_stmts(self, body);
+        self.scopes.pop();
+    }
+
+    // Cost: O(1).
+    fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+        if kind == crate::ast_visit::NameKind::BlockParam && !self.packages.is_empty() {
+            self.declared += 1;
+            self.parameters.push(BlockVariable {
+                name: Symbol::intern(name.trim_start_matches('$')),
+                of: None,
+                declaration: self.declared,
+            });
+        }
+    }
+
     // Cost: O(n), n = size of `stmt`'s subtree.
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
@@ -849,6 +1012,28 @@ impl<'ast> Visit<'ast> for InlinePackageSubCollector {
                     self.collect(stmt, *is_our, *is_export);
                 }
                 self.walk_nested(stmt);
+            }
+            Stmt::VarDecl {
+                name,
+                type_constraint,
+                is_our: false,
+                constant: None,
+                ..
+            } => {
+                self.walk_nested(stmt);
+                self.declared += 1;
+                if let Some(scope) = self.scopes.last_mut() {
+                    // Not a native, generic or smiley type.
+                    let plain = |of: &&String| {
+                        of.starts_with(|c: char| c.is_ascii_uppercase())
+                            && of.chars().all(|c| c.is_ascii_alphanumeric())
+                    };
+                    scope.variables.push(BlockVariable {
+                        name: Symbol::intern(name),
+                        of: type_constraint.as_ref().filter(plain).map(|of| Symbol::intern(of)),
+                        declaration: self.declared,
+                    });
+                }
             }
             _ => self.walk_nested(stmt),
         }

@@ -962,6 +962,7 @@ mod vm_reduction_concat_single;
 mod vm_regex_bool;
 mod vm_regex_literal_facts;
 mod vm_register_ops;
+pub(crate) use vm_register_ops::wrap_in_binding_cell;
 mod vm_register_proto_ops;
 mod vm_register_sub_ops;
 mod vm_resume_op_raise;

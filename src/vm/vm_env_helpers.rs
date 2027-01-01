@@ -727,15 +727,6 @@ impl Interpreter {
     }
 
     pub(crate) fn package_scope_lexical(&self, name: &str) -> Option<Value> {
-        // An unqualified name is looked up under itself: when no package holds
-        // it at all (the table's key union says so), skip the key derivation
-        // and its interns -- the common answer for a routine's free variable
-        // (#18274). A qualified name's key is derived, so it takes the full path.
-        if !crate::qualified::is_qualified_str(name)
-            && !self.lexicals.package_lexicals.read().contains_name(name)
-        {
-            return None;
-        }
         // A block standing in the body declares it nearer than the body, for
         // the `our sub` of the block that runs: `module M { my $z; { my $z;
         // our sub f { { $z }() } } }`.
@@ -748,6 +739,15 @@ impl Interpreter {
                 .running_code()
                 .is_some_and(|code| code.our_over_my.contains(&Symbol::intern(name)));
             return (!means_our).then_some(cell);
+        }
+        // An unqualified name is looked up under itself: when no package holds
+        // it at all (the table's key union says so), skip the key derivation
+        // and its interns -- the common answer for a routine's free variable
+        // (#18274). A qualified name's key is derived, so it takes the full path.
+        if !crate::qualified::is_qualified_str(name)
+            && !self.lexicals.package_lexicals.read().contains_name(name)
+        {
+            return None;
         }
         let (cur, key) = self.package_scope_lexical_key(name)?;
         let table = self.lexicals.package_lexicals.read();

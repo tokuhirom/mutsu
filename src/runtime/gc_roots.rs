@@ -361,6 +361,9 @@ impl Interpreter {
         for cells in self.lexicals.escaped_our_lexical_cells.values() {
             visit_map_values(visitor, cells);
         }
+        for block in self.lexicals.unreached_block_variables.values() {
+            visit_map_values(visitor, &block.cells);
+        }
         visit_map_values(visitor, &self.lexicals.state_vars);
         self.control
             .once_values

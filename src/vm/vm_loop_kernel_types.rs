@@ -781,6 +781,7 @@ fn scan_region(
                 OpCode::WhenTest {
                     slot,
                     matcher_kind: crate::opcode::WhenMatcherKind::Literal,
+                    keep_falsy: false,
                 } => used.push(*slot),
                 OpCode::GivenLeave => {}
                 // The hoisted form registers at the block's start what the
