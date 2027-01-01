@@ -732,7 +732,10 @@ impl Interpreter {
     #[inline]
     pub(super) fn try_jump_if_false_taken(&mut self) -> Result<bool, RuntimeError> {
         Self::mark_failure_handled_on_stack(&mut self.stack);
-        let val = self.stack.pop().unwrap();
+        let mut val = self.stack.pop().unwrap();
+        if val.names_container() {
+            val = tested_operand(&val);
+        }
         Ok(!self.eval_truthy_result(&val)?)
     }
 
@@ -742,7 +745,7 @@ impl Interpreter {
     #[inline]
     pub(super) fn try_jump_if_true_taken(&mut self) -> Result<bool, RuntimeError> {
         Self::mark_failure_handled_on_stack(&mut self.stack);
-        let val = self.stack.last().unwrap().clone();
+        let val = tested_operand(self.stack.last().unwrap());
         self.eval_truthy_result(&val)
     }
 
@@ -753,7 +756,7 @@ impl Interpreter {
     #[inline]
     pub(super) fn jump_if_not_nil_taken(&mut self) -> Result<bool, RuntimeError> {
         Self::mark_failure_handled_on_stack(&mut self.stack);
-        let val = self.stack.last().unwrap().clone();
+        let val = tested_operand(self.stack.last().unwrap());
         if val.is_proxy_value() {
             let mut fetched = self.auto_fetch_proxy(&val)?;
             Self::mark_failure_handled_on_stack(std::slice::from_mut(&mut fetched));
@@ -795,6 +798,17 @@ impl Interpreter {
         self.stack.push(Value::NIL);
         GUARD_TO_INIT
     }
+}
+
+/// What a test of the `operand` of `//`, `||` or `&&` asks: the value in an
+/// element's container, or the default of one that is not there (`is default`).
+// Cost: O(1) for a value or a container; O(p) for a missing element, p = its path.
+#[inline]
+fn tested_operand(operand: &Value) -> Value {
+    if !operand.names_container() {
+        return operand.clone();
+    }
+    operand.deref_clone().hash_entry_read()
 }
 
 /// [`Interpreter::state_var_init_guard_step`]: run the initializer.
