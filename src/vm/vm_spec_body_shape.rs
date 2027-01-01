@@ -136,6 +136,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Slice { .. }
         | SOp::IndexKey
         | SOp::IndexRecv(_)
+        | SOp::IndexCells
         | SOp::ExistsKey(_) => (2, 1),
         SOp::CallSub { arity, .. }
         | SOp::CallImport { arity, .. }
@@ -431,6 +432,12 @@ pub(super) fn guard_op(
         OpCode::Index {
             is_positional: false,
         } => SOp::IndexKey,
+        OpCode::IndexInvocantRef {
+            is_positional: true,
+            vivify: false,
+            slice_cells: true,
+            cell: false,
+        } => SOp::IndexCells,
         OpCode::IndexInvocantRef {
             is_positional,
             vivify: false,

@@ -148,6 +148,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::MetaSeed(_)
         | SOp::ImportWord { .. }
         | SOp::IndexRecv(_)
+        | SOp::IndexCells
         | SOp::Slice { .. }
         | SOp::Itemize
         | SOp::CallPure { .. }
@@ -313,6 +314,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::SeedSet { .. }
             | SOp::ImportWord { .. }
             | SOp::IndexRecv(_)
+            | SOp::IndexCells
             | SOp::Slice { .. }
             | SOp::SlipRefill(_)
             | SOp::Reduce { .. }
