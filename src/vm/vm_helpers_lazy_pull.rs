@@ -389,9 +389,8 @@ impl Interpreter {
         // gather ends with what it took so far (#22015).
         let gather_last_guard = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cc);
-        let given_base = self.topic_state.inline_given_scopes.len();
         while ip < cc.ops.len() {
-            match self.exec_one_ladder_polled(&cc, &mut ip, run_fns, polls, given_base) {
+            match self.exec_one_ladder_polled(&cc, &mut ip, run_fns, polls, entry_given_depth) {
                 Ok(()) => {}
                 Err(e) if e.is_last() && e.label.is_none() || e.is_succeed() => {
                     // Also where a clause of the body's own ends it.

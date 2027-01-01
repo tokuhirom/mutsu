@@ -1296,7 +1296,10 @@ impl Interpreter {
             if let Err(e) = self.exec_one(code, &mut ip, compiled_fns, polls) {
                 // A callee's `succeed`/`proceed` a flattened ladder catches
                 // (ADR-22515 D4).
-                if let Some(target_ip) = self.ladder_catch(code, given_base, op_ip, &e) {
+                let caught = self
+                    .ladder_catch(code, given_base, op_ip, &e)
+                    .or_else(|| self.resumed_ladder_catch(code, op_ip, end, &e));
+                if let Some(target_ip) = caught {
                     ip = target_ip;
                     poll_due = ip <= op_ip;
                     continue;

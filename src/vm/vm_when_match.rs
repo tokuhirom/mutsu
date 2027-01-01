@@ -50,6 +50,7 @@ impl Interpreter {
         code: &CompiledCode,
         slot: u32,
         matcher_kind: WhenMatcherKind,
+        keep_falsy: bool,
     ) -> Result<(), RuntimeError> {
         let cond_val = self.stack.pop().unwrap_or(Value::NIL);
         let topic = self.locals[slot as usize].clone();
@@ -68,6 +69,12 @@ impl Interpreter {
             _ => self.when_topic_matches(topic, &cond_val, matcher_kind)?,
         };
         self.drain_pending_local_updates_after_call(code);
+        if keep_falsy && !matches {
+            self.stack.push(super::vm_given_when_ops::when_falsy_value(
+                matcher_kind,
+                &cond_val,
+            ));
+        }
         self.stack
             .push(if matches { Value::TRUE } else { Value::FALSE });
         Ok(())

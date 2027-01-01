@@ -3679,6 +3679,12 @@ impl Compiler {
                 {
                     return;
                 }
+                if !rw_branch
+                    && !*is_statement_modifier
+                    && self.compile_pointy_block_without_topic(topic, body, element_tagged)
+                {
+                    return;
+                }
                 // A pointy `-> $_ is copy` block starts with a parser-generated
                 // lexical declaration carrying `VarMarks::pointy_copy`: the
                 // topic becomes a fresh, writable copy with NO writeback to the
@@ -3972,7 +3978,17 @@ impl Compiler {
                 // `given` of an `is rw` routine, keep their by-name machinery.
                 // ADR-22515: a `when`/`default` ladder is slot-closed clause by
                 // clause, and flattens into jumps.
-                let ladder_shape = (!has_element_source
+                // Whether the body may run between `GivenEnter` and
+                // `GivenLeave`, with no scope of its own around it.
+                let needs_no_scope = (*is_statement_modifier
+                    || !self.branch_takes_names_back(body) && !Self::has_let_deep(body))
+                    && !Self::given_body_needs_phaser_scope(body)
+                    && !Self::has_catch_or_control(body)
+                    && !super::body_scans::declares_dynamic_local(body);
+                // A ladder kept as clause ops matches the `$_` of the env, so
+                // it may not have a slot.
+                let ladder_shape = (needs_no_scope
+                    && !has_element_source
                     && !has_pointy_topic_binding
                     && pointy_param_idx.is_none()
                     && !rw_branch
@@ -3995,13 +4011,7 @@ impl Compiler {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let takes_succeed = !ladder && Self::takes_succeed_calls(body);
-                let inline_given = topic_slot.is_some()
-                    && (*is_statement_modifier || !self.branch_takes_names_back(body))
-                    && (*is_statement_modifier || !Self::has_let_deep(body))
-                    && !Self::given_body_needs_phaser_scope(body)
-                    && !Self::has_catch_or_control(body)
-                    && !super::body_scans::declares_dynamic_local(body);
-                let ladder = ladder && inline_given;
+                let inline_given = topic_slot.is_some() && needs_no_scope;
                 let given_idx = if inline_given {
                     self.code.emit(OpCode::GivenEnter {
                         slot: topic_slot.unwrap(),
