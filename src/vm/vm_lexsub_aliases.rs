@@ -440,12 +440,21 @@ impl Interpreter {
         if let Some(cell) = self.enclosing_package_cell(code, a.var, &name) {
             return Some(cell);
         }
+        // A closure captured the variable of a routine around it, unless the
+        // block declares an `our` of the name itself.
+        let captured_of_routine = !code.is_routine
+            && code.is_routine_scoped_free(a.var)
+            && !code.our_over_my.contains(&a.var)
+            && !code
+                .our_locals
+                .iter()
+                .any(|(slot, _)| code.locals.get(*slot).is_some_and(|n| *n == name));
         // A module's own file-scope scalar: the env may hold the same-named
         // variable of the program that called the module. One without a cell
         // yet stays on the by-name resolution.
         if a.var.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL != 0
             && self.lexsub_alias_slot(&name).is_none()
-            && !(!code.is_routine && code.is_routine_scoped_free(a.var))
+            && !captured_of_routine
             && let Some(own) = self.unit_scope_lexical(&name, Some(a.var))
         {
             return Some(own).filter(Value::is_container_ref);
@@ -467,7 +476,7 @@ impl Interpreter {
         // So does the value a closure captured: a variable that is assigned
         // after the capture is in a cell.
         (self.lexsub_alias_is_readonly_snapshot(a.var, found)
-            || !code.is_routine && !found.is_nil() && code.is_routine_scoped_free(a.var))
+            || captured_of_routine && !found.is_nil())
         .then(|| found.clone())
     }
 
@@ -480,6 +489,7 @@ impl Interpreter {
     pub(super) fn nested_sub_binding(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
         if !code.declared_in_routine
             || !code.is_routine_scoped_free(name)
+            || code.our_over_my.contains(&name)
             || !code.local_slots_of(name).is_empty()
             || !self.lexsub_alias_frame_active()
         {

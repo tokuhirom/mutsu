@@ -4668,7 +4668,10 @@ impl Compiler {
     // Cost: O(n * s), n = the names declared around the site, s = open scopes;
     // O(1) outside such a block.
     pub(super) fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
-        let blocks = if self.body_statement_is_block {
+        let in_closure = self.is_closure_block
+            && !self.lexically_in_routine
+            && !self.package_body_lexicals.is_empty();
+        let blocks = if self.body_statement_is_block || in_closure {
             Some(0)
         } else if self.body_statement_unit {
             let around = self.own_body_scopes();
@@ -4691,7 +4694,7 @@ impl Compiler {
                 .filter(|open| *open < self.local_scopes.len())
         };
         let own = blocks.map(|first| {
-            let whole = self.body_statement_is_block.then(|| self.local_map.keys());
+            let whole = (self.body_statement_is_block || in_closure).then(|| self.local_map.keys());
             whole
                 .into_iter()
                 .flatten()
