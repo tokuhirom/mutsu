@@ -783,7 +783,12 @@ impl Compiler {
             self.compile_meta_identity_operand(right);
         } else {
             self.compile_list_infix_operand(meta_kind, op, left);
-            self.compile_list_infix_operand(meta_kind, op, right);
+            // `@k X=> $v`: each pair holds the container of `$v`.
+            if op == "=>" {
+                self.compile_list_infix_operand(meta_kind, "", right);
+            } else {
+                self.compile_list_infix_operand(meta_kind, op, right);
+            }
             self.reread_late_written_left(left, right);
         }
         self.emit_lex_import_builtin_meta(op.trim_start_matches('R'));

@@ -110,8 +110,10 @@ impl Interpreter {
         sym: Symbol,
     ) -> Option<(Symbol, Value)> {
         let package = self.current_package_sym();
-        if crate::qualified::is_global_package(package)
-            || crate::qualified::is_routine_scoped_package(package)
+        if crate::qualified::is_global_package(package) {
+            return self.root_variable_out_of_sight(name, sym);
+        }
+        if crate::qualified::is_routine_scoped_package(package)
             || crate::qualified::is_qualified(sym)
             || self.local_in_scope(code, sym)
         {

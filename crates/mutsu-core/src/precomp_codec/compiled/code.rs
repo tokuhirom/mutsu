@@ -195,6 +195,7 @@ impl Encode for CompiledCode {
             needs_cell_free_vars,
             has_calls,
             has_once,
+            single_clone,
             // A run-time copy for a slot frame; never encoded.
             slot_frame_body: _,
             // Computed on first use.
@@ -451,6 +452,7 @@ impl Encode for CompiledCode {
         needs_cell_free_vars.encode(encoder)?;
         has_calls.encode(encoder)?;
         has_once.encode(encoder)?;
+        single_clone.encode(encoder)?;
         uses_callframe.encode(encoder)?;
         uses_capture.encode(encoder)?;
         uses_samewith.encode(encoder)?;
@@ -670,6 +672,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             needs_cell_free_vars: Decode::decode(decoder)?,
             has_calls: Decode::decode(decoder)?,
             has_once: Decode::decode(decoder)?,
+            single_clone: Decode::decode(decoder)?,
             slot_frame_body: false,
             frame_needs_memo: Default::default(),
             uses_callframe: Decode::decode(decoder)?,

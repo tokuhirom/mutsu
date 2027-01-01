@@ -312,10 +312,7 @@ impl Interpreter {
             }
         }
         if is_positional_target(&target_val)
-            && let Some(index) = indices
-                .iter()
-                .filter_map(Value::as_int)
-                .find(|index| *index < 0)
+            && let Some(index) = reached_negative_index(&target_val, &indices)
         {
             return Err(crate::vm::vm_var_assign_typed::make_out_of_range_error(index));
         }
@@ -514,3 +511,34 @@ impl Interpreter {
     }
 }
 
+/// The first negative index that `indices` reach in `target`: one behind a row
+/// that is not there, or behind a dimension without indices, names nothing.
+// Cost: O(l), l = rows the dimensions name.
+fn reached_negative_index(target: &Value, indices: &[Value]) -> Option<i64> {
+    let (dim, rest) = indices.split_first()?;
+    if let Some(index) = dim.as_int() {
+        if index < 0 {
+            return Some(index);
+        }
+        if rest.is_empty() {
+            return None;
+        }
+        let row = target.deref_container();
+        let row = row.as_list_items()?.get(index as usize)?.clone();
+        return reached_negative_index(&row, rest);
+    }
+    if let Some(dims) = dim.as_list_items() {
+        return dims.iter().find_map(|index| {
+            let mut path = vec![index.clone()];
+            path.extend_from_slice(rest);
+            reached_negative_index(target, &path)
+        });
+    }
+    // `*`: every row.
+    if rest.is_empty() {
+        return None;
+    }
+    let target = target.deref_container();
+    let rows = target.as_list_items()?;
+    rows.iter().find_map(|row| reached_negative_index(row, rest))
+}
