@@ -1,5 +1,5 @@
-//! The frameless form of a small closure body that writes captured scalars:
-//! `{ $n++ }`, `{ $sum += $_ }`, `{ $last = $_ if $_ > $last }`.
+//! The frameless form of a small closure body over captured scalars:
+//! `{ $n++ }`, `{ $sum += $_ }`, `{ $last = $_ if $_ > $last }`, `{ $_ + $k }`.
 //!
 //! Such a body computes on its arguments, constants and captured variables and
 //! stores the results into captured variables. [`CellLeaf::of`] translates it
@@ -14,6 +14,7 @@ use super::int_leaf::IntLeafOp;
 use super::{CompiledCode, CompoundBaseOp, OpCode};
 use crate::symbol::Symbol;
 use crate::value::Value;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The most ops a cell leaf may have.
 pub const MAX_CELL_LEAF_OPS: usize = 32;
@@ -93,7 +94,13 @@ pub struct CellLeaf {
     pub vars: Box<[CellLeafVar]>,
     /// The body ends in the container of its topic ([`CellLeafOp::AnswerTopic`]).
     pub answers_topic: bool,
+    /// How many runs in a row gave up.
+    misses: AtomicU8,
 }
+
+/// After this many runs in a row that gave up, a leaf is not tried again: its
+/// body works on values it does not compute with.
+const MAX_MISSES: u8 = 32;
 
 /// The variables found so far.
 struct Vars<'c> {
@@ -141,8 +148,8 @@ fn update_op(op: CompoundBaseOp) -> Option<IntLeafOp> {
 
 impl CellLeaf {
     /// The leaf of chunk `cc`, whose slot `s` holds parameter `param_of(s)`.
-    /// `None` for a body with any other op, and for one that neither writes a
-    /// captured variable nor hands one out (`{ $k }`).
+    /// `None` for a body with any other op, and for one that names no
+    /// captured variable.
     // Cost: O(n * u), n = ops of the chunk, u = its upvalues.
     pub fn of(cc: &CompiledCode, param_of: impl Fn(u32) -> Option<usize>) -> Option<Self> {
         if cc.ops.len() > MAX_CELL_LEAF_OPS {
@@ -255,7 +262,28 @@ impl CellLeaf {
             ops: ops.into_boxed_slice(),
             vars: vars.list.into_boxed_slice(),
             answers_topic,
+            misses: AtomicU8::new(0),
         })
+    }
+
+    /// Whether a run is worth trying.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_live(&self) -> bool {
+        self.misses.load(Ordering::Relaxed) < MAX_MISSES
+    }
+
+    /// Note whether a run answered the call.
+    // Cost: O(1).
+    #[inline]
+    pub fn note_run(&self, answered: bool) {
+        let misses = self.misses.load(Ordering::Relaxed);
+        if !answered {
+            self.misses
+                .store(misses.saturating_add(1), Ordering::Relaxed);
+        } else if misses != 0 {
+            self.misses.store(0, Ordering::Relaxed);
+        }
     }
 }
 

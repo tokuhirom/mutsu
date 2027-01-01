@@ -1,5 +1,5 @@
-//! Calls of small closure bodies that write captured scalars, without a frame
-//! ([`crate::opcode::cell_leaf`]): `{ $n++ }`, `{ $sum += $_ }`.
+//! Calls of small closure bodies over captured scalars, without a frame
+//! ([`crate::opcode::cell_leaf`]): `{ $n++ }`, `{ $sum += $_ }`, `{ $_ + $k }`.
 //!
 //! The light closure call gives such a body an env tier, because it stores by
 //! name: some 9,000 instructions around an addition. Here the variables are
@@ -229,6 +229,24 @@ impl Interpreter {
                 CellLeaf::of(cc, |slot| shape.arg_of_slot(slot)).map(Box::new)
             })
             .as_deref()?;
+        if !leaf.is_live() {
+            return None;
+        }
+        let value = self.run_cell_leaf(leaf, data, cc, shape, (args, in_loop));
+        leaf.note_run(value.is_some());
+        value
+    }
+
+    /// Run `leaf` as [`Self::try_cell_leaf`] says.
+    // Cost: O(a + n + v), as there.
+    fn run_cell_leaf(
+        &self,
+        leaf: &CellLeaf,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+        shape: &LightClosureShape,
+        (args, in_loop): (&[Value], bool),
+    ) -> Option<Value> {
         if (leaf.answers_topic && !in_loop)
             || args.len() != shape.params as usize
             || (shape.bare && !data.is_bare_block)
@@ -268,7 +286,7 @@ impl Interpreter {
         }
         let mut vars: [Var; MAX_CELL_LEAF_CELLS] = Default::default();
         for (var, of) in vars.iter_mut().zip(&leaf.vars) {
-            *var = self.cell_leaf_var(data, cc, of)?;
+            *var = self.cell_leaf_var(data, cc, shape, of)?;
         }
         let value = run(leaf, cc, &params[..args.len()], &mut vars)?;
         if !self.commit_cell_leaf(&leaf.vars, &vars) {
@@ -313,6 +331,7 @@ impl Interpreter {
         &self,
         data: &crate::value::SubData,
         cc: &CompiledCode,
+        shape: &LightClosureShape,
         of: &CellLeafVar,
     ) -> Option<Var> {
         let held = data.env.get_sym(of.sym)?;
@@ -323,9 +342,19 @@ impl Interpreter {
         // The body reads the variable from the upvalue array: it must be the
         // same one (a module's `my $z` beside the main file's).
         if let Some(index) = of.upvalue {
-            let captured = data.upvalues.get(index as usize)?.as_ref()?;
-            if !captured.same_binding(held) {
-                return None;
+            match data.upvalues.get(index as usize)? {
+                Some(captured) if captured.same_binding(held) => {}
+                // One nothing seems to write is captured by value.
+                None if !of.written && !cc.declared_in_routine => {
+                    return self
+                        .unrecorded_capture(data, cc, shape, of.sym)
+                        .filter(is_inert_cell_payload)
+                        .map(|value| Var {
+                            seen: Some(value),
+                            ..Var::default()
+                        });
+                }
+                _ => return None,
             }
         }
         let ValueView::ContainerRef(cell) = held.view() else {
