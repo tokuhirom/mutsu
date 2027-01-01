@@ -341,7 +341,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     // `and`/`or`: `@f.push($p) and $n div= $p while ...` (surfaced by
     // Prime::Factor). The multiplicative parser leaves `div=` alone (see
     // `word_infix_at`), so `not_expr_mode` above returns the bare lvalue here.
-    if let Some(assigned) = super::assign::routine_assignment(&expr, r, |source| {
+    if let Some(assigned) = super::assign::routine_assignment(&expr, r, mode, |source| {
         super::assign::compound_source(&expr, source, false, mode)
     })? {
         return Ok(assigned);

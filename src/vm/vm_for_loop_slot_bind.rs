@@ -104,6 +104,14 @@ impl Interpreter {
         Ok(item)
     }
 
+    /// Whether `tc` is a coercion type that converts `item`: a parameter then
+    /// binds a new value, not the container the item is in.
+    // Cost: O(1) for a type that coerces nothing; else one type match.
+    pub(super) fn coercion_converts(&mut self, tc: &str, item: &Value) -> bool {
+        crate::runtime::types::parse_coercion_type(tc)
+            .is_some_and(|(target, _)| !self.type_matches_value(target, &item.deref_container()))
+    }
+
     /// The value a loop parameter `name` declared with the type `tc` binds for
     /// `item`: a coercion type (`-> Int() $o`) coerces the item as a signature
     /// parameter does, any other type refuses an item it does not match.

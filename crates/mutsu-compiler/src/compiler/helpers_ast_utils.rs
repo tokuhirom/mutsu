@@ -987,7 +987,7 @@ impl Compiler {
             own_native_names: self.own_native_named_types(),
             code_vars: self.code_vars_called_by_name(&names),
             names,
-            routines: self.lexsubs_in_scope(),
+            routines: self.lexsubs_for_eval_site(),
             scopes: self.outside_scopes_here(),
             import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
             hidden_imports: self.hidden_imports_here(),
@@ -1116,10 +1116,11 @@ impl Compiler {
         if let Stmt::SubDecl {
             name,
             name_expr: None,
+            multi,
             ..
         } = stmt
         {
-            self.note_scope_routine(*name);
+            self.note_scope_sub(*name, *multi);
         }
         // Remember the hoisted plan so the source-order compile of the
         // same declaration can hand it the bytecode it compiles (see
@@ -1517,6 +1518,7 @@ impl Compiler {
             .map(|decl| crate::ast::NestedTypeShell {
                 homes: Vec::new(),
                 ours: Vec::new(),
+                body_types: Vec::new(),
                 packages: Vec::new(),
                 decl: decl.clone(),
             })

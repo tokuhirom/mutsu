@@ -1197,8 +1197,14 @@ impl Interpreter {
                         item = Value::seq_list_view(&body);
                     }
                 }
+                // An item that a coercion converts is bound as the new value,
+                // immutable, and the element keeps what it held (#25995).
+                let mut coerced_item = false;
                 if let Some(ref name) = param_name {
                     if let Some(tc) = spec.param_type_constraint.as_deref() {
+                        coerced_item = (spec.is_rw || spec.param_raw)
+                            && !param_is_copy
+                            && self.coercion_converts(tc, &item);
                         let bound = self.bind_typed_loop_item(name, tc, item);
                         item = kept_bind(bound, &mut bind_error);
                     }
@@ -1281,11 +1287,12 @@ impl Interpreter {
                 // A `Proxy` element is left alone (ADR-0045 §5 Q6): it mediates its
                 // own STORE, and a cell bound *around* one would take a plain write
                 // instead of calling it (`t/proxy-list-transparency.t`).
-                let promoted = if element_alias.is_active() && !item.is_proxy_value() {
-                    self.for_element_alias(code, &element_alias, idx)
-                } else {
-                    None
-                };
+                let promoted =
+                    if element_alias.is_active() && !item.is_proxy_value() && !coerced_item {
+                        self.for_element_alias(code, &element_alias, idx)
+                    } else {
+                        None
+                    };
                 // ADR-0036 slice 3 / ADR-0045 slice 4: the item may ALREADY be an
                 // element container, because a container-aware producer handed it
                 // out (`for @a.reverse`, `for @a.sort`, `for @a.values`, and the
@@ -1352,6 +1359,7 @@ impl Interpreter {
                 // the later assignment (`for $l.list -> $x is rw { }`, #10349).
                 if spec.do_writeback
                     && (bare_buffer_item || bare_item)
+                    && !coerced_item
                     && !(spec.param_sigilless || spec.param_raw)
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
@@ -1377,8 +1385,8 @@ impl Interpreter {
                 {
                     crate::value::retag_element_owner(&cell, source);
                 }
-                rw_writeback = rw_writeback_base && !aliased;
-                writes_back_loop_var = topic_writeback_base && !aliased;
+                rw_writeback = rw_writeback_base && !aliased && !coerced_item;
+                writes_back_loop_var = topic_writeback_base && !aliased && !coerced_item;
                 let item = promoted.unwrap_or(item);
                 let item = if immutable_element {
                     item.without_readonly_cell()
@@ -1528,17 +1536,19 @@ impl Interpreter {
                 if let Some(ref name) = param_name {
                     self.lexicals.unmark_readonly(name);
                 }
-                if (!spec.is_rw || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
+                if (!spec.is_rw
+                    || coerced_item
+                    || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
                     && !spec.param_slot_only
                     && let Some(ref name) = param_name
                     && !name.starts_with('@')
                     && !name.starts_with('%')
                 {
                     let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
-                    if (bare_buffer_item || bare_sigilless_source) && binds_any {
+                    if coerced_item || (bare_buffer_item || bare_sigilless_source) && binds_any {
                         // `-> \v` names the value; `-> $v is raw` is a variable
                         // without a container.
-                        let kind = if spec.param_raw && !spec.param_sigilless {
+                        let kind = if !spec.param_sigilless {
                             crate::ast::ReadonlyKind::Immutable
                         } else {
                             crate::ast::ReadonlyKind::ImmutableValue

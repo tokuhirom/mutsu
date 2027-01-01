@@ -179,10 +179,12 @@ impl Interpreter {
         } else {
             assoc_walk_level(target)
         };
-        // `%h[0;0]`: a hash is a list of one below a positional subscript.
+        // `%h[0;0]`: a hash or a pair is a list of one below a positional
+        // subscript.
         let plain = target.deref_container();
         let entries = match plain.descalarize().view() {
             ValueView::Hash(map) if is_positional => Some(map.len()),
+            ValueView::Pair(..) | ValueView::ValuePair(..) if is_positional => Some(1),
             _ => None,
         };
         if is_positional && dims.len() > 1 {

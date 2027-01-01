@@ -21,7 +21,8 @@ impl Interpreter {
             .unwrap_or(Value::NIL);
         while let ValueView::ContainerRef(cell) = held.view() {
             let inner = cell.load();
-            if !inner.is_container_ref() {
+            // `my $s = @a` holds the container of `@a` as its value.
+            if !inner.is_container_ref() || inner.is_element_share_word() {
                 break;
             }
             held = inner;

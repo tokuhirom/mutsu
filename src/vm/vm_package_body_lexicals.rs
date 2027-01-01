@@ -463,9 +463,6 @@ impl Interpreter {
                 }
                 continue;
             }
-            let Some(shown) = self.env().get_sym(name) else {
-                continue;
-            };
             let package = code.package_home(name).unwrap_or(current);
             let own = self
                 .lexicals
@@ -477,9 +474,13 @@ impl Interpreter {
             let own = match own {
                 // Shown by the calling routine of the package, it is not
                 // where the frame looks past its caller.
-                Some(own) => (!own.same_binding(shown)
-                    || self.env().overlay_get_sym(name).is_none())
-                .then_some(own),
+                Some(own) => self
+                    .env()
+                    .get_sym(name)
+                    .is_some_and(|shown| {
+                        !own.same_binding(shown) || self.env().overlay_get_sym(name).is_none()
+                    })
+                    .then_some(own),
                 None => self.our_container_behind_env_cell(code, name),
             };
             let Some(own) = own else {

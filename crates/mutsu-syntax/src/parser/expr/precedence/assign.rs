@@ -296,9 +296,16 @@ pub(super) fn compound_source<'a>(
     crate::parser::stmt::assign::with_subscript_list(rest, source)
 }
 
+/// Whether `op` is an infix of the list level, whose assignment takes the whole
+/// list on its right: `$x minmax= 1, 7`.
+// Cost: O(1).
+fn takes_a_list(op: &str) -> bool {
+    op == "minmax" || matches!(op.trim_matches('^'), "..." | "…")
+}
+
 /// `target [OP]= source` with the operator at the start of `r`; `None` when `r`
 /// starts with no such operator, or one that does not assign to `target`. Under
-/// `X` and `Z`, which assign a list, the source is the whole list; otherwise it
+/// `X`, `Z` and `minmax`, which take a list, the source is the whole list; otherwise it
 /// is what `item` reads (`@a[0] [+]= 3, 4`).
 // Cost: O(n), n = length of the assignment.
 pub fn bracketed_assignment<'a>(
@@ -315,7 +322,7 @@ pub fn bracketed_assignment<'a>(
     };
     let depth = r.chars().take_while(|ch| *ch == '[').count();
     let (source, _) = ws(after_op)?;
-    let read = if matches!(meta.as_str(), "X" | "Z") {
+    let read = if matches!(meta.as_str(), "X" | "Z") || takes_a_list(&op) {
         parse_assignment_rhs_mode(source, mode)
     } else {
         item(source, op == ",")
@@ -333,13 +340,19 @@ pub fn bracketed_assignment<'a>(
 pub fn routine_assignment<'a>(
     target: &Expr,
     r: &'a str,
+    mode: ExprMode,
     item: impl FnOnce(&'a str) -> PResult<'a, Expr>,
 ) -> Result<Option<(&'a str, Expr)>, PError> {
     let Some((after_op, op_name)) = parse_custom_compound_assign_op(r) else {
         return Ok(None);
     };
     let (source, _) = ws(after_op)?;
-    let Some((rest, source)) = crate::parser::parse_result::matched(item(source))? else {
+    let read = if takes_a_list(&op_name) {
+        parse_assignment_rhs_mode(source, mode)
+    } else {
+        item(source)
+    };
+    let Some((rest, source)) = crate::parser::parse_result::matched(read)? else {
         return Ok(None);
     };
     let assignment = crate::parser::stmt::assign::written_routine_compound_assignment(

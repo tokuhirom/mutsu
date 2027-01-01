@@ -151,8 +151,18 @@ impl Interpreter {
         } else {
             fn_name_sym
         };
+        // The frame of a nested sub is one of the package that declares it, as
+        // on the light calls: its variables are kept under that package
+        // (`LexSubOwner`), and a caller can pass another one. Any other routine
+        // keeps the package it is called by, which the lookup of a block's
+        // variables goes by (`active_unit_lexical_entry`).
+        let frame_package = if cf.code.declared_in_routine && !cf.package.is_empty() {
+            cf.package_sym()
+        } else {
+            fn_package_sym
+        };
         self.push_routine_with_visibility(
-            fn_package_sym,
+            frame_package,
             routine_push_name,
             self.current_source_line(),
             self.executing_source_file_sym(),
@@ -463,6 +473,7 @@ impl Interpreter {
         // ADR-19820 §5: a routine a parkable frame calls may join the chain
         // of parkable frames (`vm_task_park`); a resumed one continues where
         // it parked.
+        let given_base = self.topic_state.inline_given_scopes.len();
         let task_claim = self.claim_routine_frame(cf, saved_stack_depth, true);
         let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
         let (mut ip, is_task_root) = self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
@@ -472,7 +483,6 @@ impl Interpreter {
         let mut fail_bypass = false;
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
         let frame_caller_code = self.current_code;
-        let given_base = self.topic_state.inline_given_scopes.len();
         while ip < cf.code.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_light.rs — at body
             // start, run the whole body natively when the chunk is hot and
