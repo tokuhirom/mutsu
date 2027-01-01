@@ -133,6 +133,8 @@ pub(crate) fn str_row(target: &Value, _args: &[Value]) -> Option<Result<Value, R
 // Cost: O(n), n = chars of the rendering.
 fn capture_gist_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
+        // An object shows its own `.raku` there.
+        ValueView::Capture { .. } if crate::runtime::container_needs_raku_dispatch(target) => None,
         ValueView::Capture { positional, named } => {
             Some(Ok(Value::str(capture_gist(positional, named))))
         }

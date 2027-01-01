@@ -876,9 +876,15 @@ impl Interpreter {
             // the stage yields a first element, not whether its source has one.
             // The other LazyList kinds (combinatorial `permutations`,
             // sequences) keep the pure answer.
-            ValueView::LazyList(list) if list.coroutine.is_some() || list.lazy_pipe.is_some() => {
+            ValueView::LazyList(list) if list.is_true_by_first_element() => {
                 match self.force_lazy_list_vm_n(&list, 1) {
                     Ok(items) => !items.is_empty(),
+                    // The source itself failed: a failed channel, a supply
+                    // that quit.
+                    Err(e) if list.is_cat_pull() => {
+                        error.get_or_insert(e);
+                        false
+                    }
                     Err(_) => true,
                 }
             }

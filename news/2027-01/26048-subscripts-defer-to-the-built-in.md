@@ -1,0 +1,3 @@
+# `nextsame` in a subscript operator goes on to the built-in one
+
+A user candidate of `postcircumfix:<{ }>` or `postcircumfix:<[ ]>` can now call `nextsame`, `callsame`, `nextwith`, `callwith` and `nextcallee`: behind the last user candidate is the built-in subscript, with its adverbs (`$h<a>:p`, `:kv`, `:exists`, `:delete`), slices and assignments. They used to die with "not in the dynamic scope of a dispatcher". `postcircumfix:<{ }>(%h, "a", :p)` called by name takes the same adverbs, `postfix:<++>` candidates can defer too, and an adverb of a candidate imported inside a block is no longer refused.
