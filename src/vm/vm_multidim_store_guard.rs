@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::value::container_lock::{
-    ContainerRowGuard, ContainerStructGuard, container_node_addr, multi_mutator_threads_live,
+    ContainerRowGuard, container_node_addr, multi_mutator_threads_live,
 };
 use crate::vm::vm_var_deferred_token::chain_read_guard;
 
