@@ -208,25 +208,19 @@ impl Interpreter {
         let Some((dim, rest)) = dims.split_first() else {
             return !matches!(level.view(), ValueView::Proxy { .. });
         };
-        let builtin = |ty: Option<&str>| {
-            ty.is_none_or(|ty| {
-                crate::runtime::native_types::is_native_array_element_type(ty)
-                    || matches!(ty, "Int" | "Str" | "Num" | "Bool" | "Rat" | "Any" | "Mu")
-                        && self.types.subsets_keep_core_names()
-            })
-        };
+        let builtin = |ty: Option<&str>| ty.is_none_or(|ty| self.is_core_element_type(ty));
         let below = |element: &Value| self.levels_are_plain(element, rest);
         match level.view() {
             ValueView::Nil | ValueView::Package(..) => true,
             ValueView::Array(items, kind) => {
                 !kind.is_lazy()
                     && builtin(items.value_type.as_deref())
-                    && match dim.as_int() {
-                        Some(i) => usize::try_from(i)
+                    && match dim.view() {
+                        ValueView::Int(i) => usize::try_from(i)
                             .ok()
                             .and_then(|i| items.get(i))
                             .is_none_or(below),
-                        None => items.iter().all(below),
+                        _ => items.iter().all(below),
                     }
             }
             ValueView::Hash(map) => {
@@ -238,6 +232,26 @@ impl Interpreter {
                     }
             }
             _ => false,
+        }
+    }
+
+    /// Whether `ty`, the element type of a container, is a core one, whose
+    /// check runs no code of the user.
+    // Cost: O(l), l = length of the name.
+    fn is_core_element_type(&self, ty: &str) -> bool {
+        if let Some((container, of)) = ty.strip_suffix(']').and_then(|ty| ty.split_once('[')) {
+            return matches!(container, "Array" | "Hash")
+                && self.is_core_element_type(container)
+                && of.split(',').all(|ty| self.is_core_element_type(ty.trim()));
+        }
+        match ty {
+            "Int" | "Str" | "Num" | "Bool" | "Rat" | "Any" | "Mu" => {
+                self.types.subsets_keep_core_names()
+            }
+            "Array" | "Hash" | "List" | "Positional" | "Associative" => {
+                !self.types.user_declared_classes.contains(ty)
+            }
+            _ => crate::runtime::native_types::is_native_array_element_type(ty),
         }
     }
 }
@@ -272,18 +286,36 @@ fn len_of_level(root: &Value, path: &[Value]) -> Option<i64> {
     }
 }
 
-/// Whether `dim` is a number, a string, a `*` or a list of numbers and strings.
+/// Whether `dim` is a number, a string, a `*`, a range of them or a list of
+/// numbers and strings.
 // Cost: O(n), n = elements of a list.
 fn is_plain_subscript(dim: &Value) -> bool {
-    let scalar = |dim: &Value| {
-        matches!(
-            dim.view(),
-            ValueView::Int(_) | ValueView::Str(_) | ValueView::Num(_) | ValueView::Bool(_)
-        )
-    };
     match dim.view() {
-        ValueView::Whatever => true,
-        ValueView::Array(items, kind) => !kind.is_lazy() && items.iter().all(scalar),
-        _ => scalar(dim),
+        ValueView::Whatever
+        | ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..) => true,
+        ValueView::GenericRange { start, end, .. } => is_plain_key(start) && is_plain_key(end),
+        ValueView::Array(items, kind) => !kind.is_lazy() && items.iter().all(is_plain_key),
+        ValueView::Seq(items) => items.iter().all(is_plain_key),
+        _ => is_plain_key(dim),
     }
+}
+
+/// Whether `key` is a number or a string, also as an enum value or as `<2>`.
+// Cost: O(1).
+fn is_plain_key(key: &Value) -> bool {
+    matches!(
+        key.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Str(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::Bool(_)
+            | ValueView::Whatever
+            | ValueView::Enum { .. }
+    ) || super::vm_comparison_order_ops::is_allomorph(key)
 }
