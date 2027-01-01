@@ -86,6 +86,9 @@ impl Interpreter {
                 return self.reduce_operands(reduced, args);
             }
             if args.is_empty() {
+                if self.has_multi_function(name) || self.has_proto(name) {
+                    return Err(self.multi_no_match_error(name, args));
+                }
                 return Ok(Value::NIL);
             }
             if let Some(result) = self.core_prefix_op(op, &args[0]) {
@@ -132,6 +135,11 @@ impl Interpreter {
                             crate::gc::Gc::new(crate::value::ArrayData::new(results)),
                             crate::value::ArrayKind::List,
                         ));
+                    }
+                    // An operator of the program, none of whose candidates
+                    // takes the operand.
+                    if self.has_multi_function(name) || self.has_proto(name) {
+                        return Err(self.multi_no_match_error(name, args));
                     }
                     Err(RuntimeError::new(format!(
                         "Unknown prefix operator: {}",
@@ -200,6 +208,9 @@ impl Interpreter {
                                 crate::value::ArrayKind::List,
                             ));
                         }
+                        if self.has_multi_function(name) || self.has_proto(name) {
+                            return Err(self.multi_no_match_error(name, args));
+                        }
                         // Unknown postfix operator is a syntax error in Raku (X::Syntax::Confused)
                         return Err(RuntimeError::syntax_confused_with_reason(format!(
                             "Bogus postfix: {}",
@@ -208,6 +219,9 @@ impl Interpreter {
                     }
                 }
             } else {
+                if self.has_multi_function(name) || self.has_proto(name) {
+                    return Err(self.multi_no_match_error(name, args));
+                }
                 // Unknown postfix operator with no args is still a syntax error
                 return Err(RuntimeError::syntax_confused_with_reason(format!(
                     "Bogus postfix: {}",

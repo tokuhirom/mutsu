@@ -778,5 +778,9 @@ pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
             })
         })
         .collect();
+    // So does rakudo spell an empty argument list.
+    if arg_types.is_empty() {
+        return format!("{name}(...)");
+    }
     format!("{}({})", name, arg_types.join(", "))
 }
