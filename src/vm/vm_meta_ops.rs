@@ -208,6 +208,10 @@ impl Interpreter {
                             }
                             Value::seq(results)
                         } else {
+                            let right_list = right_list
+                                .into_iter()
+                                .map(|r| self.taken_from_a_row(op, r))
+                                .collect::<Result<Vec<_>, _>>()?;
                             let mut results =
                                 Vec::with_capacity(left_list.len() * right_list.len());
                             for (i, l) in left_list.iter().enumerate() {
@@ -275,6 +279,7 @@ impl Interpreter {
                                 let mut it = row.into_iter();
                                 let l = it.next().unwrap_or(Value::NIL);
                                 let r = it.next().unwrap_or(Value::NIL);
+                                let r = self.taken_from_a_row(op, r)?;
                                 results.push(self.eval_infix_on_elements(
                                     op_shape.as_ref(),
                                     [&l, &r],
@@ -295,6 +300,16 @@ impl Interpreter {
         };
         self.stack.push(result);
         Ok(())
+    }
+
+    /// The right element of a row of `X` or `Z` for `op`. `(-)` takes the
+    /// elements of its nested lists there, unlike between two plain operands.
+    // Cost: O(1); O(e) for `(-)`, e = elements, those of nested lists included.
+    fn taken_from_a_row(&mut self, op: &str, element: Value) -> Result<Value, RuntimeError> {
+        if !matches!(op, "(-)" | "\u{2216}") {
+            return Ok(element);
+        }
+        self.flat_set_operand(element.into_deref())
     }
 
     /// A finite `Z` (one bounded by a finite column) read `rows` elements of

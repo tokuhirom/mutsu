@@ -62,6 +62,21 @@ impl std::ops::DerefMut for LoopLocals {
     }
 }
 
+/// An open block in value position and what its declarations hide. It opens no
+/// scope of `block_declared_vars`: see `CompiledCode::hiding_locals`.
+pub(crate) struct ValueBlock {
+    /// The address of the code the block stands in.
+    pub(crate) code: usize,
+    /// The depth of the routine stack at the block.
+    pub(crate) depth: usize,
+    /// The declared names that hide a variable of a scope around the code.
+    pub(crate) hiding: Vec<Symbol>,
+    /// Those of them that a statement block around this one lists as its own
+    /// until this one ends.
+    pub(crate) lent: Vec<Symbol>,
+}
+
+
 #[derive(Default)]
 pub(crate) struct TopicState {
     /// `Box<Cell<bool>>`-backed (not a plain `bool`, and not a bare `Cell`):
@@ -251,6 +266,9 @@ pub(crate) struct TopicState {
     pub(crate) loop_local_saved_env:
         ScopeStack<rustc_hash::FxHashMap<crate::symbol::Symbol, Option<Value>>>,
     pub(crate) loop_cond_active: bool,
+    /// The blocks in value position (`do { }`) that are open, in every running
+    /// call, of code with a local that hides an outer variable.
+    pub(crate) value_blocks: Vec<ValueBlock>,
 }
 
 impl TopicState {

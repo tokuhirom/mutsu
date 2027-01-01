@@ -179,10 +179,12 @@ impl Interpreter {
         } else {
             assoc_walk_level(target)
         };
-        // `%h[0;0]`: a hash is a list of one below a positional subscript.
+        // `%h[0;0]`: a hash or a pair is a list of one below a positional
+        // subscript.
         let plain = target.deref_container();
         let entries = match plain.descalarize().view() {
             ValueView::Hash(map) if is_positional => Some(map.len()),
+            ValueView::Pair(..) | ValueView::ValuePair(..) if is_positional => Some(1),
             _ => None,
         };
         if is_positional && dims.len() > 1 {
@@ -768,7 +770,7 @@ impl Interpreter {
             ValueView::Instance { .. } => self.step_accessor(&object, false).is_some(),
             _ => false,
         };
-        if !has_keys && self.object_without_subscripts(&object) {
+        if !has_keys && self.object_without_subscripts(&object, false) {
             return Some(Ok(not_associative_leaves(&object, rest)));
         }
         if !has_keys || matches!(first.view(), ValueView::Whatever | ValueView::Sub(..)) {

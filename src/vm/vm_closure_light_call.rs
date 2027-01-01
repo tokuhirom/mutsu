@@ -1351,6 +1351,7 @@ impl Interpreter {
                 None => cell.mark_declared_untyped(),
             }
         }
+        crate::value::name_container_cell(&cell, sym.as_str());
         self.stack.push(cell);
         true
     }

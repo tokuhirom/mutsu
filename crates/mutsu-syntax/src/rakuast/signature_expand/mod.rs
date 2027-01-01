@@ -140,10 +140,7 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
     let group_default_expr = &decl.group_default;
     let mut stmts: Vec<Stmt> = captures::unbound_captures(decl).collect();
     for dvar in vars {
-        let effective_tc = dvar
-            .per_var_type_constraint
-            .clone()
-            .or_else(|| type_constraint.clone());
+        let effective_tc = dvar.held_type(type_constraint.as_deref());
         // The group's trait is applied last, so it wins, as in rakudo.
         let container_default = group_default_expr
             .as_ref()
@@ -330,10 +327,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
         let is_hash = dvar.name.starts_with('%');
         let is_implicit_slurpy = !is_binding && !seen_slurpy && (is_array || is_hash);
 
-        let effective_tc = dvar
-            .per_var_type_constraint
-            .clone()
-            .or_else(|| type_constraint.clone());
+        let effective_tc = dvar.held_type(type_constraint.as_deref());
         let expr = if !is_binding && seen_slurpy {
             // A target after a greedy slurp (assignment mode) gets an empty
             // container / Nil.

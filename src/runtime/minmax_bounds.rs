@@ -126,7 +126,8 @@ fn widen(
     value: &Value,
     order: &mut dyn MinmaxOrder,
 ) -> Result<(), RuntimeError> {
-    let value = value.deref_container();
+    let held = value;
+    let value = held.deref_container();
     let value = value.descalarize();
     let range = match range_bounds(value) {
         Some(range) => Some(range),
@@ -148,7 +149,15 @@ fn widen(
         if is_undefined_operand(value) {
             return Ok(());
         }
-        let key = order.key(value)?;
+        // A `by` that stores into the element gets its container; the end is
+        // what the element holds afterwards, except for the first one.
+        let key = if !held.is_container_ref() {
+            order.key(value)?
+        } else if so_far.is_none() {
+            order.key(&crate::vm::vm_element_callbacks::start_value(held))?
+        } else {
+            order.key(held)?
+        };
         let Some(so_far) = so_far else {
             *so_far = Some(Fold {
                 bounds: Bounds {
@@ -162,6 +171,8 @@ fn widen(
             });
             return Ok(());
         };
+        let stored = held.deref_container();
+        let value = stored.descalarize();
         // One value moves one end, as in rakudo: `my $y; $y minmax= 4` folds 4
         // into `Inf..-Inf` and answers `4..-Inf`.
         if order.compare(&key, &so_far.lo_key)? < 0 {

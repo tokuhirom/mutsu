@@ -406,7 +406,7 @@ impl Interpreter {
                     self.update_local_if_exists(code, name, &init_val);
                 }
             }
-        } else if let Some(value) = (!hoisted)
+        } else if let Some(value) = (!hoisted && !Self::block_declaration_starts(code, *ip))
             .then(|| self.get_env_with_main_alias(name))
             .flatten()
         {
@@ -465,6 +465,20 @@ impl Interpreter {
                 _ => None,
             })
             .unwrap_or(false)
+    }
+
+    /// Whether the declaration at `ip` is one of a block written in a routine
+    /// and its initializer is still to run. Its name then answers an outer
+    /// variable, if any, and so can its slot, which starts as what the name
+    /// answers when the block's code runs in the frame around it.
+    // Cost: O(1).
+    fn block_declaration_starts(code: &CompiledCode, ip: usize) -> bool {
+        !code.is_routine
+            && matches!(
+                ip.checked_sub(1).and_then(|at| code.ops.get(at)),
+                Some(OpCode::SetVarDynamic { local_slot: Some(slot), .. })
+                    if code.binds_slot_in_routine(*slot as usize)
+            )
     }
 
     /// The shared cell in the slot of the variable `name` that the declaration

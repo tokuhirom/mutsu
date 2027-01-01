@@ -8,6 +8,7 @@
 //! `our` store, so for the time of the store the env is given that container.
 
 use super::*;
+use crate::runtime::topic_state::ValueBlock;
 
 impl Interpreter {
     /// Whether `sym`, looked up by name now, is a local of the running `code`:
@@ -15,7 +16,7 @@ impl Interpreter {
     /// come.
     // Cost: O(1) for a name without a slot; else O(h + b), h = the body's
     // locals that hide an outer variable, b = the blocks and loops open in the
-    // frame.
+    // frame, and the value blocks open anywhere.
     pub(super) fn local_in_scope(&self, code: &CompiledCode, sym: Symbol) -> bool {
         !code.local_slots_of(sym).is_empty()
             && (!code.local_hides_outer(sym)
@@ -29,7 +30,71 @@ impl Interpreter {
                     .loop_local_vars
                     .iter()
                     .any(|block| block.contains(&sym))
+                || self.topic_state.value_blocks.iter().any(|block| {
+                    self.is_block_of_running_call(block, code) && block.hiding.contains(&sym)
+                })
                 || sym.with_str(|name| self.topic_state.name_bound_by_loop_param(name)))
+    }
+
+    // Cost: O(1).
+    fn is_block_of_running_call(&self, block: &ValueBlock, code: &CompiledCode) -> bool {
+        block.code == std::ptr::from_ref(code) as usize && block.depth == self.routine_stack_len()
+    }
+
+    /// Record a block in value position of `code` that starts to run, when a
+    /// block of the code hides an outer variable. `true`: recorded, and
+    /// [`Self::close_value_block`] ends it.
+    // Cost: O(1).
+    pub(super) fn open_value_block(&mut self, code: &CompiledCode) -> bool {
+        if code.hiding_locals.is_empty() {
+            return false;
+        }
+        let depth = self.routine_stack_len();
+        self.topic_state.value_blocks.push(ValueBlock {
+            code: std::ptr::from_ref(code) as usize,
+            depth,
+            hiding: Vec::new(),
+            lent: Vec::new(),
+        });
+        true
+    }
+
+    /// End what [`Self::open_value_block`] recorded.
+    // Cost: O(h), h = the block's names that hide an outer variable.
+    pub(super) fn close_value_block(&mut self) {
+        let Some(block) = self.topic_state.value_blocks.pop() else {
+            return;
+        };
+        if let Some(around) = self.lexicals.block_declared_vars.last_mut() {
+            for name in &block.lent {
+                around.remove(name);
+            }
+        }
+    }
+
+    /// The declaration of `name`, which hides an outer variable, ran: note it
+    /// for the value block it stands in. `lent`: a statement block around lists
+    /// the name since.
+    // Cost: O(1) amortized.
+    pub(super) fn note_value_block_hides(&mut self, code: &CompiledCode, name: Symbol, lent: bool) {
+        let running = self
+            .topic_state
+            .value_blocks
+            .last()
+            .is_some_and(|block| self.is_block_of_running_call(block, code));
+        if running && let Some(block) = self.topic_state.value_blocks.last_mut() {
+            block.hiding.push(name);
+            if lent {
+                block.lent.push(name);
+            }
+        }
+    }
+
+    /// Whether the slot of `sym` in the running `code` is a variable of a block
+    /// that is over or still to come: the name means an outer one now.
+    // Cost: as `local_in_scope`.
+    pub(super) fn slot_of_closed_block(&self, code: &CompiledCode, sym: Option<Symbol>) -> bool {
+        sym.is_some_and(|sym| code.local_hides_outer(sym) && !self.local_in_scope(code, sym))
     }
 
     /// The `our` variable of the running package that the code's reads of
@@ -45,8 +110,10 @@ impl Interpreter {
         sym: Symbol,
     ) -> Option<(Symbol, Value)> {
         let package = self.current_package_sym();
-        if crate::qualified::is_global_package(package)
-            || crate::qualified::is_routine_scoped_package(package)
+        if crate::qualified::is_global_package(package) {
+            return self.root_variable_out_of_sight(name, sym);
+        }
+        if crate::qualified::is_routine_scoped_package(package)
             || crate::qualified::is_qualified(sym)
             || self.local_in_scope(code, sym)
         {
@@ -86,6 +153,38 @@ impl Interpreter {
         self.with_file_lexical_seeded(code, name_idx, |vm| {
             vm.with_package_lexical_seeded(code, name_idx, store)
         })
+    }
+
+    /// Whether the env shows another variable of the name than the one the code
+    /// means, of its file or of its package: a store that is not run on the
+    /// right one by [`Self::with_own_lexical_seeded`] must stay off.
+    // Cost: O(1) in the program's own code while no package body has lexicals;
+    // else two by-name lookups.
+    #[cfg(feature = "jit")]
+    pub(super) fn env_shows_another(&self, code: &CompiledCode, name_idx: u32) -> bool {
+        let sym = code.const_sym(name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if self.slot_of_closed_block(code, Some(sym)) {
+            return true;
+        }
+        if self.local_in_scope(code, sym) || crate::qualified::is_qualified(sym) {
+            return false;
+        }
+        let another = |own: Value| {
+            self.env()
+                .get_sym(sym)
+                .is_none_or(|shown| !shown.deref_container().same_binding(&own.deref_container()))
+        };
+        if !self.lexicals.package_lexicals.read().is_empty()
+            && let Some(own) = self.package_scope_lexical_in(code, name)
+        {
+            return another(own);
+        }
+        if let Some((_, own)) = self.own_our_container_behind(code, name, sym) {
+            return another(own);
+        }
+        self.io.unit_of_source_sym(code.source_file) != crate::runtime::main_unit()
+            && self.unit_lexical_slot(name, Some(sym)).is_some_and(another)
     }
 
     /// Run `store`, which finds its target in the env, on the file-scope
@@ -131,6 +230,31 @@ impl Interpreter {
         result
     }
 
+    /// Call the built-in `method` that may change the container `place`, the
+    /// variable named by constant `name_idx`, on the one the code means: the
+    /// write goes by name without a `slot` of it, also in the lane of
+    /// arrays that threads share.
+    // Cost: the method's, plus `with_own_lexical_seeded` for a name without a
+    // slot once a package body has lexicals or a thread was started.
+    pub(super) fn invoke_row_on_own(
+        &mut self,
+        code: &CompiledCode,
+        (name_idx, slot): (u32, Option<u32>),
+        place: &mut crate::builtins::method_table::ReceiverPlace<'_>,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let by_name = slot.is_none()
+            && (self.threads.shared_vars_active
+                || !self.lexicals.package_lexicals.read().is_empty());
+        if !by_name {
+            return crate::builtins::method_table::invoke_mut(self, place, method, args);
+        }
+        self.with_own_lexical_seeded(code, name_idx, |vm| {
+            crate::builtins::method_table::invoke_mut(vm, place, method, args)
+        })
+    }
+
     /// Record `stored`, what a store left of the container of `key`, which the
     /// code names `name`, in the `our` store.
     // Cost: as `refill_our_container`.
@@ -142,32 +266,18 @@ impl Interpreter {
     }
 
     /// Run the assignment `store` of the whole variable `name` on the package's
-    /// `our @x`/`our %x` when the code means that one and the env shows another.
-    // Cost: O(1) for a scalar and in code of no package; else as
-    // `own_our_container_behind` and `keep_our_container`.
-    pub(super) fn with_our_container_seeded<T>(
+    /// `my` or `our` container when the code means that one and the env shows
+    /// another.
+    // Cost: O(1) for a scalar; else as `with_package_lexical_seeded`.
+    pub(super) fn with_package_container_seeded<T>(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
         store: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let sym = code.const_sym(name_idx);
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        if !name.starts_with(['@', '%']) {
+        if !crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with(['@', '%']) {
             return store(self);
         }
-        let Some((key, held)) = self.own_our_container_behind(code, name, sym) else {
-            return store(self);
-        };
-        let shadowed = self.env().overlay_get_sym(sym).cloned();
-        self.env_mut().insert_sym(sym, held);
-        let result = store(self);
-        if let Some(stored) = self.env_mut().remove_overlay_sym(sym) {
-            self.keep_our_container(key, name, stored);
-        }
-        if let Some(previous) = shadowed {
-            self.env_mut().insert_sym(sym, previous);
-        }
-        result
+        self.with_package_lexical_seeded(code, name_idx, store)
     }
 }

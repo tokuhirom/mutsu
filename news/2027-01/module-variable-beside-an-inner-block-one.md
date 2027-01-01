@@ -14,3 +14,8 @@ that a module keeps in an attribute and calls from a method (`&!cb()`) now reads
 and writes the program's variables, not the module's of the same name. And
 `%c = a => "x"` in a routine of a loaded module refuses the `Str` when the
 module declares `our Int %c`.
+
+After the first `start` of a program, a module's `@a[0] = 3`, `@a.pop` or
+`for ^300 { @a[0] = $_ }` reaches the module's `@a`, where it went to the
+program's array of that name. A `.map` block of a module routine that declares
+its own `my @a` no longer writes it into the outer one.

@@ -64,6 +64,17 @@ impl Interpreter {
                 decont: None,
             });
         }
+        // `Receiver::of` gives a `Seq` no shape, because a method may consume
+        // it: only the rows that ask for that themselves see it here.
+        if arity == 1
+            && target.is_seq_value()
+            && super::vm_callback_row_lane::takes_seq(code.const_sym(name_idx))
+        {
+            return Some(SiteReceiver {
+                shape: Some(Receiver::instance(DispatchShape::Seq)),
+                decont: None,
+            });
+        }
         // A grammar cursor answers as a `Match` when its grammar leaves the
         // method to `Match` (`vm_cursor_match_lane`).
         if arity == 0 && target.is_lazy_match_value() {

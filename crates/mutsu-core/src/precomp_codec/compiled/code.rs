@@ -95,6 +95,7 @@ impl Encode for CompiledCode {
             immutable_topic,
             topic_site_decided,
             topic_by_item,
+            changes_mapped_array,
             visible_natives,
             declarator_doc,
             writes_topic,
@@ -194,6 +195,7 @@ impl Encode for CompiledCode {
             needs_cell_free_vars,
             has_calls,
             has_once,
+            single_clone,
             // A run-time copy for a slot frame; never encoded.
             slot_frame_body: _,
             // Computed on first use.
@@ -347,6 +349,7 @@ impl Encode for CompiledCode {
         immutable_topic.encode(encoder)?;
         topic_site_decided.encode(encoder)?;
         topic_by_item.encode(encoder)?;
+        changes_mapped_array.encode(encoder)?;
         visible_natives.encode(encoder)?;
         Compat(declarator_doc).encode(encoder)?;
         writes_topic.encode(encoder)?;
@@ -449,6 +452,7 @@ impl Encode for CompiledCode {
         needs_cell_free_vars.encode(encoder)?;
         has_calls.encode(encoder)?;
         has_once.encode(encoder)?;
+        single_clone.encode(encoder)?;
         uses_callframe.encode(encoder)?;
         uses_capture.encode(encoder)?;
         uses_samewith.encode(encoder)?;
@@ -559,6 +563,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             immutable_topic: Decode::decode(decoder)?,
             topic_site_decided: Decode::decode(decoder)?,
             topic_by_item: Decode::decode(decoder)?,
+            changes_mapped_array: Decode::decode(decoder)?,
             visible_natives: Decode::decode(decoder)?,
             declarator_doc: decode_serde(decoder)?,
             writes_topic: Decode::decode(decoder)?,
@@ -667,6 +672,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             needs_cell_free_vars: Decode::decode(decoder)?,
             has_calls: Decode::decode(decoder)?,
             has_once: Decode::decode(decoder)?,
+            single_clone: Decode::decode(decoder)?,
             slot_frame_body: false,
             frame_needs_memo: Default::default(),
             uses_callframe: Decode::decode(decoder)?,

@@ -1004,6 +1004,18 @@ impl Interpreter {
         })
     }
 
+    /// Whether the scopes of the running unit that are open declare `name` as a
+    /// `multi` family, with a candidate of the unit's own file.
+    // Cost: O(1) hashed probes for a name without candidates; else O(k), k =
+    // the family's candidates.
+    fn running_unit_declares_family(&self, name: &str) -> bool {
+        let anchor = self.current_unit;
+        self.resolve_all_multi_candidates(name).iter().any(|def| {
+            def.source_file.is_some()
+                && self.io.unit_of_declaring_file(def.source_file.as_deref()) == anchor
+        })
+    }
+
     /// Whether the running unit declares a `multi` family `name` that is
     /// scoped to its importers (`unit_multi_scope.rs`).
     // Cost: O(1) hash probes.
@@ -1039,7 +1051,10 @@ impl Interpreter {
         // A routine the running unit declares itself wins over what its
         // top-level `use`s import (Rakudo reports a redeclaration there);
         // a block's own `use` still wins over the unit's routine.
-        if self.running_unit_declares_routine(name) || self.unit_scoped_family_declared(name) {
+        if self.running_unit_declares_routine(name)
+            || self.unit_scoped_family_declared(name)
+            || self.running_unit_declares_family(name)
+        {
             let mut unit_sets: Vec<Symbol> = self.running_unit_lexical_sets().collect();
             // Nor does the unit's code see the blocks of another compunit it
             // is called from (#23099).

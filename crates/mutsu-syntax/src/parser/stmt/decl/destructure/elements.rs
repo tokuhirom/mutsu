@@ -9,11 +9,12 @@ use super::parse_list_separator;
 use crate::ast::{ParamTrait, SignatureGroup, SignatureVar as DestructureVar};
 
 /// The last `is rw`-style trait of a declarator-list element and the value
-/// of its `is default(EXPR)`.
+/// of its `is default(EXPR)`, its `will complain` block, and its `of TYPE`.
 pub(super) type ElementTraits = (
     Option<ParamTrait>,
     Option<crate::ast::Expr>,
     Option<crate::ast::Expr>,
+    Option<String>,
 );
 
 /// Parse the `is rw` / `is raw` / `is copy` / `is readonly` traits a
@@ -21,7 +22,8 @@ pub(super) type ElementTraits = (
 /// trait is a compile-time error, as in a variable declaration; `is rw` on an
 /// `@`/`%` element is refused like rakudo does. Returns the input past the
 /// traits (and trailing whitespace) plus the last trait seen and the
-/// `is default(EXPR)` value and the `will complain` block.
+/// `is default(EXPR)` value, the `will complain` block and the type of an
+/// `of` trait.
 pub(super) fn parse_element_traits<'a>(
     input: &'a str,
     declared: &str,
@@ -31,10 +33,21 @@ pub(super) fn parse_element_traits<'a>(
     let mut found = None;
     let mut container_default = None;
     let mut complaint = None;
+    let mut of_type = None;
     loop {
         if let Some((after, block)) = crate::parser::stmt::will_complain::clause(r, "a variable")? {
             complaint = Some(block);
             r = after;
+            continue;
+        }
+        if of_type.is_none()
+            && let Some(after_of) = keyword("of", r)
+            && let Ok((after_ws, _)) = ws1(after_of)
+            && let Some((after, of)) =
+                crate::parser::stmt::decl::parse_decl_type_constraint(after_ws)
+        {
+            of_type = Some(of);
+            r = ws(after)?.0;
             continue;
         }
         let Some(after_is) = keyword("is", r) else {
@@ -104,7 +117,7 @@ Can only use 'is rw' on a scalar ('$' sigil) parameter, not '{name}'"
         let (after, _) = ws(after_name)?;
         r = after;
     }
-    Ok((r, (found, container_default, complaint)))
+    Ok((r, (found, container_default, complaint, of_type)))
 }
 
 /// Collect the flattened targets and the source nesting of a declaration group.

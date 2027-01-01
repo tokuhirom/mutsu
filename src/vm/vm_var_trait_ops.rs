@@ -212,10 +212,9 @@ impl Interpreter {
         name: &str,
         val: Value,
     ) {
-        let own = (code.is_routine || code.declared_in_routine)
-            && self
-                .resolve_local_slot(code, slot, name)
-                .is_some_and(|s| code.declares_slot(s));
+        let own = self
+            .resolve_local_slot(code, slot, name)
+            .is_some_and(|s| code.binds_slot_in_routine(s));
         if own {
             self.set_env_routine_own(name, val);
         } else {
@@ -534,8 +533,10 @@ impl Interpreter {
                 let unset = match current.as_ref().map(Value::view) {
                     None | Some(ValueView::Nil) => true,
                     Some(ValueView::Package(n)) => {
-                        scope == crate::opcode::VarDeclScope::OurBare
-                            && (first_default || n == crate::symbol::wk::any())
+                        // `my Int &c is default(…)` starts as `Callable[Int]`.
+                        name.starts_with('&') && first_default
+                            || scope == crate::opcode::VarDeclScope::OurBare
+                                && (first_default || n == crate::symbol::wk::any())
                     }
                     _ => false,
                 };

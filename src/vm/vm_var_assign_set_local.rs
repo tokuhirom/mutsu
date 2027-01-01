@@ -1270,7 +1270,13 @@ impl Interpreter {
     /// hides one of an enclosing routine is bound for itself: its name reaches
     /// the outer variable's cell where the running sub captured that one.
     // Cost: as `set_env_with_main_alias`.
-    fn mirror_bound_slot(&mut self, code: &CompiledCode, idx: usize, name: &str, value: Value) {
+    pub(super) fn mirror_bound_slot(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+        name: &str,
+        value: Value,
+    ) {
         if code.binds_slot_in_routine(idx) {
             self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), value);
         } else {
@@ -4462,6 +4468,7 @@ impl Interpreter {
         } else if !is_bind
             && (code.is_routine
                 || code.declared_in_routine
+                || code.lexically_in_routine
                 || code.hiding_block_slots.contains(&(idx as u32)))
             && (is_vardecl || code.declares_slot(idx))
         {
@@ -5078,8 +5085,12 @@ impl Interpreter {
         // Track this variable as declared within the current block scope.
         // BlockScope restoration uses this to avoid propagating block-local
         // variable values back to the outer scope.
-        if let Some(set) = self.lexicals.block_declared_vars.last_mut() {
-            set.insert(name_sym);
+        let own_of_block = match self.lexicals.block_declared_vars.last_mut() {
+            Some(set) => set.insert(name_sym),
+            None => false,
+        };
+        if shadows_by_name {
+            self.note_value_block_hides(code, name_sym, own_of_block);
         }
         // Track loop-body declarations so a closure created in the body can mark
         // this name as a per-iteration `owned_capture` (see Interpreter::loop_local_vars).
