@@ -689,7 +689,6 @@ impl Interpreter {
                 let array = live.array_or(&source);
                 if let ValueView::Array(node, _) = array.view()
                     && i < node.len()
-                    && !node.hole_at(i)
                 {
                     return array.array_slot_ref(i, true);
                 }
@@ -764,6 +763,13 @@ impl Interpreter {
         // cells, so the named copy owns its values and never writes back.
         let mut promoted = mutated_items;
         let mut shared_cells: Vec<Value> = Vec::with_capacity(indices.len());
+        // A `:delete`d (or never-assigned) slot gets a container that leaves it
+        // empty until something is stored there.
+        for &i in indices.iter().filter(|&&i| alias && items.hole_at(i)) {
+            if let Some(cell) = grepped_array.array_slot_ref(i, true) {
+                promoted[i - start] = cell;
+            }
+        }
         // Held from the hole check through the in-place store: no user code
         // runs in between, so §7.4's "never across user code" holds.
         let promotion_guard = lock(&items);
@@ -781,22 +787,6 @@ impl Interpreter {
         // nobody else can see the Seq (`MapGrepMode::GrepArrayValues`): no
         // cell is minted, and only the callback's own writes are published.
         for &i in indices.iter().filter(|_| alias) {
-            // A `:delete`d (or never-assigned) slot has no element
-            // container to alias, and promoting it would *create* one:
-            // `ArrayData::hole_at` recognises a hole by the gap marker
-            // value (`Package("Any")`/the declared type) sitting in the
-            // slot AND its absence from `initialized`, so wrapping that
-            // marker in a `ContainerRef` makes the slot read as a live
-            // element while `initialized` still calls it empty. The two
-            // then disagree, and a later trailing-slot `:delete` stops
-            // truncating the array (`@a[2]:delete; @a.grep({True});
-            // @a[3]:delete` left 3 elements instead of 2). Hand the
-            // grep result the raw marker instead — Raku yields `Any`
-            // there, not an alias into a slot that does not exist.
-            if items.hole_at(i) {
-                shared_cells.push(promoted[i - start].clone());
-                continue;
-            }
             // A slot an earlier grep promoted: its cell is shared as it is.
             if promoted[i - start].is_container_ref() {
                 shared_cells.push(promoted[i - start].clone());

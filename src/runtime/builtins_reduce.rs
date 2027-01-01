@@ -429,6 +429,15 @@ impl Interpreter {
             return Ok(elem);
         }
 
+        // A built-in operator computes with what a `Proxy` element holds.
+        let mut items = items;
+        if matches!(callable.view(), ValueView::Routine { .. }) {
+            for item in &mut items {
+                if let std::borrow::Cow::Owned(fetched) = self.fetched_element(item)? {
+                    *item = fetched;
+                }
+            }
+        }
         let arity = self.reduce_callable_arity(&callable);
         let step = arity.saturating_sub(1).max(1);
         let assoc = self.callable_reduce_assoc(&callable);

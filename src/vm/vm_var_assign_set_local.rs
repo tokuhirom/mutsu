@@ -4985,11 +4985,14 @@ impl Interpreter {
                         None => (local_slot.and_then(|slot| code.shadowed_slot(slot)), prev),
                     };
                     saved.insert(name_sym, Some(prev));
-                    if let Some(shadowed) = hidden_slot
-                        && let Some(declared) =
-                            self.topic_state.loop_local_vars.declaring_mut(in_condition)
+                    let handler_writes = self.control.inline_slot_write_gen;
+                    if let Some(declared) =
+                        self.topic_state.loop_local_vars.declaring_mut(in_condition)
                     {
-                        declared.shadowed_slots.push((name_sym, shadowed));
+                        declared.hides_since.get_or_insert(handler_writes);
+                        if let Some(shadowed) = hidden_slot {
+                            declared.shadowed_slots.push((name_sym, shadowed));
+                        }
                     }
                     if let Some((key, value)) = record {
                         saved.entry(key).or_insert(value);
