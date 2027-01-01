@@ -653,6 +653,9 @@ impl Interpreter {
             // Fall through for 0-arg Supply.minmax
             return None;
         }
+        let target = self
+            .elements_for_storing_callback(&target, crate::symbol::Symbol::intern("minmax"), &args)
+            .unwrap_or(target);
         let target = self.quanthash_extremum_source(target).ok()?;
         let target = crate::runtime::utils::hashlike_receiver_as_pairs_list(&target, "minmax")
             .unwrap_or(target);
