@@ -141,6 +141,9 @@ impl Compiler {
         let routine_names = chunk_compiler.routine_scoped_names.clone();
         let (mut code, fns) = chunk_compiler.compile(&body);
         Self::note_routine_scoped_free(&mut code, &routine_names);
+        // The registration binds what a closure in the expression calls too.
+        code.inherit_child_lexsub_refs();
+        self.note_lexsub_origins(&mut code);
         code.package_homes = self.param_chunk_homes(&[]);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),
@@ -257,9 +260,16 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
+        // Its own routines are nearer to an attribute's default than those of
+        // the scopes around the type.
+        let around_routines = std::mem::replace(
+            &mut self.type_body_routine_names,
+            Self::body_routine_names(body),
+        );
         // What a type of a role is stored as depends on the type being composed:
         // it is only known to be nearer than one of the scopes around.
         let result = self.within_body_types(body, class, f);
+        self.type_body_routine_names = around_routines;
         self.declaring_scopes.pop();
         result
     }
@@ -802,6 +812,7 @@ impl Compiler {
             })
             .collect();
         let body_lexicals = self.package_chunk_lexicals(body);
+        let hidden_routines = self.hidden_routines_of(body);
         let callable_writes = super::late_writes::unit_writes(body).captured;
         let class_body_type_aliases = body
             .iter()
@@ -914,6 +925,7 @@ impl Compiler {
                 Some((package_name, is_hidden)),
             );
             chunk_compiler.body_statement_is_block = matches!(raw, Stmt::Block(_));
+            chunk_compiler.seed_enclosing_lexsubs(hidden_routines.iter().copied());
             chunk_compiler
                 .lexical_roles_current_scope
                 .clone_from(&roles_so_far);
