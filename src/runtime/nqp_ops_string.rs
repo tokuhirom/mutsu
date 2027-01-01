@@ -197,6 +197,14 @@ impl Interpreter {
             "substr_s" => str_prim::nqp_substr(&arg(args, 0), iarg(args, 1), Some(iarg(args, 2))),
             // Cost: O(n + m), n = graphemes of $s, m = chars of $with.
             "replace" => replace(&arg(args, 0), iarg(args, 1), iarg(args, 2), &arg(args, 3)),
+            // nqp::getcp_s($str, $pos): the number of the grapheme at `$pos`.
+            // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
+            "getcp_s" => {
+                let pos = iarg(args, 1);
+                str_prim::nqp_getcp(&arg(args, 0), pos).map(Value::int).map_err(|last| {
+                    RuntimeError::new(format!("Invalid string index: max {last}, got {pos}"))
+                })
+            }
             // nqp::ordfirst($s) is nqp::ordat($s, 0): -1 for the empty string.
             // Cost: O(1) amortized for a flat string, O(STRIDE) otherwise.
             "ordfirst" => Ok(Value::int(str_prim::nqp_ordat(&arg(args, 0), 0))),

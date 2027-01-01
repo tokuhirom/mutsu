@@ -807,18 +807,36 @@ impl Interpreter {
         let installing_scope = catch_range.and_then(|_| match &code.ops[try_ip] {
             OpCode::TryCatch {
                 visible_locals,
-                reflective_catch: true,
+                reflective_catch,
                 ..
-            } => Some(crate::vm::HandlerInstallScope {
-                base: self.locals.base(),
-                depth: self.call_frames.len(),
-                env: self.env().clone(),
-                visible_locals: visible_locals.clone(),
-                reflective_names: true,
-            }),
+            } if *reflective_catch || self.names_hide_each_other(code, visible_locals) => {
+                Some(crate::vm::HandlerInstallScope {
+                    base: self.locals.base(),
+                    depth: self.call_frames.len(),
+                    env: self.env().clone(),
+                    visible_locals: visible_locals.clone(),
+                    reflective_names: true,
+                })
+            }
             _ => None,
         });
         self.push_catch_handler_entry(token, handler, installing_scope);
+    }
+
+    /// Whether a block below a region may declare a name that means another
+    /// variable at the region itself (`visible`, its compile-time view): a
+    /// handler that runs at the throw then needs the region's own names.
+    // Cost: O(1) when two locals of the chunk share a name, else O(v), v =
+    // names of the view.
+    pub(crate) fn names_hide_each_other(
+        &self,
+        code: &CompiledCode,
+        visible: &[(Symbol, Option<u32>)],
+    ) -> bool {
+        code.has_dup_named_locals
+            || visible
+                .iter()
+                .any(|&(name, slot)| slot.is_none() && self.env().contains_key_sym(name))
     }
 
     pub(super) fn push_catch_handler_entry(

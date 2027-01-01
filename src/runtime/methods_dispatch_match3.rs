@@ -378,7 +378,8 @@ impl Interpreter {
             return Ok(Value::array(items));
         }
         if matches!(target.view(), ValueView::Array(..)) {
-            let (items, kind) = target.into_array().unwrap();
+            // The list an itemized one holds (`for $x.eager` runs over it).
+            let (items, kind) = target.deitemize_element().into_array().unwrap();
             if items
                 .iter()
                 .any(|v| matches!(v.view(), ValueView::LazyList(_)))

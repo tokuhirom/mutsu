@@ -187,7 +187,7 @@ impl Interpreter {
                 }
             }
             Some(func) => cache_seq_needle(self.call_sub_value(func, vec![item.clone()])?),
-            None => item.clone(),
+            None => self.fetched_element(item)?.into_owned(),
         };
         // The default comparison is `===`, i.e. `.WHICH`; resolve a user
         // `WHICH` for the (pure) identity layer (see `runtime::which_identity`).
@@ -365,16 +365,17 @@ impl Interpreter {
         let mut squished: Vec<Value> = Vec::with_capacity(items.len());
         let mut previous: Option<Value> = None;
         for item in items {
+            let needle = self.fetched_element(&item)?.into_owned();
             let duplicate = previous.as_ref().is_some_and(|previous| {
                 // `===` is `.WHICH`; resolve a user `WHICH` (see `runtime::which_identity`).
                 self.warm_which_identity_for_identity(previous);
-                self.warm_which_identity_for_identity(&item);
-                values_identical(previous, &item)
+                self.warm_which_identity_for_identity(&needle);
+                values_identical(previous, &needle)
             });
             if !duplicate {
-                squished.push(item.clone());
+                squished.push(item);
             }
-            previous = Some(item);
+            previous = Some(needle);
         }
         Ok(Value::seq(squished))
     }

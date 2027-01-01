@@ -20,7 +20,7 @@ fn string_operand(op: &str, at: usize) -> Option<&'static str> {
         ("iseq_s" | "isne_s", 0 | 1) => "equal",
         ("islt_s" | "isle_s" | "isgt_s" | "isge_s" | "cmp_s", 0 | 1) => "compare",
         ("eqat", 0 | 1) => "equal_at",
-        ("ordat" | "ord", 0) => "grapheme_at",
+        ("ordat" | "ord" | "getcp_s", 0) => "grapheme_at",
         ("x", 0) => "repeat",
         ("split", 0) => "split separator",
         ("split", 1) => "split input",
