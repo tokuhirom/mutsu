@@ -12,3 +12,9 @@ for. `$o.x<a><b>.push(3)`, `$o.x<a><b> := $r`, `f()<a><b> = 1` and
   elements of `@a`. A step on an element that is a plain value is refused.
 - An element store into a type object or `Nil` names it in the error, as
   Rakudo does.
+- `sub f { EVAL q/$y/ }` keeps to the `$y` that `f` sees when the calling block
+  has a `$y` of its own.
+- A user-declared `postcircumfix:<[ ]>` is asked where the element is wanted
+  as a container, too: for an argument, the source of a bind, and the last
+  statement of an `is rw` routine.
+- `my \z = @a<x>` and `my \z = $u[Any]` fail as the plain subscripts do.
