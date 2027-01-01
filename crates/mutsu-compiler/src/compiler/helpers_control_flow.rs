@@ -250,6 +250,7 @@ impl Compiler {
         // exceptions are handled (any Raku block can act as a try block).
         if Self::has_catch_or_control(stmts) {
             self.next_try_is_block = true;
+            self.rw_tail_branch = rw_branch;
             self.compile_implicit_try(stmts);
             self.pop_dynamic_scope_lexical(saved);
             return;
@@ -335,11 +336,9 @@ impl Compiler {
                         // VarDecl returns the variable value (like Raku)
                         let name =
                             crate::term_names::stmt_decl_storage_name(stmt).unwrap_or_default();
-                        if let Some(&slot) = self.local_map.get(name.as_str()) {
-                            self.code.emit(OpCode::GetLocal(slot));
-                        } else {
-                            self.emit_nil_value();
-                        }
+                        // ... or, where a container is wanted, the variable.
+                        self.rw_tail_branch = rw_branch;
+                        self.emit_tail_var_stmt_value(stmt, &name, false);
                     }
                     // A `given`/`when`/`default` in branch-final position must
                     // yield its value (the statement leaves it on the stack —

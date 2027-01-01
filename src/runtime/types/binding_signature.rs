@@ -5338,11 +5338,7 @@ fn array_key(name: &str) -> String {
 /// [`Interpreter::slurpy_item`] of an argument that holds no `Proxy`.
 // Cost: O(1).
 pub(crate) fn read_slurpy_item(value: Value) -> Value {
-    if value.is_hash_entry_ref_value() {
-        value.hash_entry_read()
-    } else {
-        value.into_deref()
-    }
+    value.into_copied_element()
 }
 
 /// `value` as the element of a `+@a` or `**@a`

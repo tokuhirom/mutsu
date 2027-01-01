@@ -778,6 +778,16 @@ impl Compiler {
         let tail_var = match body_main.last() {
             Some(Stmt::Expr(Expr::Var(name))) => Some(name.clone()),
             Some(Stmt::Assign { name, .. }) if !name.starts_with(['@', '%']) => Some(name.clone()),
+            Some(Stmt::VarDecl {
+                name,
+                marks,
+                constant: None,
+                ..
+            }) if crate::ast::bind_decl::is_scalar_bind_name(name)
+                && marks.term == crate::ast::var_marks::TermMark::No =>
+            {
+                Some(name.clone())
+            }
             _ => None,
         };
         let body_taken = matches!(
