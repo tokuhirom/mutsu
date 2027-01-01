@@ -77,6 +77,7 @@ pub(crate) struct MethodSiteIcEntry {
     pub(super) class: Symbol,
     pub(super) method: Symbol,
     pub(super) method_generation: u64,
+    /// The `registry_type_generation` it was recorded under.
     pub(super) write_generation: u64,
     pub(super) action: MethodSiteIcAction,
 }
@@ -261,7 +262,7 @@ impl Interpreter {
             return;
         }
         let method_generation = self.types.registry().method_generation;
-        let write_generation = self.types.registry_write_generation();
+        let write_generation = self.types.registry_type_generation();
         if self.caches.method_site_ic_generation != method_generation
             || self.caches.method_site_ic.len() >= METHOD_SITE_IC_CAPACITY
         {

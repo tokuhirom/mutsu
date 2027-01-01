@@ -44,7 +44,9 @@ impl Interpreter {
         name: &str,
         name_sym: Option<Symbol>,
     ) -> Option<UnitLexicalTarget> {
-        if self.env().frame_capture_holds_name(name, name_sym) {
+        if self.env().frame_capture_holds_name(name, name_sym)
+            || self.frame_holds_cell(name, name_sym)
+        {
             return None;
         }
         if self.lexsub_alias_frame_active() && self.lexsub_alias_slot(name).is_some() {

@@ -388,7 +388,7 @@ impl Interpreter {
         let arg_keys = self.multi_arg_type_keys_with_named(args)?;
         let defined = crate::runtime::types::value_is_concrete(target);
         let key = (class_name, method_sym, defined, arg_keys);
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         let def = match self.caches.class_straight_front.get(&key) {
             Some((stamp, def)) if *stamp == generation => def.clone(),
             _ => {

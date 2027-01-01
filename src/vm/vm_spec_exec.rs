@@ -1223,7 +1223,10 @@ impl Interpreter {
                 let array = locals.get(usize::from(k))?;
                 self.spec_carray_store(run, array, stack, (stores, effected))?;
             }
-            SOp::PlainList => self.spec_plain_list(stack.peek(0)?)?,
+            SOp::PlainList => {
+                let list = self.spec_plain_list(stack.peek(0)?)?;
+                stack.set_top(list)?;
+            }
             SOp::HashRowStore(k) => {
                 let hash = locals.get(usize::from(k))?;
                 self.spec_hash_row_store(run, stack, hash, (stores, effected))?;
