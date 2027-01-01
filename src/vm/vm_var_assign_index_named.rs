@@ -4600,6 +4600,19 @@ impl Interpreter {
             outer_idx
         };
         if let Some(root) = self.place_env_get_sym(place, var_sym) {
+            // Another thread may resize the row that is measured here.
+            let _structure = crate::value::container_lock::ContainerRowGuard::acquire(
+                || crate::vm::vm_var_deferred_token::chain_read_guard(root),
+                || {
+                    root.with_deref(|held| {
+                        crate::vm::vm_var_deferred_token::row_guard_key(
+                            held,
+                            &inner_idx.to_string_value(),
+                            inner_positional,
+                        )
+                    })
+                },
+            );
             super::vm_shaped_bounds::refuse_store_past_list(
                 root,
                 &[&inner_idx, &outer_idx],
@@ -5486,9 +5499,22 @@ impl Interpreter {
                     inner_positional,
                 );
                 let container = storage.as_mut().unwrap_or(container);
-                let _struct_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
-                    nested_cell_addr,
-                    container,
+                // The row's stripe as well: `try_fast_nested_element_assign`
+                // writes a row under that one alone.
+                let _struct_guard = crate::value::container_lock::ContainerRowGuard::acquire(
+                    || {
+                        crate::value::container_lock::ContainerStructGuard::acquire_for(
+                            nested_cell_addr,
+                            container,
+                        )
+                    },
+                    || {
+                        crate::vm::vm_var_deferred_token::row_guard_key(
+                            container,
+                            &inner_key,
+                            inner_positional,
+                        )
+                    },
                 );
                 container.with_array_mut(|outer_arr, _| -> Result<bool, RuntimeError> {
                     let Ok(inner_i) = inner_key.parse::<usize>() else {
@@ -5718,9 +5744,22 @@ impl Interpreter {
                     inner_positional,
                 );
                 let container = storage.as_mut().unwrap_or(container);
-                let _struct_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
-                    nested_cell_addr,
-                    container,
+                // The row's stripe as well: `try_fast_nested_element_assign`
+                // writes a row under that one alone.
+                let _struct_guard = crate::value::container_lock::ContainerRowGuard::acquire(
+                    || {
+                        crate::value::container_lock::ContainerStructGuard::acquire_for(
+                            nested_cell_addr,
+                            container,
+                        )
+                    },
+                    || {
+                        crate::vm::vm_var_deferred_token::row_guard_key(
+                            container,
+                            &inner_key,
+                            inner_positional,
+                        )
+                    },
                 );
                 container.with_hash_mut(|outer_hash| -> Result<(), RuntimeError> {
                     // Container identity (§3): write in place via the raw
