@@ -13,3 +13,8 @@ of the block, and a default in a block may use the other attributes (`{ has $.b
 variable of the role's body (`role R { my $v = 3; has $.a = $v }`) the value
 `Any`. The default now runs in the scope of the body, as it does for a class
 that composes the role.
+
+A role mixed into a value or an object now assigns the defaults of its `$`
+attributes: they are converted and checked against the declared type (`has
+Str(Int) $.a = 5` gives `"5"`, `has Int $.a = "x"` is refused). Such a default
+can also call a `sub` of the role's body and read `my ($p, $q) = 1, 2` of it.

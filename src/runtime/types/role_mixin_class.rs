@@ -684,6 +684,9 @@ impl Interpreter {
                         Ok(value) if matches!(sigil, '@' | '%') => {
                             self.role_default_container(role_name, attr, constraint, value)
                         }
+                        Ok(value) if composed.default.is_some() => {
+                            self.role_scalar_default(mixin_class, &composed, constraint.as_deref(), value)
+                        }
                         given => given,
                     };
                     let value = match value {

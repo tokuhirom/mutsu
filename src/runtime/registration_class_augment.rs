@@ -1494,6 +1494,11 @@ impl Interpreter {
             .role_candidates
             .get(type_owner)
             .is_some_and(|cands| cands.iter().any(|c| !c.type_params.is_empty()));
+        // See the twin in `run_composed_role_deferred_body_inner`.
+        let body_lexicals: HashSet<String> = ops
+            .iter()
+            .flat_map(|op| op.declared_vars.iter().map(|name| name.resolve()))
+            .collect();
         for op in ops {
             let constant_name = match &op.raw {
                 Stmt::VarDecl {
@@ -1609,7 +1614,12 @@ impl Interpreter {
                         ),
                     None => this
                         .register_role_body_proto_token(&op.raw)
-                        .unwrap_or_else(|| this.run_block_raw(std::slice::from_ref(&op.raw))),
+                        .unwrap_or_else(|| {
+                            this.run_block_raw_with_body_lexicals(
+                                std::slice::from_ref(&op.raw),
+                                &body_lexicals,
+                            )
+                        }),
                 };
                 this.leave_role_body_bind_cells(bind_cells);
                 result
