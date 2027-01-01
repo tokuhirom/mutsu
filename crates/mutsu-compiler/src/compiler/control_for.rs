@@ -1428,7 +1428,8 @@ impl Compiler {
                 single_array_source: Self::for_single_array_source(iterable),
                 single_array_source_local: self
                     .for_single_array_source_local(&Self::for_single_array_source(iterable)),
-                body_declares_routines: Self::stmts_declare_routines(&loop_body),
+                body_declares_routines: Self::stmts_declare_routines(&loop_body)
+                    || super::body_scans::declares_routine_in_expression(&loop_body),
                 // The one item of `for $s` is the Scalar, whatever it holds.
                 source_items_are_bare: !synthetic_scalar_wrap
                     && self.receiver_provably_yields_bare_items(iterable)

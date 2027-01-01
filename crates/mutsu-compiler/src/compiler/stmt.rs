@@ -1877,6 +1877,9 @@ impl Compiler {
                 } else if scalar_bind_decont
                     && (item_source.is_some()
                         || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+                        // `my &d := &c` binds the container of the variable
+                        // `&c`. The name of a routine has none.
+                        || self.code_variable_key(expr).is_some()
                         // `my $k := $x = 4` binds `$x`'s container.
                         || crate::ast::bind_decl::assigns_a_container(expr)
                         // `my $x := 0 ^^ $y`
@@ -2167,6 +2170,9 @@ impl Compiler {
                         &mut self.code.ops[set_var_dynamic_idx]
                 {
                     *local_slot = Some(slot);
+                }
+                if !is_scalar_colon_bind && is_plain_my {
+                    self.code.assigned_decl_slots.push(slot);
                 }
                 if is_scalar_colon_bind {
                     let sym = Symbol::intern(name);
@@ -3817,6 +3823,8 @@ impl Compiler {
                         Expr::Var(name) => self.with_tmp_sources.get(name).cloned(),
                         _ => None,
                     };
+                    // `given &c { $_ = { 5 } }`: the variable `&c`.
+                    let code_topic = self.code_variable_key(topic);
                     let source_name = if is_copy_topic || alias_unobservable || choice_topic {
                         None
                     } else if with_tmp_source.is_some() {
@@ -3826,6 +3834,7 @@ impl Compiler {
                             .container_var_key()
                             .or_else(|| self.sigilless_local_container_name(topic))
                             .or_else(|| topic_decl_scalar.clone())
+                            .or_else(|| code_topic.clone())
                     };
                     if let Some(source_name) = source_name {
                         self.tag_topic_source(&source_name, body, pointy_rw);
@@ -3875,6 +3884,7 @@ impl Compiler {
                         && !choice_topic
                         && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
+                        && code_topic.is_none()
                         && !(scalar_assignment_topic && tagged_source);
                 }
                 // A pointy block (`given @a -> @p { ... }`) starts with a
@@ -4977,17 +4987,25 @@ impl Compiler {
                     {
                         self.code.set_sub_decl_hoisted_twin(idx, hoisted_idx);
                     }
-                    env_sync_plans.push(hoisted_idx);
-                    self.code.set_sub_decl_compiled_routine_keys(
-                        hoisted_idx,
-                        compiled_routine_keys.clone(),
-                    );
-                    self.code
-                        .set_sub_decl_free_var_decl_slots(hoisted_idx, free_var_decl_slots.clone());
-                    let seeds = self.own_scope_decl_slots(&free_var_decl_slots, false);
-                    self.code.set_sub_decl_hoist_seed_slots(hoisted_idx, seeds);
-                    self.code
-                        .set_sub_decl_lexsub_free_aliases(hoisted_idx, lexsub_free_aliases.clone());
+                    // Both take the code compiled here.
+                    let is_entry = |plan: &(Symbol, u64, u32, bool)| {
+                        plan.3 && plan.0 == *name && plan.1 == key
+                    };
+                    let at_block = self.hoisted_sub_plans.iter().find(|plan| is_entry(plan));
+                    let at_block = at_block.map(|plan| plan.2).filter(|_| !at_entry);
+                    for plan in std::iter::once(hoisted_idx).chain(at_block) {
+                        env_sync_plans.push(plan);
+                        self.code.set_sub_decl_compiled_routine_keys(
+                            plan,
+                            compiled_routine_keys.clone(),
+                        );
+                        self.code
+                            .set_sub_decl_free_var_decl_slots(plan, free_var_decl_slots.clone());
+                        let seeds = self.own_scope_decl_slots(&free_var_decl_slots, false);
+                        self.code.set_sub_decl_hoist_seed_slots(plan, seeds);
+                        self.code
+                            .set_sub_decl_lexsub_free_aliases(plan, lexsub_free_aliases.clone());
+                    }
                 }
                 if name_expr.is_none() {
                     self.note_sub_decl_env_sync(

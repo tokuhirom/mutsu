@@ -2395,7 +2395,7 @@ pub struct Compiler {
     /// The types in [`Self::rebindable_typed_params`] of the chunks around this
     /// one: `my Int $x := 3; my &c = { $x := V }` checks `V`.
     enclosing_rebindable_types: std::collections::HashMap<String, String>,
-    /// READONLY `$` parameters of the routine being compiled (no `is rw` /
+    /// READONLY `$` and `&` parameters of the routine being compiled (no `is rw` /
     /// `is raw` / `is copy`, not sigilless): a `return-rw`/`is rw` tail
     /// naming one hands back a value, not a container (#11108), and a call
     /// argument naming one is passed as a value, not tagged as a container
@@ -2497,6 +2497,12 @@ pub struct Compiler {
     /// The variables that the scopes around the `EVAL` of this unit declare,
     /// sorted. Empty where the call did not say which scopes those are.
     outside_eval_names: std::rc::Rc<[String]>,
+    /// The variables of the blocks that the method being compiled, or the one
+    /// around the code being compiled, was hoisted out of: an `EVAL` in it can
+    /// name them.
+    hoisted_from_names: std::rc::Rc<[String]>,
+    /// `hoisted_from_names` of the next method body (`compile_method_body`).
+    next_method_eval_names: std::rc::Rc<[String]>,
     /// The sigilless names a `use` in this frame bound to what the module
     /// exports (`bind_block_imported_vars`): fixed once the import ran.
     imported_terms: std::collections::HashSet<String>,
@@ -3235,6 +3241,8 @@ impl Compiler {
             in_eval_unit: false,
             in_eval_lineage: false,
             outside_eval_names: std::rc::Rc::from([]),
+            hoisted_from_names: std::rc::Rc::from([]),
+            next_method_eval_names: std::rc::Rc::from([]),
             imported_terms: std::collections::HashSet::new(),
             enclosing_imported_terms: std::collections::HashSet::new(),
             eval_outer_term_names: std::collections::HashSet::new(),
@@ -3986,6 +3994,12 @@ impl Compiler {
 
     pub(super) fn add_closure_code_baked(&mut self, mut compiled: CompiledCode, esc: bool) -> u32 {
         self.note_eval_mainline_closure(&mut compiled);
+        // What an `EVAL` in the closure can mean is found through this code.
+        if compiled.static_name_lookup && !compiled.body_block_free.is_empty() {
+            let mut of_block = self.block_names_for_eval();
+            of_block.retain(|name| compiled.body_block_free.contains(&Symbol::intern(name)));
+            self.evalled_block_names.extend(of_block);
+        }
         compiled.enclosing_import_chain = self.lexical_import_chain.iter().rev().copied().collect();
         compiled.enclosing_import_regions =
             self.import_region_chain.iter().rev().copied().collect();
@@ -4480,6 +4494,7 @@ impl Compiler {
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.outside_eval_names.clone_from(&self.outside_eval_names);
+        sub.hoisted_from_names = self.evalled_names_of_hoisting_blocks();
         sub.type_body_constants = self.type_body_constants_of_chunk();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
@@ -4723,11 +4738,11 @@ impl Compiler {
                 .filter(|sym| sym.with_str(|n| names.contains(n)))
                 .copied()
                 .collect();
-            for name in &self.evalled_block_names {
-                let sym = Symbol::intern(name);
-                if !self.code.body_block_free.contains(&sym) {
-                    self.code.body_block_free.push(sym);
-                }
+        }
+        for name in &self.evalled_block_names {
+            let sym = Symbol::intern(name);
+            if !self.code.body_block_free.contains(&sym) {
+                self.code.body_block_free.push(sym);
             }
         }
         if self.routine_scoped_names.is_empty() {
@@ -5938,6 +5953,9 @@ impl Compiler {
             Expr::CodeVar(name) if self.code_name_is_routine(&format!("&{name}")) => None,
             // A constant is its value.
             Expr::BareWord(name) if self.names_term_constant(name) => None,
+            // A type of the program, an enum value, a call without arguments:
+            // a value no `is rw` parameter takes.
+            Expr::BareWord(name) if !self.bareword_denotes_variable(name) => None,
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
             Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }
@@ -6240,6 +6258,7 @@ impl Compiler {
     pub(super) fn is_readonly_param_operand(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Var(name) => self.is_readonly_scalar_param(name),
+            Expr::CodeVar(name) => self.is_readonly_scalar_param(&format!("&{name}")),
             Expr::Binary {
                 op: crate::token_kind::TokenKind::FatArrow,
                 right,
@@ -7460,7 +7479,7 @@ impl Compiler {
                 && !pd.slurpy
                 && !pd.double_slurpy
                 && !pd.is_invocant
-                && !pd.name.starts_with(['@', '%', '&'])
+                && !pd.name.starts_with(['@', '%'])
                 && !pd
                     .traits
                     .iter()
@@ -7512,6 +7531,10 @@ impl Compiler {
                     if self.scalar_var_is_item_container(name)) =>
             {
                 Expr::ArrayLiteral(vec![(**inner).clone()])
+            }
+            // `for &c`: the one item is the variable `&c`.
+            _ if self.code_variable_key(iterable).is_some() => {
+                Expr::ArrayLiteral(vec![iterable.peel_parens().clone()])
             }
             _ => iterable.clone(),
         }

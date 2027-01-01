@@ -572,8 +572,8 @@ impl Interpreter {
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
                 match key.as_str() {
-                    "FETCH" => fetcher = value.clone(),
-                    "STORE" => storer = value.clone(),
+                    "FETCH" => fetcher = value.deref_container(),
+                    "STORE" => storer = value.deref_container(),
                     other => {
                         return Err(RuntimeError::new(format!(
                             "Unexpected named argument '{other}' passed"
@@ -749,17 +749,20 @@ impl crate::runtime::type_state::TypeState {
     fn collect_smiley_rules(&mut self, class_name: &str) -> crate::runtime::SmileyRules {
         let mut rules = crate::runtime::SmileyRules::default();
         let mut required = std::collections::HashSet::new();
+        // A name a more derived class declares is that class's attribute, with
+        // a smiley or without (#26014).
+        let mut declared = std::collections::HashSet::new();
         let mro = self.class_mro(class_name);
         let registry = self.registry();
         for mro_class in mro.iter().map(|s| s.as_str()) {
             if let Some(class_def) = registry.classes.get(mro_class) {
                 for (attr_name, smiley) in &class_def.attribute_smileys {
-                    if !rules.smileys.iter().any(|(name, _, _)| name == attr_name) {
+                    if !declared.contains(attr_name) {
                         rules.smileys.push((attr_name.clone(), smiley.clone(), false));
                     }
                 }
                 for attr in &class_def.attributes {
-                    if attr.is_required.is_some() {
+                    if declared.insert(attr.name.clone()) && attr.is_required.is_some() {
                         required.insert(attr.name.clone());
                     }
                 }

@@ -376,7 +376,13 @@ impl Interpreter {
             && code.is_routine
             && !self.lexicals.escaping_our_lexical_names.is_empty()
         {
-            for &name in &cc.free_var_syms {
+            // An `EVAL` in the closure can name any of them.
+            for name in cc
+                .free_var_syms
+                .iter()
+                .copied()
+                .chain(cc.eval_reachable_syms())
+            {
                 if !code.local_slots_of(name).is_empty()
                     || code.is_routine_scoped_free(name)
                     || cc.body_block_free.contains(&name)
@@ -614,7 +620,15 @@ impl Interpreter {
                 }
             }
         }
-        matches!(result, Ok(v) if return_value_escapes_routine(v))
+        // An `our sub` is the package's, which keeps it.
+        let of_package = |v: &Value| match v.view() {
+            ValueView::Sub(data) => {
+                let key = crate::qualified::qualified(data.package, data.name);
+                self.our_routine_behind_lexical(key).is_some()
+            }
+            _ => false,
+        };
+        matches!(result, Ok(v) if return_value_escapes_routine(v) && !of_package(v))
     }
 }
 

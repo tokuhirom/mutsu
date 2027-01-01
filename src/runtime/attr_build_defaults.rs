@@ -589,6 +589,9 @@ impl Interpreter {
                     }
                 }
             }
+            // The container's `is default(...)` is there before any
+            // initializer (#26014).
+            _ if let Some(default) = self.types.class_attribute_default(class_key, attr_name) => default,
             _ => match declared_type.as_deref() {
                 Some(
                     "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
@@ -810,9 +813,10 @@ impl Interpreter {
                 self.env.remove_sym(key);
             }
         }
-        // An attribute initializer is an ASSIGNMENT, so the attribute gets a
-        // COPY of whatever container the default evaluated to, not that
-        // container itself: `my @c = 1,2; class C { has @.x = @c }` must not
+        // An attribute initializer is an ASSIGNMENT, so an `@` or `%` attribute
+        // gets a COPY of whatever container the default evaluated to, not that
+        // container itself; a `$` one holds that very array or hash (#26014).
+        // `my @c = 1,2; class C { has @.x = @c }` must not
         // let a later `@c.push(3)` show through `.x`. Detaching here -- the
         // single env-setup shape every construction path shares -- covers
         // `dispatch_new`'s pre-BUILD fill, the post-BUILD deferred pass, the
@@ -824,7 +828,10 @@ impl Interpreter {
             Err(err) if err.is_fail() => Ok(self.fail_error_to_failure_value(&err)),
             other => other,
         };
-        result.map(Value::detach_shared_container)
+        match attribute.1 {
+            '@' | '%' => result.map(Value::detach_shared_container),
+            _ => result,
+        }
     }
 
     /// What `$_` is in the default `arg` of `attribute` (its name and sigil):

@@ -70,6 +70,28 @@ fn map_init_containers(raw: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// The list `given` with the Pairs its containers hold in place of those
+/// containers, as a `STORE` reads them; `None` when none holds a Pair.
+// Cost: O(n), n = items.
+fn with_bare_pairs(given: &Value) -> Option<Value> {
+    let pair_in = |item: &Value| {
+        let held = item.deref_container().into_descalarized();
+        held.is_any_pair_value().then_some(held)
+    };
+    let items = listed_items(given)?;
+    items
+        .iter()
+        .any(|item| !item.is_any_pair_value() && pair_in(item).is_some())
+        .then(|| {
+            Value::seq(
+                items
+                    .into_iter()
+                    .map(|item| pair_in(&item).unwrap_or(item))
+                    .collect::<Vec<_>>(),
+            )
+        })
+}
+
 /// The items of the list `raw`, `None` for anything else.
 // Cost: O(n), n = items.
 fn listed_items(raw: &Value) -> Option<Vec<Value>> {
@@ -83,6 +105,47 @@ fn listed_items(raw: &Value) -> Option<Vec<Value>> {
 }
 
 impl Interpreter {
+    /// The Map that storing `given` makes, as `my %m is Map = given` does: a
+    /// list and a QuantHash in a container give their entries too, which
+    /// `Map.new` refuses.
+    // Cost: O(e + k), e = entries of `given`, k = total key bytes; plus running
+    // the iterator of an object.
+    pub(crate) fn map_of_assigned(&mut self, given: Value) -> Result<Value, RuntimeError> {
+        let given = given.into_deref().into_descalarized();
+        let listed = match given.view() {
+            ValueView::Hash(_) => crate::builtins::map_hash_coerce::to_map(given.clone())?,
+            _ => with_bare_pairs(&given).unwrap_or_else(|| given.clone()),
+        };
+        let hash = self.coerce_object_to_hash(listed)?;
+        Ok(self.map_of_stored_hash(hash, Some(&given)))
+    }
+
+    /// Turn `hash`, which a hash assignment made of `init`, into a Map.
+    // Cost: as `map_init_containers`.
+    fn map_of_stored_hash(&mut self, mut hash: Value, init: Option<&Value>) -> Value {
+        let kept = init.map_or_else(Vec::new, map_init_containers);
+        // A Map holds its values bare: the hash assignment itemized them like
+        // a Hash's, so `my %m is Map = a => (1, 2)` would otherwise keep
+        // `$(1, 2)`.
+        hash.with_hash_mut(|gc| {
+            let data = crate::gc::ContainerMakeMut::container_make_mut(gc);
+            for v in data.map.values_mut() {
+                *v = v.clone().deitemize_element();
+            }
+            for (key, value) in kept {
+                if let Some(v) = data.map.get_mut(&key) {
+                    *v = value;
+                }
+            }
+        });
+        let info = crate::runtime::ContainerTypeInfo {
+            value_type: String::new(),
+            key_type: None,
+            declared_type: Some("Map".to_string()),
+        };
+        self.tag_container_metadata(hash, info)
+    }
+
     /// The declared value an `is <Type>` trait is about to coerce, read
     /// THROUGH a capture cell.
     ///
@@ -365,7 +428,7 @@ impl Interpreter {
             self.set_var_default(&name, default_value.clone());
             // A scalar that nested code captures has its cell already: a `Nil`
             // stored through another name of it asks the cell.
-            if !name.starts_with(['@', '%', '&'])
+            if !name.starts_with(['@', '%'])
                 && let Some(ValueView::ContainerRef(cell)) = eff_slot
                     .and_then(|slot| self.locals.get(slot as usize))
                     .map(Value::view)
@@ -666,33 +729,11 @@ impl Interpreter {
             // into `Any` (`my %type is Map = a => Nil; %type<a> =:= Nil`,
             // #12478): take those entries from the initializer, as `Map.new`
             // would.
-            let kept = stashed_init
-                .as_ref()
-                .map_or_else(Vec::new, map_init_containers);
             // Register container type metadata with declared_type "Map"
-            if let Some(mut container) = self.read_var_trait_target(code, eff_slot, &name_str) {
-                // A Map holds its values bare: the declaration's hash
-                // assignment itemized them like a Hash's, so
-                // `my %m is Map = a => (1, 2)` would otherwise keep `$(1, 2)`.
-                container.with_hash_mut(|gc| {
-                    let data = crate::gc::ContainerMakeMut::container_make_mut(gc);
-                    for v in data.map.values_mut() {
-                        *v = v.clone().deitemize_element();
-                    }
-                    for (key, value) in kept {
-                        if let Some(v) = data.map.get_mut(&key) {
-                            *v = value;
-                        }
-                    }
-                });
-                let info = crate::runtime::ContainerTypeInfo {
-                    value_type: String::new(),
-                    key_type: None,
-                    declared_type: Some("Map".to_string()),
-                };
+            if let Some(container) = self.read_var_trait_target(code, eff_slot, &name_str) {
                 // Hashes embed metadata in `HashData`; store the tagged value
                 // back into both the local slot and env.
-                let tagged = self.tag_container_metadata(container, info);
+                let tagged = self.map_of_stored_hash(container, stashed_init.as_ref());
                 if !self.write_var_trait_target(code, eff_slot, &name_str, tagged.clone()) {
                     self.set_env_with_main_alias(&name_str, tagged);
                 }

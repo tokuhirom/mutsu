@@ -972,10 +972,11 @@ impl Compiler {
     /// Open the scope that ends the routines the block `body` declares. A
     /// `while`/`loop`/`repeat` has one for all iterations, as a `for` has
     /// (`ForLoopSpec::body_declares_routines`).
-    // Cost: O(n), n = top-level statements.
+    // Cost: O(n), n = size of the part of `body` in its own scope.
     pub(super) fn open_routine_scope(&mut self, body: &[Stmt]) -> Option<usize> {
-        Self::branch_declares_routine(body)
-            .then(|| self.code.emit(OpCode::RoutineScope { body_end: 0 }))
+        (Self::branch_declares_routine(body)
+            || super::body_scans::declares_routine_in_expression(body))
+        .then(|| self.code.emit(OpCode::RoutineScope { body_end: 0 }))
     }
 
     /// Close what [`Self::open_routine_scope`] opened, if it opened one.
@@ -989,7 +990,7 @@ impl Compiler {
     /// Bracket `body`, the code of the block `stmts`, so that a `sub`/`proto`
     /// the block declares ends with it. For a block that is compiled in line
     /// under no scope opcode which takes the routines back itself.
-    // Cost: O(n), n = top-level statements, besides `body`.
+    // Cost: O(n), n = size of the part of `stmts` in its own scope, besides `body`.
     pub(super) fn with_branch_routine_scope(
         &mut self,
         stmts: &[Stmt],

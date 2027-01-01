@@ -48,7 +48,7 @@ impl Interpreter {
     /// lexical, because those are the only ones raku binds the topic raw to.
     ///
     /// A block takes exactly one topic, so a multi-argument call has no topic
-    /// to alias; a `@`/`%`/`&` source is a container in its own right (the
+    /// to alias; a `@`/`%` source is a container in its own right (the
     /// topic would alias the whole array, not an element); and the `key=src`
     /// spelling is a named argument, which never becomes the topic. The caller's
     /// own `_` is a valid source: the call frame keeps its binding separate from
@@ -71,6 +71,8 @@ impl Interpreter {
         // it, so a block called with `$*V` binds its topic to that container.
         // ... and so is a sigilless binding, named by its term key (ADR-12441).
         let plain = name.strip_prefix('*').unwrap_or(name);
+        // A `&` variable is a container like a `$` one.
+        let plain = plain.strip_prefix('&').unwrap_or(plain);
         let plain = crate::runtime::term_names::term_spelling(plain).unwrap_or(plain);
         plain
             .as_bytes()
@@ -98,7 +100,7 @@ impl Interpreter {
         if crate::runtime::term_names::term_spelling(name).is_some() {
             return !denotes_container(name);
         }
-        name.starts_with(['@', '%', '&'])
+        name.starts_with(['@', '%'])
             || args
                 .first()
                 .is_some_and(|arg| Self::is_named_value(arg.unwrap_varref(), name))
