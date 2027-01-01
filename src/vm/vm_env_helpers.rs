@@ -1528,7 +1528,7 @@ impl Interpreter {
         // turned `$new` into X as well, #11797). A mainline or block bucket
         // keeps its declaring frame's slot in step through a binding cell
         // instead, and a routine-nested sub's own alias is per activation.
-        if self.lexsub_alias_frame_active()
+        if (self.lexsub_alias_frame_active() && self.lexsub_alias_slot(name).is_some())
             || self.active_unit_lexical_bucket().is_some_and(|bucket| {
                 self.lexicals
                     .unit_lexicals
