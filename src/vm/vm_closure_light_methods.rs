@@ -174,8 +174,9 @@ impl Interpreter {
             let Some(sym) = code.local_sym(slot) else {
                 continue;
             };
-            // An `@`/`%`/`&` container answers for itself.
-            if sym.with_str(|name| name.starts_with(['@', '%', '&'])) {
+            // An `@`/`%`/`&` container answers for itself, and a `\x` has marks
+            // of its own (`mark_light_terms`).
+            if sym.with_str(|name| name.starts_with(['@', '%', '&', '\\'])) {
                 continue;
             }
             let declared = data

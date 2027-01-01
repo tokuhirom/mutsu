@@ -33,7 +33,7 @@
 //! AST) has no upvalue array, so its `&g(...)` resolves by name as before.
 
 use super::Compiler;
-use super::frame_lexical_ast_scan::NamedApart;
+use super::frame_lexical_ast_scan::{NamedApart, declares_stateful_routine, stmt_names};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, contains_word};
 use crate::symbol::Symbol;
@@ -99,11 +99,12 @@ impl Compiler {
             return;
         }
         let frame_lexical = self.frame_lexical_names(body).0;
+        let registered = self.registered_for_state(body);
         let mut names: Vec<Symbol> = body
             .iter()
             .filter(|stmt| declares(stmt))
             .filter_map(Self::plain_lexsub_name)
-            .filter(|name| !frame_lexical.contains(name))
+            .filter(|name| !frame_lexical.contains(name) || registered.contains(name))
             .collect();
         if names.is_empty() {
             return;
@@ -128,6 +129,32 @@ impl Compiler {
                 self.registered_lexsubs.push(name);
             }
         }
+    }
+
+    /// The routines `body` declares that need a registration for each call of
+    /// the body because of a `state` variable (`registers_its_activation`), and
+    /// those that call one of them.
+    // Cost: O(n) without a stateful routine, n = size of `body`'s AST; else
+    // O(r^2 * n), r = the routines.
+    fn registered_for_state(&self, body: &[Stmt]) -> Vec<Symbol> {
+        let subs = || body.iter().filter(|s| matches!(s, Stmt::SubDecl { .. }));
+        let mut found: Vec<Symbol> = subs()
+            .filter(|stmt| declares_stateful_routine(stmt))
+            .filter_map(Self::plain_lexsub_name)
+            .collect();
+        let mut at = 0;
+        while let Some(called) = found.get(at).copied() {
+            at += 1;
+            for stmt in subs() {
+                if let Some(name) = Self::plain_lexsub_name(stmt)
+                    && !found.contains(&name)
+                    && called.with_str(|called| stmt_names(stmt, called))
+                {
+                    found.push(name);
+                }
+            }
+        }
+        found
     }
 
     /// Let this unit's code reach the routines `names` of the scopes around

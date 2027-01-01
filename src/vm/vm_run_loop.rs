@@ -838,6 +838,11 @@ impl Interpreter {
         }
         let key =
             crate::runtime::runtime_var_meta::callable_id_key_for_syms(data.package, data.name);
+        // A routine held past the block that declares it: the block's marker is
+        // gone from the env, or a later activation's stands there.
+        if let Some(own) = data.env.get_sym(key).and_then(Value::as_int) {
+            return own as u64;
+        }
         self.registration_callable_id(key)
             .map_or(data.id, |i| i as u64)
     }

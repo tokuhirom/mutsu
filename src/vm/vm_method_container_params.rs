@@ -49,6 +49,9 @@ pub(crate) enum MethodContainerBind {
     RelayCaptured,
     /// A caller lexical still held as a plain value: promote its slot.
     Promote(u32),
+    /// The topic of a `.map` block, an array's element bound by value: promote
+    /// the element.
+    PromoteTopic,
 }
 
 impl MethodContainerBind {
@@ -164,9 +167,12 @@ impl Interpreter {
         {
             return method_container_cell_ok(arg).then_some(MethodContainerBind::Relay);
         }
-        // The topic, attributes, dynamics, pseudo-packages and qualified
-        // names each have their own rule in the general binder.
-        if matches!(name, "" | "_" | "!" | "/")
+        if name == "_" {
+            return self.method_topic_source_bind(arg);
+        }
+        // Attributes, dynamics, pseudo-packages and qualified names each have
+        // their own rule in the general binder.
+        if matches!(name, "" | "!" | "/")
             || name.starts_with(['?', '*', '@', '%', '&', '!', '.', '^', ':'])
             || sym.is_some_and(crate::qualified::is_qualified)
         {
@@ -218,6 +224,45 @@ impl Interpreter {
         } else {
             Some(MethodContainerBind::Promote(slot))
         }
+    }
+
+    /// The bind of the argument `$_`, whose value is `arg`. A topic that holds
+    /// a plain value and is no array's element keeps the general binder, which
+    /// writes it back by name.
+    // Cost: O(1) env probes.
+    fn method_topic_source_bind(&self, arg: &Value) -> Option<MethodContainerBind> {
+        if arg.is_varref() || arg.is_proxy_value() || arg.is_hash_entry_ref_value() {
+            return None;
+        }
+        let topic = crate::symbol::wk::topic();
+        if let Some(&slot) = self.dispatch.call_arg_source_slots.get(&topic) {
+            let held = self.locals.get(slot as usize)?;
+            let is_topic = self
+                .running_code()?
+                .locals_sym
+                .get(slot as usize)
+                .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym));
+            return (is_topic && held.is_container_ref() && method_container_cell_ok(held))
+                .then_some(MethodContainerBind::RelayHeld(slot));
+        }
+        if self.lexicals.sigilless_alias_seen
+            && self
+                .env()
+                .get_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(topic))
+                .is_some()
+        {
+            return None;
+        }
+        if self.name_is_readonly_binding_for("_", Some(topic)) {
+            return None;
+        }
+        let live = self.env().get_sym(topic)?;
+        if live.is_container_ref() {
+            return self.captured_source_bind(topic, arg);
+        }
+        (self.topic_is_bound_element(self.running_code()?)
+            && method_container_value_bind(arg)? == MethodContainerBind::Readonly)
+            .then_some(MethodContainerBind::PromoteTopic)
     }
 
     /// The bind of an argument the call site wrote as the variable `sym`,
@@ -479,6 +524,7 @@ impl Interpreter {
                 self.register_slot_cell_constraint(code, Some(slot), &cell, name);
                 cell
             }
+            Some(MethodContainerBind::PromoteTopic) => self.capture_running_topic_element(arg),
             Some(MethodContainerBind::Readonly) => crate::runtime::types::unwrap_varref_value(arg),
             Some(MethodContainerBind::Relay | MethodContainerBind::Proxy) | None => arg,
         }

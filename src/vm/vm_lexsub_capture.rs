@@ -329,7 +329,7 @@ impl Interpreter {
     /// without an upvalue array (an `EVAL`'s unit, a `gather` body) finds in
     /// its env; `None` when `code` reads no such routine.
     // Cost: O(r + d), r = `code`'s lexsub refs, d = env depth.
-    pub(super) fn enclosing_lexsub_binding(
+    pub(crate) fn enclosing_lexsub_binding(
         &self,
         code: &CompiledCode,
         name: Symbol,
@@ -679,7 +679,13 @@ impl Interpreter {
         {
             siblings.clear();
         }
-        if cells.is_empty() && siblings.is_empty() {
+        // The activation's `state` scope goes with the routine.
+        let state_scope = (!cf.code.state_locals.is_empty())
+            .then(|| {
+                crate::runtime::runtime_var_meta::callable_id_key_for_syms(data.package, data.name)
+            })
+            .and_then(|key| Some((key, self.registration_callable_id(key)?)));
+        if cells.is_empty() && siblings.is_empty() && state_scope.is_none() {
             if let Some(cell) = back_edge {
                 cell.assign_into_container(val.clone());
             }
@@ -690,12 +696,20 @@ impl Interpreter {
         // its data is rewritten in place; a shared one is copied first
         // (`make_mut`).
         drop(val);
+        let binds_activation = !cells.is_empty() || !siblings.is_empty();
         let new_data = data.make_mut();
         for (sym, cell) in cells {
             new_data.env.insert_sym(sym, cell);
         }
         for (name, sibling) in siblings {
             new_data.env.insert(format!("&{name}"), sibling);
+        }
+        if let Some((key, id)) = state_scope {
+            new_data.env.insert_sym(key, Value::int(id));
+        }
+        if !binds_activation {
+            // Nothing of the activation but its `state` scope is held.
+            return Value::sub_value(data);
         }
         new_data.env.mark_activation_capture();
         // The routine closes over the declaring method's `self` and `?CLASS`

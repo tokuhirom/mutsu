@@ -6000,7 +6000,7 @@ impl Interpreter {
             // Cost: O(1) amortized for a single index/key; O(k) for a slice (see
             // exec_delete_index_named_op).
             OpCode::DeleteIndexNamed(name_idx, slot, kind) => {
-                // The plain declared-`%`-local delete (`vm_var_delete_lean`).
+                let slot = &Self::frame_delete_slot(code, *slot);
                 let lean = slot.is_some_and(|slot| {
                     self.try_lean_local_hash_delete(code, slot, *name_idx, *kind)
                 });
@@ -6810,7 +6810,11 @@ impl Interpreter {
                 depth,
                 positional_flags_idx,
                 target_slot,
+                one_subscript,
             } => {
+                if *one_subscript {
+                    self.refuse_bind_to_slice(code, (*name_idx, *target_slot), *depth)?;
+                }
                 self.exec_index_assign_deep_store(
                     code,
                     *ip,

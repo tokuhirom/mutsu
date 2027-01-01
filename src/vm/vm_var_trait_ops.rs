@@ -4,8 +4,8 @@ use crate::ast::hash_type_arguments::HashTypeArguments;
 
 /// The entries of the initializer `raw` of a `my %m is Map` that the Map keeps
 /// as they are: those that are containers, and `Nil`.
-// Cost: O(e + k), e = entries (at most one cell allocation each for a Hash),
-// k = total key bytes.
+// Cost: O(e + k), e = entries (at most one cell allocation each for a Hash or
+// an Array), k = total key bytes.
 fn map_init_containers(raw: &Value) -> Vec<(String, Value)> {
     let kept = |value: &Value| value.is_nil() || value.is_container_ref();
     if let ValueView::Hash(data) = raw.view() {
@@ -34,11 +34,30 @@ fn map_init_containers(raw: &Value) -> Vec<(String, Value)> {
     // `ValuePair` (ADR-0021), as well (#17932).
     if !matches!(
         raw.view(),
-        ValueView::Array(..) | ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Seq(..)
+        ValueView::Array(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Seq(..)
+            | ValueView::Slip(..)
     ) {
         return Vec::new();
     }
-    let Ok(map) = crate::builtins::map_hash_coerce::to_map(raw.clone()) else {
+    let map = match listed_items(raw) {
+        // `"k", $x`: the value after a key is the container the list holds, and
+        // that of an Array's element.
+        Some(items) => {
+            let is_array = Interpreter::promotable_array_len(raw).is_some();
+            crate::builtins::map_hash_coerce::items_to_hash_with(&items, true, true, |at, _| {
+                let element = is_array.then(|| raw.array_slot_ref(at, true)).flatten();
+                match element.unwrap_or_else(|| items[at].clone()) {
+                    item if item.is_hash_entry_ref_value() => item.hash_entry_read(),
+                    item => item.without_readonly_cell(),
+                }
+            })
+        }
+        None => crate::builtins::map_hash_coerce::to_map(raw.clone()),
+    };
+    let Ok(map) = map else {
         return Vec::new();
     };
     let ValueView::Hash(entries) = map.view() else {
@@ -49,6 +68,18 @@ fn map_init_containers(raw: &Value) -> Vec<(String, Value)> {
         .filter(|(_, value)| kept(value))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
+}
+
+/// The items of the list `raw`, `None` for anything else.
+// Cost: O(n), n = items.
+fn listed_items(raw: &Value) -> Option<Vec<Value>> {
+    let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, raw);
+    match raw.view() {
+        ValueView::Array(items, ..) => Some(items.iter().cloned().collect()),
+        ValueView::Seq(items) => Some(items.to_vec()),
+        ValueView::Slip(items) => Some(items.to_vec()),
+        _ => None,
+    }
 }
 
 impl Interpreter {

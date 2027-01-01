@@ -1295,6 +1295,23 @@ impl Compiler {
         matches!(expr.peel_parens(), Expr::SymbolicDeref { sigil, .. } if sigil == "$")
     }
 
+    /// Compile an argument of `List.new` or `Map.new` that is an element of an
+    /// array or a hash, or what [`Self::compile_list_choice_element`] compiles,
+    /// keeping the container it names. `false`, with nothing emitted, for any
+    /// other argument.
+    // Cost: as `compile_list_choice_element`.
+    pub(super) fn compile_held_argument(&mut self, arg: &Expr) -> bool {
+        if matches!(
+            arg.peel_parens(),
+            Expr::Index { .. } | Expr::MultiDimIndex { .. }
+        ) && !Self::is_outer_entry(arg)
+        {
+            self.compile_element_reference(arg);
+            return true;
+        }
+        self.compile_list_choice_element(arg)
+    }
+
     /// Compile an element of a list literal that is a conditional or a symbolic
     /// name, keeping the container it names. `false`, with nothing emitted, for
     /// any other element.
