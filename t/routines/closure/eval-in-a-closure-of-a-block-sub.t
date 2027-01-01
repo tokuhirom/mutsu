@@ -5,7 +5,7 @@ use MONKEY-SEE-NO-EVAL;
 # routines it declares. An `EVAL` in a closure means them as the closure does,
 # and the `&name` of an `our proto` stays in the package (#25850).
 
-plan 32;
+plan 43;
 
 my $z = 9;
 
@@ -105,3 +105,34 @@ is Hides::nested("A"), 'CC', 'so does one of a block in the sub';
 is Hides::mapped("A"), 'AA', 'in the block of a map too';
 is Hides::elsewhere(), 'B', 'one of another block in the sub does not';
 is Hides::direct(), 'B', 'nor for an EVAL of the sub itself';
+
+# The block that `.map` and its like run is compiled for the loop again: what
+# the sub declares stays nearer than the block's and the package's variable.
+my $x = 'F';
+module Looped {
+    my $x = 'P';
+    {
+        my $x = 'B';
+        our sub mapped($x)  { (1, 2).map({ EVAL q[$x] }).join }
+        our sub own         { my $x = 'S'; (1, 2).map({ EVAL q[$x] }).join }
+        our sub grepped($x) { (1, 2).grep({ EVAL q[$x == 5] }).elems }
+        our sub pointy($x)  { (1, 2).map(-> $i { EVAL q[$i ~ $x] }).join(',') }
+        our sub held($x)    { (1, 2).map({ my &c = { EVAL q[$x] }; c() }).join }
+        our sub twice($x)   { (1, 2).map({ (3,).map({ EVAL q[$x] }).Slip }).join }
+        our sub writes($x is copy) { (1, 2).map({ EVAL q[$x ~= 1; $x] }).join(',') }
+        our sub inner       { my $x = 'S'; my sub h { EVAL q[$x ~= 1; $x] }; h() ~ $x }
+    }
+    { our sub no-namesake($x) { (1, 2).map({ EVAL q[$x] }).join } }
+    our sub outer { $x }
+}
+is Looped::mapped(6), '66', 'the parameter in the block of a map';
+is Looped::own(), 'SS', 'a variable of the sub in the block of a map';
+is Looped::grepped(5), 2, 'in the block of a grep';
+is Looped::pointy(6), '16,26', 'in a pointy block';
+is Looped::held(6), '66', 'in a closure in the block of a map';
+is Looped::twice(6), '66', 'in a map in a map';
+is Looped::writes(6), '61,611', 'written in the block of a map';
+is Looped::no-namesake(6), '66', 'with no variable of the name in the block';
+is Looped::inner(), 'S1S1', 'written in a sub of the sub';
+is Looped::outer(), 'P', 'the variable of the package is as it was';
+is $x, 'F', 'so is the one of the file';

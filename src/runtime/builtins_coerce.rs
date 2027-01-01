@@ -88,6 +88,19 @@ impl Interpreter {
         if args.is_empty() {
             return Ok(Value::package(crate::sym!("Map(Any)")));
         }
+        // `Map($list)` and `Map(set("a"))` read the entries as `.Map` does;
+        // `Map.new` takes either as one item.
+        if let [arg] = args {
+            let given = arg.deref_container();
+            let in_item = match given.view() {
+                ValueView::Scalar(held) => matches!(held.view(), ValueView::Array(..)),
+                ValueView::Array(_, kind) => arg.is_container_ref() || kind.is_itemized(),
+                _ => false,
+            };
+            if in_item || given.is_quanthash() {
+                return self.map_of_assigned(given);
+            }
+        }
         self.try_native_hash_construct(crate::sym!("Map"), &None, args)
     }
 

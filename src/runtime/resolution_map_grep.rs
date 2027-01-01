@@ -895,6 +895,10 @@ impl Interpreter {
         if !proto_says {
             return 1;
         }
+        // `(|)` asks for no particular number.
+        if matches!(func.view(), ValueView::Sub(data) if self.is_dispatcher_without_proto(&data)) {
+            return 1;
+        }
         let count = self.code_arity_count(func, crate::runtime::ArityCount::Count);
         match count.and_then(Result::ok).as_ref().map(Value::view) {
             Some(ValueView::Int(count)) => usize::try_from(count).unwrap_or(1).max(1),

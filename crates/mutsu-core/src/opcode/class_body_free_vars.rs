@@ -71,6 +71,39 @@ impl CompiledCode {
             .map(|name| Symbol::intern(name))
     }
 
+    /// The variables of a routine around this chunk that an `EVAL` in it, or
+    /// in a closure of it, can name: not those that the chunk or a closure
+    /// around the call declares.
+    // Cost: O(c + n * d), c = the closures at every depth, n = the names
+    // recorded for those calls, d = the closures around one; O(1) for a chunk
+    // that names no lexical by string.
+    pub fn evalled_routine_names(&self) -> Vec<Symbol> {
+        fn visit<'a>(
+            code: &'a CompiledCode,
+            around: &mut Vec<&'a CompiledCode>,
+            out: &mut Vec<Symbol>,
+        ) {
+            if !code.static_name_lookup {
+                return;
+            }
+            around.push(code);
+            for &name in &code.eval_routine_scoped_names {
+                let declares =
+                    |c: &&CompiledCode| name.with_str(|n| c.locals.iter().any(|l| l == n));
+                if !out.contains(&name) && !around.iter().any(declares) {
+                    out.push(name);
+                }
+            }
+            for closure in &code.closure_compiled_codes {
+                visit(closure, around, out);
+            }
+            around.pop();
+        }
+        let mut out = Vec::new();
+        visit(self, &mut Vec::new(), &mut out);
+        out
+    }
+
     /// What the `EVAL` calls of this chunk and of the closures in it see.
     // Cost: O(c + e), c = the closures at every depth, e = those calls; O(1)
     // for a chunk that names no lexical by string.
