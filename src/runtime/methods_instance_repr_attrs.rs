@@ -6,7 +6,6 @@ use crate::meta_ns::MetaNs;
 use crate::value::{AttrMap, MixinOverrides};
 
 impl Interpreter {
-
     /// Render what [`crate::runtime::type_state::TypeState::collect_public_raku_attr_values`] read, as
     /// `name => value.raku` parts.
     ///
@@ -23,6 +22,8 @@ impl Interpreter {
         let mut parts = Vec::with_capacity(values.len());
         for (attr, value) in values {
             let value = value.deref_container();
+            // `C.new(l => [@a.map(…),])` shows what the unread Seq answers.
+            self.reify_nested_for_method(&value, "raku")?;
             let rendered = match self.dispatch_raku_leaf(&value) {
                 Ok(text) => text.to_string_value(),
                 Err(e) if e.is_dispatch_miss("raku") => value.to_string_value(),

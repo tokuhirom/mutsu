@@ -979,9 +979,13 @@ impl Interpreter {
             // container (`scalar_subscript_protocol_error`'s caller).
             && self.names_a_hash_variable(code, name_idx)
         {
-            let rhs = self.stack[self.stack.len() - 2].clone();
+            let mut rhs = self.stack[self.stack.len() - 2].clone();
             if Self::is_bind_index_value(&rhs) {
-                return Err(RuntimeError::bind("Hash"));
+                if !element_share {
+                    return Err(RuntimeError::bind("Hash"));
+                }
+                // `%h[0] = %g` is an assignment, whose store shares `%g`.
+                rhs = Self::unwrap_bind_index_value(rhs).0.into_deref();
             }
             let index = self.stack[self.stack.len() - 1].clone();
             self.stack.truncate(self.stack.len() - 2);
