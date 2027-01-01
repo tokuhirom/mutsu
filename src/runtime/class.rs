@@ -127,7 +127,7 @@ impl Interpreter {
                 if is_6e || !has_class_destroy {
                     let role_order = self.ordered_role_submethods_for_class(mro_class, "DESTROY");
                     // DESTROY order is reverse of BUILD: role submethods after class
-                    for (role_name, method_def) in role_order.into_iter().rev() {
+                    for (_, method_def) in role_order.into_iter().rev() {
                         let invocant = Value::make_instance_without_destroy_with_id(
                             item.class_name,
                             current_attrs.clone(),
@@ -135,7 +135,7 @@ impl Interpreter {
                         );
                         if let Ok((_v, updated)) = self.run_resolved_method_compiled_or_treewalk(
                             &instance_class,
-                            &role_name,
+                            mro_class,
                             "DESTROY",
                             method_def,
                             current_attrs.clone(),

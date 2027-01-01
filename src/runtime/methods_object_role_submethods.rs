@@ -10,6 +10,7 @@ impl Interpreter {
     /// The order respects role composition: sub-roles come before the role that
     /// composes them (see [`Self::merged_role_line`]). Only submethods
     /// (is_my == true) are included; regular methods in roles are skipped.
+    /// Each one is bound to `class_name` as the class that composed it.
     pub(super) fn ordered_role_submethods_for_class(
         &self,
         class_name: &str,
@@ -58,6 +59,12 @@ impl Interpreter {
             if let Some(role_def) = role_def
                 && let Some(overloads) = role_def.methods.get(method_name)
             {
+                // A plain method replaces the submethods of the same name of
+                // the roles this one does, as any method of theirs (#26014).
+                if overloads.iter().any(|md| !md.is_my && md.original_role.is_none()) {
+                    let parents = Self::role_line_of(&registry, role_name);
+                    result.retain(|(role, _): &(String, MethodDef)| !parents.contains(role));
+                }
                 for md in overloads {
                     // A role that `does` another copies the parent's
                     // submethod into its own table; the parent is walked on
@@ -68,11 +75,60 @@ impl Interpreter {
                         .or(md.role_origin.as_deref())
                         .is_some_and(|origin| origin != role_name && ordered.iter().any(|r| r == origin));
                     if md.is_my && !copied_from_other_role {
-                        result.push((role_name.clone(), md.clone()));
+                        let mut def = md.clone();
+                        bind_to_composing_class(&registry, class_name, role_name, &mut def);
+                        result.push((role_name.clone(), def));
                     }
                 }
             }
         }
         result
     }
+
+    /// The roles that `role` does, directly or through another one.
+    // Cost: O(r), r = those roles.
+    fn role_line_of(
+        registry: &crate::runtime::registry::Registry,
+        role: &str,
+    ) -> std::collections::HashSet<String> {
+        let mut line = std::collections::HashSet::new();
+        let mut pending = vec![role];
+        while let Some(next) = pending.pop() {
+            for parent in registry.role_parents.get(next).into_iter().flatten() {
+                let base = parent.split_once('[').map_or(parent.as_str(), |(base, _)| base);
+                if line.insert(base.to_string()) {
+                    pending.push(base);
+                }
+            }
+        }
+        line
+    }
+}
+
+/// Give `def`, a submethod read from the table of `role`, its origin and the `?CLASS` and the
+/// type arguments of `class`, which composed the role: a parent and a child
+/// that both do it each run it on their own private attributes (#26002).
+// Cost: O(b), b = type arguments of the roles of `class`.
+fn bind_to_composing_class(
+    registry: &crate::runtime::registry::Registry,
+    class: &str,
+    role: &str,
+    def: &mut MethodDef,
+) {
+    // It closes over the role body's run for this class, as the role's
+    // composed methods do (`role_method_scope`), and `$?ROLE` is the role.
+    if def.role_origin.is_none() {
+        def.role_origin = Some(role.split('[').next().unwrap_or(role).to_string());
+    }
+    let mut bindings = def.role_param_bindings.as_deref().cloned().unwrap_or_default();
+    bindings.retain(|(name, _)| name != "?CLASS");
+    if let Some(arguments) = registry.class_role_param_bindings.get(class) {
+        for (name, value) in arguments {
+            if !bindings.iter().any(|(bound, _)| bound == name) {
+                bindings.push((name.clone(), value.clone()));
+            }
+        }
+    }
+    bindings.push(("?CLASS".to_string(), Value::package(Symbol::intern(class))));
+    def.role_param_bindings = Some(std::sync::Arc::new(bindings));
 }

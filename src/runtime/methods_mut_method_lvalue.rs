@@ -1190,6 +1190,8 @@ impl Interpreter {
                     attr_sigil = attr.sigil;
                 }
             }
+            // The accessor is the one of this class, and so is the type.
+            let declaring = public_attr.map_or(class_name, |attr| attr.owner).as_str();
             if found_public_rw {
                 // An attribute bound to a value has no container either: the
                 // accessor hands out the value.
@@ -1240,7 +1242,7 @@ impl Interpreter {
                     if let Some(held) = held.map(|held| held.deref_container())
                         && self.types.has_container_type_metadata(&held)
                         && self
-                            .get_attr_type_constraint(class_name.as_str(), method)
+                            .get_attr_type_constraint(declaring, method)
                             .is_none()
                         && let Some(stored) =
                             self.store_into_aggregate_lvalue(&held, value.clone())?
@@ -1254,9 +1256,9 @@ impl Interpreter {
                 // `Nil` is exempt: the store below replaces it with the
                 // declaration's default or its type object.
                 let value =
-                    self.check_attr_store_type(class_name.as_str(), method, attr_sigil, value)?;
+                    self.check_attr_store_type(declaring, method, attr_sigil, value)?;
                 let value =
-                    self.attr_assignment_source(class_name.as_str(), method, attr_sigil, value)?;
+                    self.attr_assignment_source(declaring, method, attr_sigil, value)?;
                 let value = if matches!(attr_sigil, '@' | '%') {
                     self.own_seq_for_store(value, attr_sigil)?
                 } else {
@@ -1290,7 +1292,7 @@ impl Interpreter {
                 if attr_sigil == '@'
                     && !is_filled
                     && let Some(type_constraint) =
-                        self.get_attr_type_constraint(class_name.as_str(), method)
+                        self.get_attr_type_constraint(declaring, method)
                     && let ValueView::Array(items, ..) = value.view()
                 {
                     for item in items.iter() {
@@ -1355,7 +1357,7 @@ impl Interpreter {
                 // checked above), converted by a coercion type (`has Int() @.a`).
                 if matches!(attr_sigil, '@' | '%')
                     && let Some(type_constraint) =
-                        self.get_attr_type_constraint(class_name.as_str(), method)
+                        self.get_attr_type_constraint(declaring, method)
                 {
                     // An object hash (`%.h{Str:D}`) declares `ValueType{KeyType}`;
                     // its elements are checked against the value type only.
@@ -1373,7 +1375,7 @@ impl Interpreter {
                 if attr_sigil == '%'
                     && self.container_default(&assigned_value).is_none()
                     && let Some(def) = self
-                        .class_attribute_default_with_role_fallback(class_name.as_str(), method)
+                        .class_attribute_default_with_role_fallback(declaring, method)
                 {
                     assigned_value = self.tag_container_default(assigned_value, def);
                 }
@@ -1385,7 +1387,7 @@ impl Interpreter {
                 // the declared type object, else `Any` (the shared rule the
                 // `is rw` method store below applies too).
                 assigned_value = self.attr_store_nil_default(
-                    class_name.as_str(),
+                    declaring,
                     method,
                     attr_sigil,
                     assigned_value,
@@ -1403,7 +1405,7 @@ impl Interpreter {
                         assigned_value.view(),
                         ValueView::Hash(_) | ValueView::Array(..)
                     )
-                    && let Some(tc) = self.get_attr_type_constraint(class_name.as_str(), method)
+                    && let Some(tc) = self.get_attr_type_constraint(declaring, method)
                     && !matches!(tc.as_str(), "Mu" | "Any")
                 {
                     // Split an object-hash `ValueType{KeyType}` so the container
@@ -1451,7 +1453,7 @@ impl Interpreter {
                     // still plain (`has CSV::Field @.fields` is one example).
                     let existing = if !self.types.has_container_type_metadata(&existing)
                         && let Some(tc) =
-                            self.get_attr_type_constraint(class_name.as_str(), method)
+                            self.get_attr_type_constraint(declaring, method)
                         && !matches!(tc.as_str(), "Mu" | "Any")
                     {
                         let tagged =

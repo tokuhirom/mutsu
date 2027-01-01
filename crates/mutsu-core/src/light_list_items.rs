@@ -85,3 +85,10 @@ pub(crate) fn feeds_list(code: &CompiledCode, ip: usize) -> bool {
     }
     false
 }
+
+/// Whether the variable the `WrapVarRef` at `ip` names is the body's value
+/// (`{ $n++; $_ }`), which is its container.
+// Cost: O(1).
+pub(crate) fn ends_body(code: &CompiledCode, ip: usize) -> bool {
+    matches!(code.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) && code.ends_body_at(ip + 2)
+}

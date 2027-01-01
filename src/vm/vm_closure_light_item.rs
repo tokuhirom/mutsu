@@ -58,19 +58,20 @@ impl LightItemBlock {
             live: true,
             topic: body.topic,
             topic_element: body.topic_element,
-            lists_topic: false,
+            lists_topic: body.lists_topic,
         }
     }
 
     /// What the next one-element pull needs of the block, unless a call was
-    /// declined or an element's call needs more than the element.
+    /// declined.
     // Cost: O(1).
     pub(super) fn into_pull(self) -> Option<LightPull> {
-        (self.live && !self.lists_topic).then_some(LightPull {
+        self.live.then_some(LightPull {
             cc: self.cc,
             fns: self.fns,
             topic: self.topic,
             topic_element: self.topic_element,
+            lists_topic: self.lists_topic,
         })
     }
 
@@ -78,6 +79,12 @@ impl LightItemBlock {
     // Cost: O(1).
     pub(super) fn is_live(&self) -> bool {
         self.live
+    }
+
+    /// Whether the block's value is its topic's container.
+    // Cost: O(1).
+    pub(super) fn answers_topic(&self) -> bool {
+        matches!(self.cc.light_closure_shape.get(), Some(Some(shape)) if shape.answers_topic)
     }
 
     /// Whether [`Self::bind_element`] has anything to bind.

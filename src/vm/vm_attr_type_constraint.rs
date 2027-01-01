@@ -35,7 +35,8 @@ impl Interpreter {
     // Cost: O(1) when the method is one of `class`; otherwise O(a + d), a =
     // attributes the method's class declares, d = ancestors of `class`.
     pub(crate) fn attr_declaring_class(&self, class: Symbol, attr_name: &str) -> Symbol {
-        let Some(bare) = attr_name.strip_prefix('!') else {
+        // `$!x` is spelled `!x` here, `@!x` and `%!x` with their sigil.
+        let Some(bare) = attr_name.trim_start_matches(['@', '%']).strip_prefix('!') else {
             return class;
         };
         self.attr_declaring_class_for(class, self.lexical_attr_owner(Some(class)), bare)

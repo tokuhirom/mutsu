@@ -212,7 +212,8 @@ impl Interpreter {
                 // declaration here so a typed parameter sees `@.attr` as a
                 // typed container instead of inferring its type from values.
                 if matches!(out.view(), ValueView::Array(..) | ValueView::Hash(_))
-                    && attr.is_some_and(|attr| matches!(attr.sigil, '@' | '%'))
+                    && let Some(attr) = attr
+                    && matches!(attr.sigil, '@' | '%')
                     // A stored container that already carries its element type
                     // is returned as is: re-tagging a shared `Arc` whose
                     // metadata spelling differs (`Array[Str:D]` against the
@@ -220,10 +221,10 @@ impl Interpreter {
                     // fresh array and `.push`/`.append` on the result never
                     // reached the attribute (#11902).
                     && !self.types.has_container_type_metadata(&out)
-                    && let Some(tc) = self.get_attr_type_constraint(cn, method)
+                    && let Some(tc) = self.get_attr_type_constraint(attr.owner.as_str(), method)
                     && !matches!(tc.as_str(), "Mu" | "Any")
                 {
-                    let tc = self.attribute_reported_constraint(cn, method, &tc);
+                    let tc = self.attribute_reported_constraint(attr.owner.as_str(), method, &tc);
                     let (value_type, key_type) =
                         crate::runtime::types::split_object_hash_constraint(&tc);
                     let sigil = if matches!(out.view(), ValueView::Hash(_)) {

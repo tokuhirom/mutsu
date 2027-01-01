@@ -543,13 +543,22 @@ pub(super) fn chain_read_guard(
 }
 
 /// What another thread's guard over the row at `key` of `container` is keyed
-/// on: the cell the row is bound to, or the row's own node. `None` when there
-/// is no such row.
+/// on: the cell the row is bound to, if any, and the row's own node (a method
+/// on the row, `%h<k>.shift`, knows the node alone). `None` when there is no
+/// such row.
 // Cost: O(1) expected.
-pub(super) fn row_guard_key(container: &Value, key: &str, is_positional: bool) -> Option<usize> {
+pub(super) fn row_guard_keys(
+    container: &Value,
+    key: &str,
+    is_positional: bool,
+) -> Option<crate::value::container_lock::RowKeys> {
+    use crate::value::container_lock::container_node_addr;
     let of = |row: &Value| match row.descalarize().view() {
-        ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
-        _ => crate::value::container_lock::container_node_addr(row.descalarize()),
+        ValueView::ContainerRef(cell) => Some([
+            Some(crate::gc::Gc::as_ptr(&cell) as usize),
+            container_node_addr(cell.load().descalarize()),
+        ]),
+        _ => container_node_addr(row.descalarize()).map(|node| [Some(node), None]),
     };
     match container.descalarize().view() {
         ValueView::Array(items, _) if is_positional => key

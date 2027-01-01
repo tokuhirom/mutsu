@@ -88,6 +88,10 @@ impl Interpreter {
         {
             return Ok(Some(0));
         }
+        // So is a long run of a block that ends in its topic by the loop's own.
+        if block.answers_topic() && src.expected_len() >= KERNEL_ELEMENTS {
+            return Ok(Some(0));
+        }
         // The element a map around this one is at.
         let outer = block
             .lists_topic()
