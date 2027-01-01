@@ -206,6 +206,9 @@ impl Interpreter {
             } else {
                 value.clone()
             };
+            if key == Self::regex_own_names_key().as_str() {
+                self.install_rule_own_names(&value, &mut saved);
+            }
             saved.push((key.clone(), self.env.get(key).cloned()));
             self.env.insert(key.clone(), value);
         }

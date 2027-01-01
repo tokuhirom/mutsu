@@ -493,13 +493,17 @@ impl Interpreter {
 
     /// [`Self::our_package_scalar_write`] for a caller that may already hold
     /// the name's symbol.
-    // Cost: as `our_package_scalar_write`.
+    // Cost: as `our_package_scalar_write`, plus `running_code_routine_scoped`.
     pub(crate) fn our_package_scalar_write_for(
         &mut self,
         name: &str,
         sym: Option<Symbol>,
         val: &Value,
     ) -> bool {
+        // As the read: a variable of the routine around is nearer.
+        if self.running_code_routine_scoped(name, sym) {
+            return false;
+        }
         let Some((key, cell)) = self
             .our_package_scalar_cell_for(name, sym)
             .or_else(|| self.root_scalar_out_of_sight(name, sym))

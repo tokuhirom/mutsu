@@ -1202,11 +1202,38 @@ impl Compiler {
         self.code.patch_smart_match_rhs_end(sm_idx);
     }
 
+    /// Whether code in the regex literal `v` names a variable that a scope
+    /// around this one declares: the code runs apart from the routine, and of
+    /// two such variables it finds the outer one unless the literal holds the
+    /// nearer.
+    // Cost: O(p) for a pattern without a block, p = its length; else as
+    // `regex_literal_closure_captures`, plus one probe per name.
+    fn regex_code_names_outer_variable(&self, v: &Value) -> bool {
+        let has_block = match v.view() {
+            ValueView::Regex(pattern) => pattern.contains('{'),
+            ValueView::RegexWithAdverbs(regex) => regex.pattern.contains('{'),
+            _ => false,
+        };
+        has_block
+            && self.regex_literal_closure_captures(v).is_some_and(|names| {
+                // A block of a routine that is compiled apart does not know
+                // which of its own variables hide one.
+                let apart =
+                    self.lexically_in_routine && (self.is_mainline || self.unit_tail_on_stack);
+                names.iter().any(|(sym, _)| {
+                    let name = sym.as_str();
+                    self.enclosing_scope_may_declare(name)
+                        || self.routine_scoped_names.contains(name)
+                        || apart && self.local_map.contains_key(name)
+                })
+            })
+    }
+
     /// Load an `m/.../` literal's regex value as a smartmatch RHS: a plain
     /// constant, or a closure when it carries interpolating `"..."` atoms,
     /// whose compiled qq thunks must ride on the value (see
-    /// [`Compiler::compile_regex_qq_thunks`]), or calls a `my regex` of a block
-    /// around it.
+    /// [`Compiler::compile_regex_qq_thunks`]), calls a `my regex` of a block
+    /// around it, or has code that names a variable of a scope further out.
     pub(super) fn compile_match_regex_rhs_value(&mut self, v: &Value) {
         let calls_rule = match v.view() {
             ValueView::Regex(pattern) => !self.regex_rule_captures(&pattern).is_empty(),
@@ -1215,7 +1242,10 @@ impl Compiler {
             }
             _ => false,
         };
-        if !calls_rule && Self::regex_qq_thunk_bodies(v).is_empty() {
+        if !calls_rule
+            && Self::regex_qq_thunk_bodies(v).is_empty()
+            && !self.regex_code_names_outer_variable(v)
+        {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
