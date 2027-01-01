@@ -3,7 +3,7 @@ use Test;
 # `$_` of a `.map` block handed to a parameter that binds its argument's
 # container: the parameter is the array's element.
 
-plan 29;
+plan 33;
 
 sub id(\x) { x }
 sub store(\x) { x = 9; x }
@@ -82,4 +82,21 @@ for 1..2 {
     my @a = 1, 2;
     @a.map({ given $_ { same($_) } }).eager;
     is-deeply @a, [7, 7], 'the topic of an inner given';
+}
+# A callee that keeps the container of an assigned topic.
+my $kept;
+sub keep(\x) { $kept := x }
+for 1..2 {
+    my @a = 1, 2;
+    @a.map({ $_ = 31; keep($_); 1 }).eager;
+    $kept = 77;
+    is-deeply @a, [31, 77], "the kept container is the element, call $_";
+}
+{
+    sub writes(\x) { x = 9 }
+    sub relays(\x) { writes(x); x }
+    my @a = 1, 5, 6;
+    my $r := @a[0];
+    is-deeply @a.map({ relays($_); $_ = 32; $_ }).List, (32, 32, 32), 'one element is a container';
+    is-deeply @a.map({ $_ = 31; relays($_); $_ }).List, (9, 9, 9), 'and the topic is assigned first';
 }
