@@ -1266,13 +1266,7 @@ impl Interpreter {
         }
         // The body of a class in the file declares one too, nearer than the
         // file's.
-        if !qualified
-            && (self.nested_package_lexical(self.current_package_sym(), name)
-                || self.running_code().is_some_and(|code| {
-                    !code.body_block_free.is_empty()
-                        && code.means_block_in_package_body(Symbol::intern(name))
-                }))
-        {
+        if !qualified && self.package_body_has_nearer(name) {
             return None;
         }
         // A package-less module file's own file-scope lexical, found by the
@@ -1325,6 +1319,17 @@ impl Interpreter {
         None
     }
 
+    /// Whether the body of a package inside the file declares the variable
+    /// `name` that the running code means: it is nearer than the file's.
+    // Cost: as `nested_package_lexical`.
+    pub(super) fn package_body_has_nearer(&self, name: &str) -> bool {
+        self.nested_package_lexical(self.current_package_sym(), name)
+            || self.running_code().is_some_and(|code| {
+                !code.body_block_free.is_empty()
+                    && code.means_block_in_package_body(Symbol::intern(name))
+            })
+    }
+
     /// Whether the body of the package `current`, or of one around it that is
     /// still inside its file, has the variable `name`, a `my` or an `our`: that
     /// one is nearer than the file's (#25921).
@@ -1332,7 +1337,13 @@ impl Interpreter {
     // depth.
     fn nested_package_lexical(&self, current: Symbol, name: &str) -> bool {
         let bodies = self.lexicals.package_lexicals.read();
-        let ours = self.lexicals.our_table().has_scalar_keys();
+        let container = name.starts_with(['@', '%']);
+        let ours = match container {
+            true => self
+                .lexicals
+                .our_var_unqualified_exists_sym(crate::qualified::known_symbol(name)),
+            false => self.lexicals.our_table().has_scalar_keys(),
+        };
         if !(ours || bodies.contains_name(name)) || crate::qualified::is_global_package(current) {
             return false;
         }
@@ -1349,8 +1360,12 @@ impl Interpreter {
                 .get(package.as_str())
                 .is_some_and(|names| names.contains_key(name))
                 || (ours
-                    && package_qualified_candidate(sym, package)
-                        .is_some_and(|key| self.lexicals.our_table().is_scalar_key(key))
+                    && package_qualified_candidate(sym, package).is_some_and(
+                        |key| match container {
+                            true => self.get_our_var_sym(key).is_some(),
+                            false => self.lexicals.our_table().is_scalar_key(key),
+                        },
+                    )
                     && !self.running_code_means_enclosing_my(sym))
             {
                 return true;
