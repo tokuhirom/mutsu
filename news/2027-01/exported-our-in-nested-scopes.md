@@ -14,3 +14,7 @@ Fixes for #25995:
 
 Found in review: `my @l := @a` in a routine of a module, `@a` being the
 module's own, no longer rebinds the `@a` of the program that called it.
+
+In a module file without a package declaration whose `our` variables a block or
+a routine imports, a sub's `temp` and `let` are undone at the end, and its
+stores to an element, `++` and `+=` reach the variable.

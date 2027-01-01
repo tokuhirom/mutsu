@@ -222,6 +222,8 @@ impl Interpreter {
             })
         {
             self.env_mut().insert(name.clone(), cell);
+        } else if slot.is_none() {
+            self.show_root_variable(&name);
         }
         // §1.4/§1.5: when the compiler baked THIS frame's slot for `name`, read the
         // pre-scope value straight from the live slot rather than from `env` by
