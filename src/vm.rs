@@ -705,6 +705,7 @@ pub(crate) mod vm_map_grep_pull;
 pub(crate) mod vm_map_kernel;
 mod vm_map_rw_lane;
 mod vm_map_whatever_reuse;
+mod vm_multidim_lazy_rows;
 mod vm_native_seq;
 mod vm_nested_quanthash_store;
 mod vm_optional_miss;

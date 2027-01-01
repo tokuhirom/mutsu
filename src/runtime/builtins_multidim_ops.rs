@@ -295,6 +295,8 @@ impl Interpreter {
             _ => None,
         };
         let indices = path.as_deref().unwrap_or(indices);
+        let indices = &self.read_existing_dimensions(target, indices.to_vec())?;
+        self.read_rows_of_dims(target, indices)?;
         // A Range (or Seq) in a subscript dimension is a multi-key slice
         // (`%h{1;1..3}`), so expand it to its element list up front — then the
         // existing multi-index path (`has_multi_indices` / collect-leaves) walks
