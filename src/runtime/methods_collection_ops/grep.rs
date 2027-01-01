@@ -684,13 +684,23 @@ impl Interpreter {
                     &source, func,
                 )
         });
+        // The container of slot `i`. Past the end `array_slot_ref` answers a
+        // token that names the slot: another thread may have shortened the array
+        // since it was looked at, and a token stored in the array it names would
+        // refer to itself.
+        let slot_cell = |array: &Value, i: usize| {
+            array
+                .array_slot_ref(i, true)
+                .filter(Value::is_container_ref)
+        };
         let element = |i: usize| {
             if cells {
                 let array = live.array_or(&source);
                 if let ValueView::Array(node, _) = array.view()
                     && i < node.len()
+                    && let Some(cell) = slot_cell(&array, i)
                 {
-                    return array.array_slot_ref(i, true);
+                    return Some(cell);
                 }
             }
             live.get(i)
@@ -764,9 +774,20 @@ impl Interpreter {
         let mut promoted = mutated_items;
         let mut shared_cells: Vec<Value> = Vec::with_capacity(indices.len());
         // A `:delete`d (or never-assigned) slot gets a container that leaves it
-        // empty until something is stored there.
-        for &i in indices.iter().filter(|&&i| alias && items.hole_at(i)) {
-            if let Some(cell) = grepped_array.array_slot_ref(i, true) {
+        // empty until something is stored there. Which slots those are is read
+        // under the stripe; `array_slot_ref` takes it itself.
+        let holes: Vec<usize> = if alias {
+            let _guard = lock(&items);
+            indices
+                .iter()
+                .copied()
+                .filter(|&i| items.hole_at(i))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for i in holes {
+            if let Some(cell) = slot_cell(&grepped_array, i) {
                 promoted[i - start] = cell;
             }
         }
