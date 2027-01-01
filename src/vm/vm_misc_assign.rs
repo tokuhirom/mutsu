@@ -1815,6 +1815,19 @@ impl Interpreter {
             self.stack.push(slot_val.clone());
             return;
         }
+        // A captured variable whose container this closure holds: the name can
+        // also mean one around the routine that made the closure.
+        if slot_hint.is_none()
+            && Self::is_dollar_variable_name(&source_name)
+            && let Some(at) = code.upvalue_syms.iter().position(|sym| *sym == name)
+            && let Some(Some(held)) = self.upvalues.get(at)
+            && held.is_container_ref()
+        {
+            let held = Self::bound_container(held.clone());
+            self.type_captured_cell(code, slot_hint, &source_name, &held);
+            self.stack.push(held);
+            return;
+        }
         // The topic of a loop or a `given` that keeps it in a slot of its own:
         // the slot has the item's container if there is one. The `$_` found by
         // name is another.
