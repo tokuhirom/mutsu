@@ -50,9 +50,9 @@ fn assign_expr_bracket_metaop_leaves_following_call_args() {
 
 #[test]
 fn assign_stmt_parses_nested_bracket_metaop_assign() {
-    let (rest, stmt) = assign::assign_stmt("$x [R[+]]= 1;").unwrap();
+    let (rest, stmt) = statement_pub("$x [R[+]]= 1;").unwrap();
     let stmt = crate::parser::test_lower::stmt(stmt);
-    assert_eq!(rest, ";");
+    assert_eq!(rest, "");
     match stmt {
         Stmt::Assign { expr, .. } => match expr {
             Expr::MetaOp { meta, op, .. } => {
