@@ -62,6 +62,25 @@ impl Compiler {
         }
     }
 
+    /// Record all routines of a block in a package body at the block's entry
+    /// when it declares an `our` or exported sub: that one holds the bindings
+    /// of its siblings, those declared after it too.
+    // Cost: O(n) as `note_block_lexsubs`, and one pass over `stmts`.
+    pub(super) fn note_lexsubs_of_escaping_subs(&mut self, stmts: &[Stmt]) {
+        let escapes = |stmt: &Stmt| {
+            matches!(stmt, Stmt::SubDecl { scope, is_export, .. }
+                if *scope == crate::ast::SubScope::Our || *is_export)
+        };
+        if self.decl_scope_depth > 0
+            && !self.is_routine
+            && !self.lexically_in_routine
+            && self.binds_lexsub_free_vars()
+            && stmts.iter().any(escapes)
+        {
+            self.note_block_lexsubs(stmts);
+        }
+    }
+
     /// Record the routines the routine body `body` declares that the
     /// frame-lexical pass (ADR-0113) will leave to the registry, as an `EVAL`
     /// or a `gather` in the body makes it do. Their registry entries go when
