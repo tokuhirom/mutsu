@@ -26,7 +26,7 @@ impl Interpreter {
     ) -> Vec<KernelSiteEntry> {
         let addr = code as *const CompiledCode as usize;
         let method_generation = self.types.registry().method_generation;
-        let write_generation = self.types.registry_write_generation();
+        let write_generation = self.types.registry_type_generation();
         let mut out = Vec::new();
         for (&(site, ip, _), entry) in &self.caches.method_site_ic {
             let at = ip as usize;
@@ -141,7 +141,7 @@ impl crate::runtime::type_state::TypeState {
         method: Symbol,
         write_generation: u64,
     ) -> bool {
-        self.registry_write_generation() == write_generation
+        self.registry_type_generation() == write_generation
             && !self.method_wrapped_on(class, method)
     }
 }
