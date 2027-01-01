@@ -254,8 +254,7 @@ impl CellLeaf {
             });
             ip += 1;
         }
-        let answers_cell = ops.iter().any(|op| matches!(op, CellLeafOp::AnswerCell(_)));
-        if !(answers_cell || vars.list.iter().any(|v| v.written)) {
+        if vars.list.is_empty() {
             return None;
         }
         Some(CellLeaf {
