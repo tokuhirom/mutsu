@@ -4643,6 +4643,11 @@ pub enum OpCode {
     /// have bound to another container, so that a reader by name does not take
     /// it for the variable of the same name around the block (#25692).
     ForgetSlot(u32),
+    /// Ahead of the store of a binding that a `BEGIN` left when it ran at parse
+    /// time: the container on top of the stack is the declared one of the
+    /// scalar that the constant names. When that is a root `our` variable, it
+    /// becomes what the package's stash holds, too (#26062).
+    PublishReplayedOur(u32),
 
     /// Clear an aggregate variable (@/%) in-place so references see the change.
     UndefineAggregate(u32),

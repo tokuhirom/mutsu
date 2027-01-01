@@ -44,6 +44,47 @@
 use super::*;
 
 impl Interpreter {
+    /// The container that the root package's stash holds for the scalar `key`,
+    /// which a `:=` of the variable leaves there: `our $z = 1; $z := $q` binds
+    /// the lexical alone, and `$OUR::z` is still 1. `None` for a name that is
+    /// qualified or has a sigil, or that no `our` of the root declares.
+    // Cost: O(d), d = env tiers.
+    pub(super) fn root_stash_scalar(&self, key: &str) -> Option<&Value> {
+        if key.starts_with(['@', '%', '&']) || crate::qualified::is_qualified_str(key) {
+            return None;
+        }
+        // A `GLOBAL::`-spelled store is the variable's one home (#18835).
+        let spelling = format!("GLOBAL::{key}");
+        if self.has_our_var(&spelling) || !self.has_our_var(key) {
+            return None;
+        }
+        self.env()
+            .get(&spelling)
+            .filter(|cell| cell.is_container_ref())
+    }
+
+    /// `OpCode::PublishReplayedOur`: the container on top of the stack, which a
+    /// parse-time `BEGIN` used as the variable `name`, takes the place of the
+    /// one the declaration made in the root stash. Nothing for a `name` that
+    /// is another variable here than the root's `our` one.
+    // Cost: O(d), d = env tiers.
+    pub(super) fn publish_replayed_our(&mut self, name: &str) {
+        let Some(cell) = self.stack.last().filter(|cell| cell.is_container_ref()) else {
+            return;
+        };
+        let cell = cell.clone();
+        let Some(declared) = self.root_stash_scalar(name) else {
+            return;
+        };
+        let current = self
+            .env()
+            .get(name)
+            .is_some_and(|v| v.same_binding(declared));
+        if current {
+            self.env_mut().insert(format!("GLOBAL::{name}"), cell);
+        }
+    }
+
     /// The package-qualified `our_vars` key for a bare `@`/`%` container name,
     /// as seen from the routine that is running, or `None` when the name does
     /// not name an `our` container of a package in scope.

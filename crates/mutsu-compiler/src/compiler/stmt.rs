@@ -2896,6 +2896,17 @@ impl Compiler {
                                 Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                             );
                         self.compile_bind_source(expr);
+                        if matches!(expr, Expr::Literal(_) | Expr::Host(_))
+                            && !effective_name.starts_with(['@', '%', '&'])
+                            && !crate::qualified::is_qualified_str(effective_name)
+                        {
+                            // (No source spells a literal container:
+                            // `Stmt::is_begin_bind_replay`.)
+                            let name_idx = self
+                                .code
+                                .add_constant(Value::str(effective_name.to_string()));
+                            self.code.emit(OpCode::PublishReplayedOur(name_idx));
+                        }
                     }
                     // The markers are consumed by the store below, so they are
                     // emitted AFTER the source: a declaration inside it
