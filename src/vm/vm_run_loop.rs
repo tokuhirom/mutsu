@@ -69,8 +69,8 @@ impl Interpreter {
     }
 
     /// The declared `where` constraint of `class_name`'s attribute `bare`
-    /// (with `sigil`), searched along the MRO, with the scope it was declared
-    /// in. Gated like [`Self::self_attr_where_constraint`].
+    /// (with `sigil`), that of the most-derived declaration, with the scope it
+    /// was declared in. Gated like [`Self::self_attr_where_constraint`].
     // Cost: O(M + A), M = MRO length, A = attributes declared along it.
     pub(crate) fn class_attr_where_constraint(
         &self,
@@ -94,12 +94,13 @@ impl Interpreter {
                             .attributes
                             .iter()
                             .find(|attr| attr.name == bare && attr.sigil == sigil)
-                            .and_then(|attr| {
+                            .map(|attr| {
                                 let pred = attr.where_constraint.clone()?;
                                 Some((pred, self.module.attribute_decl_scope(attr, cls.as_str())))
                             })
                     })
             })
+            .flatten()
     }
 
     /// Check a scalar attribute's own `where` constraint (if it declared one)
