@@ -806,6 +806,9 @@ impl Interpreter {
             Vec::new(),
             package_scope.as_deref(),
         );
+        // An `our sub` of a block in it keeps the block's variables, as one of
+        // the program's own blocks does.
+        self.collect_escaping_our_lexical_names(&code);
         // The unit's variables it reaches are its free variables, which the
         // run resolves by name: bind each to its parse-time copy, starting
         // from what an earlier parse-time `BEGIN` left in it.

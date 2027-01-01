@@ -188,6 +188,13 @@ impl Interpreter {
         target_val: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // Invoking a container (the `&` variable that is an item of a list)
+        // invokes what it holds.
+        let target_val = if target_val.is_container_ref() {
+            target_val.into_deref()
+        } else {
+            target_val
+        };
         // Upgrade WeakSub to Sub transparently
         let upgraded = match target_val.view() {
             ValueView::WeakSub(weak) => Some(match weak.upgrade() {

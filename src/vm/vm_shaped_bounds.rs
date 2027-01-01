@@ -275,13 +275,11 @@ impl Interpreter {
                 ValueView::Sub(_) => self.eval_whatever_code_index(dim, len),
                 ValueView::Array(items, kind)
                     if !kind.is_itemized()
-                        && items.iter().any(|i| matches!(i.view(), ValueView::Sub(_))) =>
+                        && items.iter().any(crate::runtime::utils::holds_code) =>
                 {
-                    let items = items.iter().map(|item| match item.view() {
-                        ValueView::Sub(_) => self
-                            .eval_whatever_code_index(item, len)
-                            .unwrap_or_else(|| item.clone()),
-                        _ => item.clone(),
+                    let items = items.iter().map(|item| {
+                        self.eval_whatever_code_index(item, len)
+                            .unwrap_or_else(|| item.clone())
                     });
                     Some(Value::array(items.collect()))
                 }

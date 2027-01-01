@@ -1292,6 +1292,13 @@ impl Interpreter {
             if code.captured_mutated_locals.contains(sym) || code.free_var_writes.contains(sym) {
                 continue;
             }
+            // And so must a variable that a call is given, whose parameter can
+            // write it (`if 1 { my $c = 1; my $f = { $c + 1 }; f($c) }`).
+            if !code.scalar_bind_locals.contains(sym)
+                && code.needs_cell_unvouched_locals.contains(sym)
+            {
+                continue;
+            }
             // And so must a variable whose container the closure hands out
             // (`for ^3 { my $k = 5; @s.push: { $k } }`): its declaration
             // boxed it, afresh for each iteration. A `:=` alias has no cell of
@@ -1633,6 +1640,7 @@ impl Interpreter {
             // free variables through, overriding whatever the (possibly
             // shadowed) env/slot capture above just wrote.
             self.inject_mainline_lexical_captures(cc, &mut flat);
+            self.inject_file_variables(code, cc, &mut flat);
             // `$OUTER::x` inside this closure reads the *enclosing* binding of `x`,
             // which is captured into `flat` right now. But when the closure runs,
             // its own frame may overwrite that name in the live env (most commonly
@@ -1781,6 +1789,7 @@ impl Interpreter {
         }
         // ADR-0024 §4: see the identical override in the reflective path above.
         self.inject_mainline_lexical_captures(cc, env);
+        self.inject_file_variables(code, cc, env);
         // A bare call records only its sigilless callee in bytecode, so it is
         // not normally part of `free_var_syms`. Preserve an existing lexical
         // code binding for each callee the closure (or a nested closure it may
@@ -1998,6 +2007,11 @@ impl Interpreter {
                 if let Some(held) = self.body_block_value(code, *sym) {
                     return Some(held);
                 }
+                // Nor does the variable of a routine around the running nested
+                // sub, which the sub holds as an alias.
+                if let Some(held) = self.nested_sub_binding(code, *sym) {
+                    return Some(held);
+                }
                 // The variable of the package body that the creating routine is
                 // declared in, as the routine itself reads it: the env may show
                 // the caller's of the name.
@@ -2031,6 +2045,7 @@ impl Interpreter {
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
                                 .or_else(|| self.package_routine_our(code, *sym))
                                 .or_else(|| self.our_scalar_of_routine(code, *sym))
+                                .or_else(|| self.file_variable_of_routine(*sym))
                         })
                         .flatten()
                 };

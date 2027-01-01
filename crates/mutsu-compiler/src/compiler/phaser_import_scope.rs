@@ -19,7 +19,8 @@ impl Compiler {
         if !bare
             && (Self::import_region_start(body).is_some()
                 || declares_lexical_type(body)
-                || declares_dynamic_variable(body))
+                || declares_dynamic_variable(body)
+                || our_sub_beside_lexicals(body))
         {
             Cow::Owned(vec![Stmt::Block(body.to_vec())])
         } else {
@@ -56,6 +57,29 @@ fn declares_lexical_type(body: &[Stmt]) -> bool {
             }
         )
     })
+}
+
+/// Whether `body` declares an `our sub` beside a lexical that the sub can use
+/// after the phaser: the sub holds the scalars and routines that a block
+/// declares around it. An array or a hash it finds as the phaser's own only,
+/// and a `state` variable a routine beside it.
+// Cost: O(s), s = statements of `body`.
+fn our_sub_beside_lexicals(body: &[Stmt]) -> bool {
+    use crate::ast::SubScope;
+    let our_sub =
+        |stmt: &Stmt| matches!(stmt, Stmt::SubDecl { scope, .. } if *scope == SubScope::Our);
+    let routine =
+        |stmt: &Stmt| matches!(stmt, Stmt::SubDecl { scope, .. } if *scope != SubScope::Our);
+    let variable = |stmt: &Stmt, aggregate: bool| {
+        matches!(stmt, Stmt::VarDecl { name, is_our: false, .. }
+            if name.starts_with(['@', '%']) == aggregate)
+    };
+    let state = |stmt: &Stmt| matches!(stmt, Stmt::VarDecl { is_state: true, .. });
+    body.iter().any(our_sub)
+        && !body.iter().any(state)
+        && (body.iter().any(routine)
+            || body.iter().any(|stmt| variable(stmt, false))
+                && !body.iter().any(|stmt| variable(stmt, true)))
 }
 
 /// Whether one of `body`'s own statements is a `my $*x`: code that runs after
