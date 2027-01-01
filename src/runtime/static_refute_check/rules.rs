@@ -213,12 +213,13 @@ impl Interpreter {
             .copied()
             .filter(|params| takes_count(params, args.len()))
             .collect();
-        // Its walk over the sorted candidates gives up where the first tier ends.
-        if !self.in_one_tier(candidates, user_types) {
-            return false;
-        }
         if of_arity.is_empty() {
             return true;
+        }
+        // Rakudo's walk over the sorted candidates gives up where the first
+        // tier ends, once a candidate takes the number of arguments.
+        if !self.in_one_tier(candidates, user_types) {
+            return false;
         }
         // One `Str()` anywhere leaves every call some candidate has the arity
         // for to the dispatcher.

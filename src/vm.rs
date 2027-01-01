@@ -895,6 +895,8 @@ mod vm_bind_decl_lane;
 mod vm_bind_decl_term_lane;
 mod vm_bound_decont;
 mod vm_capture_cells;
+#[cfg(feature = "jit")]
+mod vm_cell_leaf;
 mod vm_chained_slice_bind;
 mod vm_code_var_infix_lane;
 mod vm_code_var_light_lane;

@@ -41,27 +41,39 @@ impl Interpreter {
         let mut filled = recorded.clone();
         for index in shape.upvalues.iter().filter(missing) {
             let sym = *cc.upvalue_syms.get(*index as usize)?;
-            if let Some(value) = self.package_body_capture(data, cc, shape, sym) {
-                *filled.get_mut(*index as usize)? = Some(value);
-                continue;
-            }
-            let from_capture = sym.with_str(|name| {
-                name.starts_with(|c: char| c.is_alphabetic())
-                    && !crate::qualified::is_qualified(sym)
-                    && (cc.is_routine_scoped_free(sym)
-                        || (!self.lexicals.unit_lexicals.read().contains_name(name)
-                            && self.env_read_frame_probes_miss(name, sym)))
-            });
-            if !from_capture {
-                return None;
-            }
-            let value = data.env.get_sym(sym)?;
-            if !value.is_plain_local_read() {
-                return None;
-            }
-            *filled.get_mut(*index as usize)? = Some(value.clone());
+            *filled.get_mut(*index as usize)? =
+                Some(self.unrecorded_capture(data, cc, shape, sym)?);
         }
         Some(Cow::Owned(filled))
+    }
+
+    /// The value of the captured variable `sym` of `data` that
+    /// `capture_upvalues` left out; `None` when the full call has to look for
+    /// it ([`Self::light_upvalues`]).
+    // Cost: O(1), a hash probe of each store that may hold the name and one of
+    // the capture.
+    pub(super) fn unrecorded_capture(
+        &self,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+        shape: &LightClosureShape,
+        sym: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        if let Some(value) = self.package_body_capture(data, cc, shape, sym) {
+            return Some(value);
+        }
+        let from_capture = sym.with_str(|name| {
+            name.starts_with(|c: char| c.is_alphabetic())
+                && !crate::qualified::is_qualified(sym)
+                && (cc.is_routine_scoped_free(sym)
+                    || (!self.lexicals.unit_lexicals.read().contains_name(name)
+                        && self.env_read_frame_probes_miss(name, sym)))
+        });
+        if !from_capture {
+            return None;
+        }
+        let value = data.env.get_sym(sym)?;
+        value.is_plain_local_read().then(|| value.clone())
     }
 
     /// The variable `sym` of the package body the routine `data` is declared

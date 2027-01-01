@@ -3,7 +3,7 @@ use Test;
 # An `our sub` outlives the block that declares it, whatever runs the block,
 # and keeps the variables and the routines beside it.
 
-plan 34;
+plan 40;
 
 module ByBlock {
     { my $z = 14; my sub h { $z }; our sub in-map { h() ~ $z } }
@@ -88,3 +88,17 @@ prints 'class P { my &c = { s(); my $a; my $was = $a; $a = 1; sub s { $a = 4 }; 
     'such a sub in a class';
 prints 'class P { my $c = { my &h = { "v" }; our sub f { h() } }; $c() }; print P::f()', 'v',
     'a code variable in a class';
+
+# The same in the body of a module.
+prints 'module P { my @x = 1, 2; await start { my @x = 3, 4; our sub f { @x = 8, 9; @x } } }; print P::f()',
+    '8 9', 'an array that the module has too, in a thread';
+prints 'module P { my @x = 1, 2; await start { my @x = 3, 4; our sub f { @x } } }; print P::f()', '3 4',
+    'which is read';
+prints 'module P { my %x = a => 1; await start { my %x = b => 1; our sub f { %x = (q => 9); %x<q> } } }; print P::f()',
+    '9', 'a hash';
+prints 'module P { my $x = 1; await start { my $x = 2; our sub f { $x = 8; $x }; f() } }; print P::f()', '8',
+    'a scalar, after a call in the thread';
+prints 'module P { my @x = 1, 2; eager (1..2).hyper.map({ my @x = 3, 4; our sub f { @x = 8, 9; @x } }) }; print P::f()',
+    '8 9', 'in the block of a hyper';
+prints 'module P { my @x = 1, 2; our sub g { @x }; await start { my @x = 3, 4; our sub f { @x = 8, 9; g() ~ "|" ~ @x } } }; print P::f()',
+    '1 2|8 9', 'beside a sub that means the array of the module';
