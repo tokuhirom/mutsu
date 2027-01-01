@@ -131,7 +131,7 @@ pub(super) fn clause_test(
     slot: u32,
 ) -> Option<(ClauseTest, usize)> {
     let asks = |ip: usize, kind: WhenMatcherKind| {
-        matches!(body.ops.get(ip), Some(OpCode::WhenTest { slot: topic, matcher_kind })
+        matches!(body.ops.get(ip), Some(OpCode::WhenTest { slot: topic, matcher_kind, keep_falsy: false })
             if *topic == slot && *matcher_kind == kind)
     };
     match body.ops.get(at)? {

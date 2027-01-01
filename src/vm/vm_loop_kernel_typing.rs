@@ -827,6 +827,7 @@ impl Walk<'_> {
                 OpCode::WhenTest {
                     slot,
                     matcher_kind: crate::opcode::WhenMatcherKind::Literal,
+                    keep_falsy: false,
                 } => {
                     if stack.pop()? != K::Int || self.readable(*slot)? != SlotKind::Int {
                         return None;

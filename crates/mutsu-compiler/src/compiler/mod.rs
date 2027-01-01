@@ -1082,6 +1082,7 @@ mod mop_macro_call;
 mod mu_bind_decl;
 mod outer_frame_vars;
 mod parse_time_begin_value;
+mod pointy_without_topic;
 mod proto_hoist;
 mod pure_unit;
 mod reduction_named_args;
