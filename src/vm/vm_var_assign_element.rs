@@ -476,9 +476,15 @@ impl Interpreter {
             }
             let ValueView::ContainerRef(cell) = slot.view() else {
                 // An Array or a Hash is a container itself, and a List hands
-                // its items to the containers it holds.
+                // its items to the containers it holds. Only the elements of a
+                // Seq are stored into that way: `.List`, `.list` and `.cache`
+                // answer a List, whose elements are values.
                 let held = slot.deref_container().into_descalarized();
-                if matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+                let is_list = matches!(
+                    body.view(),
+                    crate::value::SeqView::List | crate::value::SeqView::ItemList
+                );
+                if !is_list && matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
                     match self.store_into_returned_aggregate(&held, assigned) {
                         Ok(Some(_)) => continue,
                         Ok(None) => {}
