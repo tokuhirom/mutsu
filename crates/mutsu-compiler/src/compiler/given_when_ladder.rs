@@ -27,7 +27,7 @@
 //! (`Interpreter::ladder_catch`, D4). Such a ladder stays interpreted.
 //! `MUTSU_GIVEN_FLATTEN=off` keeps every ladder on `Given`.
 
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
 use crate::opcode::{LadderCatch, LadderClause, OpCode, WhenMatcherKind};
 
 /// Whether ladders may be flattened (`MUTSU_GIVEN_FLATTEN=off` says no). Part
@@ -150,6 +150,62 @@ impl super::Compiler {
         if let OpCode::GivenEnter { catch, .. } = &mut self.code.ops[enter_idx] {
             *catch = Some(Box::new(LadderCatch { end, clauses }));
         }
+    }
+
+    /// A `do given` (or a `given` whose value is used) over the topic on the
+    /// stack, flattened as the statement `given` is. `false`, with nothing
+    /// emitted, when `body` is no such ladder or needs a scope the jumps do
+    /// not give it.
+    // Cost: O(n), n = AST nodes of the body.
+    pub(super) fn compile_value_given_ladder(
+        &mut self,
+        topic: &Expr,
+        body: &[Stmt],
+        topic_readonly: bool,
+        tagged_source: bool,
+    ) -> bool {
+        if body.first().is_some_and(|first| {
+            crate::ast::var_marks::restores_pointy_given_topic(first)
+                || crate::ast::var_marks::binds_plain_pointy_topic(first)
+        }) || body.iter().any(Self::declares_pointy_param)
+            || self.branch_takes_names_back(body)
+            || Self::has_let_deep(body)
+            || Self::given_body_needs_phaser_scope(body)
+            || Self::has_catch_or_control(body)
+            || super::body_scans::declares_dynamic_local(body)
+        {
+            return false;
+        }
+        let Some(catching) = Self::given_ladder_shape(body, topic_readonly) else {
+            return false;
+        };
+        let slot = self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str());
+        let enter_idx = self.code.emit(OpCode::GivenEnter {
+            slot,
+            topic_readonly,
+            tagged_source,
+            catch: None,
+        });
+        let topic_native = self.native_item_type(topic);
+        let topic_scope = self.enter_topic_slot_scope(
+            Some(slot),
+            topic_readonly,
+            matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
+        );
+        let outer_native = self.enter_native_topic(topic_native);
+        let outer_when = self.enter_when_block(body, true);
+        let mut saved_scope = self.push_dynamic_scope_lexical();
+        self.open_own_match_var(&mut saved_scope, body);
+        let state_reset = self.emit_branch_state_reset(body, false);
+        self.begin_block_lexical_routines(body);
+        self.compile_given_ladder(body, slot, enter_idx, catching);
+        self.patch_nested_block_state_reset(state_reset);
+        self.pop_dynamic_scope_lexical(saved_scope);
+        self.in_when_block = outer_when;
+        self.leave_native_topic(outer_native);
+        self.leave_topic_slot_scope(topic_scope);
+        self.code.emit(OpCode::GivenLeave);
+        true
     }
 
     /// A clause body, compiled as the `When` arm compiles it (a block-local
