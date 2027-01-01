@@ -1853,6 +1853,14 @@ impl Compiler {
                                 OpCode::GetHookExport { set_idx, name_idx }
                             }
                         });
+                    } else if let Some(module) = &marks.imported_from {
+                        // The variable a `use` of a package body imports.
+                        let module_idx = self.code.add_constant(Value::str(module.to_string()));
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.code.emit(OpCode::GetImportedVar {
+                            module_idx,
+                            name_idx,
+                        });
                     } else if sigilless_bind_vardecl
                         && let Expr::BareWord(src) = expr
                         && self
