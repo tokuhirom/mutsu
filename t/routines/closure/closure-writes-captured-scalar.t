@@ -5,7 +5,7 @@ use Test;
 # body without a call frame, and has to leave what it cannot compute there to
 # the ordinary call before anything has changed (#14779, #17497).
 
-plan 53;
+plan 56;
 
 # The value of the body, and the variable after it.
 {
@@ -138,6 +138,17 @@ plan 53;
     my &step = { $proxy++ };
     step();
     is $stored, 4, 'or to a Proxy';
+}
+
+# The argument is the variable the body writes.
+{
+    my $v = 1;
+    my &set = { $v = 5; $_ + 1 };
+    is set($v), 6, 'the topic shows what the body stored in it';
+    my &count = { $v++; $_ };
+    is count($v), 6, 'and what it counted';
+    my &param = -> $x { $v = 9; $x };
+    is (param($v), $v), (6, 9), 'a parameter does not';
 }
 
 # Loops and built-ins that call the block.
