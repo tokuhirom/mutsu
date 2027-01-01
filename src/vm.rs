@@ -932,6 +932,7 @@ mod vm_mixin_type_new;
 mod vm_mu_operands;
 pub(crate) mod vm_multidim_level_read;
 mod vm_multidim_plain_lane;
+mod vm_multidim_store_guard;
 mod vm_multidim_user_at_pos;
 mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;

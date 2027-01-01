@@ -395,6 +395,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         TWIN_NULLARY.or(RowFlags::PULL_ONE),
         |interp, target, _args| interp.collection_gist_with_dispatch(&target)
     ),
+    twin!("Capture", "gist", TWIN_NULLARY, |interp, target, _args| {
+        interp.collection_gist_with_dispatch(&target)
+    }),
     twin!("Pair", "gist", TWIN_NULLARY, |interp, target, _args| interp
         .collection_gist_with_dispatch(&target)),
     // `raku` of a collection holding a value whose rendering is user code,

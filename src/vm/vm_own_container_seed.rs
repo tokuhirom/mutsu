@@ -14,7 +14,8 @@ impl Interpreter {
     /// it declares the name, and not only in blocks that are over or still to
     /// come.
     // Cost: O(1) for a name without a slot; else O(h + b), h = the body's
-    // locals that hide an outer variable, b = the blocks open in the frame.
+    // locals that hide an outer variable, b = the blocks and loops open in the
+    // frame.
     pub(super) fn local_in_scope(&self, code: &CompiledCode, sym: Symbol) -> bool {
         !code.local_slots_of(sym).is_empty()
             && (!code.local_hides_outer(sym)
@@ -27,7 +28,8 @@ impl Interpreter {
                     .topic_state
                     .loop_local_vars
                     .iter()
-                    .any(|block| block.contains(&sym)))
+                    .any(|block| block.contains(&sym))
+                || sym.with_str(|name| self.topic_state.name_bound_by_loop_param(name)))
     }
 
     /// The `our` variable of the running package that the code's reads of

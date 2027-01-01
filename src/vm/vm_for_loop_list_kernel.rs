@@ -299,6 +299,19 @@ impl Interpreter {
         {
             return Ok(LoopOutcome::Declined);
         }
+        let read;
+        let items = if items.first().is_some_and(Value::is_container_ref) {
+            if region_stores_elements(code, (body_start, loop_end)) {
+                return Ok(LoopOutcome::Declined);
+            }
+            match self.read_element_cells(items) {
+                Some(values) => read = values,
+                None => return Ok(LoopOutcome::Declined),
+            }
+            &read
+        } else {
+            items
+        };
         // Every item a plain `Int` (copied out as machine words), or every
         // item a plain `Str` (read in place by the hash helpers).
         let mut words = Vec::new();
@@ -351,6 +364,33 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// The values of `items` that are containers of `Int`s or `Str`s: the
+    /// elements a routine handed on (`sub f { |@a }`). `None` when one holds
+    /// something else, or when a variable of the frame is bound to one: that
+    /// is the only way left for a region without an element store to change an
+    /// item. After a bail the next run reads the items again.
+    // Cost: O(l + n * c), one lock per container, l = frame locals, n = items,
+    // c = the locals that live in a container.
+    fn read_element_cells(&self, items: &[Value]) -> Option<Vec<Value>> {
+        let boxed: Vec<_> = self
+            .locals
+            .iter()
+            .filter_map(Value::as_container_ref)
+            .collect();
+        items
+            .iter()
+            .map(|item| {
+                if let Some(cell) = item.as_container_ref()
+                    && boxed.iter().any(|held| crate::gc::Gc::ptr_eq(held, &cell))
+                {
+                    return None;
+                }
+                let value = item.with_deref(Value::clone);
+                (value.as_int().is_some() || value.is_str_value()).then_some(value)
+            })
+            .collect()
+    }
+
     /// [`Self::try_list_loop_kernel`] for a loop that iterates a plain Array
     /// in place (`ForItemIter::Live`): the kernel reads the array's own items,
     /// with no copy, when the region cannot change that array
@@ -463,6 +503,24 @@ impl Interpreter {
             })
         })
     }
+}
+
+/// Whether `code.ops[start..end]` has an op that stores into an array's
+/// element, which may be one of the containers the loop iterates.
+// Cost: O(b), b = end - start.
+fn region_stores_elements(code: &CompiledCode, (start, end): (usize, usize)) -> bool {
+    code.ops.get(start..end).is_none_or(|ops| {
+        ops.iter().any(|op| {
+            matches!(
+                op,
+                OpCode::IndexAssignLocal {
+                    is_positional: true,
+                    ..
+                } | OpCode::ArrayPush { .. }
+                    | OpCode::IndexAssignExprNamed { .. }
+            )
+        })
+    })
 }
 
 /// Whether a run over `len` items that finished with its counter at `end` was

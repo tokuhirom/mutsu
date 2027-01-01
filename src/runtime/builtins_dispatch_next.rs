@@ -134,6 +134,8 @@ impl Interpreter {
             Some(DispatchFrameKind::Multi) => {
                 if let Some(top) = self.dispatch.multi_dispatch_stack.last_mut() {
                     top.1.clear();
+                    // Nor is the built-in of an operator asked.
+                    top.0 = String::new();
                 }
                 Ok(Value::TRUE)
             }

@@ -102,8 +102,8 @@ impl Interpreter {
 
     /// What the `list` method of an object's own class answers: `Any.Set`,
     /// `Any.Bag` and the set operators read `self.list`. `None` for any other
-    /// value, for a class without one, for a class with a built-in parent (which
-    /// owns its coercions), and where `list` answers an object.
+    /// value, for a class without one, for a class with a built-in parent besides
+    /// `Cool` (which owns its coercions), and where `list` answers an object.
     // Cost: O(1) to decline (a memoized method probe); otherwise the user's
     // `list` call plus O(d), d = MRO depth.
     pub(crate) fn own_list_of_object(
@@ -114,7 +114,7 @@ impl Interpreter {
             return Ok(None);
         };
         let class = class_name.as_str();
-        if !self.has_user_method(class, "list") || !self.types.is_plain_user_class(class) {
+        if !self.has_user_method(class, "list") || !self.types.is_plain_user_class_or_cool(class) {
             return Ok(None);
         }
         let list = self.try_compiled_method_or_interpret(object.clone(), "list", Vec::new())?;
@@ -128,11 +128,22 @@ impl crate::runtime::type_state::TypeState {
     /// The registry holds the `Blob` classes too, which are lists.
     // Cost: O(d), d = MRO depth.
     pub(crate) fn is_plain_user_class(&mut self, cn: &str) -> bool {
+        self.is_user_class_over(cn, &["Any", "Mu"])
+    }
+
+    /// [`Self::is_plain_user_class`], where `Cool` may be a parent too.
+    // Cost: O(d), d = MRO depth.
+    pub(crate) fn is_plain_user_class_or_cool(&mut self, cn: &str) -> bool {
+        self.is_user_class_over(cn, &["Cool", "Any", "Mu"])
+    }
+
+    // Cost: O(d), d = MRO depth.
+    fn is_user_class_over(&mut self, cn: &str, built_in: &[&str]) -> bool {
         let mro = self.class_mro(cn);
         let registry = self.registry();
         mro.iter().all(|c| {
             let name = c.resolve();
-            matches!(name.as_str(), "Any" | "Mu")
+            built_in.contains(&name.as_str())
                 || (registry.classes.contains_key(name.as_str())
                     && !crate::runtime::utils::is_buf_or_blob_class(name.as_str()))
         })

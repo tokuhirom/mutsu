@@ -1599,6 +1599,9 @@ impl Interpreter {
     // Cost: O(n), n = name length (plus the `our`-store / env probes).
     pub(super) fn our_pseudo_var_read(&self, name: &str) -> Option<Value> {
         let qkey = self.our_pseudo_var_key(name)?;
+        if let Some(cell) = self.root_stash_scalar(&qkey) {
+            return Some(cell.clone());
+        }
         // The `our` store holds both the bare and package-qualified keys and
         // survives block-scope restoration (env drops the bare key on block
         // exit); fall back to env for a live qualified alias. A miss is an
@@ -2421,7 +2424,12 @@ impl Interpreter {
             && !value.is_container_ref()
             && let Some(key) = self.our_pseudo_var_key(name)
         {
-            match self.get_our_var(&key).as_ref().map(Value::view) {
+            let stored = self.root_stash_scalar(&key).cloned();
+            match stored
+                .or_else(|| self.get_our_var(&key))
+                .as_ref()
+                .map(Value::view)
+            {
                 Some(ValueView::ContainerRef(cell)) => {
                     crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
                         &key, &cell, &value,

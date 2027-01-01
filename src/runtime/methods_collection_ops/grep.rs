@@ -351,7 +351,8 @@ impl Interpreter {
                         // element, as `.map` does (#16949).
                         plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
                             matches!(arr_kind, crate::value::ArrayKind::List),
-                        ),
+                        )
+                        .over(&target),
                     }));
                 }
                 // A `List`'s value elements have no container to alias:

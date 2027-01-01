@@ -201,7 +201,7 @@ impl Interpreter {
         let winner = match winner {
             Some(winner) => Some(winner),
             None => self
-                .resolve_method_with_owner_invocant(receiver_class, method_name, &args, &invocant)?
+                .resolve_qualified_candidate(receiver_class, method_name, &args, &invocant)?
                 .map(|(owner, def)| super::method_dispatch_lazy::MethodDispatchWinner {
                     owner,
                     fingerprint: self.caches.method_def_fingerprint(&def),

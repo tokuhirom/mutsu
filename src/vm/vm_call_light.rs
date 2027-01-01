@@ -1255,7 +1255,7 @@ impl Interpreter {
         // Run the body under the routine's declaring package (set after the
         // arity/type-check early returns above, which run under the caller's
         // package). Restored after the env merge below.
-        let saved_package = self.enter_routine_package(cf);
+        let mut saved_package = self.enter_routine_package(cf);
 
         // Lexical pragmas (`use fatal`, `use strict`, `use MONKEY-TYPING`,
         // `use newline`) are scoped to the compilation unit where they appear.
@@ -1416,6 +1416,7 @@ impl Interpreter {
                 self.cur_source_line = saved_line;
                 self.locals.pop_frame(saved_locals_base);
                 self.leave_light_scopes(caller_scopes);
+                self.leave_routine_statics(&mut saved_package);
                 self.finish_light_env(cf, caller_env);
                 self.leave_routine_package(saved_package);
                 self.current_unit = saved_unit;
@@ -1481,6 +1482,7 @@ impl Interpreter {
         // mid-body cannot leave the caller's env pointed at the callee's own
         // overlay.
         let cached_return = self.light_cached_return_spec(cf, result.is_ok());
+        self.leave_routine_statics(&mut saved_package);
         self.finish_light_env(cf, caller_env);
         if !sigilless_topic_finals.is_empty() {
             self.write_back_light_sigilless_topics(

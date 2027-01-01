@@ -133,6 +133,26 @@ impl Interpreter {
         )
     }
 
+    /// Whether an element bind's source is an element (`@z[0] := $l[0]`) that
+    /// has no container, as those of a List or a Map: the new element then
+    /// stands for the value, as `@z[0] := 5` does.
+    // Cost: O(|name|).
+    pub(super) fn names_element_without_container(sources: &Value, value: &Value) -> bool {
+        let ValueView::Array(names, ..) = sources.view() else {
+            return false;
+        };
+        let held = crate::vm::vm_call_helpers::unwrap_var_ref_value(value.clone());
+        names.len() == 1
+            && names[0]
+                .as_str()
+                .is_some_and(|name| name.contains("\0idx\0"))
+            && !held.names_container()
+            && !matches!(
+                held.view(),
+                ValueView::Proxy { .. } | ValueView::Array(..) | ValueView::Hash(..)
+            )
+    }
+
     /// The operands of an element bind whose source `$v` or `&v` has no
     /// container yet while the name leads to that of ANOTHER variable, one
     /// that a parameter or an inner `my` hides (#25828). The source gets its

@@ -94,6 +94,7 @@ impl Encode for CompiledCode {
             pointy_alias_param,
             immutable_topic,
             topic_site_decided,
+            topic_by_item,
             visible_natives,
             declarator_doc,
             writes_topic,
@@ -343,6 +344,7 @@ impl Encode for CompiledCode {
         pointy_alias_param.encode(encoder)?;
         immutable_topic.encode(encoder)?;
         topic_site_decided.encode(encoder)?;
+        topic_by_item.encode(encoder)?;
         visible_natives.encode(encoder)?;
         Compat(declarator_doc).encode(encoder)?;
         writes_topic.encode(encoder)?;
@@ -552,6 +554,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             pointy_alias_param: Decode::decode(decoder)?,
             immutable_topic: Decode::decode(decoder)?,
             topic_site_decided: Decode::decode(decoder)?,
+            topic_by_item: Decode::decode(decoder)?,
             visible_natives: Decode::decode(decoder)?,
             declarator_doc: decode_serde(decoder)?,
             writes_topic: Decode::decode(decoder)?,

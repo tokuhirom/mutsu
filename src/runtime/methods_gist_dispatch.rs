@@ -85,6 +85,9 @@ impl Interpreter {
                             .any(|v| collection_contains_instance_seen(v, seen, depth + 1))
                     }
                     ValueView::Pair(_, v) => collection_contains_instance_seen(v, seen, depth + 1),
+                    ValueView::Capture { .. } => {
+                        crate::runtime::container_needs_raku_dispatch(value)
+                    }
                     ValueView::Junction { values, .. } => values
                         .iter()
                         .any(|v| collection_contains_instance_seen(v, seen, depth + 1)),
@@ -169,6 +172,13 @@ impl Interpreter {
                     crate::value::render_guard::render_on_fresh_segment(|| gist_item(interp, value, died))
                 {
                     return rendered;
+                }
+                // A capture shows its `.raku`.
+                if matches!(value.view(), ValueView::Capture { .. }) {
+                    return interp.raku_element_repr(value).unwrap_or_else(|err| {
+                        died.get_or_insert(err);
+                        String::new()
+                    });
                 }
                 if let Some(text) = interp.wrapped_element_gist(value) {
                     return text.unwrap_or_else(|err| {
@@ -279,6 +289,12 @@ impl Interpreter {
                         }
                     },
                 }
+            }
+            // `Capture.gist` is its `.raku`.
+            if matches!(target.view(), ValueView::Capture { .. })
+                && crate::runtime::container_needs_raku_dispatch(target)
+            {
+                return Some(self.raku_element_repr(target).map(Value::str));
             }
             // Render a collection that embeds a value with a custom gist via
             // method dispatch, preserving each container's bracket style.
