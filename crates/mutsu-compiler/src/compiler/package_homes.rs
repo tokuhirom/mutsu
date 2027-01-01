@@ -450,15 +450,17 @@ impl Compiler {
     // Cost: O(d), d = the names declared around the site; O(1) outside a
     // package body.
     pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
-        // A variable of this code is nearer than one of the block around it.
+        // A variable of this routine is nearer than one of the block around it
+        // for a closure. A sub holds it by name, and finds no other one.
         let hidden = |name: &String| {
-            self.body_block_names.contains(name)
+            self.is_routine
+                && !sub.is_routine
+                && self.body_block_names.contains(name)
                 && self.local_scopes.iter().any(|frame| frame.declares(name))
-                && self.is_routine
         };
         let names = self.body_block_names_here();
-        sub.body_block_names
-            .extend(names.filter(|name| !hidden(name)).cloned());
+        let names: Vec<String> = names.filter(|name| !hidden(name)).cloned().collect();
+        sub.body_block_names.extend(names);
         let mut add = |name: &String| {
             sub.body_block_names.insert(name.clone());
         };
