@@ -207,6 +207,10 @@ impl Interpreter {
         let produced_base = out.produced.len();
         let call = self.dispatch.enter_method_call();
         let scope = self.enter_pull_scope(func, fatal, plan);
+        // The element a map around this one is at.
+        let outer = block
+            .lists_topic()
+            .then(|| self.topic_state.topic_element.take());
         let mut ended = false;
         let mut declined = false;
         let pulled = {
@@ -219,6 +223,15 @@ impl Interpreter {
                     ended = true;
                     break Ok(());
                 };
+                block.bind_element(
+                    &mut self.topic_state,
+                    match mode {
+                        MapGrepMode::MapRw(array) => Self::promotable_array_len(array)
+                            .is_some()
+                            .then_some((&*array, *pos)),
+                        _ => None,
+                    },
+                );
                 let called =
                     self.light_map_item(&mut block, std::slice::from_ref(&item), &mut out.produced);
                 let Some(called) = called else {
@@ -234,6 +247,9 @@ impl Interpreter {
                 }
             }
         };
+        if let Some(outer) = outer {
+            self.topic_state.topic_element = outer;
+        }
         let _package = self.leave_pull_scope(scope);
         plan.stream_slips = true;
         let settled = self.settle_pull(pulled, plan, produced_base, fatal, out);

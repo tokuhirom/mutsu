@@ -128,7 +128,11 @@ impl Interpreter {
                 let bare = Symbol::intern(&attr.name);
                 object.cell.with_map_mut(|map| {
                     move_attr(map, bare, own_key(Symbol::intern(most_derived), &attr.name));
-                    move_attr(map, own_key(Symbol::intern(owner), &attr.name), bare);
+                    // No second copy stays: a method of `owner` writes the
+                    // value its accessor reads (#26014).
+                    let own = own_key(Symbol::intern(owner), &attr.name);
+                    move_attr(map, own, bare);
+                    map.remove(own);
                 });
             }
         }
@@ -198,7 +202,12 @@ impl Interpreter {
             let key = super::attribute_storage_key(&layer.attrs, &attr.name, attr.sigil);
             if let Some(reason) = &attr.is_required
                 && !written.contains(&key)
-                && !cell.as_map().is_inited(key)
+                && {
+                    // A read inits the slot, but leaves the type object.
+                    let map = cell.as_map();
+                    let value = map.get(key).map(Value::view);
+                    !map.is_inited(key) || matches!(value, Some(ValueView::Nil | ValueView::Package(_)))
+                }
             {
                 return Err(RuntimeError::attribute_required(
                     &format!("{}!{}", attr.sigil, attr.name),

@@ -324,8 +324,8 @@ impl Interpreter {
         let shape = self.types.find_public_class_attribute(&cn, method);
         let is_rw = shape.as_ref().is_some_and(|a| a.is_rw);
         let needs_meta = shape.as_ref().is_some_and(|a| matches!(a.sigil, '@' | '%'))
-            && self
-                .get_attr_type_constraint(&cn, method)
+            && shape
+                .and_then(|a| self.get_attr_type_constraint(a.owner.as_str(), method))
                 .is_some_and(|tc| !matches!(tc.as_str(), "Mu" | "Any"));
         let mut entry = slot;
         if is_rw {

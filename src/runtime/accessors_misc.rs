@@ -308,6 +308,7 @@ impl Interpreter {
             }
         };
         drop(module_owned_exports_r);
+        self.keep_global_our_protos(&proto_functions);
         let class_body = self.class_body_routines_to_keep(&touched_keys, &functions, &proto_functions);
         let module_protos = self.module_protos_missing_from(&proto_functions);
         let mut guard = self.types.routines_mut();

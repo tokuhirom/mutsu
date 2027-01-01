@@ -561,7 +561,10 @@ impl Interpreter {
                 .then(|| self.types.attribute_build_override(cn_resolved, attr_name))
                 .flatten();
             let built_by_override = build_override.is_some();
-            let is_deferred = plan.defers_initializers() && (default.is_some() || built_by_override);
+            // An `is default(...)` value is no initializer: the container
+            // holds it before BUILD.
+            let is_deferred = plan.defers_initializers()
+                && (default.is_some() && !attr.default_is_trait || built_by_override);
             let val = if !is_deferred && let Some(build) = build_override.clone() {
                 // Rakudo calls the closure as `(object, type)`: the instance
                 // built so far and the attribute's type object.
@@ -701,6 +704,9 @@ impl Interpreter {
                 // `nominal_type_object_name_for_constraint` walk and a
                 // `Symbol::intern` for EVERY unfilled attribute of EVERY bless.
                 match plan.attr_seeds[i] {
+                    // BUILD sees the `is default(...)` value (#26014).
+                    _ if is_deferred
+                        && let Some(held) = self.types.class_attribute_default(cn_resolved, attr_name) => held,
                     super::AttrSeed::NativeInt => Value::int(0),
                     super::AttrSeed::NativeNum => Value::num(0.0),
                     super::AttrSeed::NativeStr => Value::str(String::new()),
@@ -885,8 +891,11 @@ impl Interpreter {
                     None if plan.attrs_fully_known => None,
                     None => attributes.insert(key.clone(), value.clone()),
                 };
-                // An attribute the caller supplied never gets its initializer.
-                deferred_defaults.retain(|d| d.name.as_str() != &**key);
+                // An attribute the caller supplied never gets its initializer;
+                // a private one is not supplied by a name alone.
+                if attr_idx.is_some() || !plan.attrs_fully_known {
+                    deferred_defaults.retain(|d| d.name.as_str() != &**key);
+                }
             }
         }
         crate::alloc_scope_end!(_sc_named);
@@ -1049,6 +1058,7 @@ impl Interpreter {
                     &build_writes,
                     Some(&plan),
                 )?;
+                self.type_deferred_containers(cn_resolved, &plan, &inv, &deferred_defaults)?;
             }
         }
         // A definite type (`has Int:D $.x`) holds before TWEAK runs, as in the
@@ -1072,6 +1082,44 @@ impl Interpreter {
             }
         }
         Ok(inv)
+    }
+
+    /// Give the arrays and hashes that the postponed initializers `deferred`
+    /// left in `inv` the declared element type, which their elements must fit:
+    /// `has Int @.a = 1, 2` is an `Array[Int]` beside a `BUILD` too (#26014).
+    // Cost: O(d * (a + e)), d = such initializers, a = attributes, e = the
+    // elements of one.
+    fn type_deferred_containers(
+        &mut self,
+        class: &str,
+        plan: &NativeCtorPlan,
+        inv: &Value,
+        deferred: &[super::attr_build_defaults::DeferredAttrDefault],
+    ) -> Result<(), RuntimeError> {
+        let Some(cell) = Self::self_instance_attrs(inv) else {
+            return Ok(());
+        };
+        for d in deferred.iter().filter(|d| matches!(d.sigil, '@' | '%')) {
+            let Some(i) = d.plan_index else {
+                continue;
+            };
+            let Some(element) = &plan.attr_constraints[i] else {
+                continue;
+            };
+            let key = plan.attr_syms[i];
+            let Some(value) = cell.as_map().get(key).cloned() else {
+                continue;
+            };
+            if plan.attr_binds[i] || self.types.has_container_type_metadata(&value) {
+                continue;
+            }
+            let element = self.attribute_reported_constraint(class, &d.name, element);
+            let typed = self.finalize_typed_container_attr(
+                d.declaring_package, &d.name, d.sigil, &element, value,
+            )?;
+            cell.with_map_mut(|map| map.rewrite(key, typed));
+        }
+        Ok(())
     }
 
     /// Fail unless every `is required` attribute of `class_key` has a value on
