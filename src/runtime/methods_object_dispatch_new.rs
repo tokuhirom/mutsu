@@ -297,6 +297,8 @@ impl Interpreter {
         skip_user_new: bool,
     ) -> Result<Value, RuntimeError> {
         let match_args = self.match_class_args(&target, &args);
+        let mut args = args;
+        let proc_streams = self.take_proc_stream_options(&target, &mut args, skip_user_new)?;
         let instance =
             self.constructing(|this| this.dispatch_new_unallocated(target.clone(), args, skip_user_new))?;
         // `.new` allocates through the REPR (#11209): see
@@ -304,6 +306,7 @@ impl Interpreter {
         self.install_carray_storage(&target, &instance)?;
         self.install_cstruct_storage(&instance);
         self.complete_match_instance(&instance, match_args);
+        Self::complete_proc_instance(&instance, proc_streams);
         Ok(instance)
     }
 
