@@ -2104,6 +2104,10 @@ pub struct Compiler {
     /// already scoped through `is_routine`/`lexically_in_routine`; the flag is
     /// what extends it to the same shapes at mainline.
     pub lexically_in_block: bool,
+    /// The chunk is the body of a block that runs as a closure (`start { }`,
+    /// `.map({ })`, `my $b = { }`), not of a routine: its statements are in a
+    /// block although it opens no scope frame of its own.
+    is_closure_block: bool,
     /// Whether this compiler compiles a closure body (a block or pointy block
     /// that runs as its own frame), or code nested in one. A named sub
     /// declared here has that frame, not the program scope, as its lexical
@@ -3166,6 +3170,7 @@ impl Compiler {
             class_body_types: Default::default(),
             eval_context_dead_routine: false,
             lexically_in_block: false,
+            is_closure_block: false,
             lexically_in_method: false,
             is_method_body: false,
             wraps_method_body: false,
@@ -4663,7 +4668,10 @@ impl Compiler {
     // Cost: O(n * s), n = the names declared around the site, s = open scopes;
     // O(1) outside such a block.
     pub(super) fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
-        let blocks = if self.body_statement_is_block {
+        let in_closure = self.is_closure_block
+            && !self.lexically_in_routine
+            && !self.package_body_lexicals.is_empty();
+        let blocks = if self.body_statement_is_block || in_closure {
             Some(0)
         } else if self.body_statement_unit {
             let around = self.own_body_scopes();
@@ -4686,7 +4694,7 @@ impl Compiler {
                 .filter(|open| *open < self.local_scopes.len())
         };
         let own = blocks.map(|first| {
-            let whole = self.body_statement_is_block.then(|| self.local_map.keys());
+            let whole = (self.body_statement_is_block || in_closure).then(|| self.local_map.keys());
             whole
                 .into_iter()
                 .flatten()

@@ -277,6 +277,10 @@ pub(crate) struct LexicalState {
     /// The latest activation's cell per routine-nested sub free variable
     /// (see `vm::LexSubLatestCells`).
     pub(crate) lexsub_latest_cells: std::sync::Arc<crate::vm::LexSubLatestCells>,
+    /// What the `our sub`s registered by threads hold, and how much of it
+    /// this interpreter has taken over (`vm/vm_lexsub_thread_cells.rs`).
+    pub(crate) lexsub_thread_cells: std::sync::Arc<crate::vm::LexSubThreadCells>,
+    pub(crate) lexsub_thread_cells_seen: u64,
     /// Declaration identities and per-activation cells for compiled reads.
     pub(crate) lexsub_code_captures:
         rustc_hash::FxHashMap<usize, Vec<crate::vm::LexSubCodeCapture>>,
@@ -525,6 +529,8 @@ impl LexicalState {
             lexsub_free_aliases: Default::default(),
             lexsub_alias_owners: Default::default(),
             lexsub_latest_cells: Default::default(),
+            lexsub_thread_cells: Default::default(),
+            lexsub_thread_cells_seen: 0,
             lexsub_code_captures: Default::default(),
             block_routine_shadows: Vec::new(),
             block_joined_families: Vec::new(),
@@ -621,6 +627,8 @@ impl LexicalState {
             lexsub_free_aliases: self.lexsub_free_aliases.clone(),
             lexsub_alias_owners: self.lexsub_alias_owners.clone(),
             lexsub_latest_cells: self.lexsub_latest_cells.clone(),
+            lexsub_thread_cells: std::sync::Arc::clone(&self.lexsub_thread_cells),
+            lexsub_thread_cells_seen: self.lexsub_thread_cells_seen,
             lexsub_code_captures: self.lexsub_code_captures.clone(),
             // A thread has its own stack. Calls there may use the latest
             // capture, but cannot inherit an activation on this stack.
