@@ -421,6 +421,7 @@ impl Interpreter {
             body_plan,
         }) = code.class_decl_plans.get(idx as usize)
         {
+            self.seat_slots_types_rebind(code, method_outer_lexical_slots, inline_lexicals);
             let resolved_name = if let Some(chunk) = name_chunk {
                 self.run_decl_expr(chunk)?.to_string_value()
             } else {
@@ -1923,6 +1924,7 @@ impl Interpreter {
             decl_id,
         }) = code.role_decl_plans.get(idx as usize)
         {
+            self.seat_slots_types_rebind(code, method_outer_lexical_slots, &[]);
             self.bind_attr_default_lexsubs(code, attr_decls);
             let name_str = name.resolve();
             let name_sym = *name;
