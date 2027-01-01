@@ -52,7 +52,7 @@ impl Interpreter {
         if !self.topic_is_bound_element(code) {
             return None;
         }
-        let cell = self.promote_topic_element(current.clone())?;
+        let cell = self.promote_topic_element(self.shared_topic(current))?;
         self.set_env_with_main_alias("_", cell.clone());
         Some(cell)
     }
@@ -100,7 +100,7 @@ impl Interpreter {
     /// element.
     // Cost: O(1).
     pub(super) fn capture_running_topic_element(&mut self, current: Value) -> Value {
-        let Some(cell) = self.promote_topic_element(current.clone()) else {
+        let Some(cell) = self.promote_topic_element(self.shared_topic(&current)) else {
             return current;
         };
         self.set_env_with_main_alias("_", cell.clone());
@@ -167,18 +167,33 @@ impl Interpreter {
         .then(|| cell.clone())
     }
 
+    /// `current`, what `$_` reads, or the cell that the running body shares its
+    /// `$_` through with a block it made.
+    // Cost: O(1).
+    fn shared_topic(&self, current: &Value) -> Value {
+        self.env()
+            .get_sym(crate::symbol::wk::topic())
+            .filter(|held| held.is_container_ref())
+            .unwrap_or(current)
+            .clone()
+    }
+
     /// Turn the element behind the topic into a container holding `current`,
     /// what the block has assigned to `$_` so far.
     // Cost: O(1).
     pub(super) fn promote_topic_element(&mut self, current: Value) -> Option<Value> {
-        // The `.map` or `.grep` called inside the body can have left `$_` in a
-        // cell of its own.
+        // A block the body made shares `$_` with it through a cell
+        // (`share_topic_with_closure`): that one becomes the element's.
+        let shared = match current.view() {
+            ValueView::ContainerRef(cell) => Some(cell.clone()),
+            _ => None,
+        };
         let current = current.deref_container();
         let element = self.topic_state.topic_element.take()?;
         if element.index >= Self::promotable_array_len(&element.array)? {
             return None;
         }
-        let cell = element.array.array_slot_ref(element.index, true)?;
+        let cell = element.array.array_slot_cell(element.index, true, shared)?;
         let ValueView::ContainerRef(slot) = cell.view() else {
             return None;
         };

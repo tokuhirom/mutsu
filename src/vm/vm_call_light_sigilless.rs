@@ -758,7 +758,14 @@ impl Interpreter {
             match topic_slot {
                 Some(slot) => self.locals[slot as usize] = now,
                 None => {
-                    self.set_env_with_main_alias("_", now.clone());
+                    let topic = self.env().get_sym(crate::symbol::wk::topic());
+                    match topic.map(Value::view) {
+                        // The cell that the blocks of the body share.
+                        Some(ValueView::ContainerRef(cell)) => {
+                            cell.store(now.clone());
+                        }
+                        _ => self.set_env_with_main_alias("_", now.clone()),
+                    }
                     self.publish_topic_write(&now);
                 }
             }
