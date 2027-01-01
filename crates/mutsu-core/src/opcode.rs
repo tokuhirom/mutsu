@@ -957,6 +957,8 @@ pub struct NestedMethodCaptureSpec {
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct RuntimeHasDeclSpec {
     pub decl: CompiledAttrDecl,
+    /// The routines of the scopes around the statement that its default names.
+    pub routines: Vec<Symbol>,
     /// The `X::Attribute::*` error to throw when this `has` runs outside a
     /// class-definition context.
     pub error: Value,
@@ -8110,8 +8112,9 @@ pub enum ClassBodyOp {
 
 /// Lower a class body into its ordered, typed op mirror (ADR-0019 D6-3a):
 /// take the body's scope members ([`crate::ast::scope_members`], keeping a
-/// bind group whole), classify each statement, then
-/// append nested-sub `has` declarations as more `Attr` ops. Since D6-4,
+/// bind group whole) and classify each statement. The `has` declarations
+/// nested in one become `Attr` ops ahead of it: a block that runs finds the
+/// attribute, and gives it its default. Since D6-4,
 /// this is the sole source `run_class_body` walks — there is no separate
 /// runtime-side flatten/append pass to mirror any more.
 ///
@@ -8121,8 +8124,11 @@ pub enum ClassBodyOp {
 /// line of its own (see [`CompiledTokenDeclPlan::source_line`]), only the
 /// `SetLine` marker immediately preceding it in the body does.
 pub fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
-    let mut flattened: Vec<&Stmt> = crate::ast::scope_members(body).keep_bind_groups().collect();
-    collect_nested_has_decl_stmts(body, &mut flattened);
+    let mut flattened: Vec<&Stmt> = Vec::new();
+    for member in crate::ast::scope_members(body).keep_bind_groups() {
+        collect_nested_has_decl_stmts(std::slice::from_ref(member), &mut flattened);
+        flattened.push(member);
+    }
     let mut decl_line: Option<i64> = None;
     flattened
         .iter()

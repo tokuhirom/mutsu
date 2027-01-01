@@ -137,7 +137,10 @@ impl Compiler {
             chunk_compiler.mint_named_pair = true;
         }
         let body = [Stmt::Expr(expr.clone())];
+        self.hand_down_routine_scoped_names(&mut chunk_compiler);
+        let routine_names = chunk_compiler.routine_scoped_names.clone();
         let (mut code, fns) = chunk_compiler.compile(&body);
+        Self::note_routine_scoped_free(&mut code, &routine_names);
         code.package_homes = self.param_chunk_homes(&[]);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),
@@ -1355,6 +1358,44 @@ impl Compiler {
         }
     }
 
+    /// The declaration of a `has` in a block or routine of a class body, with
+    /// its default when that one reads a variable or a routine of the scope
+    /// the statement stands in; the frame then boxes the variables, as the
+    /// one of a class declaration does.
+    // Cost: O(n), n = size of the default.
+    pub(super) fn nested_attr_decl(
+        &mut self,
+        stmt: &Stmt,
+    ) -> (crate::opcode::CompiledAttrDecl, Vec<Symbol>) {
+        let Stmt::HasDecl {
+            default: Some(default),
+            ..
+        } = stmt
+        else {
+            let chunks = crate::opcode::AttrDeclChunks::default();
+            let decl = crate::opcode::CompiledAttrDecl::from_stmt(stmt, chunks);
+            return (decl, Vec::new());
+        };
+        // The chunk is compiled in the package, whose names these are not.
+        let around = self.package_body_lexicals.clone();
+        self.package_body_lexicals
+            .extend(self.local_map.keys().cloned());
+        self.package_body_lexicals
+            .extend(self.body_block_names.iter().cloned());
+        let decl = self.compile_class_attr_decl(stmt);
+        self.package_body_lexicals = around;
+        let decls = [(Symbol::intern(&decl.name), decl)];
+        self.bubble_attr_decl_captures(&decls);
+        let [(_, decl)] = decls;
+        let mut routines = self.routine_names_here();
+        if !routines.is_empty() {
+            let mut names = NamesIn::default();
+            crate::ast_visit::Visit::visit_expr(&mut names, default);
+            routines.retain(|routine| routine.with_str(|name| names.0.contains(name)));
+        }
+        (decl, routines)
+    }
+
     /// Free plain-lexical names referenced by the attribute DEFAULT and
     /// `where` expressions of a class/role body, so the declaring frame can
     /// capture them (see [`Self::bubble_decl_time_free_reads`]). These chunks
@@ -2020,4 +2061,14 @@ pub(super) struct PackageChunkLexicals {
     /// The constants and sigilless variables of the body and the bodies around
     /// it, as they are stored ([`Compiler::package_body_terms`]).
     pub(super) terms: std::collections::HashSet<String>,
+}
+
+/// The names some code mentions, without the sigil of a code variable.
+#[derive(Default)]
+struct NamesIn(std::collections::HashSet<String>);
+
+impl<'ast> crate::ast_visit::Visit<'ast> for NamesIn {
+    fn visit_name(&mut self, name: &str, _kind: crate::ast_visit::NameKind) {
+        self.0.insert(name.trim_start_matches('&').to_string());
+    }
 }
