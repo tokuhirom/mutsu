@@ -428,7 +428,7 @@ impl Interpreter {
             self.set_var_default(&name, default_value.clone());
             // A scalar that nested code captures has its cell already: a `Nil`
             // stored through another name of it asks the cell.
-            if !name.starts_with(['@', '%', '&'])
+            if !name.starts_with(['@', '%'])
                 && let Some(ValueView::ContainerRef(cell)) = eff_slot
                     .and_then(|slot| self.locals.get(slot as usize))
                     .map(Value::view)

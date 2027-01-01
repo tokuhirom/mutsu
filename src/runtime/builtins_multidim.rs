@@ -298,7 +298,7 @@ pub(super) fn is_resolved_per_level(dim: &Value) -> bool {
     match dim.view() {
         ValueView::Sub(..) => true,
         ValueView::Array(items, ..) => {
-            items.iter().any(|item| matches!(item.view(), ValueView::Sub(..)))
+            items.iter().any(crate::runtime::utils::holds_code)
         }
         _ => crate::runtime::utils::subscript_range_end_unbounded(dim),
     }
@@ -410,8 +410,8 @@ fn collect(
     }
     if let ValueView::Array(idx_items, ..) = head.view() {
         for idx in idx_items.iter() {
-            let idx = if self.is_positional && matches!(idx.view(), ValueView::Sub(..)) {
-                Self::resolved(interp, idx, target)?
+            let idx = if self.is_positional && crate::runtime::utils::holds_code(idx) {
+                Self::resolved(interp, &idx.deref_clone(), target)?
             } else {
                 idx.clone()
             };

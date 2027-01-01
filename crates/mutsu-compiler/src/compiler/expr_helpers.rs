@@ -469,6 +469,8 @@ impl Compiler {
             // that merely holds the same Array (`@b := @a[0]`) identical.
             Expr::ArrayVar(name) => self.local_map.get(format!("@{name}").as_str()).copied(),
             Expr::HashVar(name) => self.local_map.get(format!("%{name}").as_str()).copied(),
+            // The container of the variable `&c`, as `$x`'s.
+            Expr::CodeVar(name) => self.local_map.get(format!("&{name}").as_str()).copied(),
             Expr::BareWord(name) if self.sigilless_locals.contains(name) => self
                 .local_map
                 .get(crate::term_names::term_key(name).as_str())

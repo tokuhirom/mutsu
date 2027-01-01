@@ -34,13 +34,9 @@ impl Interpreter {
             {
                 rank[0] += 1;
             }
-            if !p.is_invocant
-                && !p.named
-                && !p.slurpy
-                && !p.double_slurpy
-                && !p.onearg
-                && (p.name.starts_with('@') || p.name.starts_with('%') || p.name.starts_with('&'))
-            {
+            // The type a sigil implies is the nominal tier's business (see
+            // `params_specificity_rank`); here only a sub-signature counts.
+            if !p.is_invocant && !p.named && p.sub_signature.is_some() {
                 rank[1] += 1;
             }
             if !p.is_invocant && p.traits.iter().any(|t| t == "rw") {

@@ -112,7 +112,14 @@ impl Interpreter {
         // A `&` variable holds nothing but code.
         let constraint = declared(self)
             .filter(|_| !name.starts_with(['@', '%']))
-            .or_else(|| name.starts_with('&').then(|| "Callable".to_string()));
+            .or_else(|| {
+                // Not the container of the `$x` that `my &c := $x` shares.
+                let own = || {
+                    cell.descriptor_name()
+                        .is_none_or(|own| own.as_str().starts_with('&'))
+                };
+                (name.starts_with('&') && own()).then(|| "Callable".to_string())
+            });
         // A binding cell only leads to the variable's container: what the
         // declaration says about that one must not outlive a rebind (#25692).
         let cell = if name.starts_with(['@', '%', '&']) {

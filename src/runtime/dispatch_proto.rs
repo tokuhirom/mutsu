@@ -1,3 +1,4 @@
+use super::proto_arity_refusal::proto_params_arity_refusal;
 use super::proto_method_lookup::ProtoMethodCall;
 use super::*;
 
@@ -219,7 +220,17 @@ impl Interpreter {
         site: &CallSite,
     ) -> Result<Value, RuntimeError> {
         if def.empty_sig && !args.is_empty() {
-            return Err(Self::reject_args_for_empty_sig(args));
+            let got = args
+                .iter()
+                .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                .count();
+            return Err(match got {
+                0 => Self::reject_args_for_empty_sig(args),
+                _ => RuntimeError::new(super::types::arity_message::too_many_positionals(0, 0, got)),
+            });
+        }
+        if let Some(refusal) = proto_params_arity_refusal(&def.param_defs, args) {
+            return Err(refusal);
         }
         // The proto of a lexical `P` has its candidates under the same key.
         let own = self.lexical_key_over_global(proto_name);
