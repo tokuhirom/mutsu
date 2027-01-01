@@ -7803,6 +7803,7 @@ fn role_body_prescan(body: &[Stmt]) -> (Vec<Symbol>, Vec<String>, Vec<String>) {
             _ => {}
         }
     }
+    collect_nested_has_decl_names(body, &mut own_attribute_names);
     (own_attribute_names, used_modules, declared_types)
 }
 
@@ -8467,15 +8468,16 @@ pub enum RoleBodyOp {
 /// Lower a role body into its ordered, typed op mirror (ADR-0019 D7-4),
 /// matching `walk_role_body`'s own dispatch loop exactly: the body's scope
 /// members, with a bind group kept whole as in [`class_body_plan`] (a deferred
-/// statement runs on its own, so a split group loses its bind context; roles
-/// have no nested-sub `has` collection — `walk_role_body`'s own comment
-/// confirms it), classifying each statement the same way the runtime match
-/// does.
+/// statement runs on its own, so a split group loses its bind context), the
+/// `has` declarations nested in one ahead of it, classifying each statement
+/// the same way the runtime match does.
 pub fn role_body_plan(body: &[Stmt]) -> Vec<RoleBodyOp> {
-    crate::ast::scope_members(body)
-        .keep_bind_groups()
-        .map(classify_role_body_stmt)
-        .collect()
+    let mut flattened: Vec<&Stmt> = Vec::new();
+    for member in crate::ast::scope_members(body).keep_bind_groups() {
+        collect_nested_has_decl_stmts(std::slice::from_ref(member), &mut flattened);
+        flattened.push(member);
+    }
+    flattened.into_iter().map(classify_role_body_stmt).collect()
 }
 
 fn classify_role_body_stmt(stmt: &Stmt) -> RoleBodyOp {
@@ -8624,6 +8626,8 @@ pub fn deferred_body_op_declared_vars(stmt: &Stmt) -> Vec<Symbol> {
                     ..
                 } => out.push(Symbol::intern(name)),
                 Stmt::Phaser { body, .. } => pending.push(body),
+                // `my ($p, $q) = 1, 2`
+                Stmt::DestructureGroup(parts) => pending.push(parts),
                 // A nested `my role` binds its bare name in the body scope like a
                 // `my` variable; keep it so two roles' same-named nested roles stay
                 // apart after composition (#12773).
