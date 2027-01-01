@@ -806,6 +806,9 @@ struct MapGrepCacheKey {
     /// Compiled for a reader that copies the value of the Pair the body ends
     /// with (`resolution_map_grep::copied_pair_topic_block`).
     copied_pairs: bool,
+    /// Compiled for a `.map`, which appends the value of the body to its
+    /// result (`CompiledCode::note_tail_items`).
+    appends_value: bool,
 }
 
 impl PartialEq for MapGrepCacheKey {
@@ -813,6 +816,7 @@ impl PartialEq for MapGrepCacheKey {
         Arc::ptr_eq(&self.origin, &other.origin)
             && self.lexically_in_routine == other.lexically_in_routine
             && self.copied_pairs == other.copied_pairs
+            && self.appends_value == other.appends_value
     }
 }
 
@@ -823,6 +827,7 @@ impl std::hash::Hash for MapGrepCacheKey {
         (Arc::as_ptr(&self.origin) as usize).hash(state);
         self.lexically_in_routine.hash(state);
         self.copied_pairs.hash(state);
+        self.appends_value.hash(state);
     }
 }
 

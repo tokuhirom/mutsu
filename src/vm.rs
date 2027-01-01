@@ -864,6 +864,7 @@ pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
 pub(crate) mod vm_slip_element_store;
 mod vm_store_place;
+mod vm_tail_items;
 mod vm_typed_scalar_vivify;
 mod vm_user_object_subscript_lane;
 mod vm_user_subscript_lvalue;
