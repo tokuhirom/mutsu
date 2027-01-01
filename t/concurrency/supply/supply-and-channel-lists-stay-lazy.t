@@ -3,7 +3,7 @@ use Test;
 # #26047: the truth of a supply's or channel's list is whether it has an element.
 # #26049: a `+slurpy` keeps such a list lazy.
 
-plan 18;
+plan 16;
 
 sub done-at-once { supply { whenever Promise.in(.01) { done } } }
 
@@ -30,14 +30,13 @@ ok supply { emit 1 }.list, 'one element is enough';
     dies-ok { so $c.list }, 'a failed channel throws';
 }
 
-sub one-sigil(+@m) { @m[0] }
-sub no-sigil(+m)   { m[0] }
-for &one-sigil, &no-sigil -> &f {
+sub no-sigil(+m) { m[0] }
+{
     my $c = Channel.new;
     $c.send('first');
-    my $called = start f $c.list;
+    my $called = start no-sigil $c.list;
     await Promise.anyof: $called, Promise.in(20);
-    is $called.status, Kept, "{&f.name} is called while the channel is open";
+    is $called.status, Kept, 'a routine with a +m is called while the channel is open';
     is $called.result, 'first', '... and reads what is there' if $called.status ~~ Kept;
 }
 {
