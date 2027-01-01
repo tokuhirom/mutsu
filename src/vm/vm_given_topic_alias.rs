@@ -105,6 +105,15 @@ impl Interpreter {
         {
             return self.capture_topic_element(code, topic);
         }
+        // A dynamic variable's binding is a shared cell from its declaration on,
+        // and its name answers it from any frame.
+        if source.starts_with('*') {
+            return self.get_env_with_main_alias(source).filter(|held| {
+                held.is_container_ref()
+                    && !held.is_immutable_element()
+                    && given_source_holds(held, topic)
+            });
+        }
         // A plain `$x` lexical: no sigil other than the scalar's (the
         // compiler stores scalars bare), no twigil. An outer topic counts when
         // it is a `$_` parameter, a local with a declared type (#24130).
