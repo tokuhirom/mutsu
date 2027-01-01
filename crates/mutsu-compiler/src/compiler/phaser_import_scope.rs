@@ -61,7 +61,8 @@ fn declares_lexical_type(body: &[Stmt]) -> bool {
 
 /// Whether `body` declares an `our sub` beside a lexical that the sub can use
 /// after the phaser: the sub holds the scalars and routines that a block
-/// declares around it. An array or a hash it finds as the phaser's own only.
+/// declares around it. An array or a hash it finds as the phaser's own only,
+/// and a `state` variable a routine beside it.
 // Cost: O(s), s = statements of `body`.
 fn our_sub_beside_lexicals(body: &[Stmt]) -> bool {
     use crate::ast::SubScope;
@@ -73,7 +74,9 @@ fn our_sub_beside_lexicals(body: &[Stmt]) -> bool {
         matches!(stmt, Stmt::VarDecl { name, is_our: false, .. }
             if name.starts_with(['@', '%']) == aggregate)
     };
+    let state = |stmt: &Stmt| matches!(stmt, Stmt::VarDecl { is_state: true, .. });
     body.iter().any(our_sub)
+        && !body.iter().any(state)
         && (body.iter().any(routine)
             || body.iter().any(|stmt| variable(stmt, false))
                 && !body.iter().any(|stmt| variable(stmt, true)))

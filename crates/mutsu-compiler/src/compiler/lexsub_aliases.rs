@@ -57,7 +57,7 @@ impl Compiler {
     pub(super) fn our_sub_outlives_block(&self) -> bool {
         !self.is_routine
             && !self.lexically_in_routine
-            && (self.binds_lexsub_free_vars() || self.in_block_of_global())
+            && (self.binds_lexsub_free_vars() || self.in_block_of_global() || self.is_closure_block)
     }
 
     /// Whether the site is in a block of the mainline, in no package body.
@@ -70,10 +70,7 @@ impl Compiler {
     /// Whether the site is in a block of a class, role or package body.
     // Cost: as `binds_lexsub_free_vars`.
     pub(super) fn in_block_of_package(&self) -> bool {
-        (self.lexically_in_block
-            || self.is_closure_block
-            || self.in_block_of_type_body()
-            || self.in_block_of_package_body())
+        (self.lexically_in_block || self.in_block_of_type_body() || self.in_block_of_package_body())
             && !crate::qualified::is_global_package(Symbol::intern(&self.current_package))
     }
 
@@ -126,17 +123,20 @@ impl Compiler {
     /// Allocate the hidden alias locals for the sub `name` whose bodies were
     /// compiled under `keys`, and add them to the sub's
     /// [`Compiler::lexical_sub_free_vars`] entry. Empty unless this scope is a
-    /// routine body (or lexically inside one).
+    /// routine body (or lexically inside one), or a closure's block that the
+    /// sub outlives (`escapes_block`, [`Self::our_sub_outlives_block`]).
     pub(super) fn alloc_lexsub_free_aliases(
         &mut self,
         name: &str,
         fingerprint: Option<u64>,
         keys: &[Symbol],
+        escapes_block: bool,
     ) -> Vec<LexSubFreeAlias> {
         if name.contains("::") {
             return Vec::new();
         }
-        let routines_only = !self.binds_lexsub_free_vars();
+        let routines_only =
+            !self.binds_lexsub_free_vars() && !(escapes_block && self.is_closure_block);
         if routines_only && !self.in_block_of_global() {
             return Vec::new();
         }
@@ -198,7 +198,9 @@ impl Compiler {
                     cf.code.lexsub_refs.iter().any(named)
                 })
             });
-            if routines_only && !routine {
+            // A bucket holds no `my &h` either.
+            let code_var = escapes_block && var_slot.is_some() && var_name.starts_with('&');
+            if routines_only && !routine && !code_var {
                 continue;
             }
             if var_slot.is_none()

@@ -4936,7 +4936,12 @@ impl Compiler {
                 // code object whose outer is the latest activation.
                 let lexsub_free_aliases = if name_expr.is_none() {
                     let fp = self.code.sub_decl_plan_fingerprint(idx);
-                    self.alloc_lexsub_free_aliases(&name_str, fp, &compiled_routine_keys)
+                    self.alloc_lexsub_free_aliases(
+                        &name_str,
+                        fp,
+                        &compiled_routine_keys,
+                        escapes_block,
+                    )
                 } else {
                     Vec::new()
                 };
