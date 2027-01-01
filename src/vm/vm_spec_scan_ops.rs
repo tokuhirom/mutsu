@@ -1,11 +1,12 @@
 //! Ops of a compiled body (ADR-22989) that look at each of several plain
 //! values: `x (elem) @list`, and a comparison with a Junction
-//! (`$v == any(1, 2, 3)`). Values that could run user code are left to the
+//! (`$v == any(1, 2, 3)`); and a slice of an Array. Values that could run user code are left to the
 //! frame.
 
 use super::vm_method_kernel_value::{self as kv, KV, NumCmp};
 use super::*;
 use crate::value::JunctionKind;
+use crate::value::container_lock::ContainerStructGuard;
 
 impl Interpreter {
     /// `needle (elem) list`, for a plain needle and an Array or List of plain
@@ -31,6 +32,45 @@ impl Interpreter {
                 .iter()
                 .any(|item| crate::runtime::utils::values_identical(item, needle)),
         )
+    }
+
+    /// `array[from..to]` of an ordinary Array and two Ints within reach: the
+    /// List of the elements' containers, as the frame's op makes it.
+    // Cost: O(k), k = selected elements.
+    pub(super) fn spec_slice_cells(&mut self, array: &Value, range: &Value) -> Option<Value> {
+        let (from, to) = match range.view() {
+            ValueView::Range(from, to) => (from, to.checked_add(1)?),
+            ValueView::RangeExcl(from, to) => (from, to),
+            _ => return None,
+        };
+        let (from, to) = (usize::try_from(from).ok()?, usize::try_from(to).ok()?);
+        {
+            let _look = ContainerStructGuard::acquire_for(None, array);
+            let ValueView::Array(items, kind) = array.view() else {
+                return None;
+            };
+            if kind.is_immutable_list()
+                || kind.is_lazy()
+                || items.lazy_tail.is_some()
+                || items.has_native_backing()
+                || items.composition.is_composed()
+                || from > to
+                || to > items.len()
+            {
+                return None;
+            }
+        }
+        if self.user_subscript_routine_may_answer(false)
+            || self.dispatch.lexical_postcircumfix_in_scope()
+        {
+            return None;
+        }
+        let below = self.stack.len();
+        self.stack.push(array.clone());
+        self.stack.push(range.clone());
+        let cells = self.take_subscript_slice_cells(true, false);
+        self.stack.truncate(below);
+        cells
     }
 
     /// `a cmp b` where one side is a Junction of plain numbers and the other

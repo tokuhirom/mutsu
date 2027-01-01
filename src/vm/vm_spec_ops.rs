@@ -734,6 +734,9 @@ pub(super) enum SOp {
     /// The same on the receiver's `%` attribute behind this local slot (an
     /// effect).
     AttrDelete(u32),
+    /// `SOp::IndexRecv(true)` of a subscript that may be a slice
+    /// (`@!a[0..1]`): then the List of the elements' containers.
+    IndexCells,
     /// `x (elem) @list` (`vm_spec_scan_ops`).
     ElemOf,
     /// `$list[$i]` of an immutable List, the element as it is stored
