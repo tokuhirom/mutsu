@@ -254,9 +254,16 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
+        // Its own routines are nearer to an attribute's default than those of
+        // the scopes around the type.
+        let around_routines = std::mem::replace(
+            &mut self.type_body_routine_names,
+            Self::body_routine_names(body),
+        );
         // What a type of a role is stored as depends on the type being composed:
         // it is only known to be nearer than one of the scopes around.
         let result = self.within_body_types(body, class, f);
+        self.type_body_routine_names = around_routines;
         self.declaring_scopes.pop();
         result
     }

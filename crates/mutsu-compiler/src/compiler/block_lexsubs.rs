@@ -73,6 +73,8 @@ impl Compiler {
         if self.unit_writes.hidden_routines.is_empty() {
             return;
         }
+        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        self.hidden_lexsub_level = Some(level);
         for stmt in stmts {
             if self.declares_hidden_routine(stmt) {
                 self.note_block_lexsubs(std::slice::from_ref(stmt));
@@ -405,6 +407,27 @@ impl Compiler {
         // `my &g` of a nearer scope is what the name means here.
         names.retain(|name| {
             name.with_str(|n| self.amp_binding_state(n) != super::AmpBinding::Visible)
+        });
+        names
+    }
+
+    /// The routines an `EVAL` called here gets bindings of. An operator of the
+    /// mainline gets none: a binding left in the env is what its name means
+    /// from then on, also in the block that hides the operator.
+    // Cost: as `lexsubs_in_scope`, plus O(n * r), n = its names, r = the
+    // routines recorded.
+    pub(super) fn lexsubs_for_eval_site(&self) -> Vec<Symbol> {
+        let mut names = self.lexsubs_in_scope();
+        let Some(level) = self.hidden_lexsub_level else {
+            return names;
+        };
+        names.retain(|name| {
+            !name.with_str(|n| n.contains(":<"))
+                || self.enclosing_lexsubs.contains(name)
+                || self
+                    .block_lexsub_decls
+                    .iter()
+                    .any(|(at, n)| n == name && *at != level)
         });
         names
     }

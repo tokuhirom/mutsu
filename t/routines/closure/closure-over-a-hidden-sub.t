@@ -3,7 +3,7 @@ use Test;
 # A closure calls the routine that is visible where it is written, also when
 # it is called from a block with a routine of the same name (#26024).
 
-plan 27;
+plan 29;
 
 # Each case is a program of its own: the routines are the unit's.
 sub prints($code, $expected, $name) {
@@ -54,3 +54,7 @@ prints q[EVAL 'sub q { "o" }; my $c = { q() }; sub g { q() }; { my sub q { "b" }
 
 prints 'class M { sub q { "o" }; my $c = { q() }; { my sub q { "b" }; print $c(), q() } }', 'ob', 'a closure of a class body';
 prints 'class M { sub q { "o" }; sub g { q() }; { my sub q { "b" }; print g(), q() } }', 'ob', 'a sub of a class body';
+
+prints '{ sub q($) { "o" }; class C { sub q($) { "c" }; has $.x = q(1) }; print C.new.x, q(1) }', 'co', "an attribute's default reads the class's own";
+prints 'sub postfix:<!>($n) { "o$n" }; print EVAL("3!"); { sub postfix:<!>($n) { "b$n" }; print EVAL("4!"), &postfix:<!>(5) }; print EVAL("6!")',
+    'o3b4b5o6', 'an EVAL of an operator leaves no binding behind';

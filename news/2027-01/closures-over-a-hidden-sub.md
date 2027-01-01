@@ -8,3 +8,6 @@ sub q { "outer" }
 my $c = { q() };
 { my sub q { "inner" }; say $c() }   # outer; was inner
 ```
+
+The default of an attribute likewise calls the sub its class declares, not one
+of the same name in the block around the class.

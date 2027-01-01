@@ -987,7 +987,7 @@ impl Compiler {
             own_native_names: self.own_native_named_types(),
             code_vars: self.code_vars_called_by_name(&names),
             names,
-            routines: self.lexsubs_in_scope(),
+            routines: self.lexsubs_for_eval_site(),
             scopes: self.outside_scopes_here(),
             import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
             hidden_imports: self.hidden_imports_here(),
