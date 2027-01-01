@@ -1506,6 +1506,13 @@ impl Compiler {
                     && type_constraint
                         .as_ref()
                         .is_some_and(|tc| !self.is_native_type_constraint(tc.as_str()));
+                // From here on the name denotes the new variable, its own
+                // initializer included (`outer_hidden_ahead`).
+                if let Some(frame) = self.local_scopes.last_mut()
+                    && !frame.declares(name)
+                {
+                    std::rc::Rc::make_mut(frame).note_predeclared(name, *is_our);
+                }
                 let set_var_dynamic_idx = self.code.emit(OpCode::SetVarDynamic {
                     name_idx,
                     dynamic: is_dynamic,

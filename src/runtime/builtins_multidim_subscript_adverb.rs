@@ -11,7 +11,7 @@ use super::builtins_multidim::{
     has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves, negated_adverb_value, negated_adverb_value_in_slice, pair_leaf_value, plain_leaf_value,
     multidim_delete, multidim_delete_leaves, multidim_index_with_hole,
 };
-use super::builtins_multidim_ops::{multidim_empty_list, multidim_missing_result};
+use super::builtins_multidim_ops::{MultidimExtras, multidim_empty_list, multidim_missing_result};
 
 impl Interpreter {
     /// Handle subscript adverbs (:kv, :k, :v, :p, etc.) on multidim index.
@@ -25,9 +25,11 @@ impl Interpreter {
                 "__mutsu_multidim_subscript_adverb expects target, adverb, and indices",
             ));
         }
-        let target = &args[0];
-        let adverb = args[1].to_string_value();
-        let raw_indices = &args[2..];
+        let extras = MultidimExtras::of(&args[2..]);
+        let listed = self.one_item_level(&args[0], &extras);
+        let target = listed.as_ref().unwrap_or(&args[0]);
+        let adverb = extras.conditional(args[1].to_string_value());
+        let raw_indices = extras.dims;
         let indices = self.resolve_multidim_indices(target, raw_indices)?;
         super::builtins_multidim_ops::refuse_text_index(target, &indices)?;
 
@@ -177,9 +179,10 @@ impl Interpreter {
                 "__mutsu_multidim_subscript_adverb_dyn expects a target, adverb, delete, and indices",
             ));
         }
-        let adverb = args[1].to_string_value();
+        let extras = MultidimExtras::of(&args[3..]);
+        let adverb = extras.conditional(args[1].to_string_value());
         let do_delete = args[2].truthy();
-        let raw_indices = args[3..].to_vec();
+        let raw_indices = extras.dims.to_vec();
 
         let target = args[0].deref_container();
         let indices = self.resolve_multidim_indices(&target, &raw_indices)?;

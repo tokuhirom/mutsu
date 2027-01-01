@@ -33,6 +33,8 @@
 //!   plain `Hash` first, `vm_method_site_receiver`) and the table has a row for
 //!   `(shape, method, arity)`, whose handler binds these arguments (a
 //!   `Handler::Narrow` row may decline them);
+//! - a row of `.sort(&by)` or of a method that consumes a `Seq` answers only
+//!   the receivers `vm_callback_row_lane` lists;
 //! - user code has not `augment`ed the receiver's type with the method
 //!   (`native_lever_a_user_override_sym`, the same gate the full path applies).
 //!
@@ -59,6 +61,7 @@
 //! A row that needs the interpreter (`Handler::Interp`) is the exception: its
 //! handler has effects, so it is answered once, by the lane, in every build.
 
+use super::vm_callback_row_lane::{callback_row, is_callback_row};
 use super::*;
 use crate::builtins::method_table::{self, Receiver, RowId};
 use crate::value::DispatchShape;
@@ -200,7 +203,9 @@ impl Interpreter {
             // only.
             Some(payload) if payload_matches(payload, receiver, arity) => payload_row(payload)?,
             _ => {
-                if !method_table::shape_has_row(receiver, code.const_sym(name_idx)) {
+                if !method_table::shape_has_row(receiver, code.const_sym(name_idx))
+                    && callback_row(receiver, code.const_sym(name_idx), arity).is_none()
+                {
                     return None;
                 }
                 let resolved = self.resolve_method_site_lane(code, name_idx, receiver, arity);
@@ -231,6 +236,18 @@ impl Interpreter {
         // above) never pays for the argument checks.
         if arity > 0 && !method_table::admits(row, &self.stack[base + 1..]) {
             return None;
+        }
+        if arity == 1 && is_callback_row(receiver.shape, row) {
+            if !self.callback_receiver_ok(base) {
+                return None;
+            }
+            // `.sort` compares its elements: a Seq among them is read first.
+            if code.const_sym(name_idx) == crate::sym!("sort") {
+                let target = self.stack[base].clone();
+                if let Err(error) = self.reify_nested_for_method(&target, "sort") {
+                    return Some(SiteLaneAnswer::interpreter_row(Err(error), row, arity));
+                }
+            }
         }
         // A count that is no `Real` is read as one first, by the full path
         // (`.head("2")`, `count_argument`).
@@ -308,7 +325,10 @@ impl Interpreter {
                 *slot = arg.clone();
             }
             let args = &buf[..arity];
-            self.in_method_call(|vm| method_table::invoke_in(row, vm, &target, args))?
+            let method = code.const_sym(name_idx);
+            let cells = self.elements_for_storing_callback(&target, method, args);
+            let target = cells.as_ref().unwrap_or(&target);
+            self.in_method_call(|vm| method_table::invoke_in(row, vm, target, args))?
         };
         Some(SiteLaneAnswer {
             result,
@@ -339,7 +359,9 @@ impl Interpreter {
             return Resolved::Miss;
         }
         let method_sym = code.const_sym(name_idx);
-        let Some(row) = method_table::resolve(receiver, method_sym, arity) else {
+        let Some(row) = method_table::resolve(receiver, method_sym, arity)
+            .or_else(|| callback_row(receiver, method_sym, arity))
+        else {
             return Resolved::Miss;
         };
         let Some(base) = self.stack.len().checked_sub(arity + 1) else {

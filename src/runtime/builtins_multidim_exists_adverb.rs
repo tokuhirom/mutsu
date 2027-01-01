@@ -13,6 +13,7 @@ use super::builtins_multidim::{
     has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves, multidim_delete,
     multidim_delete_leaves, multidim_index_with_hole,
 };
+use super::builtins_multidim_ops::MultidimExtras;
 
 impl Interpreter {
     /// Handle :exists with secondary adverbs on multidim index.
@@ -26,11 +27,14 @@ impl Interpreter {
                 "__mutsu_multidim_exists_adverb expects target, negated, adverb, and indices",
             ));
         }
-        let elements = Self::buf_as_byte_items(&args[0].deref_container()).map(Value::array);
+        let extras = MultidimExtras::of(&args[3..]);
+        let elements = Self::buf_as_byte_items(&args[0].deref_container())
+            .map(Value::array)
+            .or_else(|| self.one_item_level(&args[0], &extras));
         let target = elements.as_ref().unwrap_or(&args[0]);
         let negated = args[1].truthy();
         let adverb = args[2].to_string_value();
-        let raw_indices = &args[3..];
+        let raw_indices = extras.dims;
         let indices = self.resolve_multidim_indices(target, raw_indices)?;
         super::builtins_multidim_ops::refuse_text_index(target, &indices)?;
         // A shaped hash (#19283) tests the entry the key list names.
