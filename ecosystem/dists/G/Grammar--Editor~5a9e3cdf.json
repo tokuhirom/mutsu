@@ -5,10 +5,13 @@
     "mode": "flat-closure",
     "resolved": [
       "Grammar::Extractor",
+      "JSON::Fast",
+      "Monad",
       "Notcurses::Native",
       "Selkie",
       "Selkie::UI",
-      "UUID"
+      "UUID",
+      "Vips::Native"
     ],
     "unresolved": []
   },
@@ -20,7 +23,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.16,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -30,7 +33,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.65,
+        "secs": 0.85,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -39,21 +42,21 @@
   ],
   "load": {
     "Grammar::Editor": "ok",
-    "Grammar::Editor::Match": "ok",
-    "Grammar::Editor::Pane::Error": "ok",
-    "Grammar::Editor::Pane::Grammar": "ok",
-    "Grammar::Editor::Pane::Input": "ok",
+    "Grammar::Editor::Match": "raku_also_fails",
+    "Grammar::Editor::Pane::Error": "raku_also_fails",
+    "Grammar::Editor::Pane::Grammar": "raku_also_fails",
+    "Grammar::Editor::Pane::Input": "raku_also_fails",
     "Grammar::Editor::Pane::Match": "ok",
-    "Grammar::Editor::Pane::Trace": "ok",
-    "Grammar::Editor::Styles": "ok",
-    "Grammar::Editor::Trace": "ok"
+    "Grammar::Editor::Pane::Trace": "raku_also_fails",
+    "Grammar::Editor::Styles": "raku_also_fails",
+    "Grammar::Editor::Trace": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
     "date": "2027-01-01",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "417dd7cf",
+    "mutsu_commit": "9e27d315",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

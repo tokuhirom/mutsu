@@ -4,222 +4,70 @@
     "bundled_would_supply": [],
     "mode": "flat-closure",
     "resolved": [
+      "JSON::Fast",
+      "Monad",
       "Notcurses::Native",
       "Selkie",
-      "UUID"
+      "UUID",
+      "Vips::Native"
     ],
     "unresolved": []
   },
   "dist": "Selkie::UI",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 21,
-        "plan": 21,
-        "secs": 4.8,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/01-button-textinput.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 21,
-        "plan": 21,
-        "secs": 11.15,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 4.55,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/02-layout-structure.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 3.69,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 15,
-        "plan": 15,
-        "secs": 5.14,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/03-text-stream-collection.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 15,
-        "plan": 15,
-        "secs": 3.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 9,
-        "plan": 9,
-        "secs": 4.6,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/04-data-visualization.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 9,
-        "plan": 9,
-        "secs": 3.49,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 5,
-        "plan": 5,
-        "secs": 4.41,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/05-system-helpers.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 5,
-        "plan": 5,
-        "secs": 3.28,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 5,
-        "plan": 5,
-        "secs": 4.67,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/06-reactive-state.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 5,
-        "plan": 5,
-        "secs": 3.47,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 4.43,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/08-builder-extensions.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 3.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
+  "files": [],
   "load": {
-    "Selkie::UI": "ok",
-    "Selkie::UI::AppBuilder": "ok",
-    "Selkie::UI::AxisBuilder": "ok",
-    "Selkie::UI::BarChartBuilder": "ok",
-    "Selkie::UI::Base": "ok",
-    "Selkie::UI::BorderBuilder": "ok",
-    "Selkie::UI::ButtonBuilder": "ok",
-    "Selkie::UI::CardListBuilder": "ok",
-    "Selkie::UI::CheckboxBuilder": "ok",
-    "Selkie::UI::CommandPaletteBuilder": "ok",
-    "Selkie::UI::ConfirmModalBuilder": "ok",
-    "Selkie::UI::FileBrowserBuilder": "ok",
-    "Selkie::UI::HBoxBuilder": "ok",
-    "Selkie::UI::HeatmapBuilder": "ok",
-    "Selkie::UI::HelpOverlayBuilder": "ok",
+    "Selkie::UI": "raku_also_fails",
+    "Selkie::UI::AppBuilder": "raku_also_fails",
+    "Selkie::UI::AxisBuilder": "Failed to parse module 'Selkie::UI::AxisBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::BarChartBuilder": "Failed to parse module 'Selkie::UI::BarChartBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::Base": "Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::BorderBuilder": "Failed to parse module 'Selkie::UI::BorderBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ButtonBuilder": "Failed to parse module 'Selkie::UI::ButtonBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::CardListBuilder": "Failed to parse module 'Selkie::UI::CardListBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::CheckboxBuilder": "Failed to parse module 'Selkie::UI::CheckboxBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::CommandPaletteBuilder": "raku_also_fails",
+    "Selkie::UI::ConfirmModalBuilder": "Failed to parse module 'Selkie::UI::ConfirmModalBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::FileBrowserBuilder": "Failed to parse module 'Selkie::UI::FileBrowserBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::HBoxBuilder": "Failed to parse module 'Selkie::UI::HBoxBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::HeatmapBuilder": "Failed to parse module 'Selkie::UI::HeatmapBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::HelpOverlayBuilder": "Failed to parse module 'Selkie::UI::HelpOverlayBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
     "Selkie::UI::Helpers": "ok",
-    "Selkie::UI::HistogramBuilder": "ok",
-    "Selkie::UI::ImageBuilder": "ok",
-    "Selkie::UI::LegendBuilder": "ok",
-    "Selkie::UI::LineChartBuilder": "ok",
-    "Selkie::UI::ListViewBuilder": "ok",
-    "Selkie::UI::ModalBuilder": "ok",
-    "Selkie::UI::MultiLineInputBuilder": "ok",
-    "Selkie::UI::PasswordStrengthBuilder": "ok",
-    "Selkie::UI::PlotBuilder": "ok",
-    "Selkie::UI::ProgressBarBuilder": "ok",
-    "Selkie::UI::RadioGroupBuilder": "ok",
+    "Selkie::UI::HistogramBuilder": "Failed to parse module 'Selkie::UI::HistogramBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ImageBuilder": "raku_also_fails",
+    "Selkie::UI::LegendBuilder": "Failed to parse module 'Selkie::UI::LegendBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::LineChartBuilder": "Failed to parse module 'Selkie::UI::LineChartBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ListViewBuilder": "Failed to parse module 'Selkie::UI::ListViewBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ModalBuilder": "Failed to parse module 'Selkie::UI::ModalBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::MultiLineInputBuilder": "Failed to parse module 'Selkie::UI::MultiLineInputBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::PasswordStrengthBuilder": "Failed to parse module 'Selkie::UI::PasswordStrengthBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::PlotBuilder": "Failed to parse module 'Selkie::UI::PlotBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ProgressBarBuilder": "Failed to parse module 'Selkie::UI::ProgressBarBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::RadioGroupBuilder": "Failed to parse module 'Selkie::UI::RadioGroupBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
     "Selkie::UI::ReactiveArray": "ok",
     "Selkie::UI::ReactiveHash": "ok",
-    "Selkie::UI::RichTextBuilder": "ok",
-    "Selkie::UI::ScatterPlotBuilder": "ok",
-    "Selkie::UI::ScreenBuilder": "ok",
-    "Selkie::UI::ScrollViewBuilder": "ok",
-    "Selkie::UI::SelectBuilder": "ok",
-    "Selkie::UI::SparklineBuilder": "ok",
-    "Selkie::UI::SpinnerBuilder": "ok",
-    "Selkie::UI::SplitBuilder": "ok",
-    "Selkie::UI::TabBarBuilder": "ok",
-    "Selkie::UI::TableBuilder": "ok",
-    "Selkie::UI::TextBuilder": "ok",
-    "Selkie::UI::TextInputBuilder": "ok",
-    "Selkie::UI::TextStreamBuilder": "ok",
-    "Selkie::UI::ToastBuilder": "ok",
-    "Selkie::UI::VBoxBuilder": "ok",
-    "Selkie::UI::ViewportedCardListBuilder": "ok"
+    "Selkie::UI::RichTextBuilder": "raku_also_fails",
+    "Selkie::UI::ScatterPlotBuilder": "Failed to parse module 'Selkie::UI::ScatterPlotBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ScreenBuilder": "Failed to parse module 'Selkie::UI::ScreenBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ScrollViewBuilder": "Failed to parse module 'Selkie::UI::ScrollViewBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::SelectBuilder": "Failed to parse module 'Selkie::UI::SelectBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::SparklineBuilder": "Failed to parse module 'Selkie::UI::SparklineBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::SpinnerBuilder": "Failed to parse module 'Selkie::UI::SpinnerBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::SplitBuilder": "Failed to parse module 'Selkie::UI::SplitBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::TabBarBuilder": "Failed to parse module 'Selkie::UI::TabBarBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::TableBuilder": "Failed to parse module 'Selkie::UI::TableBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::TextBuilder": "Failed to parse module 'Selkie::UI::TextBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::TextInputBuilder": "Failed to parse module 'Selkie::UI::TextInputBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::TextStreamBuilder": "Failed to parse module 'Selkie::UI::TextStreamBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ToastBuilder": "Failed to parse module 'Selkie::UI::ToastBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::VBoxBuilder": "Failed to parse module 'Selkie::UI::VBoxBuilder': Failed to parse module 'Selkie::UI::Base': An exception X::AdHoc+{X::Comp} occurred while evaluating a BEGIN:",
+    "Selkie::UI::ViewportedCardListBuilder": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
     "date": "2027-01-01",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "417dd7cf",
+    "mutsu_commit": "9e27d315",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -230,12 +78,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/S/EL/SELKIE_UI/94159aef61f1935117c1575b39a04d8ed5ee8674.tar.gz"
   },
-  "status": "green",
+  "status": "blocked_load",
   "totals": {
-    "baseline_assertions": 71,
-    "baseline_files": 7,
-    "mutsu_assertions": 71,
-    "parity_files": 7,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.0.4"
