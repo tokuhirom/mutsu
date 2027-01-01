@@ -941,6 +941,24 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
+        // So is the variable of a bare block that the running `our sub` of the
+        // block outlives.
+        if !binds
+            && !self.vardecl_context().get()
+            && !name.starts_with(['@', '%', '&'])
+            && let Some(held) = self.escaping_our_write_cell(code, &name)
+            && let ValueView::ContainerRef(cell) = held.view()
+            && !cell.load().is_proxy_value()
+        {
+            let val = if converted_to_failure {
+                val
+            } else {
+                self.coerce_container_cell_store(&cell, val)?
+            };
+            Value::store_through_cell(&cell, &val);
+            self.stack.push(val);
+            return Ok(());
+        }
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {
             let current_proxy = code

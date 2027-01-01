@@ -386,8 +386,11 @@ impl Interpreter {
         if self.lexicals.escaping_our_lexical_names.is_empty() {
             return None;
         }
-        if code.locals.iter().any(|n| n == name)
-            || code.upvalue_syms.iter().any(|s| s.with_str(|u| u == name))
+        // A local of the name that is also a free variable belongs to an inner
+        // block (`{ my $n = 5 }; $n = 7`): an access by name means the other.
+        let sym = crate::qualified::known_symbol(name);
+        if (code.locals.iter().any(|n| n == name) && !code.free_var_syms.contains(&sym))
+            || code.upvalue_syms.contains(&sym)
         {
             return None;
         }

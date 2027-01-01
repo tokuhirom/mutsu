@@ -2010,6 +2010,18 @@ impl Interpreter {
                     .as_ref()
                     .and_then(|view| view.get(sym))
                     .filter(|value| value.is_container_ref());
+                // The variable of an inner block of this frame, whose name also
+                // means an enclosing one elsewhere in the frame: every look-up
+                // by name below would answer the enclosing one.
+                if let Some(Some(slot)) = cc.upvalue_parent_slots.get(i)
+                    && code.needs_cell_unvouched_locals.contains(sym)
+                    && code.free_var_syms.contains(sym)
+                    && code.locals_sym.get(*slot as usize) == Some(sym)
+                    && let Some(own) = self.locals.get(*slot as usize)
+                    && own.is_container_ref()
+                {
+                    return Some(own.clone());
+                }
                 // Resolve the creating frame's current binding: an inherited
                 // captured cell, then own local slot, then the enclosing env.
                 // Whether `resolved` is this frame's own slot of `sym`.
