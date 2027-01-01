@@ -1,8 +1,9 @@
 use Test;
 
-# Small closures that compute with their argument and a captured scalar.
+# Small closures that compute with their argument, a captured scalar and
+# scalars of their own.
 
-plan 20;
+plan 32;
 
 {
     my $k = 10;
@@ -69,4 +70,34 @@ plan 20;
     is f($big), 2 ** 63, 'a sum that outgrows a machine integer';
     my &g = { $_ > $big };
     is-deeply g(1), False, 'a comparison answers a Bool';
+}
+
+# Scalars the block declares.
+{
+    my @a = 1 .. 20;
+    is @a.map({ my $y = $_; $y }).List, (1 .. 20).List, 'a copy of the topic';
+    is @a.map({ my $y = $_ + 1; $y * 2 }).sum, 460, 'a value computed in two steps';
+    is @a.map(-> $x { my $y = $x; $y++; $y += 2; $y }).sum, 270, 'a variable changed in place';
+    is @a, [1 .. 20], 'the array is as it was';
+    is (1, 5).map({ my $y = $_; if $y > 2 { my $y = 9; $y } else { $y } }).List, (1, 9),
+        'a variable of an inner block';
+    is (1, 2.5, 'x', Nil).map({ my $y = $_; $y }).raku, (1, 2.5, 'x', Any).Seq.raku,
+        'values of any kind';
+}
+{
+    my @a = 1, 2;
+    my $r = @a.map({ my $y = $_; $y }).List;
+    $r[0] = 77;
+    is $r[0], 77, 'what the block answers is a container';
+    is $r[1], 2, 'one for each call';
+    is @a, [1, 2], 'and not the element';
+    my &f = { my $y = $_; $y };
+    is f(1).VAR.name, '$y', 'with the name of the variable';
+}
+{
+    my $y = 100;
+    my $k = 3;
+    my &f = { my $y = $k; $k = $_; $y };
+    is f(7), 3, 'the old value of a captured variable';
+    is "$k $y", '7 100', 'which is stored, and a variable of the same name outside is not';
 }

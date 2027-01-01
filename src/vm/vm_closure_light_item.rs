@@ -268,8 +268,11 @@ impl Interpreter {
         // ends a branch (`$c ?? @a[$_] !! 0`); this code reads its value.
         let mut branches = false;
         let mut subscripts = false;
+        // The kernel takes no body that answers the container of a variable.
+        let mut hands_out = false;
         for op in &cc.ops {
             match op {
+                OpCode::WrapVarRef { .. } => hands_out = true,
                 OpCode::Jump(_) | OpCode::JumpIfFalse(_) | OpCode::JumpIfTrue(_) => branches = true,
                 OpCode::Index { .. }
                 | OpCode::IndexUpvalue { .. }
@@ -304,8 +307,9 @@ impl Interpreter {
         {
             return None;
         }
-        let kernel_first = one_topic && shape.upvalues.is_empty() && !shape.lists_topic;
         let leaf_only = shape.needs_names && !shape.lists_topic;
+        let kernel_first =
+            one_topic && shape.upvalues.is_empty() && !shape.lists_topic && !hands_out;
         let block = LightItemBlock {
             data: data.clone(),
             cc: cc.clone(),
