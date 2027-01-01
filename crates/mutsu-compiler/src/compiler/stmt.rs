@@ -4827,7 +4827,7 @@ impl Compiler {
                 let idx = self.add_sub_decl_plan(stmt, pass);
                 self.code.emit(OpCode::RegisterDecl(idx));
                 if name_expr.is_none() {
-                    self.note_scope_routine(*name);
+                    self.note_scope_sub(*name, *multi);
                 }
                 // Also compile the body to bytecode for VM-native dispatch. This
                 // runs even for a runtime-resolved name (`sub ::($n) {...}`): the

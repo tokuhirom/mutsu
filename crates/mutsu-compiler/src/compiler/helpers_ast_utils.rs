@@ -1116,10 +1116,11 @@ impl Compiler {
         if let Stmt::SubDecl {
             name,
             name_expr: None,
+            multi,
             ..
         } = stmt
         {
-            self.note_scope_routine(*name);
+            self.note_scope_sub(*name, *multi);
         }
         // Remember the hoisted plan so the source-order compile of the
         // same declaration can hand it the bytecode it compiles (see

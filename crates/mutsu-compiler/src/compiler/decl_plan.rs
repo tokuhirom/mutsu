@@ -141,6 +141,9 @@ impl Compiler {
         let routine_names = chunk_compiler.routine_scoped_names.clone();
         let (mut code, fns) = chunk_compiler.compile(&body);
         Self::note_routine_scoped_free(&mut code, &routine_names);
+        // The registration binds what a closure in the expression calls too.
+        code.inherit_child_lexsub_refs();
+        self.note_lexsub_origins(&mut code);
         code.package_homes = self.param_chunk_homes(&[]);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),

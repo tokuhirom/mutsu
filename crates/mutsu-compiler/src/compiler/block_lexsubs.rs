@@ -36,6 +36,7 @@ use super::Compiler;
 use super::frame_lexical_ast_scan::{AstScan, NamedApart, declares_stateful_routine, stmt_names};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, contains_word, walk_expr, walk_stmt, walk_stmts};
+use crate::opcode::LexsubOrigin;
 use crate::symbol::Symbol;
 use mutsu_core::regex_syntax::rule_call_sites::calls_rule;
 
@@ -47,13 +48,17 @@ impl Compiler {
     ///
     /// Cost: O(n * d), n = `stmts`, d = routines recorded so far (a short list).
     pub(super) fn note_block_lexsubs(&mut self, stmts: &[Stmt]) {
-        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        let level = self.declaring_level();
+        for name in self.hidden_routines_of(stmts) {
+            self.note_hidden_decl(level, name);
+        }
         for stmt in stmts {
             if let Some(name) =
                 Self::plain_lexsub_name(stmt).or_else(|| self.hiding_our_sub(stmt, level))
                 && !self.block_lexsub_decls.contains(&(level, name))
             {
                 self.block_lexsub_decls.push((level, name));
+                self.note_multi_decl(stmt, level);
                 if matches!(stmt, Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. })
                     && !self.lexical_rules.contains(&name)
                 {
@@ -73,14 +78,95 @@ impl Compiler {
         if self.unit_writes.hidden_routines.is_empty() {
             return;
         }
-        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        let level = self.declaring_level();
         self.hidden_lexsub_level = Some(level);
         let hidden = self.hidden_routines_of(stmts);
         for stmt in stmts {
-            if Self::plain_lexsub_name(stmt).is_some_and(|name| hidden.contains(&name)) {
+            let Some(name) = Self::hideable_name(stmt).filter(|name| hidden.contains(name)) else {
+                continue;
+            };
+            self.note_hidden_decl(level, name);
+            self.note_multi_decl(stmt, level);
+            if Self::plain_lexsub_name(stmt).is_some() {
                 self.note_block_lexsubs(std::slice::from_ref(stmt));
+            } else if !self.block_lexsub_decls.contains(&(level, name)) {
+                self.block_lexsub_decls.push((level, name));
             }
         }
+    }
+
+    /// Record that `stmt`, a statement of `level`, declares a `multi`, if it
+    /// does.
+    // Cost: O(d), d = the `multi`s recorded.
+    fn note_multi_decl(&mut self, stmt: &Stmt, level: usize) {
+        if let Stmt::SubDecl {
+            name, multi: true, ..
+        } = stmt
+            && !self.scope_multi_decls.contains(&(level, *name))
+        {
+            self.scope_multi_decls.push((level, *name));
+        }
+    }
+
+    /// Record that a scope further in hides the routine `name` of `level`.
+    // Cost: O(h), h = the names recorded.
+    fn note_hidden_decl(&mut self, level: usize, name: Symbol) {
+        if !self.hidden_lexsub_decls.contains(&(level, name)) {
+            self.hidden_lexsub_decls.push((level, name));
+        }
+    }
+
+    /// The name of a routine that a closure holds when a scope further in
+    /// hides it: those of [`Self::plain_lexsub_name`], and an `our` or
+    /// exported sub, whose code object is as fixed.
+    // Cost: O(t), t = the traits.
+    fn hideable_name(stmt: &Stmt) -> Option<Symbol> {
+        Self::plain_lexsub_name(stmt).or_else(|| match stmt {
+            Stmt::SubDecl {
+                name,
+                name_expr: None,
+                signature_alternates,
+                custom_traits,
+                ..
+            } if signature_alternates.is_empty()
+                && custom_traits.iter().all(|(t, _)| t.starts_with("__"))
+                && Self::plain_lexsub_ident(*name) =>
+            {
+                Some(*name)
+            }
+            _ => None,
+        })
+    }
+
+    /// Which declaration the routine or rule `name` means here, for a body
+    /// written here.
+    // Cost: O(r), r = the routines and rules of the open scopes.
+    pub(super) fn lexsub_origin_here(&self, name: Symbol) -> LexsubOrigin {
+        let routines = self.scope_routine_decls.iter();
+        let nearest = routines
+            .chain(&self.scope_rule_decls)
+            // A routine further down the scope is recorded here only.
+            .chain(&self.block_lexsub_decls)
+            .filter(|(_, decl)| *decl == name)
+            .map(|(level, _)| *level)
+            .max();
+        match nearest {
+            None => LexsubOrigin::Outer,
+            Some(level) if self.scope_multi_decls.contains(&(level, name)) => LexsubOrigin::Multi,
+            Some(_) => LexsubOrigin::Own,
+        }
+    }
+
+    /// Record which declarations the routines mean that `nested`, a body
+    /// written here, holds (`CompiledCode::lexsub_origins`).
+    // Cost: O(n * r), n = the routines it holds, r = those of the open scopes.
+    pub(super) fn note_lexsub_origins(&self, nested: &mut crate::opcode::CompiledCode) {
+        nested.lexsub_origins = nested
+            .lexsub_refs
+            .iter()
+            .map(|name| (*name, self.lexsub_origin_here(*name)))
+            .filter(|(_, origin)| *origin != LexsubOrigin::Own)
+            .collect();
     }
 
     /// The routines `body` declares that a scope further in hides. The
@@ -95,7 +181,7 @@ impl Compiler {
         }
         let named: Vec<Symbol> = body
             .iter()
-            .filter_map(Self::plain_lexsub_name)
+            .filter_map(Self::hideable_name)
             .filter(|name| of_unit.contains(name))
             .collect();
         if named.is_empty() {
@@ -141,9 +227,11 @@ impl Compiler {
             let mut nearer = self.scope_routine_decls.iter();
             !nearer.any(|&(at, decl)| decl == name && at > level)
         };
-        self.block_lexsub_decls
-            .iter()
-            .any(|&(level, decl)| is_hidden(decl) && nearest(level, decl))
+        self.block_lexsub_decls.iter().any(|&(level, decl)| {
+            self.hidden_lexsub_decls.contains(&(level, decl))
+                && is_hidden(decl)
+                && nearest(level, decl)
+        })
     }
 
     /// Record all routines of a block in a package body at the block's entry
@@ -205,7 +293,7 @@ impl Compiler {
         };
         let apart = apart.found;
         names.retain(|name| !apart.contains(name) || is_rule(name));
-        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        let level = self.declaring_level();
         for name in names {
             if !self.block_lexsub_decls.contains(&(level, name)) {
                 self.block_lexsub_decls.push((level, name));

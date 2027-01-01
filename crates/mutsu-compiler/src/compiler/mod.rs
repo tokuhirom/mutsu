@@ -1457,6 +1457,10 @@ pub struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// Those of `scope_routine_decls` that a `multi` declares.
+    scope_multi_decls: Vec<(usize, Symbol)>,
+    /// Those of `block_lexsub_decls` that a scope further in hides.
+    hidden_lexsub_decls: Vec<(usize, Symbol)>,
     /// The scope level at which the mainline's hidden routines are recorded in
     /// it (`note_hidden_lexsubs`), if any are.
     hidden_lexsub_level: Option<usize>,
@@ -3026,6 +3030,8 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            hidden_lexsub_decls: Vec::new(),
+            scope_multi_decls: Vec::new(),
             hidden_lexsub_level: None,
             scope_rule_decls: Vec::new(),
             lexical_rules: Vec::new(),
@@ -4018,6 +4024,7 @@ impl Compiler {
         compiled.enclosing_import_regions =
             self.import_region_chain.iter().rev().copied().collect();
         compiled.own_rewritten_routines = self.own_rewritten_routines();
+        self.note_lexsub_origins(&mut compiled);
         if !self.lexical_import_chain.is_empty() {
             compiled.enclosing_routine_decls = self
                 .inherited_scope_routine_decls
@@ -5371,6 +5378,9 @@ impl Compiler {
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
+        self.hidden_lexsub_decls
+            .retain(|&(level, _)| level <= depth);
+        self.scope_multi_decls.retain(|&(level, _)| level <= depth);
         self.scope_rule_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
             .retain(|&(level, _)| level <= depth);

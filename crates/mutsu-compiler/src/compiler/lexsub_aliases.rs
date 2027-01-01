@@ -220,7 +220,12 @@ impl Compiler {
             }
             let alias_name = format!("{LEXSUB_ALIAS_PREFIX}{tag:x}_{serial}_{name}_{var_name}");
             let alias_slot = self.alloc_local(&alias_name);
+            let origin = match routine {
+                true => self.lexsub_origin_here(Symbol::intern(var_name.trim_start_matches('&'))),
+                false => crate::opcode::LexsubOrigin::Own,
+            };
             out.push(LexSubFreeAlias {
+                origin,
                 var,
                 var_slot,
                 env_param,

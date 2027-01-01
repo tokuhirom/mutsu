@@ -7258,6 +7258,8 @@ pub struct CompiledSubDeclPlan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct LexSubFreeAlias {
+    /// For a routine, which declaration `var` means.
+    pub origin: LexsubOrigin,
     pub var: Symbol,
     pub var_slot: Option<u32>,
     pub env_param: bool,
@@ -7275,6 +7277,21 @@ pub struct FrameLexicalRef {
     pub name: Symbol,
     pub package: Symbol,
     pub fingerprint: u64,
+}
+
+/// Which declaration a body's reference to a routine of a scope around it means,
+/// seen from the code the body is written in ([`CompiledCode::lexsub_origins`]).
+/// That code can declare more routines of the name, in blocks that are not
+/// around the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum LexsubOrigin {
+    /// A plain routine or a rule that the code declares.
+    Own,
+    /// A `multi` that the code declares: its candidates are found by name.
+    Multi,
+    /// One of a scope around the code, which hands its binding on.
+    Outer,
 }
 
 /// When a call keeps the registry entries of the routines its body declares
@@ -9857,6 +9874,9 @@ pub struct CompiledCode {
     /// activation that declared `g` (`bind_lexsub_upvalues`). Empty for every
     /// other chunk.
     pub lexsub_refs: Vec<Symbol>,
+    /// Which declaration each of [`Self::lexsub_refs`] means, where that is not
+    /// a plain routine of the code that creates this one.
+    pub lexsub_origins: Vec<(Symbol, LexsubOrigin)>,
     /// `(name_idx, upvalue index)` of each `GetCodeVar` that reads one of
     /// [`Self::lexsub_refs`]: the `&g` value is the captured binding, not the
     /// routine the name resolves to at the read.
@@ -11804,6 +11824,7 @@ impl CompiledCode {
             amp_shadowed_calls: Vec::new(),
             routine_shadowed_calls: Vec::new(),
             lexsub_refs: Vec::new(),
+            lexsub_origins: Vec::new(),
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
             deferred_root_syms: Vec::new(),
@@ -17196,6 +17217,16 @@ impl CompiledCode {
         self.container_ref_capture_syms.contains(&sym) && !self.deferred_root_syms.contains(&sym)
     }
 
+    /// Which declaration this code's reference to the routine `name` means
+    /// ([`Self::lexsub_origins`]).
+    // Cost: O(r), r = the recorded origins.
+    pub fn lexsub_origin(&self, name: Symbol) -> LexsubOrigin {
+        let mut origins = self.lexsub_origins.iter();
+        origins
+            .find(|(of, _)| *of == name)
+            .map_or(LexsubOrigin::Own, |(_, origin)| *origin)
+    }
+
     /// Carry the block-declared routines the nested closures read
     /// (`lexsub_refs`) into this body's own list, unless this body declares
     /// the routine itself: it then creates those closures with its own
@@ -17209,7 +17240,8 @@ impl CompiledCode {
             for name in &child.lexsub_refs {
                 if !self.lexsub_refs.contains(name)
                     && !inherited.contains(name)
-                    && !self.declares_lexsub(*name)
+                    && (child.lexsub_origin(*name) == LexsubOrigin::Outer
+                        || !self.declares_lexsub(*name))
                 {
                     inherited.push(*name);
                 }

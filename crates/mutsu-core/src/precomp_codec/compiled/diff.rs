@@ -173,6 +173,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         amp_shadowed_calls,
         routine_shadowed_calls,
         lexsub_refs,
+        lexsub_origins,
         code_var_upvalue_reads,
         lexical_subtree,
         inner_routine_escape,

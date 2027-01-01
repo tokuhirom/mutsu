@@ -726,6 +726,7 @@ impl Compiler {
             Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
             sub_compiler.code.inherit_child_lexsub_refs();
         }
+        self.note_lexsub_origins(&mut sub_compiler.code);
         sub_compiler.bake_static_views_closing(0);
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();

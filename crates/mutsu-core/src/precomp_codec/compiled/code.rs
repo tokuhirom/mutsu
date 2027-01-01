@@ -150,6 +150,7 @@ impl Encode for CompiledCode {
             amp_shadowed_calls,
             routine_shadowed_calls,
             lexsub_refs,
+            lexsub_origins,
             code_var_upvalue_reads,
             lexical_subtree,
             inner_routine_escape,
@@ -402,6 +403,7 @@ impl Encode for CompiledCode {
         amp_shadowed_calls.encode(encoder)?;
         routine_shadowed_calls.encode(encoder)?;
         lexsub_refs.encode(encoder)?;
+        lexsub_origins.encode(encoder)?;
         code_var_upvalue_reads.encode(encoder)?;
         lexical_subtree.encode(encoder)?;
         inner_routine_escape.encode(encoder)?;
@@ -612,6 +614,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             amp_shadowed_calls: Decode::decode(decoder)?,
             routine_shadowed_calls: Decode::decode(decoder)?,
             lexsub_refs: Decode::decode(decoder)?,
+            lexsub_origins: Decode::decode(decoder)?,
             code_var_upvalue_reads: Decode::decode(decoder)?,
             upvalue_index_candidates: Vec::new(),
             deferred_root_syms: Vec::new(),
