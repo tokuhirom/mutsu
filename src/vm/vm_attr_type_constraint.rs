@@ -38,24 +38,33 @@ impl Interpreter {
         let Some(bare) = attr_name.strip_prefix('!') else {
             return class;
         };
-        let Some(owner) = self.lexical_attr_owner(Some(class)) else {
-            return class;
+        self.attr_declaring_class_for(class, self.lexical_attr_owner(Some(class)), bare)
+    }
+
+    /// The class whose declaration of the private attribute `bare` code written
+    /// in `owner` means on an object of `class`: `owner` when it is a parent
+    /// that declares one, otherwise `class`.
+    // Cost: O(1) when `owner` is `class`; otherwise O(a + d), a = attributes
+    // `owner` declares, d = ancestors of `class`.
+    pub(super) fn attr_declaring_class_for(
+        &self,
+        class: Symbol,
+        owner: Option<Symbol>,
+        bare: &str,
+    ) -> Symbol {
+        let declares = |owner: &Symbol| {
+            *owner != class
+                && self
+                    .types
+                    .registry()
+                    .classes
+                    .get(owner.as_str())
+                    .is_some_and(|def| def.attributes.iter().any(|attr| attr.name == bare))
+                // A block of a method of `class` may run inside a method of an
+                // unrelated class.
+                && self.types.mro_syms_readonly(class.as_str()).contains(owner)
         };
-        if owner != class
-            && self
-                .types
-                .registry()
-                .classes
-                .get(owner.as_str())
-                .is_some_and(|def| def.attributes.iter().any(|attr| attr.name == bare))
-            // A block of a method of `class` may run inside a method of an
-            // unrelated class.
-            && self.types.mro_syms_readonly(class.as_str()).contains(&owner)
-        {
-            owner
-        } else {
-            class
-        }
+        owner.filter(declares).unwrap_or(class)
     }
 
     /// Look up the declared type constraint of an attribute of the current
