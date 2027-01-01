@@ -635,9 +635,17 @@ impl Interpreter {
             let bind = self.light_container_bind(pd, &self.stack[pos], caller_code, &cf.code);
             match bind {
                 Some(bind) => {
+                    // A body that hands the topic's container on gets one. It
+                    // is `$_` from here on, so what keeps it (`$kept := x`)
+                    // and the loop around the caller share it; a topic in a
+                    // slot takes the contents back at the exit.
+                    let boxes =
+                        bind == LightSigillessBind::TopicValue && cf.code.hands_on_containers();
                     if bind == LightSigillessBind::TopicValue {
                         topic_slot = self.stack[pos].varref_slot().filter(|s| *s != u32::MAX);
-                        topic |= 1 << param_idx;
+                        if !boxes || topic_slot.is_some() {
+                            topic |= 1 << param_idx;
+                        }
                     }
                     if !matches!(
                         bind,
@@ -646,11 +654,13 @@ impl Interpreter {
                         writable |= 1 << param_idx;
                     }
                     self.bind_light_sigilless_arg(pos, bind, caller_code);
-                    // A body that binds the topic's container on gets one: the
-                    // exit write takes its contents back to `$_`.
-                    if bind == LightSigillessBind::TopicValue && cf.code.hands_on_containers() {
-                        let value = std::mem::replace(&mut self.stack[pos], Value::NIL);
-                        self.stack[pos] = value.into_container_ref();
+                    if boxes {
+                        let cell = std::mem::replace(&mut self.stack[pos], Value::NIL)
+                            .into_container_ref();
+                        if topic_slot.is_none() {
+                            self.set_env_with_main_alias("_", cell.clone());
+                        }
+                        self.stack[pos] = cell;
                     }
                 }
                 None => {
