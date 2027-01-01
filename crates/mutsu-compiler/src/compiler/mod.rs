@@ -3738,6 +3738,7 @@ impl Compiler {
                 }
             }
         }
+        self.bake_file_variables_of_package_sub(keys, &mut out);
         // A closure this frame makes before the sub is registered captures a
         // variable the sub rebinds with `:=`: the frame gives that capture a
         // binding cell, as for a rebind in a sibling closure (#24390).

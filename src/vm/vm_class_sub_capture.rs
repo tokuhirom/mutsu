@@ -136,6 +136,65 @@ impl Interpreter {
         }
     }
 
+    /// Give the sub `name` of a `module` or `package` body in the program's
+    /// mainline the variables of the file that `body` names: it reads those,
+    /// not the ones of a block that calls it (#25924). `visible` holds the
+    /// slots of `code` that the declaration can see, `own` those of the
+    /// package's own variables, which are in the package store.
+    // Cost: O(1) elsewhere; else O(d + v * l), d = the package's depth, v = the
+    // free variables of `body`, l = `visible`.
+    pub(super) fn capture_around_package(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        body: &crate::compiled_lazy::LazyFn,
+        visible: &[(Symbol, u32)],
+        own: &[u32],
+    ) {
+        let package = self.current_package_sym();
+        if crate::qualified::is_global_package(package)
+            || visible.is_empty()
+            || !self.routine_stack().is_empty()
+            || self.module.module_load_active()
+            || self.io.is_thread_clone()
+            || self
+                .env()
+                .get("__mutsu_in_eval")
+                .is_some_and(|v| v.truthy())
+        {
+            return;
+        }
+        // A class or role takes the variables of its subs, and of the packages
+        // in its body, where its own declaration runs.
+        let in_type = {
+            let registry = self.types.registry();
+            crate::qualified::package_ancestors(package).any(|package| {
+                registry.classes.contains_key(package.as_str())
+                    || registry.roles.contains_key(package.as_str())
+            })
+        };
+        if in_type {
+            return;
+        }
+        let around: Vec<(Symbol, u32)> = visible
+            .iter()
+            .filter(|(name, slot)| {
+                !own.contains(slot) && !self.package_declares_later(code, visible, name.as_str())
+            })
+            .copied()
+            .collect();
+        let body = body.get();
+        // Per body: the candidates of a family can see different variables.
+        let bucket = format!(
+            "{}{} {name} {:x}>",
+            crate::runtime::CLASS_CAPTURE_PREFIX,
+            package.as_str(),
+            std::sync::Arc::as_ptr(&body.code) as usize
+        );
+        let names = crate::opcode::ClassBodyNames::default();
+        self.capture_class_sub(code, (package.as_str(), &names), name, body, &bucket, &around);
+    }
+
     /// Let the sub `name`, declared by the running sub of a class or role body
     /// (`code`), read the variables that one reads. One that `code` has a
     /// variable of its own for is left out: `name` means that variable then, and
@@ -208,6 +267,15 @@ impl Interpreter {
             .chain(&body.code.free_var_writes)
             .chain(&body.code.free_var_rebinds)
             .copied()
+            .chain(body.signature_free_vars())
+            // Code that names variables by string can name each one in sight.
+            .chain(
+                around
+                    .iter()
+                    .filter(|_| body.code.static_name_lookup)
+                    .map(|(sym, _)| *sym)
+                    .filter(|sym| !body.code.locals_sym.contains(sym)),
+            )
             .collect();
         let mut cells: Vec<(String, Value)> = Vec::new();
         for sym in free {
@@ -225,7 +293,23 @@ impl Interpreter {
             let cell = if let Some((_, slot)) = slot {
                 let slot = *slot as usize;
                 self.box_decl_local_cell_any_sigil(code, slot);
-                self.locals.get(slot).cloned()
+                let cell = self.locals.get(slot).cloned();
+                // A rebind seats the new binding in the cell, so that all who
+                // hold it see the new one (#9416).
+                match cell {
+                    Some(cell)
+                        if (body.code.free_var_rebinds.contains(&sym)
+                            || code.rebound_slots.contains(&(slot as u32)))
+                            && !cell.is_nil()
+                            && Self::binding_cell_of(&cell).is_none() =>
+                    {
+                        let cell = crate::vm::vm_register_ops::wrap_in_binding_cell(cell);
+                        self.locals[slot] = cell.clone();
+                        self.env_mut().insert(variable.to_string(), cell.clone());
+                        Some(cell)
+                    }
+                    cell => cell,
+                }
             } else {
                 self.eval_caller_capture(code, sym, Some(class))
                     .or_else(|| self.captured_variable_of_owner(sym, class))

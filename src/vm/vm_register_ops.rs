@@ -2026,6 +2026,8 @@ impl Interpreter {
                             // nearer than the body's.
                             self.escaping_our_write_cell(code, sym.as_str())
                                 .or_else(|| self.body_block_cell(code, *sym))
+                                // Taken from the file around the package.
+                                .or_else(|| self.eval_unit_package_capture(sym.as_str()))
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
                                 .or_else(|| self.package_routine_our(code, *sym))
                                 .or_else(|| self.our_scalar_of_routine(code, *sym))

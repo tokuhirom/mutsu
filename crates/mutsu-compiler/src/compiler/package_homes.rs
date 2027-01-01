@@ -369,6 +369,46 @@ impl Compiler {
                 .any(|frame| frame.declares(name))
     }
 
+    /// Add to `out` the slots of the file's variables that a sub of the package
+    /// body being compiled can name without having them among its free
+    /// variables: in its signature, or by string (`EVAL`).
+    // Cost: O(k * (p * f + v)), k = `keys`, p = a signature's parameters, f =
+    // the names they read, v = the variables in scope; O(1) elsewhere.
+    pub(super) fn bake_file_variables_of_package_sub(
+        &self,
+        keys: &[Symbol],
+        out: &mut Vec<(Symbol, u32)>,
+    ) {
+        if self.package_body_frame.is_none() || self.in_block_of_package_body() {
+            return;
+        }
+        let mut add = |sym: Symbol, slot: u32| {
+            if !out.iter().any(|(known, _)| *known == sym) {
+                out.push((sym, slot));
+            }
+        };
+        for key in keys {
+            let Some(cf) = self.compiled_functions.get(key) else {
+                continue;
+            };
+            for sym in cf.signature_free_vars() {
+                if let Some(slot) = self.local_map.get(sym.as_str()) {
+                    add(sym, *slot);
+                }
+            }
+            if cf.code.static_name_lookup {
+                for (sym, slot) in self.local_slots_by_name() {
+                    if crate::env::is_user_variable_key(sym.as_str())
+                        && !cf.code.locals_sym.contains(&sym)
+                        && !self.package_body_has(sym.as_str())
+                    {
+                        add(sym, slot);
+                    }
+                }
+            }
+        }
+    }
+
     /// Hand a nested body's compiler the names that a block standing in a
     /// package body declares around it, of those the package's body or a scope
     /// around that declares too: the package store holds that variable, which

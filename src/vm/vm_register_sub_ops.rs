@@ -562,6 +562,13 @@ impl Interpreter {
                                 &resolved_name,
                                 compiled.get(),
                             );
+                            self.capture_around_package(
+                                code,
+                                &resolved_name,
+                                compiled,
+                                free_var_decl_slots,
+                                own_scope_decl_slots,
+                            );
                         }
                     }
                 }
@@ -1118,6 +1125,19 @@ impl Interpreter {
                 for slot in 0..=signature_alternates.len() {
                     if let Some(compiled) = plan_compiled(slot) {
                         self.inherit_type_sub_captures(code, &resolved_name, compiled);
+                    }
+                }
+            }
+            if !is_hoisted_pass {
+                for slot in 0..=signature_alternates.len() {
+                    if let Some(compiled) = plan_compiled(slot) {
+                        self.capture_around_package(
+                            code,
+                            &resolved_name,
+                            compiled,
+                            free_var_decl_slots,
+                            own_scope_decl_slots,
+                        );
                     }
                 }
             }

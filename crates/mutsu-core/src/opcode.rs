@@ -17,6 +17,7 @@ pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod positional_prologue;
+mod signature_free_vars;
 pub mod subscript_target_sites;
 mod topic_param_code;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
