@@ -1,8 +1,8 @@
 //! The frameless form of a small closure body over captured scalars:
 //! `{ $n++ }`, `{ $sum += $_ }`, `{ $last = $_ if $_ > $last }`, `{ $_ + $k }`.
 //!
-//! Such a body computes on its arguments, constants, captured variables and
-//! scalars of its own (`{ my $y = $_ + 1; $y * 2 }`) and stores the results
+//! Such a body computes on its arguments, constants, captured variables, if
+//! any (`{ $_ + 1 }` has none), and scalars of its own (`{ my $y = $_ + 1; $y * 2 }`) and stores the results
 //! into captured variables. [`CellLeaf::of`] translates it
 //! into a list of ops the closure call runs without a frame
 //! (`vm/vm_cell_leaf.rs`). The run keeps what the body assigns aside and writes
@@ -40,6 +40,8 @@ pub enum CellLeafOp {
     Nop,
     /// Push argument `n`.
     Param(u8),
+    /// Push argument `n`, which the body answers, in its read-only container.
+    AnswerParam(u8),
     /// Push constant `n` of the chunk.
     Const(u32),
     /// Push a truth value.
@@ -210,8 +212,7 @@ fn update_op(op: CompoundBaseOp) -> Option<IntLeafOp> {
 
 impl CellLeaf {
     /// The leaf of chunk `cc`, whose slot `s` holds parameter `param_of(s)`.
-    /// `None` for a body with any other op, and for one that names no
-    /// variable.
+    /// `None` for a body with any other op.
     // Cost: O(n * u), n = ops of the chunk, u = its upvalues.
     pub fn of(cc: &CompiledCode, param_of: impl Fn(u32) -> Option<usize>) -> Option<Self> {
         if cc.ops.len() > MAX_CELL_LEAF_OPS {
@@ -314,9 +315,8 @@ impl CellLeaf {
                 OpCode::CheckReadOnly(n) | OpCode::CheckReadOnlyModify(n) if vars.names_own(*n) => {
                     CellLeafOp::Nop
                 }
-                OpCode::GetLocal(slot) | OpCode::ReadonlyParamLocal(slot) => {
-                    CellLeafOp::Param(param(*slot)?)
-                }
+                OpCode::GetLocal(slot) => CellLeafOp::Param(param(*slot)?),
+                OpCode::ReadonlyParamLocal(slot) => CellLeafOp::AnswerParam(param(*slot)?),
                 OpCode::LoadConst(i) => {
                     let value = cc.constants.get(*i as usize)?;
                     if !(value.is_inert_scalar_store_payload() || empty_slip(value)) {
@@ -372,7 +372,7 @@ impl CellLeaf {
             ip += 1;
         }
         let (captured, own) = (vars.list.len(), vars.own.len());
-        if captured + own == 0 || captured + own > MAX_CELL_LEAF_CELLS {
+        if captured + own > MAX_CELL_LEAF_CELLS {
             return None;
         }
         // The body's own variables come behind the captured ones.

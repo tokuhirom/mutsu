@@ -352,7 +352,8 @@ impl Compiler {
     /// builds reads, as the attribute expressions' are
     /// ([`Self::bubble_attr_decl_captures`]): the closure (a `my $c = { $limit
     /// }`, the predicate of a `subset`) stays in the type and has to see the
-    /// declaring scope's later writes. Returns their names.
+    /// declaring scope's later writes. Returns their names. So are those that
+    /// a method of a class nested in the statement writes.
     // Cost: O(c * n), c = closures of the statement, n = names each reads.
     fn share_reads_of_nested_closures(&mut self, code: &CompiledCode) -> Vec<Symbol> {
         let mut reads: Vec<Symbol> = Vec::new();
@@ -363,10 +364,15 @@ impl Compiler {
                 }
             }
         }
-        if !reads.is_empty() {
-            self.code
-                .named_sub_captures
-                .push((reads.clone(), Vec::new()));
+        let mut cells = reads.clone();
+        cells.extend(
+            code.container_ref_capture_syms
+                .iter()
+                .chain(&code.needs_cell_named_sub_free)
+                .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical)),
+        );
+        if !cells.is_empty() {
+            self.code.named_sub_captures.push((cells, Vec::new()));
         }
         reads
     }
@@ -1327,6 +1333,16 @@ impl Compiler {
     ) {
         let reads = self.attr_decl_free_var_syms(attr_decls);
         let mut writes: Vec<Symbol> = Vec::new();
+        let chunks = attr_decls
+            .iter()
+            .flat_map(|(_, decl)| decl.declaration_args())
+            .filter_map(|arg| match arg {
+                crate::opcode::DeclTraitArg::Compiled(chunk) => Some(&chunk.code),
+                _ => None,
+            });
+        for sym in chunks.flat_map(|code| &code.free_var_rebinds) {
+            self.code.note_rebound_name(&sym.resolve());
+        }
         for (_, decl) in attr_decls {
             for arg in decl.declaration_args() {
                 let crate::opcode::DeclTraitArg::Compiled(chunk) = arg else {

@@ -192,9 +192,9 @@ impl Interpreter {
         #[cfg(feature = "jit")]
         if loop_item
             && !matches!(cc.jit.leaf.cell.get(), Some(None))
-            && let Some(value) = self.try_cell_leaf(data, cc, shape, (args, true))
+            && let Some(answer) = self.try_cell_leaf(data, cc, shape, (args, true))
         {
-            return Some(Ok(self.cell_leaf_item(cc, value)));
+            return Some(Ok(self.cell_leaf_item(cc, answer)));
         }
         let param_syms = data.param_name_syms();
         let sources_any = self
@@ -364,11 +364,11 @@ impl Interpreter {
                     || !self.stack[start..end]
                         .iter()
                         .all(super::vm_closure_topic_twin::topic_has_no_container)))
-            && let Some(value) =
+            && let Some(answer) =
                 self.try_cell_leaf(&data, &cc, shape, (&self.stack[start..end], false))
         {
             self.stack.truncate(keep);
-            return Some(Ok(value));
+            return Some(Ok(answer.value));
         }
         let param_syms = data.param_name_syms();
         let fill = param_syms.light_fill_params.as_ref();
