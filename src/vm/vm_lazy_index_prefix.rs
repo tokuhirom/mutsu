@@ -8,7 +8,251 @@
 
 use super::*;
 
+/// Whether `index` is a slice subscript whose indices are not read yet: a lazy
+/// list (`lazy 0..1`), an array of one (`my @i = lazy 0..1`), or a list with
+/// such a one among its items. An itemized one is a single subscript.
+// Cost: O(1) for one index; O(k) for a list, k = its items.
+pub(crate) fn is_unread_index(index: &Value) -> bool {
+    match index.view() {
+        ValueView::LazyList(list) => list.is_lazy_now(),
+        ValueView::Array(items, kind) if !kind.is_itemized() => {
+            items.is_lazy() || items.iter().any(is_unread_index)
+        }
+        ValueView::ContainerRef(cell) => is_unread_index(&cell.load()),
+        _ => false,
+    }
+}
+
+/// Whether every unread part of the subscript `index` is a lazy list of its
+/// own, and no array that holds one.
+// Cost: as `is_unread_index`.
+fn is_lazy_list_index(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Array(items, _) => {
+            !items.is_lazy()
+                && items
+                    .iter()
+                    .all(|i| !is_unread_index(i) || is_lazy_list_index(i))
+        }
+        ValueView::LazyList(_) => true,
+        _ => false,
+    }
+}
+
+/// Whether the items of `value` never end.
+// Cost: O(p), p = stages of its source.
+fn is_endless(value: &Value) -> bool {
+    match value.view() {
+        ValueView::LazyList(list) => list.has_infinite_generator(),
+        ValueView::Array(..) => value
+            .read_lazy_tail(|_, tail| is_endless(&tail.source))
+            .unwrap_or(false),
+        _ => value.is_range() && crate::builtins::is_infinite_range(value),
+    }
+}
+
 impl Interpreter {
+    /// The unread slice subscript `index` as the List of the indices that it
+    /// names in `target`. It is read one index at a time, up to the first one
+    /// that names no element, as rakudo does; `whole` (a bind, a key subscript)
+    /// reads all of it. An index that never ends, for a target that does not
+    /// either, is returned as it is.
+    // Cost: O(k), k = indices read, plus what producing them costs.
+    pub(crate) fn lazy_index_within(
+        &mut self,
+        index: Value,
+        target: &Value,
+        whole: bool,
+    ) -> Result<Value, RuntimeError> {
+        let index = index.deref_container();
+        let target = target.deref_container();
+        let target = target.descalarize();
+        if let ValueView::Array(items, _) = index.view()
+            && !items.is_lazy()
+        {
+            // A bind reads all of a lazy list, but not of one that stands
+            // among other indices: `@a[1, (lazy 3, 4, 5)] := ...`.
+            let whole = whole && !matches!(target.view(), ValueView::Array(..));
+            let mut read = Vec::with_capacity(items.len());
+            for item in items.iter().cloned() {
+                read.push(if is_unread_index(&item) {
+                    self.lazy_index_within(item, target, whole)?
+                } else {
+                    item
+                });
+            }
+            return Ok(index_list(read));
+        }
+        if is_endless(&index) && (whole || is_endless(target)) {
+            return Ok(index);
+        }
+        let mut read = Vec::new();
+        while let Some(item) = self.unread_index_item(&index, read.len())? {
+            let item = match item.view() {
+                ValueView::Sub(code) if !whole && matches!(target.view(), ValueView::Array(..)) => {
+                    let len = crate::vm::vm_slice_index_tree::array_len(target).unwrap_or(0);
+                    self.call_subscript_code_checked(&code, len as i64)?
+                }
+                _ => item,
+            };
+            if !whole && !self.index_names_element(target, &item)? {
+                break;
+            }
+            read.push(item);
+        }
+        Ok(index_list(read))
+    }
+
+    /// Item `at` of the unread subscript `index`, or `None` behind its end.
+    // Cost: O(1), plus what producing the item costs.
+    fn unread_index_item(
+        &mut self,
+        index: &Value,
+        at: usize,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if let ValueView::LazyList(list) = index.view() {
+            return Ok(self.lazy_source_window(&list, at, at + 1)?.pop());
+        }
+        self.reify_array_to(index, at + 1)?;
+        let ValueView::Array(items, _) = index.view() else {
+            return Ok(None);
+        };
+        let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, index);
+        Ok(items.get(at).map(Value::deref_container))
+    }
+
+    /// Whether `item` of a lazy subscript names an element of `target`. A list
+    /// among the items is a level of its own, which always goes on.
+    // Cost: O(1), or one run of the target's own `EXISTS-POS`.
+    fn index_names_element(&mut self, target: &Value, item: &Value) -> Result<bool, RuntimeError> {
+        if matches!(
+            item.view(),
+            ValueView::Array(..) | ValueView::LazyList(_) | ValueView::Seq(_) | ValueView::Slip(_)
+        ) || item.is_range()
+        {
+            return Ok(true);
+        }
+        let Some(at) = crate::vm::vm_var_multidim_helpers::index_to_usize(item) else {
+            return Ok(false);
+        };
+        match target.view() {
+            ValueView::Array(items, kind) => {
+                if items.is_lazy() {
+                    self.reify_array_to(target, at.saturating_add(1))?;
+                }
+                let _read =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+                Ok(at < items.len() && !(kind.is_real_array() && items.hole_at(at)))
+            }
+            ValueView::Nil | ValueView::Package(_) => Ok(false),
+            // One that is not read yet produces what the index asks for.
+            ValueView::Seq(_) => {
+                self.reify_map_grep_seq(target)?;
+                let ValueView::Seq(body) = target.view() else {
+                    return Ok(false);
+                };
+                let body = std::sync::Arc::clone(&body);
+                self.reify_seq_body_prefix(&body, at.saturating_add(1))?;
+                Ok(body.get(at).is_some())
+            }
+            ValueView::Slip(_) => Ok(target.as_list_items().is_some_and(|items| at < items.len())),
+            _ if target.is_range() => match target.as_list_items() {
+                _ if crate::builtins::is_infinite_range(target) => Ok(true),
+                Some(items) => Ok(at < items.len()),
+                None => Ok(at < crate::runtime::utils::value_to_list(target).len()),
+            },
+            ValueView::LazyList(list) => {
+                Ok(!self.lazy_source_window(&list, at, at + 1)?.is_empty())
+            }
+            _ => self.call_exists_pos(
+                target,
+                Value::int(at as i64),
+                crate::opcode::SubscriptKind::Positional,
+            ),
+        }
+    }
+
+    /// [`Self::lazy_index_within`] for the subscript on top of the stack.
+    /// Answers whether it was unread and names nothing.
+    // Cost: O(1) unless it is unread; then as there.
+    pub(crate) fn lazy_index_on_top(
+        &mut self,
+        target: impl FnOnce(&Self) -> Value,
+        whole: bool,
+    ) -> Result<bool, RuntimeError> {
+        if !self.stack.last().is_some_and(is_unread_index) {
+            return Ok(false);
+        }
+        let target = target(self);
+        let index = self.stack.pop().unwrap_or(Value::NIL);
+        let index = self.lazy_index_within(index, &target, whole)?;
+        let nothing = names_nothing(&index);
+        self.stack.push(index);
+        Ok(nothing)
+    }
+
+    /// Whether the store on top of the stack binds elements of the array
+    /// `target` through lazy lists, which its own lane reads: it answers each
+    /// value as it was bound, also for an index that comes twice.
+    // Cost: O(1) for an index that is read; else as `is_unread_index`.
+    pub(crate) fn binds_through_lazy_lists(&self, target: impl FnOnce(&Self) -> Value) -> bool {
+        let [.., value, index] = self.stack.as_slice() else {
+            return false;
+        };
+        is_unread_index(index)
+            && Self::is_bind_index_value(value)
+            && is_lazy_list_index(index)
+            && matches!(target(self).deref_container().view(), ValueView::Array(..))
+    }
+
+    /// Ends a store whose lazy subscript names nothing: its `operands` on top
+    /// of the stack become the empty list of what it stored, and a variable
+    /// that holds nothing yet gets no container.
+    // Cost: O(1).
+    pub(crate) fn finish_store_of_nothing(&mut self, operands: usize) {
+        let below = self.stack.len().saturating_sub(operands);
+        self.stack.truncate(below);
+        self.stack.push(index_list(Vec::new()));
+    }
+
+    /// Reads the unread subscripts among the last `positional.len()` values of
+    /// the stack, those of a store into a nested element: the first one, which
+    /// `root` is indexed with, is on top. Answers whether the last one was
+    /// unread and names nothing.
+    // Cost: O(d) when none is unread, d = subscripts; else one read of each
+    // level, plus as `lazy_index_within`.
+    pub(crate) fn lazy_store_path(
+        &mut self,
+        root: impl FnOnce(&Self) -> Value,
+        positional: &[bool],
+    ) -> Result<bool, RuntimeError> {
+        let depth = positional.len();
+        let Some(first) = self.stack.len().checked_sub(depth) else {
+            return Ok(false);
+        };
+        if !self.stack[first..].iter().any(is_unread_index) {
+            return Ok(false);
+        }
+        let mut level = root(self);
+        let mut nothing = false;
+        for (at, &positional) in positional.iter().enumerate() {
+            let place = first + depth - 1 - at;
+            let mut key = self.stack[place].clone();
+            if is_unread_index(&key) {
+                key = self.lazy_index_within(key, &level, !positional)?;
+                self.stack[place] = key.clone();
+                nothing = at + 1 == depth && names_nothing(&key);
+            }
+            if at + 1 < depth {
+                self.stack.push(level);
+                self.stack.push(key);
+                self.exec_index_op_with_positional(positional)?;
+                level = self.stack.pop().unwrap_or(Value::NIL);
+            }
+        }
+        Ok(nothing)
+    }
+
     /// The leading indices of the infinite sequence `index` that a slice of an
     /// array of `len` elements reads: everything up to and including the first
     /// index `>= len` (the slice loop stops there). `None` when `index` is not
@@ -41,4 +285,16 @@ impl Interpreter {
             want = want.saturating_mul(2);
         }
     }
+}
+
+/// The List of the indices `items`.
+// Cost: O(1).
+fn index_list(items: Vec<Value>) -> Value {
+    Value::array_with_kind(Value::array_arc(items), crate::value::ArrayKind::List)
+}
+
+/// Whether the read subscript `index` is a list without indices.
+// Cost: O(1).
+fn names_nothing(index: &Value) -> bool {
+    matches!(index.view(), ValueView::Array(items, _) if items.is_empty())
 }

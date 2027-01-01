@@ -23,7 +23,8 @@ pub(super) struct SpecLocals {
 }
 
 impl SpecLocals {
-    /// As a fresh `my` finds them: an empty Array or Hash, or `Any`.
+    /// As a fresh `my` finds them: an empty Array or Hash, or `Any`; and `$/`
+    /// as a routine finds it, `Nil`.
     // Cost: O(k), k = the body's variables.
     #[inline]
     pub(super) fn new(spec: &SpecBody) -> Self {
@@ -34,6 +35,9 @@ impl SpecLocals {
                 Value::real_array(Vec::new())
             } else if spec.hash_locals & (1 << i) != 0 {
                 Value::hash(crate::value::HashData::default())
+            } else if spec.local_slots.get(i) == Some(&super::vm_spec_match_truth::MATCH_SLOT) {
+                // `$/` before the routine's first match.
+                Value::NIL
             } else {
                 Value::package(crate::symbol::wk::any())
             };

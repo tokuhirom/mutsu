@@ -11,3 +11,5 @@ A match whose captures the routine does read, as in
 body keeps the Match in a slot of its own, and `$/`, `$0`, `$<name>`, `"$0"`,
 `~$0` and `+$0` read it from there. When the body has to hand over to the
 ordinary frame, the kept Match is filed as that frame's `$/` first.
+
+`$/` in such a body is `Nil` until the routine's first match.

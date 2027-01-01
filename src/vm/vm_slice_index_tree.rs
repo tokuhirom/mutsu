@@ -41,13 +41,14 @@ impl Interpreter {
         if matches!(index.view(), ValueView::Int(_)) {
             return Ok(index);
         }
-        let ValueView::Array(elements, ..) = target.view() else {
+        if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
+            return self.lazy_index_within(index, target, false);
+        }
+        if !matches!(target.view(), ValueView::Array(..)) {
             return Ok(index);
-        };
+        }
         // Another thread may be restructuring a shared array (ADR-0068 §20):
-        // each read holds the node's stripe, and no user code runs under it.
-        let guard =
-            || crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+        // the length is read under the node's stripe, and no user code runs under it.
         let Some(len) = array_len(target) else {
             return Ok(index);
         };
@@ -56,16 +57,6 @@ impl Interpreter {
         }
         match index.view() {
             ValueView::Sub(code) => self.call_subscript_code_checked(&code, len as i64),
-            ValueView::LazyList(list) if list.is_lazy_now() => {
-                let mut there = self.force_lazy_list_vm_n(&list, len)?;
-                let _read = guard();
-                let missing = there.iter().position(|item| {
-                    usize::try_from(crate::runtime::to_int(item))
-                        .map_or(true, |i| i >= len || elements.hole_at(i))
-                });
-                there.truncate(missing.unwrap_or(there.len()));
-                Ok(Value::array(there))
-            }
             ValueView::Array(items, kind) if !kind.is_itemized() => {
                 let counted = |item: &Value| {
                     matches!(

@@ -190,10 +190,12 @@ impl MatchNode {
     /// The memoized list, built from the capture node on first use.
     fn memo_list(&self) -> &Value {
         self.list.get_or_init(|| {
+            // The groups of a branch that was not taken leave slots behind the
+            // last match; a user sees none of them.
+            let slots = &self.cap.kids().positional;
+            let visible = PosSlot::visible_len(slots);
             Value::array(
-                self.cap
-                    .kids()
-                    .positional
+                slots[..visible]
                     .iter()
                     .map(|slot| Value::pos_slot_value(slot, &self.target))
                     .collect(),
