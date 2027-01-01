@@ -6000,6 +6000,10 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                if !*is_positional && self.refuse_key_of_list_on_top() {
+                    *ip += 1;
+                    return Ok(());
+                }
                 if *is_positional
                     && let Some(index) = self.stack.last()
                     && crate::vm::vm_var_ops::is_type_object_index(index)
