@@ -228,7 +228,7 @@ impl Interpreter {
         // NOT otherwise set current_package, so a by-name call into another package
         // (`P::show()` from GLOBAL) would run the body under GLOBAL and silently
         // lose package-var reads/writes.
-        let saved_package = self.enter_routine_package(cf);
+        let mut saved_package = self.enter_routine_package(cf);
         // Lexical pragmas (`use fatal`, `use strict`, `use MONKEY-TYPING`,
         // `use newline`) are scoped to the compilation unit where they appear.
         // Save and restore around the body so callee's `use fatal` never leaks.
@@ -475,6 +475,7 @@ impl Interpreter {
         // its enclosing routine's `$!` (a `CATCH` writes it there), so this only
         // applies to routine frames.
         let bang_is_callee_private = cf.code.is_routine;
+        self.leave_routine_statics(&mut saved_package);
         if let Some(caller_env) = caller_env {
             // Scoped path: restore the caller env, then merge the callee's
             // overlay (its own writes only) back, dropping callee-local writes.
@@ -497,7 +498,7 @@ impl Interpreter {
                     continue;
                 }
                 // Usually the binding the caller already has: a class-body
-                // `my` put back by `leave_routine_package`.
+                // `my` put back by `leave_routine_statics`.
                 self.env_mut().insert_sym_unless_same(*k, v.clone());
             }
         } else if let Some(saved_env) = saved_env {

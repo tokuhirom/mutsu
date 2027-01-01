@@ -310,6 +310,7 @@ impl Interpreter {
             | OpCode::Next(..)
             | OpCode::NextValue
             | OpCode::Proceed
+            | OpCode::PublishReplayedOur(..)
             | OpCode::ReactDone
             | OpCode::ReadonlyParamCellTyped(..)
             | OpCode::Redo(..)

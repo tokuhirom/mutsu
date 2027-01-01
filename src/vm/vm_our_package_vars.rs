@@ -44,6 +44,47 @@
 use super::*;
 
 impl Interpreter {
+    /// The container that the root package's stash holds for the scalar `key`,
+    /// which a `:=` of the variable leaves there: `our $z = 1; $z := $q` binds
+    /// the lexical alone, and `$OUR::z` is still 1. `None` for a name that is
+    /// qualified or has a sigil, or that no `our` of the root declares.
+    // Cost: O(d), d = env tiers.
+    pub(super) fn root_stash_scalar(&self, key: &str) -> Option<&Value> {
+        if key.starts_with(['@', '%', '&']) || crate::qualified::is_qualified_str(key) {
+            return None;
+        }
+        // A `GLOBAL::`-spelled store is the variable's one home (#18835).
+        let spelling = format!("GLOBAL::{key}");
+        if self.has_our_var(&spelling) || !self.has_our_var(key) {
+            return None;
+        }
+        self.env()
+            .get(&spelling)
+            .filter(|cell| cell.is_container_ref())
+    }
+
+    /// `OpCode::PublishReplayedOur`: the container on top of the stack, which a
+    /// parse-time `BEGIN` used as the variable `name`, takes the place of the
+    /// one the declaration made in the root stash. Nothing for a `name` that
+    /// is another variable here than the root's `our` one.
+    // Cost: O(d), d = env tiers.
+    pub(super) fn publish_replayed_our(&mut self, name: &str) {
+        let Some(cell) = self.stack.last().filter(|cell| cell.is_container_ref()) else {
+            return;
+        };
+        let cell = cell.clone();
+        let Some(declared) = self.root_stash_scalar(name) else {
+            return;
+        };
+        let current = self
+            .env()
+            .get(name)
+            .is_some_and(|v| v.same_binding(declared));
+        if current {
+            self.env_mut().insert(format!("GLOBAL::{name}"), cell);
+        }
+    }
+
     /// The package-qualified `our_vars` key for a bare `@`/`%` container name,
     /// as seen from the routine that is running, or `None` when the name does
     /// not name an `our` container of a package in scope.
@@ -64,6 +105,36 @@ impl Interpreter {
             // `has_our_var` does not see a variable deleted from its stash.
             self.get_our_var_sym(key).map(|_| key.as_str().to_string())
         })
+    }
+
+    /// The container of the `our` variable `name`, an `@` or a `%`, that a
+    /// routine `code` of the current package means, when the env shows another
+    /// variable of the name as a cell: one of the routine's caller, which a
+    /// closure there captured (#26062). A plain value there is passed by in
+    /// favour of the package's everywhere.
+    // Cost: O(1) for a name that the env shows no cell of; else O(d) probes,
+    // d = depth of the package.
+    pub(super) fn our_container_behind_env_cell(
+        &self,
+        code: &CompiledCode,
+        name: Symbol,
+    ) -> Option<Value> {
+        let shown = self.env().get_sym(name)?;
+        if !shown.is_container_ref()
+            || !name.as_str().starts_with(['@', '%'])
+            || code.my_over_our.contains(&name)
+            || !self.lexicals.our_var_unqualified_exists_sym(name)
+        {
+            return None;
+        }
+        let held = crate::qualified::package_ancestors(self.current_package_sym())
+            .filter_map(|package| {
+                crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
+            })
+            .find_map(|key| self.get_our_var_sym(key))?
+            .into_deref();
+        (!crate::vm::vm_method_dispatch::cheaply_unchanged(&held, &shown.clone().into_deref()))
+            .then_some(held)
     }
 
     /// Assign `val` to the `our` container `name` that `code` means although a
@@ -643,7 +714,21 @@ impl Interpreter {
         // and `builtins_dispatch_next`.
         let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
         if code.locals.iter().any(|n| n == name) {
-            return true;
+            // Only an inner block declares it, and that one is not running: the
+            // name means what it does around the routine
+            // (`sub f { { my $x = 7 }; $x }`).
+            return !code
+                .forced_free_var_syms
+                .iter()
+                .any(|sym| sym.with_str(|n| n == name))
+                || {
+                    let sym = Symbol::intern(name);
+                    self.topic_state
+                        .loop_local_vars
+                        .iter()
+                        .any(|scope| scope.contains(&sym))
+                }
+                || self.topic_state.name_bound_by_loop_param(name);
         }
         // A closure body does not list the enclosing lexicals it captures in
         // its own `locals`, but `compute_upvalues` — run ONLY for
