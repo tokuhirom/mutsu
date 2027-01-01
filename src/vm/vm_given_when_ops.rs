@@ -71,6 +71,7 @@ impl Interpreter {
             self.topic_state.given_pointy_captured.push(None);
         }
 
+        self.capture_tagged_topic_element(code, &topic);
         let saved_topic = self.env().get_sym(crate::symbol::wk::topic()).cloned();
         // The body's `$_` is a fresh, untyped lexical: an enclosing routine's
         // typed `$_` parameter (`method load(IO() $_)`) must not coerce or
@@ -574,6 +575,7 @@ impl Interpreter {
         };
         let end = body_end as usize;
 
+        self.capture_tagged_topic_element(code, &topic);
         let saved_topic = self.env().get_sym(crate::symbol::wk::topic()).cloned();
         // A prior lexical `$_` declaration (for example, from
         // `given ... -> $_ is copy`) gives topic reads a local slot. Keep that
