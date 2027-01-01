@@ -392,6 +392,17 @@ impl Interpreter {
         for &k in &code.dynamic_declared_sym {
             push(&mut temporaries, k);
         }
+        // A `state $name` of the body is bound in the consuming frame too: the
+        // value lives on in the closure's state, not under the name (#26027).
+        for op in code.ops.iter() {
+            if let OpCode::StateVarInit(slot, _) = op {
+                let k = Symbol::intern(&code.locals[*slot as usize]);
+                if !code.free_var_syms.contains(&k) {
+                    push(&mut temporaries, k);
+                    push(&mut temporaries, crate::runtime::runtime_var_meta::type_meta_key_for_sym(k));
+                }
+            }
+        }
         let free_vars = data
             .compiled_code
             .as_ref()

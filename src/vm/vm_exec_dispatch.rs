@@ -2396,6 +2396,10 @@ impl Interpreter {
                             {
                                 self.env_mut().insert(qkey.clone(), container.clone());
                             }
+                            if self.root_stash_scalar(&qkey).is_some() {
+                                self.env_mut()
+                                    .insert(format!("GLOBAL::{qkey}"), container.clone());
+                            }
                             self.set_our_var(qkey, container.clone());
                         }
                         // Update the package-qualified our_var key (e.g., "K::x"
@@ -6429,6 +6433,10 @@ impl Interpreter {
                 self.forget_slot(code, *slot as usize);
                 *ip += 1;
             }
+            OpCode::PublishReplayedOur(name_idx) => {
+                self.publish_replayed_our(crate::vm::vm_value_helpers::const_str(code, *name_idx));
+                *ip += 1;
+            }
 
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
         }
@@ -7278,8 +7286,9 @@ impl Interpreter {
                 //    `current_package()`'s definition by the time any method
                 //    runs — rakudo treats `has` as a compile-time declarator
                 //    whose runtime control-flow position is irrelevant, so
-                //    reaching this statement a second (or first) time at
-                //    runtime is a no-op, never a re-declaration.
+                //    reaching this statement at run time never declares it
+                //    again: it only binds the default, which can read the
+                //    variables of the block.
                 // 3. An `EVAL` a class or role body runs (`class C { EVAL
                 //    q[has $.x] }`): the class is composed already, so rakudo
                 //    accepts the declaration and nothing comes of it.

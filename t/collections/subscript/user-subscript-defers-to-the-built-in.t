@@ -3,7 +3,7 @@ use Test;
 # #26048: behind the last user candidate of a subscript operator is the
 # built-in one.
 
-plan 30;
+plan 32;
 
 class H does Associative {
     has %.d = a => 1, b => 2;
@@ -108,4 +108,16 @@ is-deeply postcircumfix:<[ ]>(@a, (0, 7), :exists), (True, False), 'by name: :ex
     use lib $*PROGRAM.parent(3).child('lib');
     use SubscriptWithAdverb;
     is SubscriptWithAdverb::H.new<a>:all, 'all', 'an adverb of an imported candidate';
+}
+
+# An adverb the built-in candidates do not take: there is no next candidate.
+{
+    my @a = 1, 2;
+    multi sub postcircumfix:<[ ]>(\h, Int:D $k, :$flag!) { nextsame }
+    nok (@a[1]:flag).defined, 'nextsame with an adverb of its own';
+}
+{
+    my @a = 1, 2;
+    multi sub postcircumfix:<[ ]>(\h, Int:D $k, :$last!) { lastcall; callsame }
+    nok (@a[1]:last).defined, 'lastcall leaves no candidate';
 }

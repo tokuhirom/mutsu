@@ -11,8 +11,9 @@ use super::*;
 impl Interpreter {
     /// The variable `name` of the file that the running routine `code` is
     /// declared in, for its closure `cc`: unless a routine around them
-    /// declares one of the name, and when the env shows a container under that name. A plain value there
-    /// is never captured as a binding: the closure asks the store itself.
+    /// declares one of the name, and when the env shows a container under that
+    /// name. A plain value there is never captured as a binding: the closure
+    /// asks the store itself.
     // Cost: O(r), r = variables of the routines around it that the code reads;
     // O(1) more in a program whose files keep no variable or whose env has no
     // container of the name; else as `unit_lexical_slot`.

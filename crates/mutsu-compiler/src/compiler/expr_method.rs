@@ -236,6 +236,10 @@ impl Compiler {
             && !Self::is_named_arg_expr(&args[0])
             && matches!(target, Expr::ArrayVar(_))
             && self.code.locals.contains(&target_name)
+            // The slot of a block that ended is not the variable's.
+            && (self.local_map.contains_key(&target_name)
+                || target_name.starts_with(['@', '%'])
+                    && crate::value::attr_twigil_base(&target_name).is_some())
         {
             for arg in args {
                 // This bypasses the ordinary method-call argument loop below.
