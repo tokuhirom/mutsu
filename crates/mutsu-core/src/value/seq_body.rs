@@ -1297,6 +1297,32 @@ impl SeqBody {
         ready.then(|| self.live_generation())
     }
 
+    /// How many elements a `Seq` has that nothing has read or asked anything
+    /// of and only the caller's `handles` reach, when they are ready or the
+    /// unread pieces of a string: what a method that consumes it for its count answers.
+    // Cost: O(1) for ready elements, else O(n) to cut them, n = bytes of the string.
+    pub fn unread_count(self: &Arc<Self>, handles: usize) -> Option<usize> {
+        if let Some(items) = self.unread_ready_items(handles) {
+            return Some(items.len());
+        }
+        if Arc::strong_count(self) != handles
+            || Arc::strong_count(&self.core) != 1
+            || self.view != SeqView::Seq
+        {
+            return None;
+        }
+        let state = self.lock_state();
+        let pure = matches!(
+            state.source,
+            SeqSource::Pure(crate::value::PureCursor::Str(_))
+        ) && !(state.cache_requested
+            || state.retained
+            || state.single_use_claimed
+            || state.lazy);
+        drop(state);
+        pure.then(|| self.len())
+    }
+
     /// Whether this body's (not-yet-pulled) source is specifically an
     /// `IO::Handle.lines`/`.words` read — narrower than `has_deferred_source`,
     /// for the handful of call sites that historically special-cased only

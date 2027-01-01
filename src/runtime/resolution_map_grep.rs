@@ -390,6 +390,29 @@ pub(crate) struct FirstSource<'a> {
     pub(crate) elements: Option<(&'a Value, usize)>,
 }
 
+/// Whether the body only answers the container of `$_`: `{ $_ }`, compiled as
+/// `|($_,)` for a list that holds its items' containers.
+// Cost: O(1).
+fn answers_topic_container(code: &CompiledCode) -> bool {
+    use crate::opcode::OpCode;
+    matches!(
+        code.ops.as_slice(),
+        [
+            OpCode::GetGlobal(read, _),
+            OpCode::WrapVarRef { name_idx, .. },
+            OpCode::MakeArray(1),
+            OpCode::MakeListSlip(0),
+        ] if code.const_sym(*read) == crate::symbol::wk::topic()
+            && code.const_sym(*name_idx) == crate::symbol::wk::topic()
+    )
+}
+
+/// Whether `item` is the container of an element that holds one plain value.
+// Cost: O(1).
+fn is_plain_element_cell(item: &Value) -> bool {
+    item.is_container_ref() && !item.is_readonly_cell() && item.with_deref(Value::is_scalar_leaf)
+}
+
 /// Append one map-block result to `result`, flattening a `Slip`. A lazy-tail
 /// Slip stays whole, one Slip element for `settle_map_slip_markers` to read
 /// as its lazy tail (#14295).
@@ -571,6 +594,7 @@ impl Interpreter {
         &mut self,
         data: &SubData,
         copied_pairs: bool,
+        appends_value: bool,
     ) -> (
         std::sync::Arc<crate::opcode::CompiledCode>,
         std::sync::Arc<crate::opcode::CompiledFns>,
@@ -586,6 +610,7 @@ impl Interpreter {
             origin: cc.clone(),
             lexically_in_routine,
             copied_pairs,
+            appends_value,
         });
         if let Some(key) = &key
             && let Some((code, fns)) = self.caches.map_grep_compile_cache.get(key)
@@ -745,6 +770,9 @@ impl Interpreter {
         }
         let (mut code, mut fns) = compiler.compile(&normalized_body);
         code.lexically_in_routine = lexically_in_routine;
+        if appends_value {
+            code.note_tail_items();
+        }
         if let Some(origin) = data.compiled_code.as_deref() {
             crate::compiler::frame_lexical_inherit::inherit_frame_lexical_routines(
                 &mut code, &mut fns, origin,
@@ -1194,6 +1222,13 @@ impl Interpreter {
                 let mut light = (topic_slot.is_none() && !has_next_phaser)
                     .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
+                // `f(@a.map({ $_ }))` answers the elements' containers as they are.
+                let answers_item = arity == 1
+                    && !is_whatever_code
+                    && !immutable_topic
+                    && !has_next_phaser
+                    && implicit_topic_block(&data)
+                    && answers_topic_container(code);
                 let mut i = start;
                 let mut by_last = false;
                 // Parameters the body reads only through its slots (#22907):
@@ -1208,6 +1243,11 @@ impl Interpreter {
                     // included: if the callback dies, the Seq resumes after it
                     // (#12048).
                     *consumed = consumed_base + (i + arity).min(src.buf.len());
+                    if answers_item && is_plain_element_cell(&src.buf[i]) {
+                        push_map_value(produced, src.buf[i].clone());
+                        i += 1;
+                        continue;
+                    }
                     if let Some(k) = kernel.as_mut()
                         && let Some(val) = k.call(&unobservable_topic(&src.buf[i]))
                     {

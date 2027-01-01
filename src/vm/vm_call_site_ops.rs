@@ -808,7 +808,10 @@ fn tested_operand(operand: &Value) -> Value {
     if !operand.names_container() {
         return operand.clone();
     }
-    operand.deref_clone().hash_entry_read()
+    let mut value = operand.deref_clone().hash_entry_read();
+    // A Failure in the container is tested as one that stands for itself.
+    Interpreter::mark_failure_handled_on_stack(std::slice::from_mut(&mut value));
+    value
 }
 
 /// [`Interpreter::state_var_init_guard_step`]: run the initializer.

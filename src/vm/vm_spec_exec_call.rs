@@ -107,6 +107,20 @@ impl Interpreter {
             Some(built) => built.as_slice(),
             None => stack.top(n)?,
         };
+        // `Mu.clone`. (A typed attribute's `where` may run for a twiddle.)
+        if method == crate::sym!("clone") && stores.len == 0 && !run.held_back {
+            self.spec_ensure_frame(run)?;
+            if let Some(cloned) = self.spec_clone_object(method, stack.peek(n)?, args) {
+                *effected = true;
+                let v = match cloned {
+                    Ok(v) => v,
+                    Err(e) => return Some(Step::Err(e)),
+                };
+                stack.truncate(stack.len.checked_sub(n)?);
+                stack.set_top(v)?;
+                return Some(Step::Next);
+            }
+        }
         let site_plan = match self.method_site_ic_entry(key, class_name, method) {
             Some((super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan }, wg))
                 if self

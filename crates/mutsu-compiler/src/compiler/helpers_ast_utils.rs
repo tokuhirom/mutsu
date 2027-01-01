@@ -752,6 +752,7 @@ impl Compiler {
         self.note_routine_answers(stmts);
         if lexical_hoist {
             self.begin_block_lexical_routines(stmts);
+            self.note_lexsubs_of_escaping_subs(stmts);
             // The scope's own `constant T = Type` aliases, which its hoisted
             // routines' signatures see (#21605); the scope's exit restores
             // the enclosing table (`pop_dynamic_scope_lexical`).

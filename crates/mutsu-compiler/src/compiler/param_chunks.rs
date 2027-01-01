@@ -816,6 +816,9 @@ impl Compiler {
         chunk_compiler
             .local_types
             .extend(package.natives.iter().cloned());
+        // A block's variable is nearer than the package body's too.
+        self.inherit_body_block_names(&mut chunk_compiler);
+        let block_names = std::mem::take(&mut chunk_compiler.body_block_names);
         let hands_out_container = chunk_compiler.raw_default_tail;
         let my_over_our = sorted_symbols(&chunk_compiler.my_over_our);
         let our_over_my = sorted_symbols(&chunk_compiler.our_over_my);
@@ -836,6 +839,13 @@ impl Compiler {
             .free_var_syms
             .iter()
             .filter(|sym| sym.with_str(|name| package.bound.iter().any(|bound| bound == name)))
+            .copied()
+            .collect();
+        code.body_block_free = code
+            .free_var_syms
+            .iter()
+            .filter(|sym| !code.routine_scoped_free.contains(sym))
+            .filter(|sym| sym.with_str(|name| block_names.contains(name)))
             .copied()
             .collect();
         code.package_homes = self.param_chunk_homes(&package.bound);
