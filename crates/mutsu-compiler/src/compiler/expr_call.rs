@@ -600,7 +600,8 @@ impl Compiler {
             self.code.emit(OpCode::SlipPositionals);
             return;
         }
-        if *name == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN)
+        if (*name == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN)
+            || *name == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_NAMED_ADVERBS_FN))
             && let Some(marked) = self.subscript_adverb_args_with_markers(args)
         {
             self.compile_expr_call_inner(name, &marked, false);
@@ -636,6 +637,16 @@ impl Compiler {
                 crate::ast::LitView::Str(s) if s == crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER => {
                     Some(false)
                 }
+                _ => None,
+            },
+            _ => None,
+        });
+        // A subscript with an adverb of a user's candidate spells its form in
+        // the fourth argument (`named_adverb_call`).
+        let is_positional = is_positional.or_else(|| match args.get(3) {
+            Some(Expr::Literal(v)) => match v.view() {
+                crate::ast::LitView::Str(s) if s.starts_with("[ ]") => Some(true),
+                crate::ast::LitView::Str(s) if s.starts_with("{ }") => Some(false),
                 _ => None,
             },
             _ => None,

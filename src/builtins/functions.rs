@@ -15,6 +15,7 @@ mod uniparse;
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 use dispatch_0arg::native_function_0arg;
+pub(crate) use dispatch_1arg::is_cool_numeric_function;
 use dispatch_1arg::native_function_1arg;
 use dispatch_2arg::native_function_2arg;
 use dispatch_3arg::native_function_3arg;

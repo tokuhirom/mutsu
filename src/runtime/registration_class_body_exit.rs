@@ -241,6 +241,7 @@ impl Interpreter {
     /// need the binding — `resolve_suppressed_type` resolves a nested short
     /// name through the owner package chain — so restore each one to whatever
     /// the enclosing scope had.
+    // Cost: O(E), E = environment entries.
     pub(super) fn restore_nested_type_short_names(&mut self, cx: &ClassBodyCx<'_>) {
         let name = cx.name;
         let saved_env = &cx.saved_env;
@@ -248,22 +249,13 @@ impl Interpreter {
             .env
             .iter()
             .filter_map(|(k, v)| {
-                let bare = k.resolve();
-                if crate::qualified::is_qualified_str(&bare) {
-                    return None;
-                }
                 let ValueView::Package(p) = v.view() else {
                     return None;
                 };
-                let target = p.resolve();
-                let prefix = crate::qualified::qualified_text(name, &bare)
-                    .as_str()
-                    .to_string();
-                // The storage name is either exactly `Outer::Inner` or the
-                // mangled `Outer::Inner\0<decl-id>` form a lexical class gets
-                // when it collides with an out-of-scope namesake.
-                (target == prefix || target.starts_with(&format!("{prefix}\u{0}")))
-                    .then(|| bare.to_string())
+                let bare = k.as_str();
+                (crate::qualified::is_storage_of_member(p.as_str(), name, bare)
+                    && !crate::qualified::is_qualified(*k))
+                .then(|| bare.to_string())
             })
             .collect();
         // An enum declared in the body is a nested type too, and so are its
@@ -316,7 +308,7 @@ impl Interpreter {
                     return None;
                 };
                 let source = ty.as_str().split('\u{0}').next()?;
-                (source == crate::qualified::qualified_text(name, bare).as_str())
+                crate::qualified::is_storage_of_member(source, name, bare)
                     .then(|| key.to_string())
             })
             .collect();

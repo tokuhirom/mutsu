@@ -163,6 +163,10 @@ fn gist_route(v: &Value) -> GistRoute {
                 ValueView::Slip(items) => items.iter().take(GIST_ELEM_CAP).for_each(&mut visit),
                 ValueView::Junction { values, .. } => values.iter().for_each(&mut visit),
                 ValueView::Hash(map) => map.values().for_each(&mut visit),
+                // A capture shows the `.raku` of what it holds.
+                ValueView::Capture { .. } if crate::runtime::container_needs_raku_dispatch(v) => {
+                    found = Some(GistRoute::Dispatch);
+                }
                 ValueView::Pair(_, val) => visit(val),
                 ValueView::ValuePair(k, val) => {
                     visit(k);

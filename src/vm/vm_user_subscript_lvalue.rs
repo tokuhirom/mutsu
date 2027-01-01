@@ -596,7 +596,7 @@ impl Interpreter {
                 })
             })
         {
-            self.call_routine_def(&def, args)?;
+            self.call_user_subscript(&def, args)?;
         }
         Ok(())
     }
