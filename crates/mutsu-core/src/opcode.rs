@@ -17134,7 +17134,7 @@ impl CompiledCode {
     /// through its upvalue array.
     // Cost: O(o + c * r * p), o = this body's ops, c = nested closures and
     // regex literals, r = their refs, p = this body's routine declarations.
-    fn inherit_child_lexsub_refs(&mut self) {
+    pub fn inherit_child_lexsub_refs(&mut self) {
         let mut inherited: Vec<Symbol> = Vec::new();
         for child in &self.closure_compiled_codes {
             for name in &child.lexsub_refs {

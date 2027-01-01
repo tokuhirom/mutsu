@@ -306,6 +306,7 @@ impl Compiler {
         deprecated_info: Option<(String, String, String, String)>,
     ) -> Option<crate::symbol::Symbol> {
         let outer_args = std::mem::take(&mut self.next_body_outer_args);
+        let escapes_block = std::mem::take(&mut self.next_body_escapes_block);
         let candidate = match state_group {
             Some(group) => crate::ast::stable_hash::stable_hash(group),
             None => signature_identity(param_defs),
@@ -331,7 +332,12 @@ impl Compiler {
         sub_compiler.enter_fatal_scope(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
-        self.inherit_lexical_rules(&mut sub_compiler);
+        sub_compiler.holds_block_routines = escapes_block;
+        if escapes_block {
+            self.inherit_block_lexsubs(&mut sub_compiler);
+        } else {
+            self.inherit_lexical_rules(&mut sub_compiler);
+        }
         self.inherit_enclosing_scopes(&mut sub_compiler);
         Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);
@@ -713,6 +719,10 @@ impl Compiler {
         // Before `compute_needs_env_sync`, which finalizes the chunk.
         sub_compiler.resolve_frame_lexical_routines(body);
         sub_compiler.resolve_closures_naming_inner_routines();
+        if escapes_block {
+            Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
+            sub_compiler.code.inherit_child_lexsub_refs();
+        }
         sub_compiler.bake_static_views_closing(0);
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();

@@ -134,6 +134,7 @@ impl Compiler {
         }
         // ADR-20766: a mainline block's own routines may be frame lexicals.
         self.begin_block_lexical_routines(stmts);
+        self.note_lexsubs_of_escaping_subs(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts, true);
         self.hoist_subs_in_order(stmts, true);
