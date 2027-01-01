@@ -947,11 +947,13 @@ pub struct NestedMethodCaptureSpec {
 /// from a declaration nested inside a `sub`/`method`/control-flow block within
 /// a class body (`class C { method m { has $!g = 3 } }`, #8441 gap 1) — that
 /// case was already surfaced to the class's own composition by
-/// `collect_nested_has_decl_stmts` (opcode.rs), so reaching it here is a
-/// no-op, not a fresh declaration. At runtime the op checks whether a class is
+/// `collect_nested_has_decl_stmts` (opcode.rs), so reaching it here declares
+/// nothing: it hands the attribute its default, which reads the variables of
+/// the block. At runtime the op checks whether a class is
 /// currently being defined (`Interpreter::defining_class`): if so it registers
 /// the attribute onto that class; otherwise, if `enclosing_class` already has
-/// this exact attribute (the nested-declaration case above), it is a no-op;
+/// this exact attribute (the nested-declaration case above), only its default is
+/// bound;
 /// otherwise it throws the pre-built `error` (`X::Attribute::NoPackage` or
 /// `X::Attribute::Package`). Boxed to keep `size_of::<OpCode>()` small.
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]

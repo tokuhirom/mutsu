@@ -7281,8 +7281,9 @@ impl Interpreter {
                 //    `current_package()`'s definition by the time any method
                 //    runs — rakudo treats `has` as a compile-time declarator
                 //    whose runtime control-flow position is irrelevant, so
-                //    reaching this statement a second (or first) time at
-                //    runtime is a no-op, never a re-declaration.
+                //    reaching this statement at run time never declares it
+                //    again: it only binds the default, which can read the
+                //    variables of the block.
                 // 3. An `EVAL` a class or role body runs (`class C { EVAL
                 //    q[has $.x] }`): the class is composed already, so rakudo
                 //    accepts the declaration and nothing comes of it.
