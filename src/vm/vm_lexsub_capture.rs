@@ -235,7 +235,10 @@ impl Interpreter {
             };
             for name in &chunk.code.lexsub_refs {
                 let val = match chunk.code.lexsub_origin(*name) {
-                    LexsubOrigin::Outer => self.enclosing_lexsub_binding(code, *name),
+                    LexsubOrigin::Outer => self
+                        .enclosing_lexsub_binding(code, *name)
+                        // A sub reaches the rules around it by name.
+                        .or_else(|| self.scoped_rule_value(name.as_str())),
                     origin => self.declared_lexsub_binding(code, *name, origin),
                 };
                 if let Some(val) = val {
