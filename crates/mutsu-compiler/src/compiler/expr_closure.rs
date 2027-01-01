@@ -612,9 +612,9 @@ impl Compiler {
         let binding = bind_positional.is_some();
         // `target` is the chain BELOW the outermost subscript, so requiring one
         // `Expr::Index` here is what makes this depth >= 2.
-        let single_level_bind =
-            binding && matches!(target, Expr::MethodCall { name, .. } if name.resolve() != "WHO")
-                || binding && Self::is_called_or_grouped_element(target);
+        let single_level_bind = binding
+            && matches!(target, Expr::MethodCall { name, .. } if name.resolve() != "WHO")
+            || binding && Self::is_called_or_grouped_element(target);
         if !matches!(target, Expr::Index { .. }) && !single_level_bind {
             return None;
         }

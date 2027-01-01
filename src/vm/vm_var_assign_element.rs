@@ -551,6 +551,21 @@ impl Interpreter {
         let ValueView::LazyList(ll) = list.view() else {
             return Ok(None);
         };
+        // `@a.lazy[0, 1] = 5, 6`: each index takes its own value. Only a list
+        // of indices is known to end.
+        if let ValueView::Array(indices, kind) = idx.view()
+            && !kind.is_itemized()
+        {
+            let mut values = self.assignment_rhs_values(val)?.into_iter();
+            for index in indices.to_vec() {
+                let value = values.next().unwrap_or(Value::NIL);
+                match self.try_lazylist_element_cell_assign(&list, &index, &value, true)? {
+                    Some(Ok(())) => {}
+                    other => return Ok(other),
+                }
+            }
+            return Ok(Some(Ok(())));
+        }
         let Some(index) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) else {
             return Ok(None);
         };
@@ -564,7 +579,9 @@ impl Interpreter {
             // the store on it, same as the Seq twin above.
             return Ok(Some(Err(RuntimeError::assignment_ro_value(Value::NIL))));
         };
-        if slot.with_deref(|v| v.is_proxy_value() || v.is_hash_entry_ref_value())
+        // `Nil` puts the container's default there.
+        if (val.is_nil() && slot.is_container_ref()
+            || slot.with_deref(|v| v.is_proxy_value() || v.is_hash_entry_ref_value()))
             && let Some(stored) = self.assign_lvalue_container(&slot, val.clone())
         {
             return Ok(Some(stored.map(|_| ())));

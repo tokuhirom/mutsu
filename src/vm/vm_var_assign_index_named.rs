@@ -8342,7 +8342,11 @@ hash.insert(
         // A positional subscript of a mutable collection producer keeps the
         // producer's element cells alive; assign through the cell (see
         // `try_seq_element_cell_assign`, shared with the named-receiver op).
-        if let Some(res) = self.try_seq_element_cell_assign(&target, &idx, &val, is_positional) {
+        let mut stored = self.try_seq_element_cell_assign(&target, &idx, &val, is_positional);
+        if stored.is_none() && matches!(target.view(), ValueView::LazyList(_)) {
+            stored = self.try_lazylist_element_cell_assign(&target, &idx, &val, is_positional)?;
+        }
+        if let Some(res) = stored {
             res?;
             let result = if idx_is_single_element {
                 Self::itemize_value(val)

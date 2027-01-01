@@ -23,6 +23,21 @@ enum ThroughStore {
     Method,
 }
 
+/// The value of `left »+=» right`: the left side itself, whose elements a
+/// later store reaches (`(@a »+=» 1)[0] = 7`). `None` for one scalar, whose
+/// value is the result.
+// Cost: O(1).
+fn assigned_side(targets: &Value) -> Option<Value> {
+    let held = targets.deref_container();
+    match held.view() {
+        ValueView::Array(..) | ValueView::Hash(_) if targets.is_container_ref() => {
+            Some(held.item())
+        }
+        ValueView::Array(..) | ValueView::Hash(_) => Some(held),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     // Cost: O(1) for a scalar cell, plus any user-defined store.
     pub(super) fn store_hyper_leaf(
@@ -107,7 +122,7 @@ impl Interpreter {
             ThroughSource::Hyper => {
                 let targets = self.stack.pop().unwrap_or(Value::NIL);
                 self.store_through_targets(&targets, &top, ThroughStore::Hyper)?;
-                top
+                assigned_side(&targets).unwrap_or(top)
             }
             // `[targets, result]`: what the targets hold now is the value.
             ThroughSource::HyperMethod(method) => {

@@ -2017,6 +2017,9 @@ pub struct Compiler {
     /// are in `CompiledCode::body_block_free` although the code names them
     /// nowhere.
     pub(super) evalled_block_names: std::collections::BTreeSet<String>,
+    /// The scope of the `EVAL` on the left of the assignment being compiled
+    /// (`EVAL($code) = 5`), until the op that makes the call is emitted.
+    pub(super) assigned_eval_scope: Option<u32>,
     /// While the run-time half of a split package body compiles: how many
     /// scopes are open directly in it. Those opened further in are its blocks.
     split_body_scopes: Option<usize>,
@@ -3165,6 +3168,7 @@ impl Compiler {
             body_statement_is_block: false,
             body_block_names: std::collections::HashSet::new(),
             evalled_block_names: std::collections::BTreeSet::new(),
+            assigned_eval_scope: None,
             split_body_scopes: None,
             next_method_block_names: std::collections::HashSet::new(),
             in_closure_body: false,
@@ -7873,9 +7877,18 @@ impl Compiler {
                             // (`compile_routine_tail_expr`: an `is rw` routine
                             // body recompiled through the interpreter carrier
                             // still returns its tail's container, ADR-0059.)
-                            self.with_eval_container_tail(|c| {
+                            let compile = |c: &mut Self| {
                                 c.with_escape(true, |c| c.compile_routine_tail_expr(expr));
-                            });
+                            };
+                            // A constant is its value (`constant c = 4`).
+                            if matches!(expr, Expr::BareWord(name)
+                                if !self.sigilless_locals.contains(name.as_str())
+                                    && !self.enclosing_sigilless.contains(name.as_str()))
+                            {
+                                compile(self);
+                            } else {
+                                self.with_eval_container_tail(compile);
+                            }
                             self.emit_unit_tail_result();
                             continue;
                         }

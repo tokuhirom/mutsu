@@ -2215,7 +2215,10 @@ impl Compiler {
                         && *has_initializer
                         && marks.term == TermMark::No
                         && !name.starts_with(['@', '%', '&'])
-                        && matches!(expr.peel_parens(), Expr::Call { .. } | Expr::CallOn { .. } | Expr::MethodCall { .. })
+                        && matches!(
+                            expr.peel_parens(),
+                            Expr::Call { .. } | Expr::CallOn { .. } | Expr::MethodCall { .. }
+                        )
                     {
                         self.code.emit(OpCode::DerefResult);
                     }
