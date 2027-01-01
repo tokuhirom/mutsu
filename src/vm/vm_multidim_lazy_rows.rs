@@ -93,6 +93,9 @@ impl Interpreter {
         target: &Value,
         dims: &[Value],
     ) -> Result<(), RuntimeError> {
+        if rows_are_read(target, dims) {
+            return Ok(());
+        }
         let Some((first, below)) = dims.split_first() else {
             return Ok(());
         };
@@ -117,6 +120,37 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether the array `target` and its rows are read to their ends, for a
+/// subscript of at most two dimensions. `false` when that is not known.
+// Cost: O(1) under a single index; else O(n), n = elements of `target`.
+fn rows_are_read(target: &Value, dims: &[Value]) -> bool {
+    let is_read = |row: &Value| {
+        row.with_deref(|row| match row.descalarize().view() {
+            ValueView::Array(items, _) => items.lazy_tail.is_none(),
+            _ => true,
+        })
+    };
+    let [first, _] = dims else {
+        return dims.len() == 1 && is_read(target);
+    };
+    is_read(target)
+        && target.with_deref(|level| {
+            let level = level.descalarize();
+            let _read =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, level);
+            let ValueView::Array(items, _) = level.view() else {
+                return true;
+            };
+            match first.as_int() {
+                Some(index) => usize::try_from(index)
+                    .ok()
+                    .and_then(|index| items.get(index))
+                    .is_none_or(is_read),
+                None => items.iter().all(is_read),
+            }
+        })
 }
 
 /// Whether a subscript level `index` of a bind selects any number of elements.

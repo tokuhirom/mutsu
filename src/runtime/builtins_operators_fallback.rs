@@ -1171,7 +1171,8 @@ impl Interpreter {
             // Collect remaining candidates for callsame/nextcallee/callwith.
             // Use all multi candidates (not just matching ones) because callwith()
             // can re-dispatch with different arguments.
-            let all_candidates = self.resolve_all_multi_candidates_indexed(name);
+            let all_candidates =
+                self.resolve_all_multi_candidates_cached_sym(name, Symbol::intern(name));
             // Being a `multi` at all is what establishes a dispatcher, not
             // having somewhere to defer to: `nextsame`/`callsame` in the LAST
             // (or only) candidate is legal in rakudo and evaluates to Nil.
@@ -1200,7 +1201,8 @@ impl Interpreter {
                 // candidate is always recognized and excluded. The exclusion is
                 // lazy (#8727): `MultiRemaining` skips it while walking, so the
                 // filtered copy this used to build never has to exist.
-                let remaining = super::MultiRemaining::from_vec(all_candidates, Some(def_fp));
+                self.note_family_value_call(Symbol::intern(name), args, &def, site);
+                let remaining = super::MultiRemaining::new(all_candidates, Some(def_fp));
                 let rw_params =
                     super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs);
                 let dispatch_token = self.dispatch.next_dispatch_token();
