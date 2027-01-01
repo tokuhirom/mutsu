@@ -7400,7 +7400,7 @@ impl Interpreter {
                     if let Some(next) =
                         cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
                             let _structure = self.chained_path_guard(place, &var_name, &indices[..depth - 1], &positional_flags[..depth - 1]);
-                            refuse_key_before_start(&key)?;
+                            refuse_key_before_start(key)?;
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, if level == 0 { &native_fill } else { &row_fill }))?;
@@ -7570,7 +7570,7 @@ hash.insert(
                         // Retry this level
                         if let Some(next) =
                             cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
-                                refuse_key_before_start(&key)?;
+                                refuse_key_before_start(key)?;
                                 if let Ok(i) = key.parse::<usize>() {
                                     let arr = crate::value::gc_data_mut(arr_arc);
                                     Self::autoviv_resize_tracking(
@@ -7712,7 +7712,7 @@ hash.insert(
                                 &indices[..depth - 1],
                                 &positional_flags[..depth - 1],
                             );
-                            refuse_key_before_start(&key)?;
+                            refuse_key_before_start(key)?;
                             if let Ok(i) = key.parse::<usize>() {
                                 if bind_cell.is_none()
                                     && matches!(
@@ -7825,7 +7825,7 @@ hash.insert(
                         // Autovivify at final level
                         if is_positional {
                             let mut arr = Vec::new();
-                            refuse_key_before_start(&key)?;
+                            refuse_key_before_start(key)?;
                             if let Ok(i) = key.parse::<usize>() {
                                 Self::autoviv_resize(&mut arr, i + 1, row_fill.clone())?;
                                 arr[i] = leaf_val.clone();
