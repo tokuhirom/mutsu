@@ -240,10 +240,13 @@ impl Interpreter {
         }
         let attributes = attributes.clone();
         // The type is the one declared beside the accessor.
-        let cn = self
-            .first_public_accessor_owner(cn, method_sym)
-            .unwrap_or(class_name)
-            .as_str();
+        let cn = if constrained || in_cell.is_some() {
+            self.first_public_accessor_owner(cn, method_sym)
+                .unwrap_or(class_name)
+                .as_str()
+        } else {
+            cn
+        };
         // A container brings its own type. An attribute with neither a type
         // nor a `where` constraint has nothing to check:
         // `check_attr_store_type` would return the value.
