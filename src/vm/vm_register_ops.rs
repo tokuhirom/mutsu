@@ -996,6 +996,19 @@ impl Interpreter {
             .unwrap_or_default();
         let mut captures: std::collections::HashMap<usize, Vec<Env>> =
             std::collections::HashMap::new();
+        // A variable a method binds (`$b := $x`) shares a binding cell with this
+        // frame, as one that a sub binds does: the method seats the new binding
+        // in it, and what `$b` was bound to before keeps its value.
+        for sym in method_codes
+            .iter()
+            .flat_map(|(method_code, _)| &method_code.free_var_rebinds)
+        {
+            if let Some((_, slot)) = outer_lexical_slots.iter().find(|(s, _)| s == sym)
+                && !body_scalars.contains(sym)
+            {
+                self.seat_rebound_slot(code, *slot as usize, *sym);
+            }
+        }
         for (method_code, signature_reads) in method_codes {
             // A variable the body only writes (`method inc { ++$x }`) is
             // captured like one it reads.
@@ -2317,6 +2330,24 @@ impl Interpreter {
         // step in the loop below.
         if !code.rebound_slots.is_empty() && !cc.free_var_rebinds.is_empty() {
             self.bind_rebound_captured_containers(code, cc);
+        }
+        // `my $b := $n; my $f = { $b }`, and a sub or a method binds `$b`
+        // again: the closure reads the new container.
+        if !code.rebound_slots.is_empty() {
+            for (fv_i, sym) in cc.free_var_syms.iter().enumerate() {
+                if let Some(idx) = self.resolve_capture_slot(
+                    code,
+                    &cc.free_var_parent_slots,
+                    &cc.captures_own_declaration,
+                    fv_i,
+                    *sym,
+                ) && code.rebound_slots.contains(&(idx as u32))
+                    && self.locals[idx].is_container_ref()
+                    && !sym.with_str(|s| s.starts_with(['@', '%', '&']))
+                {
+                    self.seat_rebound_slot(code, idx, *sym);
+                }
+            }
         }
         let dup_shadow_possible =
             crate::compiler::shadow_slots_active() && code.has_dup_named_locals;
