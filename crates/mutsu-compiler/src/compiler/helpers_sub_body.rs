@@ -317,7 +317,9 @@ impl Compiler {
         let resolved_param_defs = self.param_defs_with_type_aliases_resolved(param_defs);
         let param_defs: &[crate::ast::ParamDef] =
             resolved_param_defs.as_deref().unwrap_or(param_defs);
+        let holds_none = std::mem::replace(&mut self.signature_holds_none, !escapes_block);
         self.attach_param_chunks(param_defs, name);
+        self.signature_holds_none = holds_none;
         // Only a spec the parser can classify sinks the body here; an
         // undecidable one keeps the value for the runtime to decide (#11706).
         let sink_last_expr = return_type

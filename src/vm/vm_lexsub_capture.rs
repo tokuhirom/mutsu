@@ -102,6 +102,13 @@ impl Interpreter {
             if entry.is_none() && code.is_routine {
                 *entry = self.enclosing_lexsub_binding(code, name);
             }
+            // So does a closure in the default of a parameter, whose caller's
+            // env can have another routine of the name.
+            if code.in_signature
+                && let Some(held) = self.enclosing_lexsub_binding(code, name)
+            {
+                *entry = Some(held);
+            }
             // The statements of a class body are chunks of their own, so the
             // one that makes the closure does not declare the body's routine.
             if entry.is_none() && !code.is_routine && !self.current_package_is_global() {
@@ -202,12 +209,15 @@ impl Interpreter {
 
     /// Bind `&name` in the env for each routine of the running `code` that a
     /// default of the attributes `decls` calls, for the registration of their
-    /// type to capture (`capture_attr_decl_lexicals`).
+    /// type to capture (`capture_attr_decl_lexicals`). What the names meant
+    /// goes to `hidden`: a binding that stayed would answer the name for the
+    /// scopes further in, which can have a routine of their own.
     // Cost: O(a * r) and a binding each, a = `decls`, r = routines they call.
     pub(super) fn bind_attr_default_lexsubs(
         &mut self,
         code: &CompiledCode,
         decls: &[(Symbol, crate::opcode::CompiledAttrDecl)],
+        hidden: &mut super::vm_outer_types::HiddenTypes,
     ) {
         for (_, decl) in decls {
             let Some(crate::opcode::DeclTraitArg::Compiled(chunk)) = &decl.default else {
@@ -215,7 +225,11 @@ impl Interpreter {
             };
             for name in &chunk.code.lexsub_refs {
                 if let Some(val) = self.declared_lexsub_binding(code, *name) {
-                    self.env_mut().insert(format!("&{name}"), val);
+                    let amp = crate::runtime::dispatch_key::amp_sym(*name);
+                    if !hidden.iter().any(|(key, _)| *key == amp) {
+                        hidden.push((amp, self.env().get_sym(amp).cloned()));
+                    }
+                    self.env_mut().insert_sym(amp, val);
                 }
             }
         }
@@ -348,8 +362,8 @@ impl Interpreter {
         }
         let amp = crate::runtime::dispatch_key::amp_sym(name);
         // An `our sub` of a block holds the block's routines as it holds its
-        // variables (`lexsub_alias_cell`).
-        if code.is_routine
+        // variables (`lexsub_alias_cell`), for its signature too.
+        if (code.is_routine || code.in_signature)
             && let Some(own) = amp.with_str(|n| self.lexsub_alias_slot_sym(n, Some(amp)))
         {
             let own = own.deref_container();
@@ -365,7 +379,7 @@ impl Interpreter {
     /// Whether the call at `code` of the enclosing scope's routine `name`
     /// reaches, through its `binding`, the very routine a by-name call of
     /// `name` runs now: one outside every routine (a unit's own `sub`) that
-    /// closes over no activation and is still registered. The by-name call
+    /// closes over no block's activation and is still registered. The by-name call
     /// then answers it, with its caches and the unit's variables linked.
     // Cost: O(1) for a name the compiler resolved to no enclosing routine;
     // else O(r + d), r = `code`'s lexsub refs, d = env depth.
@@ -381,13 +395,22 @@ impl Interpreter {
         }
         let name = code.const_sym(name_idx);
         let bound = match binding {
-            CodeVarBinding::Upvalue(index) if code.lexsub_refs.contains(&name) => {
-                self.code_var_upvalue(code, *index, name_idx)
-            }
-            CodeVarBinding::Bound(value) if code.lexsub_refs.contains(&name) => Some(value.clone()),
+            _ if !code.lexsub_refs.contains(&name) => None,
+            CodeVarBinding::Upvalue(index) => self.code_var_upvalue(code, *index, name_idx),
+            CodeVarBinding::Bound(value) => Some(value.clone()),
             _ => None,
         };
-        let Some(bound) = bound else {
+        // A method has no upvalues: what its class captured is in its env.
+        let held = || {
+            matches!(binding, CodeVarBinding::Upvalue(_))
+                .then(|| {
+                    self.env()
+                        .get_sym(crate::runtime::dispatch_key::amp_sym(name))
+                })
+                .flatten()
+                .map(Value::deref_container)
+        };
+        let Some(bound) = bound.or_else(held) else {
             return false;
         };
         let ValueView::Sub(data) = bound.view() else {
@@ -400,19 +423,32 @@ impl Interpreter {
         else {
             return false;
         };
-        let key = crate::qualified::qualified(self.current_package_sym(), name);
-        !data.env.is_activation_capture()
-            && !name.with_str(|n| self.env().frame_activation_binds_routine(n))
-            && self
-                .types
-                .routines()
+        // The unit's own routine has one activation around it, which a by-name
+        // call is linked to.
+        let of_activation = data.env.is_activation_capture()
+            && !crate::runtime::block_routine_shadow::is_unit_level_routine(&own.code);
+        if of_activation || name.with_str(|n| self.env().frame_activation_binds_routine(n)) {
+            return false;
+        }
+        // In the package of a class its own routine comes first, and then that
+        // of the program.
+        let package = self.current_package_sym();
+        let routines = self.types.routines();
+        let named = |package| {
+            routines
                 .functions
-                .get(&key)
-                .is_some_and(|def| {
-                    def.compiled
-                        .get::<crate::compiled_lazy::RoutineBody>()
-                        .is_some_and(|body| Arc::ptr_eq(&body.get().code, &own.code))
-                })
+                .get(&crate::qualified::qualified(package, name))
+        };
+        let of_program = package != data.package
+            && crate::qualified::is_global_package(data.package)
+            && !crate::qualified::is_qualified(package);
+        named(package)
+            .or_else(|| of_program.then(|| named(data.package)).flatten())
+            .is_some_and(|def| {
+                def.compiled
+                    .get::<crate::compiled_lazy::RoutineBody>()
+                    .is_some_and(|body| Arc::ptr_eq(&body.get().code, &own.code))
+            })
     }
 
     /// The code object of the plain `sub` that `plan` registered in the

@@ -9478,6 +9478,10 @@ pub struct CompiledCode {
     /// in the scope of the composition whose code calls it, not in the package
     /// it compiled for (`Interpreter::composition_scope_of`).
     pub declared_in_role: bool,
+    /// Whether this is a default or `where` of a routine's parameter: it runs
+    /// from the binder, and the routines around it are those that the running
+    /// routine holds (`Interpreter::enclosing_lexsub_binding`).
+    pub in_signature: bool,
     /// A named routine body declared outside every routine and closure body:
     /// its lexical outer is the program scope, so its frame's by-name lookups
     /// of lexicals skip the caller frames (ADR-12529 phase 3,
@@ -11739,6 +11743,7 @@ impl CompiledCode {
             writes_topic: false,
             declared_in_routine: false,
             declared_in_role: false,
+            in_signature: false,
             outer_is_unit: false,
             unit_mainline: false,
             owed_arg_masks: Vec::new(),

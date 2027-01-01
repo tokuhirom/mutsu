@@ -2674,6 +2674,10 @@ pub struct Compiler {
     /// block of a package body: it runs after the block, where the block's own
     /// routines are no longer registered, so it holds their bindings.
     next_body_escapes_block: bool,
+    /// The signature compiled now is that of a named sub that holds no binding
+    /// of the mainline's routines (`holds_hidden_lexsubs`): it calls them by
+    /// name, as the sub's body does.
+    signature_holds_none: bool,
     /// This is the body of such a sub: the subs in it take the bindings on.
     holds_block_routines: bool,
     /// [`Self::implicit_underscore`] of the nearest enclosing code that
@@ -3290,6 +3294,7 @@ impl Compiler {
             outer_named_args: false,
             next_body_outer_args: Default::default(),
             next_body_escapes_block: false,
+            signature_holds_none: false,
             holds_block_routines: false,
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,

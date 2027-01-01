@@ -11,3 +11,5 @@ my $c = { q() };
 
 The default of an attribute likewise calls the sub its class declares, not one
 of the same name in the block around the class.
+So does the default of a parameter, when the sub is called from a block that
+runs an `EVAL` and has a sub of the same name.

@@ -787,6 +787,9 @@ impl Compiler {
         // And a routine of the scopes around the declaration as the binding
         // the owner holds (`note_param_chunk_lexsubs`).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        if self.signature_holds_none {
+            self.leave_out_mainline_lexsubs(&mut chunk_compiler.enclosing_lexsubs);
+        }
         chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         chunk_compiler.enclosing_package = Some(package.package.clone());
         chunk_compiler.set_current_package(package.scope.clone());
@@ -825,6 +828,9 @@ impl Compiler {
         let (mut code, fns) = chunk_compiler.compile(body);
         code.my_over_our = my_over_our;
         code.our_over_my = our_over_my;
+        code.in_signature = true;
+        // What a closure in it calls is held by the routine as well.
+        code.inherit_child_lexsub_refs();
         // The routine can write to the variable it takes the container of, so
         // it captures that variable as one it writes.
         if hands_out_container {

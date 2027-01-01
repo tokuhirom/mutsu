@@ -89,8 +89,9 @@ impl Interpreter {
                 // Copy-on-write snapshot: the classes this declaration adds are
                 // the keys missing from it if the declaration dies.
                 let classes_before = self.types.registry().classes.clone();
-                let hidden =
-                    self.bind_outer_types(&code.class_decl_plans[plan_idx as usize].outer_types);
+                let plan = &code.class_decl_plans[plan_idx as usize];
+                let mut hidden = self.bind_outer_types(&plan.outer_types);
+                self.bind_attr_default_lexsubs(code, &plan.attr_decls, &mut hidden);
                 let registered = self.exec_register_class_op(code, plan_idx, compiled_fns);
                 self.restore_hidden_types(hidden);
                 match registered {
@@ -114,8 +115,9 @@ impl Interpreter {
                 let _decl = crate::runtime::world_decl_lock::enter(
                     &code.role_decl_plans[plan_idx as usize] as *const _ as usize,
                 );
-                let hidden =
-                    self.bind_outer_types(&code.role_decl_plans[plan_idx as usize].outer_types);
+                let plan = &code.role_decl_plans[plan_idx as usize];
+                let mut hidden = self.bind_outer_types(&plan.outer_types);
+                self.bind_attr_default_lexsubs(code, &plan.attr_decls, &mut hidden);
                 let registered = self.exec_register_role_op(code, plan_idx, compiled_fns);
                 self.restore_hidden_types(hidden);
                 match registered {
@@ -926,7 +928,6 @@ impl Interpreter {
             // ran: a method trait in the body (`is also<x>`) can mix one in,
             // and that hook runs when the class composes, below.
             let how_hook_before = self.class_how_compose_hook(&storage_name);
-            self.bind_attr_default_lexsubs(code, attr_decls);
             let attr_type_aliases = self.attr_type_aliases_of(code, attr_decls);
             // A `my class` names itself inside its own body (traits, BEGIN
             // blocks, attribute defaults): rakudo installs the lexical at the
@@ -1923,7 +1924,6 @@ impl Interpreter {
             decl_id,
         }) = code.role_decl_plans.get(idx as usize)
         {
-            self.bind_attr_default_lexsubs(code, attr_decls);
             let name_str = name.resolve();
             let name_sym = *name;
             let name_is_qualified = crate::qualified::is_qualified(name_sym);

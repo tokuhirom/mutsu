@@ -492,6 +492,8 @@ pub(super) struct UnitWrites {
     /// The routines of the unit that a routine of a scope further in hides
     /// (`block_lexsubs.rs`, #26024).
     pub(super) hidden_routines: Vec<Symbol>,
+    /// Those of `hidden_routines` that one in a routine or a closure hides.
+    pub(super) hidden_in_routines: Vec<Symbol>,
 }
 
 /// Whether `name` is a core routine that a call may reach through its value
@@ -533,9 +535,11 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
             scan.core_named.remove(name);
         }
     }
+    let (hidden_routines, hidden_in_routines) = super::block_lexsubs::hidden_routines(body);
     UnitWrites {
         hidden_core: scan.core_named,
-        hidden_routines: super::block_lexsubs::hidden_routines(body),
+        hidden_routines,
+        hidden_in_routines,
         captured: scan.written,
         bound: scan.bound,
         pair_values: scan.pair_values,
