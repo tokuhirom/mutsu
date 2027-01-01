@@ -102,7 +102,7 @@ pub enum NqpOpTable {
 /// SORTED BY NAME — [`nqp_op_id`] binary-searches it, and an id IS an index
 /// into it. Ids are therefore not stable across edits to this list; nothing
 /// persists one (bytecode is compiled per run), but do not write one down.
-const NQP_OPS: [(&str, NqpOpTable); 539] = [
+const NQP_OPS: [(&str, NqpOpTable); 540] = [
     ("abs_I", NqpOpTable::Value),
     ("abs_i", NqpOpTable::Value),
     ("abs_n", NqpOpTable::Value),
@@ -325,6 +325,7 @@ const NQP_OPS: [(&str, NqpOpTable); 539] = [
     ("getattr_s", NqpOpTable::Builtin),
     ("getcodename", NqpOpTable::Native),
     ("getcomp", NqpOpTable::Builtin),
+    ("getcp_s", NqpOpTable::Str),
     ("getcurhllsym", NqpOpTable::Builtin),
     ("getenvhash", NqpOpTable::Sys),
     ("getextype", NqpOpTable::Builtin),
@@ -705,6 +706,7 @@ pub fn nqp_op_returns_int(op: &str) -> bool {
                 | "chars"
                 | "ord"
                 | "ordat"
+                | "getcp_s"
                 | "index"
                 | "rindex"
                 | "findcclass"

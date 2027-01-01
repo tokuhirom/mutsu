@@ -204,9 +204,11 @@ impl Interpreter {
                 })
             });
         }
+        let mut hides_since = None;
         let mut uncovers = Vec::new();
         if let Some(scope) = self.topic_state.loop_local_vars.pop() {
             self.topic_state.loop_cond_active = scope.opened_in_condition;
+            hides_since = scope.hides_since;
             uncovers = scope.uncovers;
         }
         self.topic_state.active_loop_param_names.pop();
@@ -228,7 +230,7 @@ impl Interpreter {
                 // and a declaration writes both: the restore must take both
                 // back, or the body's value outlives it (#16193).
                 let twin = crate::runtime::utils::twigil_dynamic_alias(name_sym.as_str());
-                let Some(val) = val else {
+                let Some(mut val) = val else {
                     if uncovers.contains(&name_sym) {
                         self.env_mut().remove_overlay_sym(name_sym);
                         continue;
@@ -239,6 +241,26 @@ impl Interpreter {
                     }
                     continue;
                 };
+                // The scope's declaration says which enclosing variable it
+                // shadows when it has a slot here; the name's other slots are
+                // further enclosing variables, that `$OUTER::OUTER::x` reads.
+                let shadowed = shadowed_slots
+                    .iter()
+                    .find(|(name, _)| *name == name_sym)
+                    .map(|(_, slot)| slot);
+                let slots = match shadowed {
+                    Some(slot) => std::slice::from_ref(slot),
+                    None => code.local_slots_of(name_sym),
+                };
+                // A `CATCH` or `CONTROL` that ran while this scope was open wrote
+                // the hidden variable straight into its slot.
+                if let Some(since) = hides_since
+                    && let Some(&slot) = slots
+                        .iter()
+                        .find(|&&slot| self.handler_wrote_slot_since(slot as usize, since))
+                {
+                    val = self.locals[slot as usize].clone();
+                }
                 if let Some(twin) = twin {
                     self.env_mut().insert(twin, val.clone());
                 }
@@ -259,18 +281,6 @@ impl Interpreter {
                 // without consulting env, so an env-only restore would still read
                 // the stale last-iteration value. Mirror the restored value into
                 // every slot carrying this name.
-                //
-                // The scope's declaration says which enclosing variable it
-                // shadows when it has a slot here; the name's other slots are
-                // further enclosing variables, that `$OUTER::OUTER::x` reads.
-                let shadowed = shadowed_slots
-                    .iter()
-                    .find(|(name, _)| *name == name_sym)
-                    .map(|(_, slot)| slot);
-                let slots = match shadowed {
-                    Some(slot) => std::slice::from_ref(slot),
-                    None => code.local_slots_of(name_sym),
-                };
                 for &slot in slots {
                     // A `state` variable's slot is no other variable's.
                     if code

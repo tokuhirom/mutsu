@@ -49,24 +49,21 @@ my @expected =
     '[30, 40]1${"2" => 3} a1 x$[]',
 ;
 
+my @packages = SharedContainers, SharedContainers::InPackage, SharedContainers::InOur;
 my @stages = "at first", "after a typed one", "after a start";
 for @stages.kv -> $at, $stage {
-    SharedContainers::typed() if $at == 1;
-    start { 1 }.result if $at == 2;
-    for SharedContainers::subs().kv -> $i, &sub {
-        SharedContainers::reset();
-        @a = 1, 2;
-        %h = z => 1;
-        sub();
-        is SharedContainers::shown() ~ @a.raku ~ %h.raku, @expected[$i] ~ '[1, 2]{:z(1)}', "sub $i, $stage";
+    for @packages -> $package {
+        my $name = $package.^name;
+        $package.WHO<&typed>() if $at == 1;
+        start { 1 }.result if $at == 2;
+        for $package.WHO<&subs>().kv -> $i, &sub {
+            $package.WHO<&reset>();
+            @a = 1, 2;
+            %h = z => 1;
+            sub();
+            is $package.WHO<&shown>() ~ @a.raku ~ %h.raku, @expected[$i] ~ '[1, 2]{:z(1)}', "$name, sub $i, $stage";
+        }
     }
-}
-
-# Assigning the whole container in a sub called as a value.
-for SharedContainers::InPackage, SharedContainers::InOur -> $package {
-    my &reset = $package.WHO<&reset>;
-    reset();
-    is $package.WHO<&shown>() ~ @a.raku ~ %h.raku, '[50, 60]{:b(2)}[1, 2]{:z(1)}', "whole assignment in $package.^name()";
 }
 
 done-testing;
