@@ -1,0 +1,66 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "HTTP::Tiny",
+      "JSON::Fast"
+    ],
+    "unresolved": []
+  },
+  "dist": "WWW::TypeSafeAI",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-structured-questions.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.75,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "WWW::TypeSafeAI": "ok",
+    "WWW::TypeSafeAI::Request": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2027-01-01",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "417dd7cf",
+    "mutsu_version": "2.1.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/W/WW/WWW_TYPESAFEAI/6afa313b47dac60c0ec7e62cb92d08e729e46c37.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 12,
+    "baseline_files": 1,
+    "mutsu_assertions": 12,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.0.1"
+}

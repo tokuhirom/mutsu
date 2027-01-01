@@ -39,7 +39,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.17,
+        "secs": 1.5,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -53,7 +53,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.27,
+        "secs": 0.99,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -67,7 +67,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.56,
+        "secs": 1.05,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -81,7 +81,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.7,
+        "secs": 1.26,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -95,7 +95,7 @@
         "nok": 0,
         "ok": 14,
         "plan": null,
-        "secs": 3.74,
+        "secs": 2.63,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -109,7 +109,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.58,
+        "secs": 1.07,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -121,7 +121,7 @@
         "nok": 0,
         "ok": 59,
         "plan": 59,
-        "secs": 0.39,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -131,7 +131,7 @@
         "nok": 0,
         "ok": 59,
         "plan": 59,
-        "secs": 1.57,
+        "secs": 1.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -145,7 +145,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.65,
+        "secs": 1.14,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -159,7 +159,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.62,
+        "secs": 2.62,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -171,7 +171,7 @@
         "nok": 0,
         "ok": 47,
         "plan": 47,
-        "secs": 1.89,
+        "secs": 1.21,
         "skip": 8,
         "todo": 0,
         "verdict": "pass"
@@ -181,7 +181,7 @@
         "nok": 0,
         "ok": 47,
         "plan": 47,
-        "secs": 3.16,
+        "secs": 1.93,
         "skip": 8,
         "todo": 0,
         "verdict": "pass"
@@ -193,7 +193,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 1.19,
+        "secs": 0.75,
         "skip": 16,
         "todo": 0,
         "verdict": "pass"
@@ -203,7 +203,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 2.25,
+        "secs": 1.42,
         "skip": 16,
         "todo": 0,
         "verdict": "pass"
@@ -217,7 +217,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 18,
-        "secs": 1.78,
+        "secs": 1.16,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -231,7 +231,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.08,
+        "secs": 1.39,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -243,7 +243,7 @@
         "nok": 0,
         "ok": 70,
         "plan": 70,
-        "secs": 0.87,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -253,7 +253,7 @@
         "nok": 0,
         "ok": 70,
         "plan": 70,
-        "secs": 3.11,
+        "secs": 1.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -267,7 +267,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.07,
+        "secs": 1.49,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -281,7 +281,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.3,
+        "secs": 1.42,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -295,7 +295,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.19,
+        "secs": 1.51,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -307,7 +307,7 @@
         "nok": 0,
         "ok": 29,
         "plan": 29,
-        "secs": 0.42,
+        "secs": 0.22,
         "skip": 6,
         "todo": 0,
         "verdict": "pass"
@@ -317,7 +317,7 @@
         "nok": 0,
         "ok": 29,
         "plan": 29,
-        "secs": 2.01,
+        "secs": 1.23,
         "skip": 6,
         "todo": 0,
         "verdict": "pass"
@@ -331,7 +331,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.71,
+        "secs": 1.14,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -345,7 +345,7 @@
         "nok": 0,
         "ok": 35,
         "plan": null,
-        "secs": 2.17,
+        "secs": 1.44,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -357,7 +357,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.41,
+        "secs": 0.23,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -367,7 +367,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.18,
+        "secs": 1.4,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -381,7 +381,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.99,
+        "secs": 1.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -393,7 +393,7 @@
         "nok": 0,
         "ok": 37,
         "plan": 37,
-        "secs": 1.26,
+        "secs": 0.67,
         "skip": 14,
         "todo": 0,
         "verdict": "pass"
@@ -403,7 +403,7 @@
         "nok": 0,
         "ok": 37,
         "plan": 37,
-        "secs": 2.54,
+        "secs": 1.88,
         "skip": 14,
         "todo": 0,
         "verdict": "pass"
@@ -415,7 +415,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 1.5,
+        "secs": 0.67,
         "skip": 3,
         "todo": 0,
         "verdict": "pass"
@@ -425,1365 +425,10 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 3.1,
+        "secs": 1.73,
         "skip": 3,
         "todo": 0,
         "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 0.17,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/114-sync-store.t",
-      "raku": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 2.59,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 0.24,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/115-sync-merge.t",
-      "raku": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 2.37,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/116-relay.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-relay-2-2470104' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.19,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 0.23,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/117-sync-e2e.t",
-      "raku": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 2.28,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/118-features.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-feature-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.33,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/119-rak-search.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-seek-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 4.98,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/12-data-engine.t",
-      "raku": {
-        "first_failure": "/home/runner/.cache/mutsu-ecosystem/deps/DB__DuckDB/resources/duckdb-result-shim.c:20:10: fatal error: duckdb.h: No such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 63.18,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 0.09,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/120-hook-return-guard.t",
-      "raku": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 1.62,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/120-mcp.t",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/mcp-t120-in-1.jsonl: Read-only file system",
-        "nok": 0,
-        "ok": 11,
-        "plan": null,
-        "secs": 3.36,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 1.42,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/120-sync-command.t",
-      "raku": {
-        "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 2.96,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 25,
-        "plan": 25,
-        "secs": 0.06,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/121-term-primitives.t",
-      "raku": {
-        "nok": 0,
-        "ok": 25,
-        "plan": 25,
-        "secs": 1.25,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/122-startup-profile.t",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/rakuish-profile-out-2-1798732791.txt: Read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 5.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/123-opt-table.t",
-      "raku": {
-        "first_failure": "Methods .^name, .raku, .gist, or .say can be used to stringify it to something meaningful.",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.86,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 14,
-        "plan": 14,
-        "secs": 0.94,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/124-minimal-session.t",
-      "raku": {
-        "nok": 0,
-        "ok": 14,
-        "plan": 14,
-        "secs": 2.68,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/124-opt-table-gui.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-gui-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.29,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/125-tier1.t",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/rakuish-tier1-out-2-1798732819.txt: Read-only file system",
-        "nok": 0,
-        "ok": 12,
-        "plan": null,
-        "secs": 4.69,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 0.3,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/126-to-table.t",
-      "raku": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 1.67,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/127-doc.t",
-      "raku": {
-        "first_failure": "doc --help rc=0",
-        "nok": 31,
-        "ok": 83,
-        "plan": 114,
-        "secs": 36.64,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/128-precache-profile.t",
-      "raku": {
-        "first_failure": "1+1 stdout 与直跑逐字节一致",
-        "nok": 8,
-        "ok": 20,
-        "plan": 28,
-        "secs": 12.3,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 17,
-        "plan": 17,
-        "secs": 0.37,
-        "skip": 17,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/13-data-sqlite.t",
-      "raku": {
-        "nok": 0,
-        "ok": 17,
-        "plan": 17,
-        "secs": 2.36,
-        "skip": 17,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/130-backend.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 26,
-        "ok": 5,
-        "plan": null,
-        "secs": 58.14,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/131-snapshot-contract.t",
-      "raku": {
-        "first_failure": "X::Parameter::InvalidConcreteness: Invocant of method 'e' must be an object instance of type 'IO::Path',",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.87,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/132-backend-lease.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 6,
-        "ok": 0,
-        "plan": null,
-        "secs": 227.71,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/133-driver-backend.t",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/rk133-backend-out-2.json: Read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.63,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/133-driver-mcp.t",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/rk133-mcp-out-2.json: Read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.8,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/133-driver-notebook.t",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/rk133-notebook-out-2.json: Read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.43,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/133-driver-pty.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rk133-probe-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": 8,
-        "secs": 2.12,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 59,
-        "plan": 59,
-        "secs": 1.54,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/134-dsl-complete.t",
-      "raku": {
-        "nok": 0,
-        "ok": 59,
-        "plan": 59,
-        "secs": 4.43,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/135-repl-smoothness.t",
-      "raku": {
-        "first_failure": "Methods .^name, .raku, .gist, or .say can be used to stringify it to something meaningful.",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.62,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 62,
-        "plan": 62,
-        "secs": 3.08,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/136-symbol-snapshot.t",
-      "raku": {
-        "nok": 0,
-        "ok": 62,
-        "plan": 62,
-        "secs": 7.54,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/137-use-and-prefix-polish.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/p15-mod-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 3.98,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 91,
-        "plan": 91,
-        "secs": 3.16,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/138-arg-complete-and-sig-help.t",
-      "raku": {
-        "nok": 0,
-        "ok": 91,
-        "plan": 91,
-        "secs": 7.32,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/139-multi-sig-arg-complete.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-t139-2-1798733827444' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 55,
-        "plan": null,
-        "secs": 4.21,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/14-explore.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-explore-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.33,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/140-param-hint-overload-detail.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 0,
-        "ok": 60,
-        "plan": null,
-        "secs": 10.06,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 35,
-        "plan": 35,
-        "secs": 1.95,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/141-fuzzy-tuning.t",
-      "raku": {
-        "nok": 0,
-        "ok": 35,
-        "plan": 35,
-        "secs": 3.65,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/142-theme-palette.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rk-theme-dir-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 90,
-        "plan": null,
-        "secs": 3.91,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/143-tty-input-handle.t",
-      "raku": {
-        "first_failure": "Failed to open file /tmp/rk143-bytes-2.bin: Read-only file system",
-        "nok": 0,
-        "ok": 10,
-        "plan": null,
-        "secs": 3.76,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 20,
-        "plan": 20,
-        "secs": 0.46,
-        "skip": 20,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/144-win-bat-spawn.t",
-      "raku": {
-        "nok": 0,
-        "ok": 20,
-        "plan": 20,
-        "secs": 1.98,
-        "skip": 20,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/145-feed-operator.t",
-      "raku": {
-        "first_failure": "Failed to get the directory contents of '/tmp/rakuish-feed-op-2': Failed to open dir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.49,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/146-live-complete.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 0,
-        "ok": 16,
-        "plan": null,
-        "secs": 9.7,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/147-hotpath-rpc.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 0,
-        "ok": 1,
-        "plan": null,
-        "secs": 8.33,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/148-search-native.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-search-native-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 3.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/149-completion-feel.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-feel149-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 10,
-        "plan": null,
-        "secs": 4.22,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 52,
-        "plan": 52,
-        "secs": 1.46,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/15-repl-ui.t",
-      "raku": {
-        "nok": 0,
-        "ok": 52,
-        "plan": 52,
-        "secs": 3.38,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "flaky": true,
-      "mutsu": {
-        "nok": 0,
-        "ok": 136,
-        "plan": 136,
-        "secs": 2.68,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/150-keymap-layers.t",
-      "raku": {
-        "nok": 0,
-        "ok": 136,
-        "plan": 136,
-        "secs": 4.77,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/17-data-parquet.t",
-      "raku": {
-        "first_failure": "DuckDB execute 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 3.19,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/18-repl-types-glob.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-types-glob-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.97,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/19-repl-experience.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-exp-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 3.56,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/20-data-cursor.t",
-      "raku": {
-        "first_failure": "DuckDB execute 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
-        "nok": 0,
-        "ok": 35,
-        "plan": null,
-        "secs": 3.83,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/22-data-csv.t",
-      "raku": {
-        "first_failure": "DuckDB query 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
-        "nok": 0,
-        "ok": 8,
-        "plan": null,
-        "secs": 3.24,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 57,
-        "plan": 57,
-        "secs": 3.65,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/23-sql-complete.t",
-      "raku": {
-        "nok": 0,
-        "ok": 57,
-        "plan": 57,
-        "secs": 4.67,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/24-csv-dialect.t",
-      "raku": {
-        "first_failure": "DuckDB query 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
-        "nok": 0,
-        "ok": 35,
-        "plan": null,
-        "secs": 4.1,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/25-describe-complete.t",
-      "raku": {
-        "first_failure": "DuckDB execute 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
-        "nok": 4,
-        "ok": 60,
-        "plan": null,
-        "secs": 6.28,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/26-nested-repl.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-v3-tty-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.62,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/27-interrupt.t",
-      "raku": {
-        "first_failure": "真 PTY：REPL 正常启动到第一个 prompt",
-        "nok": 7,
-        "ok": 8,
-        "plan": 15,
-        "secs": 48.54,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/28-pty-exec.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-pty-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.73,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/29-pty-capability.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-pty-cap-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.35,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 0.05,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/30-tty-exec-sigint.t",
-      "raku": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 2.08,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/31-tty-termios.t",
-      "raku": {
-        "first_failure": "canonical 基线的 termios 位图可读",
-        "nok": 9,
-        "ok": 4,
-        "plan": 13,
-        "secs": 3.45,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/32-job-control.t",
-      "raku": {
-        "first_failure": "真 PTY：整段探针跑完（宿主全程存活）",
-        "nok": 9,
-        "ok": 2,
-        "plan": 11,
-        "secs": 67.18,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/33-colors.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-color-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 69,
-        "plan": null,
-        "secs": 3.76,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/34-userland.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-userland-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 3.07,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 64,
-        "plan": 64,
-        "secs": 1.85,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/35-kernel.t",
-      "raku": {
-        "nok": 0,
-        "ok": 64,
-        "plan": 64,
-        "secs": 5.97,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/36-console-utf8.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rk-cjk-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 15,
-        "plan": null,
-        "secs": 2.12,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/37-command-table.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-table-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 3.21,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/38-display.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-display-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.98,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/40-audit.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/audit-t-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.83,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/41-eval-worker.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 6.75,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/42-snapshot.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 0,
-        "ok": 53,
-        "plan": null,
-        "secs": 10.64,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/43-interrupt.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 5.47,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/44-exec-stream.t",
-      "raku": {
-        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-8j0oecx7/sbxhome/.rakuish/.last-prune: No such file or directory",
-        "nok": 0,
-        "ok": 25,
-        "plan": null,
-        "secs": 11.53,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/45-startup.t",
-      "raku": {
-        "first_failure": "Could not find JSON::Fast in:",
-        "nok": 0,
-        "ok": 41,
-        "plan": null,
-        "secs": 8.8,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 69,
-        "plan": 69,
-        "secs": 2.72,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/46-stream.t",
-      "raku": {
-        "nok": 0,
-        "ok": 69,
-        "plan": 69,
-        "secs": 5.68,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 41,
-        "plan": 41,
-        "secs": 0.16,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/47-pager.t",
-      "raku": {
-        "nok": 0,
-        "ok": 41,
-        "plan": 41,
-        "secs": 2.1,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 24,
-        "plan": 24,
-        "secs": 4.85,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/48-exec-stdin.t",
-      "raku": {
-        "nok": 0,
-        "ok": 24,
-        "plan": 24,
-        "secs": 8.34,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/49-merge.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-merge-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.46,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/50-interleave-append.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-concat-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.17,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 32,
-        "plan": 32,
-        "secs": 0.19,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/51-meta-provides.t",
-      "raku": {
-        "nok": 0,
-        "ok": 32,
-        "plan": 32,
-        "secs": 2.15,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/52-load-all-modules.t",
-      "raku": {
-        "first_failure": "require Rakuish::Debug::Grammar::ProfilerReport ⇒ ===SORRY!=== Error while compiling /home/runner/.cache/mutsu-ecosystem/run/ecosweep-8j0oecx7/dist/lib/Rakuish/Debug/Grammar/ProfilerReport.rakumod (Ra",
-        "nok": 1,
-        "ok": 120,
-        "plan": 121,
-        "secs": 5.65,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 0.52,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/53-line-endings.t",
-      "raku": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 1.49,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/54-job-api.t",
-      "raku": {
-        "first_failure": "bg-exec：后台作业启动成功",
-        "nok": 21,
-        "ok": 0,
-        "plan": 21,
-        "secs": 4.67,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/55-follow.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/rakuish-follow-2' with mode '0o777': Failed to mkdir: read-only file system",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.03,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
       }
     },
     {
@@ -1797,12 +442,1366 @@
         "todo": 0,
         "verdict": "pass"
       },
+      "path": "t/114-sync-store.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.28,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.09,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/115-sync-merge.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.18,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/116-relay.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-relay-2-1417923' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.1,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/117-sync-e2e.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.16,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/118-features.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-feature-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.21,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/119-rak-search.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-seek-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-data-engine.t",
+      "raku": {
+        "first_failure": "/home/runner/.cache/mutsu-ecosystem/deps/DB__DuckDB/resources/duckdb-result-shim.c:20:10: fatal error: duckdb.h: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 33.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/120-hook-return-guard.t",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.81,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/120-mcp.t",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/mcp-t120-in-1.jsonl: Read-only file system",
+        "nok": 0,
+        "ok": 11,
+        "plan": null,
+        "secs": 1.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.65,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/120-sync-command.t",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 1.52,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 25,
+        "plan": 25,
+        "secs": 0.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/121-term-primitives.t",
+      "raku": {
+        "nok": 0,
+        "ok": 25,
+        "plan": 25,
+        "secs": 0.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/122-startup-profile.t",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/rakuish-profile-out-2-1798765140.txt: Read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.57,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/123-opt-table.t",
+      "raku": {
+        "first_failure": "Methods .^name, .raku, .gist, or .say can be used to stringify it to something meaningful.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/124-minimal-session.t",
+      "raku": {
+        "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 1.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/124-opt-table-gui.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-gui-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.81,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/125-tier1.t",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/rakuish-tier1-out-2-1798765155.txt: Read-only file system",
+        "nok": 0,
+        "ok": 12,
+        "plan": null,
+        "secs": 2.7,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/126-to-table.t",
+      "raku": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.88,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/127-doc.t",
+      "raku": {
+        "first_failure": "doc --help rc=0",
+        "nok": 31,
+        "ok": 83,
+        "plan": 114,
+        "secs": 20.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/128-precache-profile.t",
+      "raku": {
+        "first_failure": "1+1 stdout 与直跑逐字节一致",
+        "nok": 8,
+        "ok": 20,
+        "plan": 28,
+        "secs": 8.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.17,
+        "skip": 17,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/13-data-sqlite.t",
+      "raku": {
+        "nok": 0,
+        "ok": 17,
+        "plan": 17,
+        "secs": 1.33,
+        "skip": 17,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/130-backend.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 26,
+        "ok": 5,
+        "plan": null,
+        "secs": 53.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/131-snapshot-contract.t",
+      "raku": {
+        "first_failure": "X::Parameter::InvalidConcreteness: Invocant of method 'e' must be an object instance of type 'IO::Path',",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/132-backend-lease.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 6,
+        "ok": 0,
+        "plan": null,
+        "secs": 225.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/133-driver-backend.t",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/rk133-backend-out-2.json: Read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/133-driver-mcp.t",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/rk133-mcp-out-2.json: Read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.62,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/133-driver-notebook.t",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/rk133-notebook-out-2.json: Read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/133-driver-pty.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rk133-probe-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 8,
+        "secs": 1.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 59,
+        "plan": 59,
+        "secs": 1.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/134-dsl-complete.t",
+      "raku": {
+        "nok": 0,
+        "ok": 59,
+        "plan": 59,
+        "secs": 2.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/135-repl-smoothness.t",
+      "raku": {
+        "first_failure": "Methods .^name, .raku, .gist, or .say can be used to stringify it to something meaningful.",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 62,
+        "plan": 62,
+        "secs": 1.84,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/136-symbol-snapshot.t",
+      "raku": {
+        "nok": 0,
+        "ok": 62,
+        "plan": 62,
+        "secs": 4.6,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/137-use-and-prefix-polish.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/p15-mod-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 91,
+        "plan": 91,
+        "secs": 1.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/138-arg-complete-and-sig-help.t",
+      "raku": {
+        "nok": 0,
+        "ok": 91,
+        "plan": 91,
+        "secs": 4.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/139-multi-sig-arg-complete.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-t139-2-1798766050947' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 55,
+        "plan": null,
+        "secs": 2.67,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14-explore.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-explore-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/140-param-hint-overload-detail.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 0,
+        "ok": 60,
+        "plan": null,
+        "secs": 6.75,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 35,
+        "plan": 35,
+        "secs": 1.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/141-fuzzy-tuning.t",
+      "raku": {
+        "nok": 0,
+        "ok": 35,
+        "plan": 35,
+        "secs": 2.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/142-theme-palette.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rk-theme-dir-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 90,
+        "plan": null,
+        "secs": 2.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/143-tty-input-handle.t",
+      "raku": {
+        "first_failure": "Failed to open file /tmp/rk143-bytes-2.bin: Read-only file system",
+        "nok": 0,
+        "ok": 10,
+        "plan": null,
+        "secs": 1.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.28,
+        "skip": 20,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/144-win-bat-spawn.t",
+      "raku": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 1.25,
+        "skip": 20,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/145-feed-operator.t",
+      "raku": {
+        "first_failure": "Failed to get the directory contents of '/tmp/rakuish-feed-op-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/146-live-complete.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 0,
+        "ok": 16,
+        "plan": null,
+        "secs": 7.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/147-hotpath-rpc.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 0,
+        "ok": 1,
+        "plan": null,
+        "secs": 4.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/148-search-native.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-search-native-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/149-completion-feel.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-feel149-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 10,
+        "plan": null,
+        "secs": 2.85,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 52,
+        "plan": 52,
+        "secs": 0.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/15-repl-ui.t",
+      "raku": {
+        "nok": 0,
+        "ok": 52,
+        "plan": 52,
+        "secs": 2.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 136,
+        "plan": 136,
+        "secs": 1.93,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/150-keymap-layers.t",
+      "raku": {
+        "nok": 0,
+        "ok": 136,
+        "plan": 136,
+        "secs": 3.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/17-data-parquet.t",
+      "raku": {
+        "first_failure": "DuckDB execute 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.87,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/18-repl-types-glob.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-types-glob-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.95,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/19-repl-experience.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-exp-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.25,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/20-data-cursor.t",
+      "raku": {
+        "first_failure": "DuckDB execute 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 35,
+        "plan": null,
+        "secs": 2.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/22-data-csv.t",
+      "raku": {
+        "first_failure": "DuckDB query 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 8,
+        "plan": null,
+        "secs": 2.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 57,
+        "plan": 57,
+        "secs": 2.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/23-sql-complete.t",
+      "raku": {
+        "nok": 0,
+        "ok": 57,
+        "plan": 57,
+        "secs": 3.35,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/24-csv-dialect.t",
+      "raku": {
+        "first_failure": "DuckDB query 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 35,
+        "plan": null,
+        "secs": 2.83,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/25-describe-complete.t",
+      "raku": {
+        "first_failure": "DuckDB execute 失败: Cannot locate native library 'duckdb': duckdb: cannot open shared object file: No such file or directory",
+        "nok": 4,
+        "ok": 60,
+        "plan": null,
+        "secs": 3.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/26-nested-repl.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-v3-tty-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.9,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/27-interrupt.t",
+      "raku": {
+        "first_failure": "真 PTY：REPL 正常启动到第一个 prompt",
+        "nok": 7,
+        "ok": 8,
+        "plan": 15,
+        "secs": 46.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/28-pty-exec.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-pty-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/29-pty-capability.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-pty-cap-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.03,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/30-tty-exec-sigint.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 1.34,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/31-tty-termios.t",
+      "raku": {
+        "first_failure": "canonical 基线的 termios 位图可读",
+        "nok": 9,
+        "ok": 4,
+        "plan": 13,
+        "secs": 1.82,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/32-job-control.t",
+      "raku": {
+        "first_failure": "真 PTY：整段探针跑完（宿主全程存活）",
+        "nok": 9,
+        "ok": 2,
+        "plan": 11,
+        "secs": 66.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/33-colors.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-color-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 69,
+        "plan": null,
+        "secs": 1.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/34-userland.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-userland-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 64,
+        "plan": 64,
+        "secs": 0.65,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/35-kernel.t",
+      "raku": {
+        "nok": 0,
+        "ok": 64,
+        "plan": 64,
+        "secs": 1.79,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/36-console-utf8.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rk-cjk-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 15,
+        "plan": null,
+        "secs": 0.81,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/37-command-table.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-table-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/38-display.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-display-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/40-audit.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/audit-t-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.93,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/41-eval-worker.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/42-snapshot.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 0,
+        "ok": 53,
+        "plan": null,
+        "secs": 3.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/43-interrupt.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/44-exec-stream.t",
+      "raku": {
+        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-ynvqq_ji/sbxhome/.rakuish/.last-prune: No such file or directory",
+        "nok": 0,
+        "ok": 25,
+        "plan": null,
+        "secs": 5.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/45-startup.t",
+      "raku": {
+        "first_failure": "Could not find JSON::Fast in:",
+        "nok": 0,
+        "ok": 41,
+        "plan": null,
+        "secs": 3.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 69,
+        "plan": 69,
+        "secs": 1.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/46-stream.t",
+      "raku": {
+        "nok": 0,
+        "ok": 69,
+        "plan": 69,
+        "secs": 2.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 41,
+        "plan": 41,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/47-pager.t",
+      "raku": {
+        "nok": 0,
+        "ok": 41,
+        "plan": 41,
+        "secs": 0.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 24,
+        "plan": 24,
+        "secs": 1.25,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/48-exec-stdin.t",
+      "raku": {
+        "nok": 0,
+        "ok": 24,
+        "plan": 24,
+        "secs": 2.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/49-merge.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-merge-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/50-interleave-append.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-concat-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.81,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 32,
+        "plan": 32,
+        "secs": 0.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/51-meta-provides.t",
+      "raku": {
+        "nok": 0,
+        "ok": 32,
+        "plan": 32,
+        "secs": 0.9,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/52-load-all-modules.t",
+      "raku": {
+        "first_failure": "require Rakuish::Debug::Grammar::ProfilerReport ⇒ ===SORRY!=== Error while compiling /home/runner/.cache/mutsu-ecosystem/run/ecosweep-ynvqq_ji/dist/lib/Rakuish/Debug/Grammar/ProfilerReport.rakumod (Ra",
+        "nok": 1,
+        "ok": 120,
+        "plan": 121,
+        "secs": 1.94,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/53-line-endings.t",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/54-job-api.t",
+      "raku": {
+        "first_failure": "bg-exec：后台作业启动成功",
+        "nok": 21,
+        "ok": 0,
+        "plan": 21,
+        "secs": 2.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/55-follow.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakuish-follow-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.03,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/56-follow-pty.t",
       "raku": {
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.77,
+        "secs": 1.1,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -1814,7 +1813,7 @@
         "nok": 0,
         "ok": 58,
         "plan": 58,
-        "secs": 0.59,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1824,7 +1823,7 @@
         "nok": 0,
         "ok": 58,
         "plan": 58,
-        "secs": 2.69,
+        "secs": 1.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1836,7 +1835,7 @@
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 1.46,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1846,7 +1845,7 @@
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 4.26,
+        "secs": 2.29,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1858,7 +1857,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.04,
+        "secs": 0.03,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -1868,7 +1867,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.66,
+        "secs": 0.97,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -1880,7 +1879,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 1.56,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1890,7 +1889,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 3.26,
+        "secs": 1.65,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1902,7 +1901,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 1.12,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1912,7 +1911,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 2.55,
+        "secs": 1.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1924,7 +1923,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 1.82,
+        "secs": 1.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1934,7 +1933,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 7.17,
+        "secs": 4.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1946,7 +1945,7 @@
         "nok": 0,
         "ok": 45,
         "plan": 45,
-        "secs": 1.61,
+        "secs": 1.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1956,7 +1955,7 @@
         "nok": 0,
         "ok": 45,
         "plan": 45,
-        "secs": 4.32,
+        "secs": 3.0,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1968,7 +1967,7 @@
         "nok": 0,
         "ok": 80,
         "plan": 80,
-        "secs": 2.12,
+        "secs": 1.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1978,7 +1977,7 @@
         "nok": 0,
         "ok": 80,
         "plan": 80,
-        "secs": 6.34,
+        "secs": 5.02,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1992,7 +1991,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 6.85,
+        "secs": 4.84,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2004,7 +2003,7 @@
         "nok": 0,
         "ok": 33,
         "plan": 33,
-        "secs": 0.23,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2014,7 +2013,7 @@
         "nok": 0,
         "ok": 33,
         "plan": 33,
-        "secs": 1.96,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2026,7 +2025,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 1.56,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2036,7 +2035,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 3.17,
+        "secs": 1.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2050,7 +2049,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.82,
+        "secs": 1.02,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2064,7 +2063,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.32,
+        "secs": 0.84,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2076,7 +2075,7 @@
         "nok": 0,
         "ok": 68,
         "plan": 68,
-        "secs": 1.4,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2086,7 +2085,7 @@
         "nok": 0,
         "ok": 68,
         "plan": 68,
-        "secs": 3.79,
+        "secs": 1.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2098,7 +2097,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 0.3,
+        "secs": 0.1,
         "skip": 17,
         "todo": 0,
         "verdict": "pass"
@@ -2108,7 +2107,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 1.82,
+        "secs": 0.82,
         "skip": 17,
         "todo": 0,
         "verdict": "pass"
@@ -2122,7 +2121,7 @@
         "nok": 0,
         "ok": 1,
         "plan": null,
-        "secs": 3.02,
+        "secs": 0.86,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2134,7 +2133,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 1.33,
+        "secs": 0.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2144,7 +2143,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 3.17,
+        "secs": 1.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2156,7 +2155,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 2.49,
+        "secs": 0.83,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2166,7 +2165,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 22.75,
+        "secs": 7.92,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2178,7 +2177,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.63,
+        "secs": 0.22,
         "skip": 2,
         "todo": 0,
         "verdict": "pass"
@@ -2188,7 +2187,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 1.95,
+        "secs": 0.57,
         "skip": 2,
         "todo": 0,
         "verdict": "pass"
@@ -2200,7 +2199,7 @@
         "nok": 0,
         "ok": 56,
         "plan": 56,
-        "secs": 1.02,
+        "secs": 0.38,
         "skip": 56,
         "todo": 0,
         "verdict": "pass"
@@ -2210,7 +2209,7 @@
         "nok": 0,
         "ok": 56,
         "plan": 56,
-        "secs": 3.56,
+        "secs": 1.41,
         "skip": 56,
         "todo": 0,
         "verdict": "pass"
@@ -2222,7 +2221,7 @@
         "nok": 0,
         "ok": 46,
         "plan": 46,
-        "secs": 14.76,
+        "secs": 3.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2232,7 +2231,7 @@
         "nok": 0,
         "ok": 46,
         "plan": 46,
-        "secs": 7.67,
+        "secs": 2.75,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2246,7 +2245,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 35,
-        "secs": 3.32,
+        "secs": 1.24,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2258,7 +2257,7 @@
         "nok": 0,
         "ok": 51,
         "plan": 51,
-        "secs": 2.24,
+        "secs": 0.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2268,7 +2267,7 @@
         "nok": 0,
         "ok": 51,
         "plan": 51,
-        "secs": 7.26,
+        "secs": 2.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2282,7 +2281,7 @@
         "nok": 0,
         "ok": 33,
         "plan": null,
-        "secs": 9.52,
+        "secs": 3.04,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2294,7 +2293,7 @@
         "nok": 0,
         "ok": 54,
         "plan": 54,
-        "secs": 2.08,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2304,7 +2303,7 @@
         "nok": 0,
         "ok": 54,
         "plan": 54,
-        "secs": 5.93,
+        "secs": 2.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2316,7 +2315,7 @@
         "nok": 0,
         "ok": 88,
         "plan": 88,
-        "secs": 1.79,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2326,7 +2325,7 @@
         "nok": 0,
         "ok": 88,
         "plan": 88,
-        "secs": 5.2,
+        "secs": 1.96,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2340,7 +2339,7 @@
         "nok": 1,
         "ok": 52,
         "plan": 53,
-        "secs": 15.66,
+        "secs": 5.49,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2352,7 +2351,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 0.77,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2362,7 +2361,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 1.92,
+        "secs": 0.85,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2374,7 +2373,7 @@
         "nok": 0,
         "ok": 51,
         "plan": 51,
-        "secs": 0.96,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2384,7 +2383,7 @@
         "nok": 0,
         "ok": 51,
         "plan": 51,
-        "secs": 1.62,
+        "secs": 0.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2396,7 +2395,7 @@
         "nok": 0,
         "ok": 40,
         "plan": 40,
-        "secs": 1.02,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2406,7 +2405,7 @@
         "nok": 0,
         "ok": 40,
         "plan": 40,
-        "secs": 2.01,
+        "secs": 0.97,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2416,11 +2415,11 @@
       "cmp": "no_baseline",
       "path": "t/87-cells-split.t",
       "raku": {
-        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-8j0oecx7/sbxhome/.rakuish/.last-prune: No such file or directory",
+        "first_failure": "Failed to open file /home/runner/.cache/mutsu-ecosystem/run/ecosweep-ynvqq_ji/sbxhome/.rakuish/.last-prune: No such file or directory",
         "nok": 3,
         "ok": 41,
         "plan": null,
-        "secs": 2.37,
+        "secs": 1.13,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2434,7 +2433,7 @@
         "nok": 0,
         "ok": 49,
         "plan": null,
-        "secs": 2.98,
+        "secs": 1.26,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2446,7 +2445,7 @@
         "nok": 0,
         "ok": 64,
         "plan": 64,
-        "secs": 2.08,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2456,7 +2455,7 @@
         "nok": 0,
         "ok": 64,
         "plan": 64,
-        "secs": 3.91,
+        "secs": 1.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2468,7 +2467,7 @@
         "nok": 0,
         "ok": 63,
         "plan": 63,
-        "secs": 2.01,
+        "secs": 0.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2478,7 +2477,7 @@
         "nok": 0,
         "ok": 63,
         "plan": 63,
-        "secs": 2.93,
+        "secs": 1.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2490,7 +2489,7 @@
         "nok": 0,
         "ok": 243,
         "plan": 243,
-        "secs": 1.9,
+        "secs": 1.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2500,7 +2499,7 @@
         "nok": 0,
         "ok": 243,
         "plan": 243,
-        "secs": 3.0,
+        "secs": 2.02,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2514,7 +2513,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.47,
+        "secs": 0.93,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2526,7 +2525,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 0.24,
+        "secs": 0.13,
         "skip": 8,
         "todo": 0,
         "verdict": "pass"
@@ -2536,7 +2535,7 @@
         "nok": 0,
         "ok": 42,
         "plan": 42,
-        "secs": 1.37,
+        "secs": 0.75,
         "skip": 8,
         "todo": 0,
         "verdict": "pass"
@@ -2548,7 +2547,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 1.31,
+        "secs": 0.78,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2558,7 +2557,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 3.58,
+        "secs": 2.0,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2570,7 +2569,7 @@
         "nok": 0,
         "ok": 77,
         "plan": 77,
-        "secs": 0.66,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2580,7 +2579,7 @@
         "nok": 0,
         "ok": 77,
         "plan": 77,
-        "secs": 1.83,
+        "secs": 1.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2592,7 +2591,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 0.04,
+        "secs": 0.02,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2602,7 +2601,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 0.92,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2614,7 +2613,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 0.15,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2624,7 +2623,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 1.04,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2636,7 +2635,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 0.28,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2646,7 +2645,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 1.1,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2658,7 +2657,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 0.48,
+        "secs": 0.27,
         "skip": 25,
         "todo": 0,
         "verdict": "pass"
@@ -2668,7 +2667,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 1.47,
+        "secs": 0.91,
         "skip": 25,
         "todo": 0,
         "verdict": "pass"
@@ -2799,10 +2798,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "06487171",
+    "mutsu_commit": "417dd7cf",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -2815,10 +2814,10 @@
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 2531,
-    "baseline_files": 65,
-    "mutsu_assertions": 2531,
-    "parity_files": 65,
+    "baseline_assertions": 2667,
+    "baseline_files": 66,
+    "mutsu_assertions": 2667,
+    "parity_files": 66,
     "regressed_files": 0
   },
   "version": "1.58.0"
