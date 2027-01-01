@@ -22,7 +22,8 @@
 //!   is never an array element, so the store cannot reach the source array,
 //!   and the stored value is a copy of what the operands evaluate to.
 //! - a read of a `%` variable's element, `%h{$k}`, and `++`/`--` of one
-//!   (`%h{$w}++`), for the same reason.
+//!   (`%h{$w}++`), for the same reason;
+//! - a test for one, `%h{$k}:exists`, which answers a Bool.
 //!
 //! Accepted limits, all of which need the loop to mutate the very array it
 //! iterates and to read `$_` afterwards in the same iteration: an operator
@@ -31,7 +32,7 @@
 //! `%` variable bound to a user class whose `ASSIGN-KEY` or `EXISTS-KEY`
 //! mutates the source.
 
-use crate::ast::{AssignOp, Expr, Stmt};
+use crate::ast::{AssignOp, DeleteAdverb, ExistsAdverb, Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
 
@@ -684,6 +685,18 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             // Reading `%h{$k}` (and the element a `%h{$k}++` writes): a hash
             // element is never an element of the source array.
             expr if is_hash_element(expr) => true,
+            // Testing for an element admitted above or below: a Bool.
+            Expr::Exists {
+                target,
+                delete: DeleteAdverb::Absent,
+                arg: None,
+                adverb: ExistsAdverb::None,
+                ..
+            } => {
+                is_hash_element(target)
+                    || matches!(&**target, Expr::Index { target, is_positional: true, .. }
+                        if matches!(**target, Expr::ArrayVar(_)))
+            }
             // Reading `@a[$i]`: an rvalue element read hands the subscript's
             // value to the subscript, never the parameter's binding, and
             // writes nothing (an `@a[$i] = v` or `@a[$i]++` is a different
@@ -867,6 +880,19 @@ mod tests {
         assert!(unobservable("my %h; for @a { --%h{$_} }"));
         assert!(unobservable("my %h; my $n = 0; for @a { $n += %h{$_} }"));
         assert!(!unobservable("my @o; for @a { @o[$_]++ }"));
+    }
+
+    #[test]
+    fn element_tests_are_unobservable() {
+        assert!(unobservable("my $n; for @a { $n++ if %h{$_}:exists }"));
+        assert!(unobservable("my $n; for @a { $n++ if %h{$_}:!exists }"));
+        assert!(unobservable("my $n; for @a { $n++ if @o[$_]:exists }"));
+        assert!(!unobservable("my $n; for @a { $n++ if $_<k>:exists }"));
+        assert!(!unobservable(
+            "my $n; for @a { $n++ if %h{$_}:exists:delete }"
+        ));
+        assert!(!unobservable("my $n; for @a { $n++ if %h{f($_)}:exists }"));
+        assert!(!unobservable("my $n; for @a { $n = %h{$_}:exists:p }"));
     }
 
     #[test]
