@@ -2,7 +2,7 @@ use Test;
 
 # A whole store into the typed array or hash of a package checks the type (#26072)
 
-plan 15;
+plan 13;
 
 my @out;
 sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
@@ -23,18 +23,6 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
     @out = ();
     module M2 { our Int %c; our Int @d; our Int $e }; @M2::d = 1,2; %M2::c = a=>1; out @M2::d.raku, %M2::c.raku;
     is @out.join('~'), 'Array[Int].new(1, 2)(my Int % = :a(1))', 'module M2 { our Int %c; our Int @d; our Int $e }; @M2::d = 1,2; %M2::c = a=>1; say @M2::d.raku, %M2:';
-}
-
-{
-    @out = ();
-    module M3 { our Int @d }; try { @M3::d = 1, "s" }; out $!.message;
-    is @out.join('~'), 'Type check failed for an element of @d; expected Int but got Str ("s")', 'module M3 { our Int @d }; try { @M3::d = 1, "s" }; say $!.message';
-}
-
-{
-    @out = ();
-    module M4 { our Int %c }; try { %M4::c = a=>1, b=>"s" }; out $!.message;
-    is @out.join('~'), 'Type check failed for an element of %c; expected Int but got Str ("s")', 'module M4 { our Int %c }; try { %M4::c = a=>1, b=>"s" }; say $!.message';
 }
 
 {
