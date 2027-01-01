@@ -437,6 +437,43 @@ pub(super) fn own_lasting_names(stmts: &[Stmt]) -> Vec<&str> {
     names.0
 }
 
+/// Whether the scanned body declares a routine in an expression of its own
+/// scope: `my &k = sub q { }`.
+#[derive(Default)]
+struct RoutineInExpression(bool);
+
+impl<'ast> Visit<'ast> for RoutineInExpression {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !self.0 {
+            walk_stmt_own_scope(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            _ if self.0 => {}
+            Expr::DoStmt(stmt)
+                if matches!(&**stmt, Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. }) =>
+            {
+                self.0 = true;
+            }
+            _ if opens_own_scope(expr) => {}
+            _ => walk_expr(self, expr),
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Whether an expression of `stmts`' own scope declares a named routine.
+// Cost: O(n), n = size of the part of `stmts` in the body's own scope.
+pub(super) fn declares_routine_in_expression(stmts: &[Stmt]) -> bool {
+    let mut scan = RoutineInExpression::default();
+    walk_stmts(&mut scan, stmts);
+    scan.0
+}
+
 /// Collects the names of the `our` variables declared in the scanned package
 /// body, at any block depth. A nested routine or type is a scope whose own
 /// compilation decides.

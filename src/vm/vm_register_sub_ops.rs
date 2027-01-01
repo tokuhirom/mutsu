@@ -698,9 +698,12 @@ impl Interpreter {
             .flatten();
             // #22076: the same for a mainline block's `multi` candidate, which
             // takes a key of its own beside the unit's candidates.
-            let block_multi_before = (scope.is_lexical()
-                && *multi
-                && !*is_export
+            // So are the unit's candidates that a plain routine hides.
+            let block_multi_before = ((if *multi {
+                scope.is_lexical()
+            } else {
+                block_shadow.is_none()
+            }) && !*is_export
                 && name_chunk.is_none()
                 && !resolved_name.contains(':')
                 && *mainline_block
@@ -776,7 +779,18 @@ impl Interpreter {
             if let Some((key, unit_def)) = block_shadow {
                 self.note_block_routine_installed(key, Symbol::intern(&resolved_name), unit_def);
             }
+            if let Some(before) = &block_multi_before
+                && !*multi
+                && !before.is_empty()
+            {
+                let key = crate::qualified::qualified(
+                    self.current_package_sym(),
+                    Symbol::intern(&resolved_name),
+                );
+                self.note_block_routine_over_family(key, Symbol::intern(&resolved_name), before);
+            }
             if let Some(before) = block_multi_before
+                && *multi
                 && let crate::runtime::registration_sub::SubRegisterOutcome::Installed {
                     multi_keys,
                 } = &outcome
