@@ -10,6 +10,7 @@ impl Interpreter {
     /// The order respects role composition: sub-roles come before the role that
     /// composes them (see [`Self::merged_role_line`]). Only submethods
     /// (is_my == true) are included; regular methods in roles are skipped.
+    /// Each one is bound to `class_name` as the class that composed it.
     pub(super) fn ordered_role_submethods_for_class(
         &self,
         class_name: &str,
@@ -68,11 +69,35 @@ impl Interpreter {
                         .or(md.role_origin.as_deref())
                         .is_some_and(|origin| origin != role_name && ordered.iter().any(|r| r == origin));
                     if md.is_my && !copied_from_other_role {
-                        result.push((role_name.clone(), md.clone()));
+                        let mut def = md.clone();
+                        bind_to_composing_class(&registry, class_name, &mut def);
+                        result.push((role_name.clone(), def));
                     }
                 }
             }
         }
         result
     }
+}
+
+/// Give `def`, a submethod read from the table of a role, the `?CLASS` and the
+/// type arguments of `class`, which composed the role: a parent and a child
+/// that both do it each run it on their own private attributes (#26002).
+// Cost: O(b), b = type arguments of the roles of `class`.
+fn bind_to_composing_class(
+    registry: &crate::runtime::registry::Registry,
+    class: &str,
+    def: &mut MethodDef,
+) {
+    let mut bindings = def.role_param_bindings.as_deref().cloned().unwrap_or_default();
+    bindings.retain(|(name, _)| name != "?CLASS");
+    if let Some(arguments) = registry.class_role_param_bindings.get(class) {
+        for (name, value) in arguments {
+            if !bindings.iter().any(|(bound, _)| bound == name) {
+                bindings.push((name.clone(), value.clone()));
+            }
+        }
+    }
+    bindings.push(("?CLASS".to_string(), Value::package(Symbol::intern(class))));
+    def.role_param_bindings = Some(std::sync::Arc::new(bindings));
 }
