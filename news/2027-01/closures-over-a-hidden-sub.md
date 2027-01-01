@@ -13,3 +13,12 @@ The default of an attribute likewise calls the sub its class declares, not one
 of the same name in the block around the class.
 So does the default of a parameter, when the sub is called from a block that
 runs an `EVAL` and has a sub of the same name.
+
+A routine in a block that has already ended is no longer taken for the outer
+one either, also where the outer one is a `multi`, an `our sub` or an exported
+sub:
+
+```raku
+multi q() { "outer" }
+{ if 1 { sub q { "inner" }; q() }; my $c = { q() }; say $c() }   # outer; was inner
+```
