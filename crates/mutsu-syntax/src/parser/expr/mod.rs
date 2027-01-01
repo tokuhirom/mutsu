@@ -527,7 +527,7 @@ fn listop_arg_item(input: &str) -> PResult<'_, Expr> {
         return Ok((r2, wrap_finished_expr(compound)));
     }
     if let Some((r2, compound)) =
-        precedence::routine_assignment(&expr, r, |s| precedence::ternary_mode(s, mode))?
+        precedence::routine_assignment(&expr, r, mode, |s| precedence::ternary_mode(s, mode))?
     {
         return Ok((r2, wrap_finished_expr(compound)));
     }
