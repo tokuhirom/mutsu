@@ -1383,6 +1383,10 @@ impl Interpreter {
                 // proven-pure compiled method path clears this (sets it true),
                 // letting the opcode tail skip the env_dirty mark + per-call pull.
                 self.dispatch.method_dispatch_pure = false;
+                let target = (!skip_native)
+                    .then(|| self.elements_for_storing_callback(&target, method_sym, &args))
+                    .flatten()
+                    .unwrap_or(target);
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
                 let saved_optional_target = std::mem::replace(
                     &mut self.dispatch.optional_call_target,
@@ -1558,7 +1562,7 @@ pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
 /// the cell a closure's captured `$v` hands back: the node it holds is the
 /// receiver (#21224).
 // Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
-fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
+pub(super) fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
     crate::runtime::Interpreter::aggregate_current_view(receiver).or_else(|| {
         match receiver.view() {
             ValueView::ContainerRef(_) | ValueView::Scalar(_) => {

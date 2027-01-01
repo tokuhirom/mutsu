@@ -1193,6 +1193,8 @@ impl Interpreter {
     ///
     /// Neither the method's name nor a sub's clone id tells the candidates of a
     /// multi apart, so `candidate` (`CompiledCode::mark_once_sites`) joins both.
+    /// A `multi sub`'s candidate is one clone, which `single_clone`
+    /// ([`CompiledCode::single_clone`]) names.
     ///
     /// `op_ip` is unique per `once` site within a single code object. Unlike the old global compile-time counter it is
     /// deterministic across every recompilation of the same source.
@@ -1201,8 +1203,15 @@ impl Interpreter {
         &self,
         op_ip: usize,
         candidate: u64,
+        single_clone: u64,
     ) -> crate::runtime::once_store::OnceKey {
         use crate::runtime::once_store::OnceKey;
+        if single_clone != 0 {
+            return OnceKey::Candidate {
+                declaration: single_clone,
+                op: op_ip,
+            };
+        }
         // A block in a method (`candidate` 0) is a clone of its own.
         if candidate != 0
             && let Some(frame) = self.routine_stack.last()
@@ -1304,6 +1313,15 @@ impl Interpreter {
         // inherit the method's class).
         for f in self.routine_stack.iter().rev() {
             if f.is_block {
+                // A block that was called has its own package, which is not
+                // that of a method calling it. The call entered it, and a
+                // class body that runs in the block its own.
+                if f.callable_id != 0 {
+                    return match crate::qualified::is_routine_scoped_package(f.package) {
+                        true => f.package,
+                        false => self.current_package_sym(),
+                    };
+                }
                 continue;
             }
             // A ROLE method's closure belongs to the role, not to the class the
@@ -1331,6 +1349,10 @@ impl Interpreter {
                 && let Some(class) = self.types.method_class_stack.last()
             {
                 return class.name;
+            }
+            // Nor is a sub of the program that a method calls in the class.
+            if !f.is_method && f.def_file.is_some() {
+                return self.current_package_sym();
             }
             break;
         }

@@ -2421,14 +2421,15 @@ impl Compiler {
                         } else {
                             self.register_late_import_fallback(Symbol::intern(name));
                         }
-                        self.code.emit(if is_over {
-                            OpCode::GetCodeVarLocal {
-                                name_idx,
-                                slot: OpCode::NO_CODE_SLOT,
-                            }
-                        } else {
-                            OpCode::GetCodeVar(name_idx)
-                        });
+                        self.code
+                            .emit(if is_over || self.hides_enclosing_lexsub(name) {
+                                OpCode::GetCodeVarLocal {
+                                    name_idx,
+                                    slot: OpCode::NO_CODE_SLOT,
+                                }
+                            } else {
+                                OpCode::GetCodeVar(name_idx)
+                            });
                     }
                 }
             }

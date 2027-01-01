@@ -205,9 +205,11 @@ impl Interpreter {
             });
         }
         let mut hides_since = None;
+        let mut uncovers = Vec::new();
         if let Some(scope) = self.topic_state.loop_local_vars.pop() {
             self.topic_state.loop_cond_active = scope.opened_in_condition;
             hides_since = scope.hides_since;
+            uncovers = scope.uncovers;
         }
         self.topic_state.active_loop_param_names.pop();
         self.topic_state.active_loop_rw_param_names.pop();
@@ -229,6 +231,10 @@ impl Interpreter {
                 // back, or the body's value outlives it (#16193).
                 let twin = crate::runtime::utils::twigil_dynamic_alias(name_sym.as_str());
                 let Some(mut val) = val else {
+                    if uncovers.contains(&name_sym) {
+                        self.env_mut().remove_overlay_sym(name_sym);
+                        continue;
+                    }
                     self.env_mut().remove_sym(name_sym);
                     if let Some(twin) = twin {
                         self.env_mut().remove(&twin);

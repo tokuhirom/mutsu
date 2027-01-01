@@ -1390,9 +1390,15 @@ impl Interpreter {
                             .as_ref()
                             .map_or(&[], |sources| sources.as_slice()),
                     );
-            if let Some(result) =
+            // The lane of shared arrays looks for the array's cell by name.
+            let answer = if self.threads.shared_vars_active && target_slot.is_none() {
+                self.with_own_lexical_seeded(code, target_name_idx, |vm| {
+                    crate::builtins::method_table::invoke_mut(vm, &mut place, method_sym, &args)
+                })
+            } else {
                 crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
-            {
+            };
+            if let Some(result) = answer {
                 crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "native");
                 self.stack.push(result?);
                 return Ok(());
@@ -1897,6 +1903,10 @@ impl Interpreter {
                     self.stack.push(produced);
                     return Ok(());
                 }
+                let target = (!skip_native)
+                    .then(|| self.elements_for_storing_callback(&target, method_sym, &args))
+                    .flatten()
+                    .unwrap_or(target);
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
                 let saved_optional_target = std::mem::replace(
                     &mut self.dispatch.optional_call_target,

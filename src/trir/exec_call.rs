@@ -560,6 +560,9 @@ impl Interpreter {
         } else {
             target
         };
+        // The roles that `does` composed onto an array or a hash answer first,
+        // as the VM's `CallMethod` asks them (ADR-20967).
+        let target = Self::aggregate_current_view(&target).unwrap_or(target);
         // A 0-argument call on an inert scalar (`$s.chars`): the method-table
         // row the site remembers, as the VM's scalar-row front answers it
         // (#18209).

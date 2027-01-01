@@ -234,7 +234,10 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
     let result = match level {
         SetLevel::Set => {
             let a = coerce_to_set(&l, &mut originals);
-            let b = coerce_to_set(&r, &mut originals);
+            let taken = (op == SetOp::Diff)
+                .then(|| items_taken_from_set(&r, &mut originals))
+                .flatten();
+            let b = taken.unwrap_or_else(|| coerce_to_set(&r, &mut originals));
             Value::set_typed(combine_sets(op, a, b), originals)
         }
         SetLevel::Bag => {
@@ -269,6 +272,14 @@ fn read_as_set(operand: &Value) -> Value {
         *elem = elem.clone().deitemize_element();
     }
     Value::set_typed(elements, originals)
+}
+
+/// Whether `left OP ...` takes the items of a list as they are: `(-)` does from
+/// what it reads as a Set, a nested list being one element. From a Bag or a Mix
+/// it takes the elements of the nested lists too.
+// Cost: O(1).
+pub(crate) fn takes_items_whole(op: SetOp, left: &Value) -> bool {
+    op == SetOp::Diff && set_level(&set_operand(left)) == SetLevel::Set
 }
 
 /// The operands of a chain as Rakudo reads them: a list or a hash is a Set

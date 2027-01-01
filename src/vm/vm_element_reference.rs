@@ -13,6 +13,12 @@ use crate::runtime::native_pos_ref::{NativeRefKind, native_pos_ref};
 use crate::runtime::quanthash_elem_ref::{is_mutable_quanthash, quanthash_elem_ref};
 use crate::vm::vm_var_multidim_helpers::index_to_usize;
 
+/// The methods whose receiver the compiler replaces by its elements' containers
+/// (`HeldCells::ListedSeq`).
+const LISTING_METHODS: [&str; 9] = [
+    "Slip", "list", "List", "Seq", "values", "cache", "eager", "flat", "iterator",
+];
+
 impl Interpreter {
     /// The container `target[index]` (`target{index}` unless `is_positional`)
     /// names, or the `List` of those a slice selects. `None` for a receiver
@@ -343,6 +349,15 @@ impl Interpreter {
         self.fetch_proxied_aggregate(0)?;
         let held = self.stack.pop().unwrap_or(Value::NIL);
         if matches!(cells, HeldCells::ListedSeq | HeldCells::ListedList) {
+            // A role mixed into the array answers the method that follows.
+            if let Some(view) = Self::aggregate_current_view(&held)
+                && LISTING_METHODS
+                    .iter()
+                    .any(|method| self.types.mixin_composes_method(&view, method))
+            {
+                self.stack.push(held);
+                return Ok(());
+            }
             let read = self.builtin_array_cells(held, cells == HeldCells::ListedList)?;
             self.stack.push(read);
             return Ok(());
