@@ -1911,13 +1911,13 @@ impl Interpreter {
         // file-scope `my`, an `our` mirror, a unit module's imported
         // file-scope name) are scopes outside that routine (#17466).
         let routine_scoped = self.running_code_routine_scoped(name, Some(sym));
-        // The unit of an `EVAL` in an `our sub` of a block: the sub holds the
-        // block's variable, and the env has the package body's.
-        if routine_scoped
-            && self.runs_unit_of_named_sub()
-            && let Some(own) = self.lexsub_alias_slot_sym(name, Some(sym))
+        // The variable of a block in a package body, for the `our sub` of the
+        // block and for the unit of an `EVAL` in it; the env may have the
+        // body's.
+        if let Some(code) = self.running_code()
+            && let Some(own) = self.body_block_binding(code, sym)
         {
-            return Some(own.clone().into_deref());
+            return Some(own.into_deref());
         }
         if !routine_scoped && let Some(v) = self.unit_scope_lexical(name, Some(sym)) {
             return Some(v.into_deref());
@@ -3974,17 +3974,6 @@ impl Interpreter {
             && self
                 .active_unit_lexical_entry()
                 .is_none_or(|(_, cells)| !cells.contains_key(name))
-    }
-
-    /// Whether the running chunk is not the named sub's that the innermost
-    /// frame is of, but the unit of an `EVAL` in it.
-    // Cost: O(1).
-    fn runs_unit_of_named_sub(&self) -> bool {
-        self.running_code().is_some_and(|code| !code.is_routine)
-            && self
-                .routine_stack()
-                .last()
-                .is_some_and(|frame| !frame.is_block && !frame.is_method)
     }
 
     /// Whether the running routine declares `name` and its frame binds it in

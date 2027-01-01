@@ -259,6 +259,16 @@ impl Interpreter {
         {
             return None;
         }
+        // The unit of an `EVAL` in the sub means the sub's own variable, where
+        // it has one.
+        let sym = Symbol::intern(name);
+        if self.running_code_routine_scoped(name, Some(sym))
+            && self
+                .running_code()
+                .is_some_and(|code| !code.means_block_in_package_body(sym))
+        {
+            return None;
+        }
         let routine = self.running_escaped_our_sub()?;
         match self.lexicals.escaped_our_lexical_cells.get(&routine) {
             Some(cells) => {
