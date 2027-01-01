@@ -24,7 +24,12 @@ pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
         .param_defs
         .iter()
         .any(|pd| pd.traits.iter().any(|t| t == "copy"));
-    if closure_writes_topic(data) {
+    if closure_writes_topic(data)
+        || data
+            .compiled_code
+            .as_ref()
+            .is_some_and(|code| code.changes_mapped_array)
+    {
         return true;
     }
     data.param_defs.iter().any(|pd| {

@@ -308,7 +308,14 @@ impl Interpreter {
                 *slot = arg.clone();
             }
             let args = &buf[..arity];
-            self.in_method_call(|vm| method_table::invoke_in(row, vm, &target, args))?
+            let method = code.const_sym(name_idx);
+            match self.try_storing_callback_over_elements(&target, method, args) {
+                Ok(None) => {
+                    self.in_method_call(|vm| method_table::invoke_in(row, vm, &target, args))?
+                }
+                Ok(Some(answer)) => Ok(answer),
+                Err(error) => Err(error),
+            }
         };
         Some(SiteLaneAnswer {
             result,

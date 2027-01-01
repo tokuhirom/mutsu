@@ -95,6 +95,7 @@ impl Encode for CompiledCode {
             immutable_topic,
             topic_site_decided,
             topic_by_item,
+            changes_mapped_array,
             visible_natives,
             declarator_doc,
             writes_topic,
@@ -344,6 +345,7 @@ impl Encode for CompiledCode {
         immutable_topic.encode(encoder)?;
         topic_site_decided.encode(encoder)?;
         topic_by_item.encode(encoder)?;
+        changes_mapped_array.encode(encoder)?;
         visible_natives.encode(encoder)?;
         Compat(declarator_doc).encode(encoder)?;
         writes_topic.encode(encoder)?;
@@ -553,6 +555,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             immutable_topic: Decode::decode(decoder)?,
             topic_site_decided: Decode::decode(decoder)?,
             topic_by_item: Decode::decode(decoder)?,
+            changes_mapped_array: Decode::decode(decoder)?,
             visible_natives: Decode::decode(decoder)?,
             declarator_doc: decode_serde(decoder)?,
             writes_topic: Decode::decode(decoder)?,

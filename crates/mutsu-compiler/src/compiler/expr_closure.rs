@@ -92,6 +92,7 @@ impl Compiler {
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
             self.pending_topic_by_item_block = false;
+            self.pending_changes_mapped_array = false;
             self.compile_expr_anon_sub_params(
                 &params,
                 &param_defs,
@@ -113,6 +114,7 @@ impl Compiler {
         let immutable_topic = std::mem::take(&mut self.pending_immutable_topic_block);
         let topic_site_decided = std::mem::take(&mut self.pending_topic_site_block);
         let topic_by_item = std::mem::take(&mut self.pending_topic_by_item_block);
+        let changes_mapped_array = std::mem::take(&mut self.pending_changes_mapped_array);
         let declarator_doc = std::mem::take(&mut self.pending_declarator_doc);
         if is_rw {
             // A bare `is rw` block (a `<->`-style loop body) keeps its tail
@@ -126,6 +128,7 @@ impl Compiler {
             compiled.immutable_topic = immutable_topic;
             compiled.topic_site_decided = topic_site_decided;
             compiled.topic_by_item = topic_by_item;
+            compiled.changes_mapped_array = changes_mapped_array;
             compiled.declarator_doc = declarator_doc;
             let esc = self.escaping_position;
             let cc_idx = self.add_closure_code_baked(compiled, esc);
@@ -188,6 +191,7 @@ impl Compiler {
             compiled.immutable_topic = immutable_topic && placeholders.is_empty();
             compiled.topic_site_decided = topic_site_decided;
             compiled.topic_by_item = topic_by_item;
+            compiled.changes_mapped_array = changes_mapped_array;
             compiled.declarator_doc = declarator_doc;
             let esc = self.escaping_position;
             let cc_idx = self.add_closure_code_baked(compiled, esc);

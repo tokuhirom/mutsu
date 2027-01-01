@@ -1897,6 +1897,13 @@ impl Interpreter {
                     self.stack.push(produced);
                     return Ok(());
                 }
+                if !skip_native
+                    && let Some(answer) =
+                        self.try_storing_callback_over_elements(&target, method_sym, &args)?
+                {
+                    self.stack.push(answer);
+                    return Ok(());
+                }
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
                 let saved_optional_target = std::mem::replace(
                     &mut self.dispatch.optional_call_target,
