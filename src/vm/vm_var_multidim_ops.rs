@@ -269,7 +269,7 @@ impl Interpreter {
             .ok()
             .flatten()
         {
-            Some(def) => self.call_routine_def(&def, args).map(Some),
+            Some(def) => self.call_user_subscript(&def, args).map(Some),
             None => Ok(None),
         }
     }
