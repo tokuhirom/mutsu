@@ -1292,6 +1292,13 @@ impl Interpreter {
             if code.captured_mutated_locals.contains(sym) || code.free_var_writes.contains(sym) {
                 continue;
             }
+            // And so must a variable that a call is given, whose parameter can
+            // write it (`if 1 { my $c = 1; my $f = { $c + 1 }; f($c) }`).
+            if !code.scalar_bind_locals.contains(sym)
+                && code.needs_cell_unvouched_locals.contains(sym)
+            {
+                continue;
+            }
             // And so must a variable whose container the closure hands out
             // (`for ^3 { my $k = 5; @s.push: { $k } }`): its declaration
             // boxed it, afresh for each iteration. A `:=` alias has no cell of

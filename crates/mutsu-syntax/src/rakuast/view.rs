@@ -1570,7 +1570,10 @@ pub(super) fn var_decl_statement(
             unrendered.join(", ")
         )));
     }
-    let (custom_traits, written) = decl_traits::written(custom_traits, type_constraint, marks);
+    let (custom_traits, mut written) = decl_traits::written(custom_traits, type_constraint, marks);
+    if name.starts_with('&') {
+        written = written.map(decl_traits::returned_type);
+    }
     // build_type_node validates simple/definite and defers the rest. A keyed
     // hash (`my Int %h{Str}`) splits into its value `type` and a `shape`.
     let keyed = super::keyed_hash::split(name, type_constraint.as_deref(), marks);

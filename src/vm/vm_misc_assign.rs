@@ -1879,7 +1879,7 @@ impl Interpreter {
     ) {
         if let ValueView::ContainerRef(cell) = cell.view()
             && crate::value::lookup_container_constraint(&cell).is_none()
-            && !name.starts_with(['@', '%', '&'])
+            && !name.starts_with(['@', '%'])
         {
             let ty = self.bind_source_scalar_type(code, slot_hint, name);
             self.seed_container_cell_constraint(&cell, name, ty);

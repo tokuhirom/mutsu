@@ -758,6 +758,15 @@ impl Compiler {
             return;
         }
 
+        // `key => &c`: the container of the variable `&c`.
+        if takes_container && let Some(name) = self.code_variable_key(right) {
+            self.compile_expr(left);
+            self.compile_expr(right);
+            self.emit_wrap_var_ref(&name);
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
+
         // `key => (my $n = 3)`: the declared variable's container.
         if takes_container && let Some(name) = self.scalar_decl_container_name(right.peel_parens())
         {

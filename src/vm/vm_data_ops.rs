@@ -164,7 +164,7 @@ impl Interpreter {
                 // (`$l[0] = 5` dies), instead of boxing the binding into a
                 // fresh writable cell that every later write through the List
                 // -- or `substr-rw($b, ...)` -- would land in (#10893).
-                if !source_name.starts_with(['@', '%', '&'])
+                if !source_name.starts_with(['@', '%'])
                     && self.name_is_readonly_binding_for(&source_name, Some(source_sym))
                 {
                     // A closure's capture of the binding may already be a
@@ -179,7 +179,7 @@ impl Interpreter {
                 }
                 // A `$` variable is a container whatever it holds; one bound
                 // to a list or a hash has none.
-                let box_references = !source_name.starts_with(['@', '%', '&'])
+                let box_references = !source_name.starts_with(['@', '%'])
                     && !inner.is_scalar_leaf()
                     && !self.varref_has_no_container(source_sym, slot_hint);
                 let cell = self
@@ -708,9 +708,16 @@ impl Interpreter {
     // Cost: O(1) type lookups by name.
     pub(super) fn type_variable_cell(&mut self, cell: &Value, name: &str) {
         if let ValueView::ContainerRef(container) = cell.view()
-            && !name.starts_with(['@', '%', '&'])
+            && !name.starts_with(['@', '%'])
             && crate::value::lookup_container_constraint(&container).is_none()
         {
+            if name.starts_with('&') {
+                // A `&` variable holds nothing but code.
+                let ty = self.var_type_constraint(name);
+                let ty = ty.as_deref().unwrap_or("Callable");
+                crate::value::register_container_constraint_named(&container, ty, name);
+                return;
+            }
             let bare = name.strip_prefix('$').unwrap_or(name);
             if let Some(ty) = self
                 .running_baked_scalar_type(bare)

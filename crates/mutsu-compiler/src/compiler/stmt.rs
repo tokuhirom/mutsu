@@ -1871,6 +1871,9 @@ impl Compiler {
                 } else if scalar_bind_decont
                     && (item_source.is_some()
                         || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+                        // `my &d := &c` binds the container of the variable
+                        // `&c`. The name of a routine has none.
+                        || self.code_variable_key(expr).is_some()
                         // `my $k := $x = 4` binds `$x`'s container.
                         || crate::ast::bind_decl::assigns_a_container(expr)
                         // `my $x := 0 ^^ $y`
@@ -2161,6 +2164,9 @@ impl Compiler {
                         &mut self.code.ops[set_var_dynamic_idx]
                 {
                     *local_slot = Some(slot);
+                }
+                if !is_scalar_colon_bind && is_plain_my {
+                    self.code.assigned_decl_slots.push(slot);
                 }
                 if is_scalar_colon_bind {
                     let sym = Symbol::intern(name);
@@ -3811,6 +3817,8 @@ impl Compiler {
                         Expr::Var(name) => self.with_tmp_sources.get(name).cloned(),
                         _ => None,
                     };
+                    // `given &c { $_ = { 5 } }`: the variable `&c`.
+                    let code_topic = self.code_variable_key(topic);
                     let source_name = if is_copy_topic || alias_unobservable || choice_topic {
                         None
                     } else if with_tmp_source.is_some() {
@@ -3820,6 +3828,7 @@ impl Compiler {
                             .container_var_key()
                             .or_else(|| self.sigilless_local_container_name(topic))
                             .or_else(|| topic_decl_scalar.clone())
+                            .or_else(|| code_topic.clone())
                     };
                     if let Some(source_name) = source_name {
                         self.tag_topic_source(&source_name, body, pointy_rw);
@@ -3869,6 +3878,7 @@ impl Compiler {
                         && !choice_topic
                         && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
+                        && code_topic.is_none()
                         && !(scalar_assignment_topic && tagged_source);
                 }
                 // A pointy block (`given @a -> @p { ... }`) starts with a

@@ -84,6 +84,21 @@ impl Compiler {
         }
     }
 
+    /// The key (`&c`) of the code variable `expr` names, for the sites that
+    /// take its container. `None` for the name of a routine and for a readonly
+    /// parameter, which are values.
+    // Cost: O(n), n = name length plus parentheses.
+    pub(super) fn code_variable_key(&self, expr: &Expr) -> Option<String> {
+        let Expr::CodeVar(name) = expr.peel_parens() else {
+            return None;
+        };
+        let key = format!("&{name}");
+        (!key.contains("::")
+            && !self.code_name_is_routine(&key)
+            && !self.is_readonly_scalar_param(&key))
+        .then_some(key)
+    }
+
     /// The variable or the single element whose container `$x.item`,
     /// `item($x)` or `$($x)` answers (#23831), for the sites that bind to the
     /// container, step it or assign to it. `None` for any other expression,
@@ -429,7 +444,16 @@ impl Compiler {
     /// decont leaks (docs/captured-outer-cell-sharing.md §7.1d).
     pub(super) fn register_container_ref_capture_if_free(&mut self, name: &str) {
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
-        if slot == u32::MAX && Self::is_plain_lexical_name(name) {
+        let names_variable = match name.strip_prefix('&') {
+            // `my $r := &c`, where `&c` is no routine.
+            Some(bare) => {
+                Self::is_plain_lexical_name(bare)
+                    && !self.code_name_is_routine(name)
+                    && !self.is_readonly_scalar_param(name)
+            }
+            None => Self::is_plain_lexical_name(name),
+        };
+        if slot == u32::MAX && names_variable {
             let sym = Symbol::intern(name);
             if !self.code.container_ref_capture_syms.contains(&sym) {
                 self.code.container_ref_capture_syms.push(sym);

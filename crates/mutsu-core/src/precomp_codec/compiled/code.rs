@@ -31,6 +31,8 @@ impl Encode for CompiledCode {
             deferred_root_syms: _,
             tail_items: _,
             var_reflected_slots: _,
+            // Same: read by `compute_free_vars` only.
+            assigned_decl_slots: _,
             stmt_pool,
             sub_decl_plans,
             class_decl_plans,
@@ -612,6 +614,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             deferred_root_syms: Vec::new(),
             tail_items: Vec::new(),
             var_reflected_slots: Vec::new(),
+            assigned_decl_slots: Vec::new(),
             lexical_subtree: Decode::decode(decoder)?,
             inner_routine_escape: Decode::decode(decoder)?,
             nested_routine_free_reads: Decode::decode(decoder)?,
