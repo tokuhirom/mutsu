@@ -104,16 +104,23 @@ impl Interpreter {
         slot: usize,
         entry_gen: u64,
     ) -> bool {
-        if self
-            .control
-            .inline_slot_writes
-            .get(&(self.locals.base() + slot))
-            .is_some_and(|&write_gen| write_gen > entry_gen)
-        {
+        let written = self.handler_wrote_slot_since(slot, entry_gen);
+        if written {
             restored_env.insert(name.to_string(), self.locals[slot].clone());
-            return true;
         }
-        false
+        written
+    }
+
+    /// Whether an inline handler wrote the executing frame's `slot` after the
+    /// write numbered `since`.
+    // Cost: O(1).
+    pub(super) fn handler_wrote_slot_since(&self, slot: usize, since: u64) -> bool {
+        self.control.inline_slot_write_gen > since
+            && self
+                .control
+                .inline_slot_writes
+                .get(&(self.locals.base() + slot))
+                .is_some_and(|&write_gen| write_gen > since)
     }
 
     /// Record that the absolute slot `slot` holds a newer value than the env
