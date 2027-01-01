@@ -164,87 +164,113 @@ impl Interpreter {
                     };
                     continue;
                 }
-                // A twiddle is an assignment to the attribute: a typed one
-                // refuses a value of the wrong type (`X::TypeCheck::Assignment`).
-                //
-                // rakudo checks against the descriptor of the container already
-                // in the slot. A slot holding a value that does NOT satisfy the
-                // declared type got it through `Attribute.set_value`, which
-                // binds without checking (a MOP-built attribute, RedFactory's
-                // `Type.^add_attribute: Attribute.new(:type(Str), ...)` holding
-                // a Block), so its container carries no such constraint and the
-                // twiddle is not checked either.
-                let incoming = boxed.deref_container();
-                let untyped = sigil == '$' && !self.attr_store_has_constraint(&cn, key);
-                let checked = if untyped {
-                    incoming
-                } else {
-                    match self.check_attr_store_type(&cn, key, sigil, incoming.clone()) {
-                        Ok(value) => value,
-                        Err(err) => {
-                            let slot_is_unchecked = sigil == '$'
-                                && attrs.get(key.as_str()).is_some_and(|existing| {
-                                    !existing.is_nil()
-                                        && self
-                                            .check_attr_store_type(&cn, key, sigil, existing.deref_container())
-                                            .is_err()
-                                });
-                            if !slot_is_unchecked {
-                                return Some(Err(err));
-                            }
-                            incoming
-                        }
-                    }
-                };
-                // `clone` binds an `@` attribute to an itemized Array as it is
-                // (`.clone(tasks => $arr)`), where `new` would wrap the item
-                // as one element.
-                let checked = if sigil == '@' {
-                    checked.deitemize_for_sigil_bind()
-                } else {
-                    checked
-                };
-                // The twiddle is assigned into the clone's own container, as
-                // `new` does: a later write through the clone's `@`/`%`
-                // attribute must not reach the caller's Array/Hash (#21522).
-                let checked = match self.attr_assignment_source(&cn, key, sigil, checked) {
-                    Ok(value) => value,
-                    Err(err) => return Some(Err(err)),
-                };
-                let coerced = crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(checked, sigil);
-                let coerced = if coerced.is_nil() {
-                    self.attr_store_nil_default(&cn, key, sigil, coerced)
-                } else {
-                    coerced
-                };
-                let constraint = matches!(sigil, '@' | '%')
-                    .then(|| self.get_attr_type_constraint(&cn, key))
-                    .flatten();
-                let coerced = match constraint {
-                    Some(constraint) => {
-                        let element = self.attribute_reported_constraint(&cn, key, &constraint);
-                        let owner = class_attrs_info
-                            .iter()
-                            .find(|attr| attr.name == *key && attr.sigil == sigil)
-                            .and_then(|attr| attr.declaring_package);
-                        match self.finalize_typed_container_attr(owner, key, sigil, &element, coerced)
-                        {
-                            Ok(value) => value,
-                            Err(err) => return Some(Err(err)),
-                        }
-                    }
-                    None => coerced,
-                };
-                for (class, _) in redeclared.iter().filter(|(_, attr)| attr.is_public && attr.name == *key) {
+                // Each class that declares the attribute assigns the twiddle
+                // to its own, by its own type. The bare name is the accessor's:
+                // that of the nearest class with a public one (#26014).
+                let accessors: Vec<(String, char)> = redeclared
+                    .iter()
+                    .filter(|(_, attr)| attr.is_public && attr.name == *key)
+                    .map(|(class, attr)| (class.clone(), attr.sigil))
+                    .collect();
+                for (class, sigil) in &accessors {
                     let own = format!("{class}\0{key}");
-                    if attrs.contains_key(&own) {
-                        attrs.insert(own, coerced.clone());
+                    if let Some(held) = attrs.get(&own).cloned() {
+                        match self.twiddled_attr_value(class, key, *sigil, Some(&held), boxed) {
+                            Ok(value) => attrs.insert(own, value),
+                            Err(err) => return Some(Err(err)),
+                        };
                     }
                 }
-                attrs.insert(key.clone(), coerced);
+                let (owner, sigil) = accessors
+                    .first()
+                    .map_or((&*cn, sigil), |(class, sigil)| (class.as_str(), *sigil));
+                let held = attrs.get(key.as_str()).cloned();
+                match self.twiddled_attr_value(owner, key, sigil, held.as_ref(), boxed) {
+                    Ok(value) => attrs.insert(key.clone(), value),
+                    Err(err) => return Some(Err(err)),
+                };
             }
         }
         Some(Ok(Value::make_instance(class_name, attrs)))
+    }
+
+    /// What the attribute `key` of `class` holds after the twiddle `value` of a
+    /// `clone`; `held` is what it holds before.
+    // Cost: O(1) for a scalar besides its type check; O(e), e = elements, for
+    // an array or a hash.
+    fn twiddled_attr_value(
+        &mut self,
+        class: &str,
+        key: &str,
+        sigil: char,
+        held: Option<&Value>,
+        value: &Value,
+    ) -> Result<Value, RuntimeError> {
+        // A twiddle is an assignment to the attribute: a typed one
+        // refuses a value of the wrong type (`X::TypeCheck::Assignment`).
+        //
+        // rakudo checks against the descriptor of the container already
+        // in the slot. A slot holding a value that does NOT satisfy the
+        // declared type got it through `Attribute.set_value`, which
+        // binds without checking (a MOP-built attribute, RedFactory's
+        // `Type.^add_attribute: Attribute.new(:type(Str), ...)` holding
+        // a Block), so its container carries no such constraint and the
+        // twiddle is not checked either.
+        let incoming = value.deref_container();
+        let untyped = sigil == '$' && !self.attr_store_has_constraint(class, key);
+        let checked = if untyped {
+            incoming
+        } else {
+            match self.check_attr_store_type(class, key, sigil, incoming.clone()) {
+                Ok(value) => value,
+                Err(err) => {
+                    let slot_is_unchecked = sigil == '$'
+                        && held.is_some_and(|existing| {
+                            !existing.is_nil()
+                                && self
+                                    .check_attr_store_type(class, key, sigil, existing.deref_container())
+                                    .is_err()
+                        });
+                    if !slot_is_unchecked {
+                        return Err(err);
+                    }
+                    incoming
+                }
+            }
+        };
+        // `clone` binds an `@` attribute to an itemized Array as it is
+        // (`.clone(tasks => $arr)`), where `new` would wrap the item
+        // as one element.
+        let checked = if sigil == '@' {
+            checked.deitemize_for_sigil_bind()
+        } else {
+            checked
+        };
+        // The twiddle is assigned into the clone's own container, as
+        // `new` does: a later write through the clone's `@`/`%`
+        // attribute must not reach the caller's Array/Hash (#21522).
+        let checked = self.attr_assignment_source(class, key, sigil, checked)?;
+        let coerced = crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(checked, sigil);
+        let coerced = if coerced.is_nil() {
+            self.attr_store_nil_default(class, key, sigil, coerced)
+        } else {
+            coerced
+        };
+        let constraint = matches!(sigil, '@' | '%')
+            .then(|| self.get_attr_type_constraint(class, key))
+            .flatten();
+        match constraint {
+            Some(constraint) => {
+                let element = self.attribute_reported_constraint(class, key, &constraint);
+                let owner = self
+                    .class_attributes_shared(class)
+                    .iter()
+                    .find(|attr| attr.name == *key && attr.sigil == sigil)
+                    .and_then(|attr| attr.declaring_package);
+                self.finalize_typed_container_attr(owner, key, sigil, &element, coerced)
+            }
+            None => Ok(Self::itemize_attr_store_value(sigil, coerced)),
+        }
     }
 }
 
