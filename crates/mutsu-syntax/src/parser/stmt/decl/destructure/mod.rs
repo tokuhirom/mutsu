@@ -795,7 +795,10 @@ fn written_group<'a>(
             // `$a of Int`; the type before a variable or the list wins no
             // second one.
             if let Some(of) = of_type {
-                if let Some(outer) = per_var_type_constraint.as_ref().or(type_constraint.as_ref()) {
+                if let Some(outer) = per_var_type_constraint
+                    .as_ref()
+                    .or(type_constraint.as_ref())
+                {
                     return Err(conflicting_type(outer, &of, r2));
                 }
                 per_var_type_constraint = Some(of);

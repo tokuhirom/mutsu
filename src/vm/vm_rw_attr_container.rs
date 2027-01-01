@@ -392,11 +392,7 @@ impl Interpreter {
                     Some(of) => format!("Callable[{of}]"),
                     None => "Callable".to_string(),
                 };
-                crate::value::register_container_constraint_named(
-                    &cell,
-                    &of,
-                    &format!("&!{attr}"),
-                );
+                crate::value::register_container_constraint_named(&cell, &of, &format!("&!{attr}"));
             }
         }
         Some(cell_val)
