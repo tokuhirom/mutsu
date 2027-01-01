@@ -682,18 +682,18 @@ impl Interpreter {
             return result;
         }
         // Resolve Array of WhateverCode indices: @a[*-3, *-2, *-1]
-        if let ValueView::Array(items, kind) = idx.view() {
-            if items.iter().any(crate::runtime::utils::holds_code) {
-                let mut resolved = Vec::with_capacity(items.len());
-                for item in items.iter() {
-                    let position = self.eval_whatever_code_index(item, len);
-                    resolved.push(position.unwrap_or_else(|| item.clone()));
-                }
-                return Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(resolved)),
-                    kind,
-                );
+        if let ValueView::Array(items, kind) = idx.view()
+            && items.iter().any(crate::runtime::utils::holds_code)
+        {
+            let mut resolved = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                let position = self.eval_whatever_code_index(item, len);
+                resolved.push(position.unwrap_or_else(|| item.clone()));
             }
+            return Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(resolved)),
+                kind,
+            );
         }
         idx
     }
