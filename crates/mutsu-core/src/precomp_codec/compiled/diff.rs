@@ -211,6 +211,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         needs_cell_free_vars,
         has_calls,
         has_once,
+        single_clone,
         uses_callframe,
         uses_samewith,
         needs_reflective_capture,

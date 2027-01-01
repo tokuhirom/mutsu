@@ -117,7 +117,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // The op's own bytecode position is the deterministic per-site id (stable
         // across recompiles); the scope prefix is the enclosing code-object clone.
-        let cache_key = loan_env!(self, once_scope_key(*ip, candidate));
+        let cache_key = loan_env!(self, once_scope_key(*ip, candidate, code.single_clone));
         let store = std::sync::Arc::clone(self.control.once_store());
         // Claim the site: get the cached result, or take ownership to run the body
         // (blocking until a peer thread that owns the claim publishes its result).

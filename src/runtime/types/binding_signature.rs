@@ -3692,13 +3692,17 @@ impl Interpreter {
                         // that container also needs no by-name exit writeback.
                         if let Some(source_name) = source_name.filter(|_| !arg_is_container_ref) {
                             if source_name == "_" {
-                                caller_topic_cell = arg_source_slots
+                                let topic_slot = arg_source_slots
                                     .get(&crate::symbol::wk::topic())
-                                    .copied()
+                                    .copied();
+                                caller_topic_cell = topic_slot
                                     .and_then(|slot| self.caller_topic_slot_cell(slot))
                                     .or_else(|| self.capture_caller_topic_element())
                                     .or_else(|| {
-                                        self.caller_env_topic_cell(&args[positional_idx])
+                                        self.caller_env_topic_cell(
+                                            &args[positional_idx],
+                                            topic_slot,
+                                        )
                                     });
                             }
                             // Write back to the root of a sigilless alias chain.

@@ -10287,6 +10287,11 @@ pub struct CompiledCode {
     /// fast/light call paths, which skip the routine clone-id setup the `once`
     /// store keys on (see `once_scope_key`).
     pub has_once: bool,
+    /// For the body of a `multi sub` candidate, the identity of its
+    /// declaration; 0 for any other code. A candidate is one clone for the
+    /// whole program: its `state` variables and `once` sites go on when the
+    /// routine or block that declares it runs again, unlike a plain sub's.
+    pub single_clone: u64,
     /// This is a slot frame's copy of a method body (ADR-18393,
     /// `vm_method_slot_frame::slot_frame_body_code`), built at run time per
     /// call plan and run only in a slot frame. Such a frame has no env overlay
@@ -11734,6 +11739,7 @@ impl CompiledCode {
             sets_routine_state: false,
             mentions_native_scalar_type_name: false,
             has_once: false,
+            single_clone: 0,
             slot_frame_body: false,
             frame_needs_memo: Default::default(),
             uses_callframe: false,

@@ -651,6 +651,8 @@ impl Interpreter {
         // dispatch free of `sub_state_scope_id`'s env probe.
         let new_state_scope = Some(if cc.state_locals.is_empty() {
             data.id
+        } else if cc.single_clone != 0 {
+            cc.single_clone
         } else {
             self.sub_state_scope_id(data)
         });
