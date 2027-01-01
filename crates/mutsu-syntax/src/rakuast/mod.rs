@@ -31,6 +31,7 @@ mod attribute_group;
 mod bare_prefix;
 mod bareword;
 pub(crate) use bareword::written_word;
+mod begin_at_parse_view;
 pub mod begin_ran_view;
 mod call_name_origins;
 mod call_origins;

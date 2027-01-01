@@ -385,6 +385,20 @@ impl VisitMut for Inserter<'_> {
                 body.push(stmt);
                 continue;
             }
+            // The body of a method written here runs as the package's hoisted
+            // copy, which has no refresh: the capture it reads is one touch.
+            if let Stmt::NestedMethodCapture { .. } = &stmt {
+                let mut all = Count {
+                    name: &self.var.name,
+                    n: 0,
+                };
+                all.visit_stmt(&stmt);
+                if all.n > 0 {
+                    body.push(self.refresh.clone());
+                }
+                body.push(stmt);
+                continue;
+            }
             let mentions = direct_mentions(&stmt, &self.var.name);
             self.visit_stmt_mut(&mut stmt);
             if mentions > 0 && !refresh_reads_in_place(&mut stmt, self.var, mentions) {
