@@ -727,15 +727,6 @@ impl Interpreter {
     }
 
     pub(crate) fn package_scope_lexical(&self, name: &str) -> Option<Value> {
-        // An unqualified name is looked up under itself: when no package holds
-        // it at all (the table's key union says so), skip the key derivation
-        // and its interns -- the common answer for a routine's free variable
-        // (#18274). A qualified name's key is derived, so it takes the full path.
-        if !crate::qualified::is_qualified_str(name)
-            && !self.lexicals.package_lexicals.read().contains_name(name)
-        {
-            return None;
-        }
         // A block standing in the body declares it nearer than the body, for
         // the `our sub` of the block that runs: `module M { my $z; { my $z;
         // our sub f { { $z }() } } }`.
@@ -748,6 +739,15 @@ impl Interpreter {
                 .running_code()
                 .is_some_and(|code| code.our_over_my.contains(&Symbol::intern(name)));
             return (!means_our).then_some(cell);
+        }
+        // An unqualified name is looked up under itself: when no package holds
+        // it at all (the table's key union says so), skip the key derivation
+        // and its interns -- the common answer for a routine's free variable
+        // (#18274). A qualified name's key is derived, so it takes the full path.
+        if !crate::qualified::is_qualified_str(name)
+            && !self.lexicals.package_lexicals.read().contains_name(name)
+        {
+            return None;
         }
         let (cur, key) = self.package_scope_lexical_key(name)?;
         let table = self.lexicals.package_lexicals.read();
@@ -1019,26 +1019,34 @@ impl Interpreter {
         if crate::runtime::utils::has_anon_marker(name) {
             return None;
         }
+        // The running routine's own answer comes first: a module's sub, or one
+        // of a block, may have a variable of the mainline's spelling.
+        if let Some(slot) = self.unit_lexical_slot(name, None) {
+            return match slot.view() {
+                ValueView::ContainerRef(arc) => Some(crate::gc::Gc::clone(&arc)),
+                _ => None,
+            };
+        }
+        if crate::qualified::is_qualified(Symbol::intern(name)) {
+            return None;
+        }
         let eval_key = self.eval_unit_declaring_key();
-        if !crate::qualified::is_qualified(Symbol::intern(name))
-            && let Some(ValueView::ContainerRef(arc)) = self
-                .lexicals
-                .unit_lexicals
-                .read()
-                .get(
-                    eval_key
-                        .as_deref()
-                        .unwrap_or(crate::runtime::MAINLINE_UNIT_KEY),
-                )
-                .and_then(|m| m.get(name))
-                .map(Value::view)
+        let cell = match self
+            .lexicals
+            .unit_lexicals
+            .read()
+            .get(
+                eval_key
+                    .as_deref()
+                    .unwrap_or(crate::runtime::MAINLINE_UNIT_KEY),
+            )
+            .and_then(|m| m.get(name))
+            .map(Value::view)
         {
-            return Some(crate::gc::Gc::clone(&arc));
-        }
-        match self.unit_lexical_slot(name, None)?.view() {
-            ValueView::ContainerRef(arc) => Some(crate::gc::Gc::clone(&arc)),
-            _ => None,
-        }
+            Some(ValueView::ContainerRef(arc)) => crate::gc::Gc::clone(&arc),
+            _ => return None,
+        };
+        self.mainline_cell_is_read_here(name, &cell).then_some(cell)
     }
 
     /// ADR-0024: true while the running routine is a mainline-declared named
@@ -1362,7 +1370,7 @@ impl Interpreter {
         [
             self.candidate_scope_lexical_package()
                 .or_else(|| frame.and_then(|f| f.lexical_package)),
-            self.types.method_class_stack_top_sym(),
+            self.running_method_class(),
             frame.map(|f| f.package),
             Some(cur),
         ]
@@ -1528,7 +1536,7 @@ impl Interpreter {
         // turned `$new` into X as well, #11797). A mainline or block bucket
         // keeps its declaring frame's slot in step through a binding cell
         // instead, and a routine-nested sub's own alias is per activation.
-        if self.lexsub_alias_frame_active()
+        if (self.lexsub_alias_frame_active() && self.lexsub_alias_slot(name).is_some())
             || self.active_unit_lexical_bucket().is_some_and(|bucket| {
                 self.lexicals
                     .unit_lexicals
@@ -1587,6 +1595,9 @@ impl Interpreter {
     // Cost: O(n), n = name length (plus the `our`-store / env probes).
     pub(super) fn our_pseudo_var_read(&self, name: &str) -> Option<Value> {
         let qkey = self.our_pseudo_var_key(name)?;
+        if let Some(cell) = self.root_stash_scalar(&qkey) {
+            return Some(cell.clone());
+        }
         // The `our` store holds both the bare and package-qualified keys and
         // survives block-scope restoration (env drops the bare key on block
         // exit); fall back to env for a live qualified alias. A miss is an
@@ -2409,7 +2420,12 @@ impl Interpreter {
             && !value.is_container_ref()
             && let Some(key) = self.our_pseudo_var_key(name)
         {
-            match self.get_our_var(&key).as_ref().map(Value::view) {
+            let stored = self.root_stash_scalar(&key).cloned();
+            match stored
+                .or_else(|| self.get_our_var(&key))
+                .as_ref()
+                .map(Value::view)
+            {
                 Some(ValueView::ContainerRef(cell)) => {
                     crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
                         &key, &cell, &value,
@@ -3697,9 +3713,10 @@ impl Interpreter {
     }
 
     pub(super) fn find_local_slot(&self, code: &CompiledCode, name: &str) -> Option<usize> {
-        code.local_slots_named(name)
-            .first()
-            .map(|&slot| slot as usize)
+        let slot = *code.local_slots_named(name).first()?;
+        code.local_sym(slot as usize)
+            .is_none_or(|sym| self.local_in_scope(code, sym))
+            .then_some(slot as usize)
     }
 
     /// The slot a value written to the env as `name` belongs to. Of two
@@ -3718,7 +3735,7 @@ impl Interpreter {
         {
             return Some(shown as usize);
         }
-        slots.first().map(|&slot| slot as usize)
+        self.find_local_slot(code, name)
     }
 
     pub(crate) fn update_local_if_exists(&mut self, code: &CompiledCode, name: &str, val: &Value) {
@@ -3986,11 +4003,11 @@ impl Interpreter {
         // its caller's env (no frame root of its own) would otherwise find
         // the caller's same-named variable here.
         self.running_code()
-            .is_some_and(|code| code.is_routine && code.locals.iter().any(|local| local == name))
-            && self
-                .env()
-                .get_sym_in_frame(name_sym.unwrap_or_else(|| Symbol::intern(name)))
-                .is_some()
+            .filter(|code| code.is_routine && code.locals.iter().any(|local| local == name))
+            .is_some_and(|code| {
+                let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+                self.env().get_sym_in_frame(sym).is_some() && self.local_in_scope(code, sym)
+            })
     }
 
     pub(crate) fn locals_get_by_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {

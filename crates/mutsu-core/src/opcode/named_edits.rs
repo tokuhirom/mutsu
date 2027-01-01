@@ -20,15 +20,24 @@ impl CompiledCode {
         self.body_block_free.contains(&name)
     }
 
+    /// Whether only blocks of this body declare the local `name`, and a scope
+    /// around the body declares it too, which the rest of the body then means:
+    /// `{ my $n = 9 }; $n++`.
+    // Cost: O(s), s = such locals, mostly none.
+    pub fn local_hides_outer(&self, name: Symbol) -> bool {
+        self.hiding_locals.contains(&name)
+    }
+
     /// The free variables that this body, or a closure in it, edits in place
-    /// by name; sorted by name.
-    // Cost: O(1) once settled; the first ask O(n + c), n = ops of the body and
-    // its closures, c = constants.
+    /// by name, and the arrays and hashes that its closures and subs take along;
+    /// sorted by name.
+    // Cost: O(1) once settled; the first ask O(n + c + v), n = ops of the body
+    // and its closures, c = constants, v = variables taken along.
     pub fn named_edits(&self) -> &[Symbol] {
         self.named_edits.get_or_init(|| self.find_named_edits())
     }
 
-    // Cost: O(n + c) as in `named_edits`.
+    // Cost: O(n + c) as `named_edits`.
     fn find_named_edits(&self) -> Box<[Symbol]> {
         let mut edits: Vec<Symbol> = Vec::new();
         for op in &self.ops {
@@ -41,6 +50,9 @@ impl CompiledCode {
                     } => *target_name_idx,
                     // `@z = …` refills the container it finds.
                     OpCode::SetGlobal(name_idx, _)
+                    | OpCode::AssignExpr(name_idx, _)
+                    | OpCode::LetSave { name_idx, .. }
+                    | OpCode::MarkArrayShareSource(name_idx)
                         if self.const_sym(*name_idx).as_str().starts_with(['@', '%']) =>
                     {
                         *name_idx
@@ -86,10 +98,27 @@ impl CompiledCode {
                 };
             edits.push(self.const_sym(name_idx));
         }
+        // A closure takes along the container that it finds, to read it as well.
         for closure in &self.closure_compiled_codes {
             edits.extend_from_slice(closure.named_edits());
+            edits.extend(
+                closure
+                    .free_var_syms
+                    .iter()
+                    .filter(|name| name.as_str().starts_with(['@', '%'])),
+            );
         }
         edits.retain(|name| self.free_var_syms.contains(name));
+        // So does a sub that is declared here.
+        for plan in &self.sub_decl_plans {
+            edits.extend(
+                plan.lexsub_free_aliases
+                    .iter()
+                    .filter(|free| free.var_slot.is_none() && !free.env_param)
+                    .map(|free| free.var)
+                    .filter(|name| name.as_str().starts_with(['@', '%'])),
+            );
+        }
         edits.sort_unstable_by_key(|name| name.as_str());
         edits.dedup();
         edits.into_boxed_slice()

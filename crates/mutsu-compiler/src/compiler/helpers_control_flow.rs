@@ -286,7 +286,7 @@ impl Compiler {
                     }
                     Stmt::Expr(expr) => {
                         self.with_stmt_root(|c| c.compile_expr(expr));
-                        self.keep_returned_slice(expr);
+                        self.keep_block_slice(expr);
                     }
                     Stmt::If {
                         cond,

@@ -996,6 +996,19 @@ impl Interpreter {
             .unwrap_or_default();
         let mut captures: std::collections::HashMap<usize, Vec<Env>> =
             std::collections::HashMap::new();
+        // A variable a method binds (`$b := $x`) shares a binding cell with this
+        // frame, as one that a sub binds does: the method seats the new binding
+        // in it, and what `$b` was bound to before keeps its value.
+        for sym in method_codes
+            .iter()
+            .flat_map(|(method_code, _)| &method_code.free_var_rebinds)
+        {
+            if let Some((_, slot)) = outer_lexical_slots.iter().find(|(s, _)| s == sym)
+                && !body_scalars.contains(sym)
+            {
+                self.seat_rebound_slot(code, *slot as usize, *sym);
+            }
+        }
         for (method_code, signature_reads) in method_codes {
             // A variable the body only writes (`method inc { ++$x }`) is
             // captured like one it reads.
@@ -1989,9 +2002,11 @@ impl Interpreter {
                 // method's captured env ahead of that slot copy. Otherwise an
                 // inner closure would snapshot the slot as non-cell and later
                 // resolve the same name through its caller chain.
-                let capture_view = code
-                    .free_var_syms
-                    .contains(sym)
+                // Not so for the variable of an inner block, beside which the
+                // frame means the outer one after the block.
+                let of_inner_block = matches!(cc.upvalue_parent_slots.get(i), Some(Some(_)))
+                    && code.local_hides_outer(*sym);
+                let capture_view = (!of_inner_block && code.free_var_syms.contains(sym))
                     .then(|| self.env().capture_view());
                 let inherited_cell = capture_view
                     .as_ref()
@@ -2045,11 +2060,22 @@ impl Interpreter {
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
                                 .or_else(|| self.package_routine_our(code, *sym))
                                 .or_else(|| self.our_scalar_of_routine(code, *sym))
-                                .or_else(|| self.file_variable_of_routine(*sym))
+                                .or_else(|| self.file_variable_of_routine(code, cc, *sym))
                         })
                         .flatten()
                 };
                 let resolved = if let Some(val) = package_body() {
+                    // An `our @x`/`our %x` of the package is shared through
+                    // its node. Found by name once the routine is gone, it
+                    // would be the caller's variable of the spelling.
+                    if !val.is_container_ref()
+                        && sym.with_str(|s| s.starts_with(['@', '%']))
+                        && self
+                            .package_routine_our(code, *sym)
+                            .is_some_and(|ours| ours.same_binding(&val))
+                    {
+                        return Some(val);
+                    }
                     val
                 } else if let Some(val) = inherited_cell {
                     val.clone()
@@ -2317,6 +2343,24 @@ impl Interpreter {
         // step in the loop below.
         if !code.rebound_slots.is_empty() && !cc.free_var_rebinds.is_empty() {
             self.bind_rebound_captured_containers(code, cc);
+        }
+        // `my $b := $n; my $f = { $b }`, and a sub or a method binds `$b`
+        // again: the closure reads the new container.
+        if !code.rebound_slots.is_empty() {
+            for (fv_i, sym) in cc.free_var_syms.iter().enumerate() {
+                if let Some(idx) = self.resolve_capture_slot(
+                    code,
+                    &cc.free_var_parent_slots,
+                    &cc.captures_own_declaration,
+                    fv_i,
+                    *sym,
+                ) && code.rebound_slots.contains(&(idx as u32))
+                    && self.locals[idx].is_container_ref()
+                    && !sym.with_str(|s| s.starts_with(['@', '%', '&']))
+                {
+                    self.seat_rebound_slot(code, idx, *sym);
+                }
+            }
         }
         let dup_shadow_possible =
             crate::compiler::shadow_slots_active() && code.has_dup_named_locals;

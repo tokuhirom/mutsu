@@ -495,16 +495,44 @@ impl Compiler {
         self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
     }
 
-    /// Whether `expr` is an array variable from outside of this routine, or an
-    /// attribute.
-    // Cost: O(n), n = methods of the chain that answer their invocant.
-    fn is_outer_array(&self, expr: &Expr) -> bool {
-        matches!(super::list_item_cells::array_behind(expr), Expr::ArrayVar(name)
-            if name.starts_with('!') || !self.local_map.contains_key(format!("@{name}").as_str()))
+    /// Whether the variable `name` is declared in this routine or block.
+    // Cost: O(1).
+    fn declares_variable(&self, name: &str) -> bool {
+        self.local_map
+            .get(name)
+            .is_some_and(|slot| self.declared_slots.contains(slot))
     }
 
-    /// `slip @a` as the value of a routine, reading the containers of the
-    /// elements of an array from outside of it. `None` for anything else.
+    /// Whether `name` is a variable from around this routine or block, or a
+    /// parameter of a routine. A `.map` takes the values of a parameter's slice.
+    // Cost: O(1).
+    fn comes_from_outside(&self, name: &str) -> bool {
+        !self.local_map.contains_key(name)
+            || !(self.rw_tail_elems_only || self.declares_variable(name))
+    }
+
+    /// Whether `expr` is an array that a caller of this routine or block may
+    /// name too: one from outside of it, or a parameter.
+    // Cost: O(n), n = methods of the chain that answer their invocant.
+    fn is_shared_array(&self, expr: &Expr) -> bool {
+        // A `.map` takes the values of a Slip that its block answers.
+        if self.rw_tail_elems_only {
+            return false;
+        }
+        let is_own = |name: &str| self.declares_variable(name);
+        match super::list_item_cells::array_behind(expr) {
+            Expr::ArrayVar(name) => name.starts_with('!') || !is_own(&format!("@{name}")),
+            Expr::Var(name) => self.local_map.contains_key(name.as_str()) && !is_own(name),
+            Expr::BareWord(name) => {
+                let name = format!("\\{name}");
+                self.local_map.contains_key(name.as_str()) && !is_own(&name)
+            }
+            _ => false,
+        }
+    }
+
+    /// `slip @a` as the value of a routine or block, reading the containers of the
+    /// elements of an array it shares with its caller. `None` for anything else.
     // Cost: O(n), n = AST nodes of `expr`.
     pub(super) fn returned_slip_cells(&self, expr: &Expr) -> Option<Expr> {
         let Expr::Call { name, args, .. } = expr.peel_parens() else {
@@ -513,11 +541,26 @@ impl Compiler {
         let [list] = args.as_slice() else {
             return None;
         };
-        (self.is_routine
-            && *name == crate::sym!("slip")
-            && self.is_outer_array(slip_operand(list).unwrap_or(list)))
-        .then(|| self.core_list_cells(expr, super::list_item_cells::containers_source))
-        .flatten()
+        (*name == crate::sym!("slip") && self.is_shared_array(slip_operand(list).unwrap_or(list)))
+            .then(|| self.core_list_cells(expr, super::list_item_cells::containers_source))
+            .flatten()
+    }
+
+    /// [`Self::keep_returned_slice`] for a block that runs in place (`do { … }`,
+    /// a branch): the array of a `|@a` is still there after it.
+    // Cost: as `keep_returned_slice`.
+    pub(super) fn keep_block_slice(&mut self, expr: &Expr) {
+        if !self.rw_tail_elems_only
+            && let Some(operand) = slip_operand(expr.peel_parens())
+            && matches!(
+                super::list_item_cells::array_behind(operand),
+                Expr::ArrayVar(_)
+            )
+        {
+            self.mark_trailing_slip_as_cells(expr);
+        } else {
+            self.keep_returned_slice(expr);
+        }
     }
 
     /// The value of a routine or block just compiled is `expr`: a slice of a
@@ -525,9 +568,8 @@ impl Compiler {
     /// Nothing else sees the containers of a variable of its own.
     // Cost: O(d), d = depth of the subscript chain, plus the parentheses.
     pub(super) fn keep_returned_slice(&mut self, expr: &Expr) {
-        if self.is_routine
-            && let Some(operand) = slip_operand(expr.peel_parens())
-            && self.is_outer_array(operand)
+        if let Some(operand) = slip_operand(expr.peel_parens())
+            && self.is_shared_array(operand)
         {
             // `sub f { |@a }`: the Slip holds the elements themselves.
             self.mark_trailing_slip_as_cells(expr);
@@ -542,7 +584,7 @@ impl Compiler {
                 _ => None,
             })
             // An attribute (`$!h`) is outside of the method it has a slot in.
-            && (name.starts_with('!') || !self.local_map.contains_key(name.as_str()))
+            && (name.starts_with('!') || self.comes_from_outside(&name))
         {
             if matches!(expr, Expr::Index { index, is_positional: false, .. }
                 if matches!(index.peel_parens(), Expr::ArrayLiteral(_) | Expr::ArrayVar(_)))

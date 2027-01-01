@@ -94,6 +94,7 @@ impl Encode for CompiledCode {
             pointy_alias_param,
             immutable_topic,
             topic_site_decided,
+            topic_by_item,
             visible_natives,
             declarator_doc,
             writes_topic,
@@ -244,6 +245,7 @@ impl Encode for CompiledCode {
             shared_inline_plans: _,
             shape_inline_plans: _,
             named_edits: _,
+            hiding_locals,
             light_closure_shape: _,
             topic_param_code: _,
             topic_element_code: _,
@@ -342,6 +344,7 @@ impl Encode for CompiledCode {
         pointy_alias_param.encode(encoder)?;
         immutable_topic.encode(encoder)?;
         topic_site_decided.encode(encoder)?;
+        topic_by_item.encode(encoder)?;
         visible_natives.encode(encoder)?;
         Compat(declarator_doc).encode(encoder)?;
         writes_topic.encode(encoder)?;
@@ -466,6 +469,7 @@ impl Encode for CompiledCode {
         native_divisions.encode(encoder)?;
         interp_part_names.encode(encoder)?;
         free_var_rebinds.encode(encoder)?;
+        hiding_locals.encode(encoder)?;
         // The descriptor chain, innermost first (ADR-21159); its ids are kept,
         // so a decoded chunk keeps its identity.
         static_info
@@ -550,6 +554,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             pointy_alias_param: Decode::decode(decoder)?,
             immutable_topic: Decode::decode(decoder)?,
             topic_site_decided: Decode::decode(decoder)?,
+            topic_by_item: Decode::decode(decoder)?,
             visible_natives: Decode::decode(decoder)?,
             declarator_doc: decode_serde(decoder)?,
             writes_topic: Decode::decode(decoder)?,
@@ -698,6 +703,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             native_divisions: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
+            hiding_locals: Decode::decode(decoder)?,
             static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<
                 crate::static_code_info::StaticCodeLink,
             > as Decode<

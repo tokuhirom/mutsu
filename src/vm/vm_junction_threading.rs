@@ -102,11 +102,18 @@ impl Interpreter {
         // The routine runs under its declaring method's record.
         let fixtures_mark = data.fixtures.clone().map(|f| self.push_scoped_fixtures(f));
         self.rearm_task_root_call_as_routine();
+        // The routine's own package: the caller's, a module that was handed the
+        // routine, would make the module's variables its own (#26062).
+        let package = if cf.package.is_empty() || cf.package_is_routine_scoped() {
+            self.current_package_sym()
+        } else {
+            cf.package_sym()
+        };
         let result = self.call_compiled_function_named_in(
             cf,
             args,
             cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
-            (self.current_package_sym(), name_sym),
+            (package, name_sym),
             Some(super::vm_call_named::HeldRoutine::of(data, cf)),
             site,
         );

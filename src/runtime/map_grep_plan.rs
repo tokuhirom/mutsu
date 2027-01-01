@@ -98,6 +98,7 @@ impl MapGrepPlanSlotSourceExt for MapGrepPlanSlot {
             one_value_source: crate::vm::vm_multidim_level_read::is_core_scalar(
                 source.descalarize(),
             ),
+            array_source: holds_element_containers(source),
             ..self
         }
     }
@@ -108,6 +109,12 @@ impl MapGrepPlanSlotSourceExt for MapGrepPlanSlot {
     fn item_decides_topic(&self, site_decided: bool) -> bool {
         self.one_value_source || self.immutable_source && !site_decided
     }
+}
+
+/// Whether `source` is an `Array`, whose elements are containers.
+// Cost: O(1).
+pub(crate) fn holds_element_containers(source: &Value) -> bool {
+    matches!(source.view(), ValueView::Array(_, kind) if !kind.is_immutable_list())
 }
 
 /// The address a plan is keyed by.
@@ -209,6 +216,19 @@ impl MapGrepPlanSlotMapGrepPlanExt for MapGrepPlanSlot {
     }
 }
 
+/// Whether the block's `$_` is a parameter of its own that reads the element
+/// only: `-> $_ { … }`, without `is rw`, `is raw` or `is copy`.
+// Cost: O(p), p = parameters.
+fn topic_is_readonly_param(data: &SubData) -> bool {
+    !data.is_rw
+        && data.params.iter().any(|name| name == "_")
+        && data
+            .param_defs
+            .iter()
+            .all(|pd| pd.name != "_" || !pd.sigilless && pd.traits.is_empty())
+        && !super::resolution_map_grep::sub_is_whatever_code(data)
+}
+
 impl Interpreter {
     /// The plan for running `data` through the inline loop `kind`: the one in
     /// `slot` when it was built for this callback in this compile context,
@@ -230,6 +250,11 @@ impl Interpreter {
             .compiled_code
             .as_ref()
             .is_some_and(|cc| cc.topic_site_decided);
+        if !slot.array_source
+            && data.compiled_code.as_ref().is_some_and(|cc| cc.topic_by_item)
+        {
+            slot.immutable_source = true;
+        }
         // Every closure of a capture-free body has the same plan (#22833).
         if let Some(plan) =
             self.shared_inline_loop_plan(data, kind, slot, lexically_in_routine, site_decided)
@@ -367,6 +392,17 @@ impl Interpreter {
         for &k in &code.dynamic_declared_sym {
             push(&mut temporaries, k);
         }
+        // A `state $name` of the body is bound in the consuming frame too: the
+        // value lives on in the closure's state, not under the name (#26027).
+        for op in code.ops.iter() {
+            if let OpCode::StateVarInit(slot, _) = op {
+                let k = Symbol::intern(&code.locals[*slot as usize]);
+                if !code.free_var_syms.contains(&k) {
+                    push(&mut temporaries, k);
+                    push(&mut temporaries, crate::runtime::runtime_var_meta::type_meta_key_for_sym(k));
+                }
+            }
+        }
         let free_vars = data
             .compiled_code
             .as_ref()
@@ -490,10 +526,11 @@ impl Interpreter {
             keeps_outer_topic,
             has_block_frame: !super::resolution_map_grep::sub_is_whatever_code(data),
             immutable_topic: !keeps_outer_topic
-                && data
+                && (data
                     .compiled_code
                     .as_ref()
-                    .is_some_and(|cc| cc.immutable_topic),
+                    .is_some_and(|cc| cc.immutable_topic)
+                    || topic_is_readonly_param(data)),
             topic_per_element: false,
             topic_unobservable,
             topic_slot,

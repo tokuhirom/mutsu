@@ -49,6 +49,43 @@ impl Interpreter {
         crate::runtime::utils::shaped_array_shape(&value)
     }
 
+    /// A `has` in a block or routine of a class body runs: its attribute, which
+    /// the class declares whether it runs or not, takes the default from here,
+    /// which can read the variables and routines of this scope
+    /// (`{ my $n = 3; has $.a = $n }`). The class is the first of `classes`
+    /// that has the attribute.
+    // Cost: O(a + f), a = attributes of the class, f = free variables of the
+    // default, each as `capture_attr_decl_lexicals`; O(1) without a default.
+    pub(crate) fn bind_nested_attribute_default(
+        &mut self,
+        classes: &[&str],
+        spec: &crate::opcode::RuntimeHasDeclSpec,
+    ) {
+        let decl = &spec.decl;
+        if !matches!(
+            decl.default,
+            Some(crate::opcode::DeclTraitArg::Compiled(_) | crate::opcode::DeclTraitArg::Literal(_))
+        ) {
+            return;
+        }
+        let captured = self.capture_attr_decl_lexicals(decl.default.as_ref(), &spec.routines, true);
+        let mut registry = self.types.registry_mut();
+        for class_name in classes {
+            let Some(attribute) = registry.classes.get_mut(class_name).and_then(|class_def| {
+                class_def
+                    .attributes
+                    .iter_mut()
+                    .find(|a| a.name == decl.name && a.sigil == decl.sigil)
+            }) else {
+                continue;
+            };
+            attribute.default.clone_from(&decl.default);
+            attribute.default_is_seed = decl.default_is_seed;
+            attribute.captured_env = captured;
+            return;
+        }
+    }
+
     /// Register an attribute onto a class whose body is still being defined,
     /// driven by a `has`-declaration that reached the VM at runtime (mainline /
     /// EVAL'd source: `class Foo { BEGIN EVAL q[has $.x] }`). This mirrors the
@@ -66,12 +103,14 @@ impl Interpreter {
         let Some(mut class_def) = self.types.registry().classes.get(class_name).cloned() else {
             return Ok(());
         };
-        // Already declared (e.g. a duplicate EVAL): no-op rather than abort.
+        // Already declared (e.g. a duplicate EVAL): no-op rather than abort. A
+        // block of the body comes here too.
         if class_def
             .attributes
             .iter()
             .any(|a| &a.name == attr_name && a.sigil == decl.sigil)
         {
+            self.bind_nested_attribute_default(&[class_name], spec);
             return Ok(());
         }
         if crate::runtime::attribute_accessor_conflicts(
@@ -627,7 +666,7 @@ impl Interpreter {
             name: attr_name_str.clone(),
             is_public: decl.is_public,
             default: decl.default.clone(),
-            captured_env: self.capture_attr_decl_lexicals(decl.default.as_ref()),
+            captured_env: self.capture_attr_decl_lexicals(decl.default.as_ref(), &[], false),
             captured_unit: None,
             role_param_bindings: None,
             declaring_package: Some(crate::symbol::Symbol::intern(cx.name)),

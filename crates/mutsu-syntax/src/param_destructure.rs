@@ -304,10 +304,7 @@ fn unpack_binds(
                     } else {
                         method_result
                     };
-                    bind_stmts.push(crate::ast::var_marks::bound_decl_group(decl_stmt(
-                        sub.name.clone(),
-                        target_expr,
-                    )));
+                    bind_stmts.push(bound_container_decl(sub, target_expr));
                 } else if sub.name.starts_with('@') {
                     bind_stmts.push(positional_bind_stmt(&sub.name, method_result));
                 } else {
@@ -594,6 +591,22 @@ fn named_lookup_name(name: &str) -> String {
         .to_string()
 }
 
+/// The declaration that binds the `is rw` or `is raw` parameter `sub`, or an
+/// `@`/`%` one, to the container of `value_expr`. `$a is raw` is
+/// `my $a := $value[0]`: bound to a value without one, it refuses an
+/// assignment.
+// Cost: O(t), t = the parameter's traits.
+fn bound_container_decl(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
+    let mut decl = decl_stmt(sub.name.clone(), value_expr);
+    if !sub.name.starts_with(['@', '%'])
+        && !sub.traits.iter().any(|t| t == "rw")
+        && let Stmt::VarDecl { bind, .. } = &mut decl
+    {
+        *bind = Some(crate::ast::bind_decl::BindKind::Scalar);
+    }
+    crate::ast::var_marks::bound_decl_group(decl)
+}
+
 /// Declare one positional destructure target (`-> ($a, @b, %c)`).
 ///
 /// A sub-signature parameter is a fresh lexical of the block, so it is
@@ -624,7 +637,7 @@ fn positional_decl_stmt(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
         if sub.sigilless {
             return bound_term_decl(name.clone(), value_expr);
         }
-        crate::ast::var_marks::bound_decl_group(decl_stmt(name.clone(), value_expr))
+        bound_container_decl(sub, value_expr)
     } else {
         let mut decl = decl_stmt(name.clone(), value_expr);
         if let Stmt::VarDecl { marks, .. } = &mut decl {

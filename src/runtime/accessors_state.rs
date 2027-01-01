@@ -254,9 +254,12 @@ impl Interpreter {
     pub(crate) fn escaping_our_read(&self, name: &str) -> Option<Value> {
         if self.lexicals.escaping_our_lexical_names.is_empty()
             || self.routine_stack.is_empty()
-            || !self.lexicals.escaping_our_lexical_names.contains(name)
             || crate::qualified::is_qualified_str(name)
         {
+            return None;
+        }
+        let listed = self.lexicals.escaping_our_lexical_names.contains(name);
+        if !listed && self.lexicals.unreached_block_variables.is_empty() {
             return None;
         }
         // The unit of an `EVAL` in the sub means the sub's own variable, where
@@ -270,11 +273,23 @@ impl Interpreter {
             return None;
         }
         let routine = self.running_escaped_our_sub()?;
+        let ahead = self.lexicals.unreached_block_variables.get(&routine);
+        if let Some(block) = ahead
+            && !block.reached.load(std::sync::atomic::Ordering::Acquire)
+            && let Some(empty) = block.cells.get(name)
+        {
+            return Some(empty.clone());
+        }
+        if !listed {
+            return None;
+        }
         match self.lexicals.escaped_our_lexical_cells.get(&routine) {
             Some(cells) => {
                 let held = cells.get(name)?;
                 Some(self.own_package_our(name).unwrap_or_else(|| held.clone()))
             }
+            // Reached by another thread: the sub has the variables itself.
+            None if ahead.is_some() => None,
             // Not reached yet. A same-named sub of another package, which
             // lost no variable, never will be: it reads its own scope.
             None => self
@@ -1289,6 +1304,11 @@ impl Interpreter {
         // inherit the method's class).
         for f in self.routine_stack.iter().rev() {
             if f.is_block {
+                // A block that was called has its own package, which is not
+                // that of a method calling it.
+                if f.callable_id != 0 {
+                    return f.package;
+                }
                 continue;
             }
             // A ROLE method's closure belongs to the role, not to the class the
@@ -1316,6 +1336,10 @@ impl Interpreter {
                 && let Some(class) = self.types.method_class_stack.last()
             {
                 return class.name;
+            }
+            // Nor is a sub of the program that a method calls in the class.
+            if !f.is_method && f.def_file.is_some() {
+                return self.current_package_sym();
             }
             break;
         }

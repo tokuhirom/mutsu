@@ -4844,7 +4844,13 @@ impl Interpreter {
         } else {
             // A hoisted sub of this scope may have put this variable's own
             // cell there already (`vm_hoist_capture_cells.rs`).
-            let current = self.env().get_sym(name_sym);
+            let current = if shadows_by_name {
+                // A caller's variable of the name is not what this one hides,
+                // and must not be put into this frame at the block's end.
+                self.env().get_sym_in_frame(name_sym)
+            } else {
+                self.env().get_sym(name_sym)
+            };
             match self.shadowed_by_hoist_cell(current) {
                 Some(before) => before,
                 None => current.cloned(),
@@ -4867,8 +4873,10 @@ impl Interpreter {
             // reordering, which broke every `zef` invocation.
             // `local_slots_of` answers "does `name` own a slot" from the chunk's
             // name index instead of scanning every local (#9170).
-            let is_body_local =
-                !code.local_slots_of(name_sym).is_empty() && !code.is_state_name(name);
+            // One that hides an outer variable of the name always goes: the
+            // name means that one again, and env is no home of its value.
+            let is_body_local = shadows_by_name
+                || !code.local_slots_of(name_sym).is_empty() && !code.is_state_name(name);
             if is_body_local
                 && let Some(saved) = self
                     .topic_state
@@ -4877,6 +4885,12 @@ impl Interpreter {
                 && !saved.contains_key(&name_sym)
             {
                 saved.insert(name_sym, None);
+                if shadows_by_name
+                    && let Some(declared) =
+                        self.topic_state.loop_local_vars.declaring_mut(in_condition)
+                {
+                    declared.uncovers.push(name_sym);
+                }
             }
         }
         if !already_loop_local && let Some(prev) = prev_env_value {

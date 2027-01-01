@@ -7,7 +7,7 @@ use crate::symbol::Symbol;
 
 /// The type-registry tables an `EVAL` unit may declare into, as they were
 /// before it ran. Every table is copy-on-write, so taking this is O(1) per
-/// table, except `method_rows`.
+/// table.
 pub(crate) struct EvalTypeSnapshot {
     roles: crate::runtime::registry::RoleTable,
     user_declared_roles: crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
@@ -16,7 +16,7 @@ pub(crate) struct EvalTypeSnapshot {
     role_parents: crate::runtime::registry::Sharded<String, Vec<String>>,
     role_hides: crate::runtime::registry::Sharded<String, Vec<String>>,
     classes: crate::runtime::registry_class_table::ClassTable,
-    method_rows: HashMap<String, Vec<(Symbol, Vec<MethodDef>)>>,
+    method_rows: crate::runtime::registry_method_table::MethodRowsSnapshot,
     hidden_classes: crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
     implementation_detail_types:
         crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
@@ -30,8 +30,7 @@ impl Interpreter {
     /// Take the [`EvalTypeSnapshot`] for the unit about to run. It only reads
     /// the registry: a write would tell every memo kept under
     /// `Registry::type_stamp` that the types changed, at each `EVAL` (#25382).
-    // Cost: O(t) for the tables (reference-count bumps), plus O(m) for the
-    // method rows, m = user classes with method rows.
+    // Cost: O(t) for the tables (reference-count bumps).
     pub(crate) fn snapshot_eval_types(&self) -> EvalTypeSnapshot {
         let roles_snapshot = self.types.registry().roles.clone();
         let user_declared_roles_snapshot = self.types.registry().user_declared_roles.clone();
@@ -40,16 +39,10 @@ impl Interpreter {
         let role_parents_snapshot = self.types.registry().role_parents.clone();
         let role_hides_snapshot = self.types.registry().role_hides.clone();
         let classes_snapshot = self.types.registry().classes.clone();
-        // ADR-0019 F4c-9b: `classes_snapshot` no longer carries method rows
-        // (there is no `ClassDef::methods` field left), so snapshot the
-        // canonical table's rows for every class here too -- before the
-        // EVAL runs and can mutate/clear them -- for the resurrected-class
-        // repair below to restore from.
-        // Only the classes that have rows: a class left out restores to no
-        // rows, which is what it had.
-        let method_rows_snapshot: HashMap<String, Vec<(crate::symbol::Symbol, Vec<MethodDef>)>> =
-            self.types.registry()
-                .user_method_rows_by_owner_name(|name| classes_snapshot.contains_key(name));
+        // ADR-0019 F4c-9b: `classes_snapshot` carries no method rows, so the
+        // canonical table is kept beside it, before the EVAL can change or
+        // clear it, for the resurrected-class repair below to restore from.
+        let method_rows_snapshot = self.types.registry().method_rows_snapshot();
         let hidden_classes_snapshot = self.types.registry().hidden_classes.clone();
         let implementation_detail_types =
             self.types.registry().implementation_detail_types.clone();
@@ -85,8 +78,9 @@ impl Interpreter {
     /// caller already had (an `augment` that died) is not new, so it keeps
     /// its snapshot.
     // Cost: O(t + w) when the unit wrote no type table (t = tables, w = the
-    // unit's own environment entries); otherwise O(T + E), T = registry types,
-    // E = environment entries.
+    // unit's own environment entries); O(t + w + m) when it declared no role
+    // and no class of it failed, m = the entries of the shards it wrote;
+    // otherwise O(T + E), T = registry types, E = environment entries.
     pub(crate) fn restore_eval_types(
         &mut self,
         snap: EvalTypeSnapshot,
@@ -104,6 +98,14 @@ impl Interpreter {
             && !crate::runtime::eval_caller_world::fast_paths_off()
             && self.eval_type_tables_unchanged(&snap)
         {
+            self.restore_unwritten_eval_types(current_env, env_snapshot);
+            return;
+        }
+        if eval_role_names.is_empty()
+            && failed_classes.is_empty()
+            && !crate::runtime::eval_caller_world::fast_paths_off()
+        {
+            self.refill_eval_types(&snap);
             self.restore_unwritten_eval_types(current_env, env_snapshot);
             return;
         }
@@ -175,20 +177,6 @@ impl Interpreter {
         {
             let mut guard = self.types.registry_mut();
             let reg = &mut *guard;
-            /// Put back every entry of `snapshot` whose key the table lost.
-            fn refill<K, V>(
-                table: &mut crate::runtime::registry::Sharded<K, V>,
-                snapshot: &crate::runtime::registry::Sharded<K, V>,
-            ) where
-                K: std::hash::Hash + Eq + Clone,
-                V: Clone,
-            {
-                for (key, value) in snapshot.iter() {
-                    if !table.contains_key(key) {
-                        table.insert(key.clone(), value.clone());
-                    }
-                }
-            }
             reg.roles.retain(|name, _| keep_role(name));
             refill(&mut reg.roles, &snap.roles);
             reg.role_candidates.retain(|name, _| keep_role(name));
@@ -251,10 +239,7 @@ impl Interpreter {
         }
         for class_name in resurrected_classes {
             let owner = crate::symbol::Symbol::intern(&class_name);
-            let rows = snap.method_rows
-                .get(&class_name)
-                .cloned()
-                .unwrap_or_default();
+            let rows = snap.method_rows.rows_for_owner(owner);
             self.types.registry_mut().restore_user_method_rows(owner, rows);
             self.types.registry_mut().sync_accessor_entries(owner);
         }
@@ -266,6 +251,60 @@ impl Interpreter {
             } else {
                 self.env.remove(key);
             }
+        }
+    }
+
+    /// The registry half of [`Self::restore_eval_types`] for a unit that
+    /// leaves every type it declared to its caller: only what it removed
+    /// (`withdraw_role_pun`, ...) goes back.
+    // Cost: O(t + m + l), t = tables, m = the entries of the shards written
+    // since the snapshot, l = the method rows of the classes that go back.
+    fn refill_eval_types(&mut self, snap: &EvalTypeSnapshot) {
+        /// Put back the members of `snapshot` the set lost.
+        fn refill_set(
+            set: &mut crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
+            snapshot: &crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
+        ) {
+            if set.shares_with(snapshot) {
+                return;
+            }
+            let lost: Vec<String> = snapshot.difference(set).cloned().collect();
+            if !lost.is_empty() {
+                set.extend(lost);
+            }
+        }
+        let lost_classes: Vec<String> = {
+            let mut guard = self.types.registry_mut();
+            let reg = &mut *guard;
+            let lost = snap.classes.keys_added_since(&reg.classes).cloned().collect();
+            refill(&mut reg.roles, &snap.roles);
+            refill(&mut reg.role_candidates, &snap.role_candidates);
+            refill(&mut reg.role_type_params, &snap.role_type_params);
+            refill(&mut reg.role_parents, &snap.role_parents);
+            refill(&mut reg.role_hides, &snap.role_hides);
+            reg.classes.refill_from(&snap.classes);
+            refill_set(&mut reg.hidden_classes, &snap.hidden_classes);
+            refill_set(
+                &mut reg.implementation_detail_types,
+                &snap.implementation_detail_types,
+            );
+            refill(&mut reg.hidden_defer_parents, &snap.hidden_defer_parents);
+            reg.class_composed_roles.refill_from(&snap.class_composed_roles);
+            reg.class_direct_composed_roles
+                .refill_from(&snap.class_direct_composed_roles);
+            refill(
+                &mut reg.class_role_param_bindings,
+                &snap.class_role_param_bindings,
+            );
+            refill_set(&mut reg.user_declared_roles, &snap.user_declared_roles);
+            lost
+        };
+        for class_name in lost_classes {
+            let owner = Symbol::intern(&class_name);
+            let rows = snap.method_rows.rows_for_owner(owner);
+            let mut reg = self.types.registry_mut();
+            reg.restore_user_method_rows(owner, rows);
+            reg.sync_accessor_entries(owner);
         }
     }
 
@@ -342,9 +381,9 @@ impl Interpreter {
             && reg.class_role_param_bindings.shares_with(&snap.class_role_param_bindings)
     }
 
-    /// [`Self::restore_eval_types`] for a unit that wrote no type table: the
-    /// registry is already the caller's, so only the environment entries of
-    /// type names the unit deleted go back. The full restore re-sets every type name's entry; for a name
+    /// The environment half of [`Self::restore_eval_types`] once the registry
+    /// is the caller's: only the environment entries of type names the unit
+    /// deleted go back. The full restore re-sets every type name's entry; for a name
     /// the unit did not delete that writes back the value it already reads.
     // Cost: O(w), w = environment entries the unit's own tier wrote or
     // deleted. A deletion of a name some
@@ -388,6 +427,24 @@ impl Interpreter {
                 );
             }
         }
+    }
+}
+
+/// Put back every entry of `snapshot` whose key `table` lost.
+// Cost: O(m), m = the entries of the shards written since the snapshot.
+fn refill<K, V>(
+    table: &mut crate::runtime::registry::Sharded<K, V>,
+    snapshot: &crate::runtime::registry::Sharded<K, V>,
+) where
+    K: std::hash::Hash + Eq + Clone,
+    V: Clone,
+{
+    let lost: Vec<(K, V)> = snapshot
+        .iter_not_in(table)
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    for (key, value) in lost {
+        table.insert(key, value);
     }
 }
 

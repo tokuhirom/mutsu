@@ -151,6 +151,10 @@ fn lower_stmt_list(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, P
                 if child.class == RakuAstClass::DocBlock {
                     continue;
                 }
+                if let Some(begin) = super::begin_at_parse_view::lower(names, child) {
+                    stmts.append(&mut begin?);
+                    continue;
+                }
                 super::infix_func::note_declaration(names, child);
                 super::shadowed_terms::note_keyword_declaration(names, child);
                 if let Some(line) = super::origin::line_of(child) {

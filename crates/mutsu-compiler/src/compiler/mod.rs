@@ -572,23 +572,23 @@ mod declaration_plan_tests {
             typed[6],
             ClassBodyOp::LeavePhaser { chunk: Some(_), .. }
         ));
-        // `sub f { has $.w }` is itself a `SubDecl` (another `ClassSub`),
-        // whose nested `has $.w` is the last op, appended at the tail.
+        // `sub f { has $.w }` is itself a `SubDecl` (another `ClassSub`). Its
+        // nested `has $.w` comes ahead of it, as does that in a method's
+        // control-flow block (#8441): the code that holds a `has` finds the
+        // attribute there when it runs.
         assert!(matches!(
             typed[7],
-            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if *name == crate::sym!("f")
-        ));
-        assert!(matches!(typed[8], ClassBodyOp::Method));
-        // The nested `has` are found in a `sub` and in a method's control-flow
-        // block alike (#8441), in source order.
-        assert!(matches!(
-            typed[9],
             ClassBodyOp::Attr { name, .. } if *name == crate::sym!("w")
         ));
         assert!(matches!(
-            typed[10],
+            typed[8],
+            ClassBodyOp::ClassSub { name, chunk: Some(_), .. } if *name == crate::sym!("f")
+        ));
+        assert!(matches!(
+            typed[9],
             ClassBodyOp::Attr { name, .. } if *name == crate::sym!("v")
         ));
+        assert!(matches!(typed[10], ClassBodyOp::Method));
         // `our ($p, $q) := ...` nests its bind group inside the outer
         // destructuring `SyntheticBlock`: the outer one is looked through, the
         // bind group stays one `Other` op so it compiles with its context.
@@ -1082,6 +1082,7 @@ mod mop_macro_call;
 mod mu_bind_decl;
 mod outer_frame_vars;
 mod parse_time_begin_value;
+mod pointy_without_topic;
 mod proto_hoist;
 mod pure_unit;
 mod reduction_named_args;
@@ -2335,6 +2336,8 @@ pub struct Compiler {
     pending_immutable_topic_block: bool,
     /// See [`crate::opcode::CompiledCode::topic_site_decided`].
     pending_topic_site_block: bool,
+    /// See [`crate::opcode::CompiledCode::topic_by_item`].
+    pending_topic_by_item_block: bool,
     /// One-shot: the declarator documentation of the anonymous sub or block
     /// about to be compiled. `compile_expr_anon_sub(_params)` takes it at
     /// entry and stores it on the closure's `CompiledCode`, so a block nested
@@ -3209,6 +3212,7 @@ impl Compiler {
             mint_named_pair: false,
             pending_immutable_topic_block: false,
             pending_topic_site_block: false,
+            pending_topic_by_item_block: false,
             pending_declarator_doc: Default::default(),
             decl_in_flight: None,
             lexical_stash_key_filter: None,
@@ -6226,6 +6230,15 @@ impl Compiler {
     // Cost: O(1).
     pub fn seed_bare_topic(&mut self) {
         self.bare_for_topic = Some(self.local_map.get("_").copied());
+    }
+
+    /// The rest of the topic's scope binds `$_` to something else (`$_ := $x`),
+    /// which may be a container.
+    // Cost: O(1).
+    pub(super) fn note_topic_rebind(&mut self) {
+        self.readonly_env_topic = false;
+        self.readonly_topic_slot = None;
+        self.bare_for_topic = None;
     }
 
     /// Whether `$_` is the topic of a `given` or `for` over values that are in

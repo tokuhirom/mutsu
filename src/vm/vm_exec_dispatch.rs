@@ -2317,8 +2317,11 @@ impl Interpreter {
                         // A `my` of a class body or a package block has its
                         // store: the routine gives it the container there, with
                         // the decision that it is writable now.
+                        // So has a file-scope variable: writing through its cell
+                        // would reach what it was bound to before (#26029).
                         let in_package_store = is_rebind
-                            && self.package_scope_lexical_rebind(&name, &container, source_kind);
+                            && (self.package_scope_lexical_rebind(&name, &container, source_kind)
+                                || self.unit_scope_lexical_rebind(&name, &container, source_kind));
                         if !in_package_store {
                             if is_rebind {
                                 self.bind_our_var_of_package(name_sym, &container);
@@ -2393,6 +2396,10 @@ impl Interpreter {
                             {
                                 self.env_mut().insert(qkey.clone(), container.clone());
                             }
+                            if self.root_stash_scalar(&qkey).is_some() {
+                                self.env_mut()
+                                    .insert(format!("GLOBAL::{qkey}"), container.clone());
+                            }
                             self.set_our_var(qkey, container.clone());
                         }
                         // Update the package-qualified our_var key (e.g., "K::x"
@@ -2413,6 +2420,8 @@ impl Interpreter {
                             self.topic_state.topic_owner = None;
                             self.topic_state.topic_element = None;
                             self.topic_state.topic_container_source = None;
+                        } else if is_rebind && name == "_" {
+                            self.topic_state.note_topic_rebound();
                         }
                         *ip += 1;
                         return Ok(());
@@ -3079,7 +3088,7 @@ impl Interpreter {
                     self.writeback_package_scope_var(&name, &val);
                 }
                 // Track topic mutations for map rw writeback
-                if name == "_" {
+                if name == "_" && !is_rebind {
                     self.note_rw_map_topic(&val);
                 }
                 // Sync to shared_vars for cross-thread visibility.
@@ -3178,10 +3187,7 @@ impl Interpreter {
                     } else if is_rebind {
                         // The topic of a `for` that names its source: the
                         // rebound `$_` is no longer that container.
-                        self.topic_state.topic_source_var = None;
-                        self.topic_state.topic_owner = None;
-                        self.topic_state.topic_element = None;
-                        self.topic_state.topic_container_source = None;
+                        self.topic_state.note_topic_rebound();
                     } else {
                         self.write_topic_to_source_var(code, &val);
                     }
@@ -3651,7 +3657,9 @@ impl Interpreter {
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 // The cell of a captured read-only parameter stands for its
                 // value, as the parameter's name does.
-                let (sources, value) = if value.is_readonly_cell() {
+                let (sources, value) = if value.is_readonly_cell()
+                    || Self::names_element_without_container(&sources, &value)
+                {
                     (
                         Value::array(vec![Value::str(String::new())]),
                         value.into_deref(),
@@ -5678,7 +5686,7 @@ impl Interpreter {
                     if target_slot.is_some() {
                         push(self)?;
                     } else {
-                        self.with_package_lexical_seeded(code, *target_name_idx, push)?;
+                        self.with_own_lexical_seeded(code, *target_name_idx, push)?;
                     }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
@@ -6015,7 +6023,7 @@ impl Interpreter {
                         .stack
                         .last()
                         .and_then(super::vm_one_item_subscript::slice_length);
-                    let deleted = self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    let deleted = self.with_own_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
@@ -6063,13 +6071,15 @@ impl Interpreter {
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let stored = self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
-                    vm.exec_multi_dim_index_assign_op(
-                        code,
-                        *name_idx,
-                        *target_slot,
-                        *ndims,
-                        *is_positional,
-                    )
+                    vm.with_own_lexical_seeded(code, *name_idx, |vm| {
+                        vm.exec_multi_dim_index_assign_op(
+                            code,
+                            *name_idx,
+                            *target_slot,
+                            *ndims,
+                            *is_positional,
+                        )
+                    })
                 });
                 self.settle_vivified(code, *name_idx, *target_slot, vivified, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
@@ -6092,14 +6102,16 @@ impl Interpreter {
                     self.vivify_typed_scalar(code, *name_idx, *target_slot, positional, None)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                let stored = self.exec_multi_dim_index_assign_nested_op(
-                    code,
-                    (*name_idx, *target_slot),
-                    *prefix_depth,
-                    *prefix_flags_idx,
-                    *ndims,
-                    *is_positional,
-                );
+                let stored = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    vm.exec_multi_dim_index_assign_nested_op(
+                        code,
+                        (*name_idx, *target_slot),
+                        *prefix_depth,
+                        *prefix_flags_idx,
+                        *ndims,
+                        *is_positional,
+                    )
+                });
                 self.settle_vivified(code, *name_idx, *target_slot, vivified, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 *ip += 1;
@@ -6419,6 +6431,10 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::ForgetSlot(slot) => {
                 self.forget_slot(code, *slot as usize);
+                *ip += 1;
+            }
+            OpCode::PublishReplayedOur(name_idx) => {
+                self.publish_replayed_our(crate::vm::vm_value_helpers::const_str(code, *name_idx));
                 *ip += 1;
             }
 
@@ -7176,8 +7192,12 @@ impl Interpreter {
                 }
             }
             // Cost: O(1) plus the smartmatch (its cost depends on the matcher).
-            OpCode::WhenTest { slot, matcher_kind } => {
-                self.exec_when_test_op(code, *slot, *matcher_kind)?;
+            OpCode::WhenTest {
+                slot,
+                matcher_kind,
+                keep_falsy,
+            } => {
+                self.exec_when_test_op(code, *slot, *matcher_kind, *keep_falsy)?;
                 *ip += 1;
             }
             // Cost: O(1) plus the smartmatch (its cost depends on the matcher) and the body.
@@ -7270,8 +7290,9 @@ impl Interpreter {
                 //    `current_package()`'s definition by the time any method
                 //    runs — rakudo treats `has` as a compile-time declarator
                 //    whose runtime control-flow position is irrelevant, so
-                //    reaching this statement a second (or first) time at
-                //    runtime is a no-op, never a re-declaration.
+                //    reaching this statement at run time never declares it
+                //    again: it only binds the default, which can read the
+                //    variables of the block.
                 // 3. An `EVAL` a class or role body runs (`class C { EVAL
                 //    q[has $.x] }`): the class is composed already, so rakudo
                 //    accepts the declaration and nothing comes of it.
@@ -7293,6 +7314,13 @@ impl Interpreter {
                     })
                     || self.package_body_accepts_attributes()
                 {
+                    // A lexical or nested class is stored under a name of
+                    // its own, which its running code knows.
+                    let running = self.lexical_closure_package_sym();
+                    self.bind_nested_attribute_default(
+                        &[running.as_str(), &spec.enclosing_class],
+                        spec,
+                    );
                     *ip += 1;
                 } else {
                     let val = spec.error.clone();
@@ -8644,7 +8672,7 @@ impl Interpreter {
                     ValueView::Array(_, crate::value::ArrayKind::Lazy) => {
                         self.lazy_tail_mut_receiver(val.clone(), "eager", &[])?
                     }
-                    _ => val,
+                    _ => self.eager_of_other(val)?,
                 };
                 self.stack.push(result);
                 *ip += 1;

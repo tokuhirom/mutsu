@@ -67,6 +67,13 @@ impl Interpreter {
         }
         let profile = self.format_call_arg_profile(&args);
         let concrete = !matches!(inv_value.view(), ValueView::Package(_));
+        // A qualified call (`$b.A::m`) looks in `A`; the error names `$b`'s type.
+        let invocant_class = match inv_value.view() {
+            ValueView::Package(name) | ValueView::Instance { class_name: name, .. } => Some(name),
+            _ => None,
+        };
+        let receiver_class_name =
+            invocant_class.as_ref().map_or(receiver_class_name, |name| name.as_str());
         Err(
             super::methods_signature_errors::make_multi_no_match_error_detailed(
                 method_name,

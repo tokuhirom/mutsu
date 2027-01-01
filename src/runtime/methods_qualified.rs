@@ -671,6 +671,13 @@ impl Interpreter {
                 }
             }
         }
+        // The wrapper of a dispatcher runs before a candidate is looked for.
+        if in_mro
+            && let Some(result) =
+                self.run_qualified_dispatcher_wrap_chain(qualifier, actual_method, &args, target)
+        {
+            return Some(result);
+        }
         // Try running the actual method on the qualifier class
         // A runtime `does` on an instance reblesses it into a synthesized
         // class, while a qualified call resolves against the role named in
@@ -711,7 +718,7 @@ impl Interpreter {
                 // in picking the candidate: `Foo.^lookup('h')($obj, 2)` over
                 // `multi method h(Foo:U: $x)` / `multi method h(Foo:D: $x)`
                 // is the `:D` one.
-                match self.resolve_method_with_owner_invocant(qualifier, actual_method, &args, target)
+                match self.resolve_qualified_candidate(qualifier, actual_method, &args, target)
                 {
                     Ok(resolved) => resolved,
                     Err(e) => {
@@ -769,7 +776,7 @@ impl Interpreter {
             // owner's candidate as the chain's winner, as ordinary dispatch
             // enters it (`class_dispatch.rs`).
             let wrapped = self.enter_method_wrap_chain(
-                &inst_cn_str,
+                if in_mro { qualifier } else { &inst_cn_str },
                 actual_method,
                 owner,
                 crate::runtime::MethodDefRef::Borrowed(&method_def),
@@ -1316,7 +1323,7 @@ impl Interpreter {
                 } else {
                     // With the invocant, as in the instance form: a `:U`
                     // candidate is the type object's, a `:D` one is not.
-                    match self.resolve_method_with_owner_invocant(
+                    match self.resolve_qualified_candidate(
                         qualifier,
                         actual_method,
                         &args,
@@ -1449,6 +1456,12 @@ impl Interpreter {
                     &pkg_name,
                 )));
             }
+            if in_mro
+                && let Some(result) =
+                    self.run_qualified_dispatcher_wrap_chain(qualifier, actual_method, &args, target)
+            {
+                return Some(result);
+            }
             let qualifier_has_user_new = {
                 let registry = self.types.registry();
                 registry.declares_user_new(qualifier)
@@ -1457,7 +1470,7 @@ impl Interpreter {
                 if actual_method == "new" && qualifier != pkg_name && !qualifier_has_user_new {
                     None
                 } else {
-                    match self.resolve_method_with_owner_invocant(
+                    match self.resolve_qualified_candidate(
                         qualifier,
                         actual_method,
                         &args,

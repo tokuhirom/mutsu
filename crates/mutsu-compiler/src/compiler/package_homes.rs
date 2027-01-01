@@ -396,6 +396,42 @@ impl Compiler {
                 .any(|frame| frame.declares(name))
     }
 
+    /// The variables of the routines around the type being compiled, as its
+    /// methods and attribute defaults see them: without those that the body of
+    /// the type declares, and those that mean an `our` variable here.
+    // Cost: O(n), n = the routines' names.
+    pub(super) fn hand_down_routine_scoped_names(&self, sub: &mut Compiler) {
+        sub.routine_scoped_names.extend(
+            self.routine_scoped_names_here()
+                .filter(|name| !self.our_over_my.contains(*name))
+                .filter(|name| {
+                    !self
+                        .type_body_scope
+                        .as_ref()
+                        .is_some_and(|body| body.contains_key(name.as_str()))
+                })
+                .cloned(),
+        );
+    }
+
+    /// The free variables of `code` that a routine around it declares, by the
+    /// `names` handed down to its compiler.
+    // Cost: O(f), f = free variables of `code`.
+    pub(super) fn note_routine_scoped_free(
+        code: &mut crate::opcode::CompiledCode,
+        names: &std::collections::HashSet<String>,
+    ) {
+        if names.is_empty() {
+            return;
+        }
+        code.routine_scoped_free = code
+            .free_var_syms
+            .iter()
+            .filter(|sym| sym.with_str(|name| names.contains(name)))
+            .copied()
+            .collect();
+    }
+
     /// The slots of the variables around the package body being compiled, and
     /// around the packages it stands in, that the sub with the bodies `keys`
     /// can name: freely, in its signature, or by string (`EVAL`). Empty for a
@@ -447,8 +483,8 @@ impl Compiler {
     /// package body declares around it, of those the package's body or a scope
     /// around that declares too: the package store holds that variable, which
     /// the nested code does not mean (`CompiledCode::body_block_free`).
-    // Cost: O(d), d = the names declared around the site; O(1) outside a
-    // package body.
+    // Cost: O(d * s), d = the names declared around the site, s = the scopes of
+    // the body; O(1) outside a package body.
     pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
         // A variable of this routine is nearer than one of the block around it
         // for a closure. A sub holds it by name, and finds no other one.
@@ -464,6 +500,27 @@ impl Compiler {
         let mut add = |name: &String| {
             sub.body_block_names.insert(name.clone());
         };
+        // The same for the variables of a closure that the body makes.
+        if self.is_closure_block
+            && !self.lexically_in_routine
+            && let Some(around) = &self.around_body
+        {
+            let of_body = |name: &str| {
+                let mut body = around.scopes.iter().filter(|(body, _)| *body);
+                body.any(|(_, frame)| frame.declares(name))
+            };
+            let ours = |name: &str| self.local_scopes.iter().any(|f| f.declares_our(name));
+            self.local_map
+                .keys()
+                .chain(
+                    self.local_scopes
+                        .iter()
+                        .flat_map(|f| f.all_declared_names()),
+                )
+                .chain(&self.for_param_names)
+                .filter(|name| of_body(name) && !ours(name))
+                .for_each(&mut add);
+        }
         if let Some(body) = self.package_body_frames() {
             let blocks = self.local_scopes.iter().skip(body.end).flat_map(|frame| {
                 let names = frame.all_declared_names();

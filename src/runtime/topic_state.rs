@@ -26,6 +26,9 @@ pub(crate) struct LoopLocals {
     /// to. The name's other slots are further enclosing variables.
     /// [`Self::NO_SLOT`]: the hidden variable is an enclosing routine's.
     pub(crate) shadowed_slots: Vec<(Symbol, u32)>,
+    /// The declared names that hide a variable of no scope of this frame: at
+    /// the scope's exit its env shows that one again.
+    pub(crate) uncovers: Vec<Symbol>,
     /// Whether the scope opened inside a loop's condition
     /// (`while (do { for @a { my $x } })`): its own declarations are not the
     /// condition's, what follows it is.
@@ -147,6 +150,9 @@ pub(crate) struct TopicState {
     /// captures the topic's container (`Interpreter::capture_topic_element`).
     /// Scoped with `topic_source_var`.
     pub(crate) topic_element: Option<crate::value::TopicElement>,
+    /// Whether the body bound `$_` away from that element (`$_ := $x`): what
+    /// it assigns to `$_` from there on is not the element's.
+    pub(crate) element_rebound: bool,
     /// Active given/with bodies. Rebinding metadata below belongs only to
     /// these scopes, not an unrelated block's use of `$_`.
     pub(crate) given_topic_depth: u32,
@@ -266,6 +272,7 @@ impl TopicState {
         code: &crate::opcode::CompiledCode,
     ) {
         let code = std::ptr::from_ref(code) as usize;
+        self.element_rebound = false;
         if let (Some(bound), Some((array, index))) = (&mut self.topic_element, element)
             && bound.code == code
             && bound.array.nanbox_bits() == array.nanbox_bits()
@@ -278,6 +285,16 @@ impl TopicState {
             index,
             code,
         });
+    }
+
+    /// The body bound `$_`, outside any `given` in it, to another container or
+    /// value: it stands for no variable and no element any more.
+    // Cost: O(1).
+    pub(crate) fn note_topic_rebound(&mut self) {
+        self.element_rebound |= self.topic_element.take().is_some();
+        self.topic_source_var = None;
+        self.topic_owner = None;
+        self.topic_container_source = None;
     }
 
     /// Whether any `for` loop of the running call binds a parameter by name

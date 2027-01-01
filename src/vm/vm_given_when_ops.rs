@@ -71,6 +71,7 @@ impl Interpreter {
             self.topic_state.given_pointy_captured.push(None);
         }
 
+        self.capture_tagged_topic_element(code, &topic);
         let saved_topic = self.env().get_sym(crate::symbol::wk::topic()).cloned();
         // The body's `$_` is a fresh, untyped lexical: an enclosing routine's
         // typed `$_` parameter (`method load(IO() $_)`) must not coerce or
@@ -301,6 +302,7 @@ impl Interpreter {
         // source. Drain any such leftover scopes here, restoring `$_` and
         // `topic_source_var` to the given's own topic before the writeback reads it.
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
+        let slot_scope_depth = self.topic_state.inline_given_scopes.len();
         // A named `is copy` pointy param (`with $h<k> -> $v is copy`) is a
         // detached copy: it records no param name above, and `$_` is back at the
         // enclosing topic by now, so a writeback would store that unrelated
@@ -455,10 +457,16 @@ impl Interpreter {
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
         let given_base = self.topic_state.inline_given_scopes.len();
         while inner_ip < end {
+            let op_ip = inner_ip;
             let step =
                 self.exec_one_ladder_polled(code, &mut inner_ip, compiled_fns, polls, given_base);
             if let Err(e) = step {
+                if let Some(target) = self.resumed_ladder_catch(code, op_ip, end, &e) {
+                    inner_ip = target;
+                    continue;
+                }
                 if e.is_succeed() {
+                    self.unwind_inline_given_scopes(slot_scope_depth);
                     self.stack.truncate(stack_base);
                     // A statement `given` always yields exactly one stack value
                     // (mirroring `exec_do_given_expr_op`), so statement-position
@@ -492,6 +500,11 @@ impl Interpreter {
                 } else {
                     e
                 };
+                // An inner `given` with a slot of its own, left by an
+                // exception, put its `$_` into the env where names are read at
+                // run time. Undone after this block's own topic, it would
+                // bring that topic back.
+                self.unwind_inline_given_scopes(slot_scope_depth);
                 restore(self, false)?;
                 return Err(e);
             }
@@ -574,6 +587,7 @@ impl Interpreter {
         };
         let end = body_end as usize;
 
+        self.capture_tagged_topic_element(code, &topic);
         let saved_topic = self.env().get_sym(crate::symbol::wk::topic()).cloned();
         // A prior lexical `$_` declaration (for example, from
         // `given ... -> $_ is copy`) gives topic reads a local slot. Keep that
@@ -619,6 +633,7 @@ impl Interpreter {
             }
         }
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
+        let slot_scope_depth = self.topic_state.inline_given_scopes.len();
         // `do given $x { ... }` binds `$_` to `$x`'s container, as the
         // statement form does (#19585).
         let topic = if element_source.is_none() && (!restore_outer_topic || pointy_rw) {
@@ -698,6 +713,13 @@ impl Interpreter {
         self.topic_state
             .given_pointy_topic_values
             .truncate(given_pointy_topic_value_depth);
+        // Ahead of this block's own topic, as in `exec_given_op`.
+        if !body_result
+            .as_ref()
+            .is_err_and(crate::vm::vm_try_catch_gather::is_suspension)
+        {
+            self.unwind_inline_given_scopes(slot_scope_depth);
+        }
         self.leave_open_pointy_topics(saved_pointy_depth, topic_local_slot);
         if let Some(saved) = saved_topic_readonly {
             self.lexicals.restore_topic_readonly(saved);
@@ -909,7 +931,7 @@ impl Interpreter {
 /// of the comparison's runtime result — see [`WhenMatcherKind`] for the
 /// measured table this reproduces.
 // Cost: O(1).
-fn when_falsy_value(matcher_kind: WhenMatcherKind, matcher: &Value) -> Value {
+pub(super) fn when_falsy_value(matcher_kind: WhenMatcherKind, matcher: &Value) -> Value {
     let is_type_object = |v: &Value| !crate::runtime::types::value_is_defined(v);
     // A regex answers its failed match.
     if Interpreter::is_regex_like_value(matcher) {

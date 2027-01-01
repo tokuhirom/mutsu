@@ -47,8 +47,10 @@ fn needs_method_dispatch(v: &Value) -> bool {
         // name "LazyList" instead.
         ValueView::LazyList(..) => true,
         // A Range with an object endpoint gists it through its `.raku`
-        // (#20925).
-        ValueView::GenericRange { .. } => crate::runtime::container_needs_raku_dispatch(v),
+        // (#20925), a Capture every object it holds.
+        ValueView::GenericRange { .. } | ValueView::Capture { .. } => {
+            crate::runtime::container_needs_raku_dispatch(v)
+        }
         // Sub/Routine gist is not the same as their stringification: a named
         // routine gists as `&name` while `.Str` remains the bare name. Route
         // these through the native `.gist` dispatch instead of the fast
@@ -128,6 +130,9 @@ fn element_needs_method_dispatch_seen(
             | ValueView::Routine { .. }
     ) {
         return true;
+    }
+    if matches!(v.view(), ValueView::Capture { .. }) {
+        return crate::runtime::container_needs_raku_dispatch(v);
     }
     let id = match v.view() {
         ValueView::Array(data, _) => Some(crate::gc::Gc::as_ptr(&data) as usize),

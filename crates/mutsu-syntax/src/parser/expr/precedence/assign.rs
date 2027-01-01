@@ -296,6 +296,60 @@ pub(super) fn compound_source<'a>(
     crate::parser::stmt::assign::with_subscript_list(rest, source)
 }
 
+/// `target [OP]= source` with the operator at the start of `r`; `None` when `r`
+/// starts with no such operator, or one that does not assign to `target`. Under
+/// `X` and `Z`, which assign a list, the source is the whole list; otherwise it
+/// is what `item` reads (`@a[0] [+]= 3, 4`).
+// Cost: O(n), n = length of the assignment.
+pub fn bracketed_assignment<'a>(
+    target: &Expr,
+    r: &'a str,
+    mode: ExprMode,
+    item: impl FnOnce(&'a str, bool) -> PResult<'a, Expr>,
+) -> Result<Option<(&'a str, Expr)>, PError> {
+    use crate::parser::stmt::assign::{
+        parse_bracket_meta_assign_op, written_bracketed_meta_assignment,
+    };
+    let Some((after_op, meta, op)) = parse_bracket_meta_assign_op(r) else {
+        return Ok(None);
+    };
+    let depth = r.chars().take_while(|ch| *ch == '[').count();
+    let (source, _) = ws(after_op)?;
+    let read = if matches!(meta.as_str(), "X" | "Z") {
+        parse_assignment_rhs_mode(source, mode)
+    } else {
+        item(source, op == ",")
+    };
+    let Some((rest, source)) = crate::parser::parse_result::matched(read)? else {
+        return Ok(None);
+    };
+    let assignment = written_bracketed_meta_assignment(target.clone(), &meta, depth, op, source);
+    Ok(assignment.ok().map(|assignment| (rest, assignment)))
+}
+
+/// `target mod= source` with the operator at the start of `r`, one that is
+/// applied as a routine; `None` when `r` starts with no such operator.
+// Cost: O(n), n = length of the assignment.
+pub fn routine_assignment<'a>(
+    target: &Expr,
+    r: &'a str,
+    item: impl FnOnce(&'a str) -> PResult<'a, Expr>,
+) -> Result<Option<(&'a str, Expr)>, PError> {
+    let Some((after_op, op_name)) = parse_custom_compound_assign_op(r) else {
+        return Ok(None);
+    };
+    let (source, _) = ws(after_op)?;
+    let Some((rest, source)) = crate::parser::parse_result::matched(item(source))? else {
+        return Ok(None);
+    };
+    let assignment = crate::parser::stmt::assign::written_routine_compound_assignment(
+        target.clone(),
+        op_name,
+        source,
+    );
+    Ok(assignment.ok().map(|assignment| (rest, assignment)))
+}
+
 /// The right-hand side of an item assignment. `=>` is an item assignment
 /// itself, and right-associative: `$c.h = 1 => 2` assigns the pair. An infix
 /// declared at the level of the `=` or looser is not part of it.

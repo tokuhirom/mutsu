@@ -238,7 +238,7 @@ impl Interpreter {
             name: attr_name_str.clone(),
             is_public: decl.is_public,
             default: decl.default.clone(),
-            captured_env: self.capture_attr_decl_lexicals(decl.default.as_ref()),
+            captured_env: self.capture_attr_decl_lexicals(decl.default.as_ref(), &[], false),
             captured_unit: None,
             role_param_bindings: None,
             declaring_package: Some(crate::symbol::Symbol::intern(cx.name)),

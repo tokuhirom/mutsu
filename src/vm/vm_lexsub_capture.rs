@@ -853,6 +853,27 @@ impl Interpreter {
         }
     }
 
+    /// Give the variables around a type that `code` binds again a binding cell
+    /// before its body runs: a method of a type nested in it, or the default of
+    /// an attribute, can be what binds one. `own` are the body's variables.
+    // Cost: O(1) for a frame that binds no variable again; else O(s * r), s =
+    // `around`, r = the slots the frame binds again.
+    pub(super) fn seat_slots_types_rebind(
+        &mut self,
+        code: &CompiledCode,
+        around: &[(Symbol, u32)],
+        own: &[Symbol],
+    ) {
+        if code.rebound_slots.is_empty() {
+            return;
+        }
+        for (sym, slot) in around {
+            if code.rebound_slots.contains(slot) && !own.contains(sym) {
+                self.seat_rebound_slot(code, *slot as usize, *sym);
+            }
+        }
+    }
+
     /// Whether the env binds the name of `code`'s local `slot`, which holds
     /// `cur`, to another of `code`'s locals of that name now.
     // Cost: O(1) for a name with one slot; else O(s + d), s = its slots, d = env

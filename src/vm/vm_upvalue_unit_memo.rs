@@ -317,11 +317,18 @@ impl Interpreter {
         self.lexsub_call_cell(name)
             .or_else(|| self.lexsub_alias_slot_sym(name.as_str(), Some(name)))
             .cloned()
+            // The declaration in a block that was compiled again when it ran
+            // (`.map`) makes no alias, and leaves the variables with the sub.
+            .or_else(|| {
+                let reached = || self.escaping_our_read(name.as_str());
+                code.is_routine.then(reached)?.filter(|held| !held.is_nil())
+            })
     }
 
     /// The container of the package variable (`our $z`) that the running sub
     /// means by `name`, for a closure it makes: one of the sub's own package,
-    /// or of a package around it.
+    /// or of a package around it. In a module also for a closure that makes
+    /// one: its env shows the program's variable of the name.
     // Cost: O(1) in a program without such a variable; else as
     // `our_package_scalar_cell`.
     pub(super) fn our_scalar_of_routine(
@@ -330,7 +337,7 @@ impl Interpreter {
         name: crate::symbol::Symbol,
     ) -> Option<Value> {
         if self.lexicals.our_scalar_cell_names.is_empty()
-            || !code.is_routine
+            || !(code.is_routine || self.module.code_is_loaded_module_code(code))
             || code.is_routine_scoped_free(name)
             || code.my_over_our.contains(&name)
             || code.body_block_free.contains(&name)

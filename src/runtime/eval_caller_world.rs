@@ -20,12 +20,63 @@ use crate::scope::CallerWorld;
 type WorldNames = (Arc<CallerTypes>, Arc<CallerWorld>);
 
 thread_local! {
-    /// The last [`WorldNames`] built on this thread and the registry type-key
-    /// stamp it was built under. A stamp names one key set of the four type
-    /// tables process-wide (`registry_gen::next_generation`), so a hit is
+    static WORLD_NAMES: RefCell<Option<BuiltNames>> = const { RefCell::new(None) };
+}
+
+/// The last [`WorldNames`] built on this thread and what it was built from.
+struct BuiltNames {
+    /// The registry's type-key stamp. A stamp names one key set of the four
+    /// type tables process-wide (`registry_gen::next_generation`), so a hit is
     /// exact whichever interpreter on this thread asks.
-    static WORLD_NAMES: RefCell<Option<(crate::runtime::registry::TypeKeysStamp, WorldNames)>> =
-        const { RefCell::new(None) };
+    stamp: crate::runtime::registry::TypeKeysStamp,
+    /// The tables (shared copy-on-write), to find what was declared since.
+    classes: crate::runtime::registry::ClassTable,
+    roles: crate::runtime::registry::RoleTable,
+    subsets: crate::runtime::registry::Sharded<String, Arc<SubsetDef>>,
+    names: WorldNames,
+}
+
+impl BuiltNames {
+    /// Bring the names up to date with a registry that has only gained
+    /// classes, roles and subsets since. `false`, with nothing changed, when it
+    /// lost one or its enums changed.
+    // Cost: O(m), m = the entries of the table shards written since; plus a
+    // copy of the names when an `EVAL` still holds them.
+    fn extend(&mut self, reg: &crate::runtime::registry::Registry) -> bool {
+        let stamp = reg.type_keys_stamp();
+        if stamp.2 != self.stamp.2
+            || self.classes.keys_added_since(&reg.classes).next().is_some()
+            || self.roles.iter_not_in(&reg.roles).next().is_some()
+            || self.subsets.iter_not_in(&reg.subsets).next().is_some()
+        {
+            return false;
+        }
+        let added: Vec<String> = reg
+            .classes
+            .keys_added_since(&self.classes)
+            .chain(reg.roles.iter_not_in(&self.roles).map(|(name, _)| name))
+            .chain(reg.subsets.iter_not_in(&self.subsets).map(|(name, _)| name))
+            .cloned()
+            .collect();
+        let (raw, world) = &mut self.names;
+        let world = Arc::make_mut(world);
+        for name in &added {
+            world.types.insert(source_name(name).to_string());
+        }
+        Arc::make_mut(raw).extend(added);
+        self.stamp = stamp;
+        self.classes = reg.classes.clone();
+        self.roles = reg.roles.clone();
+        self.subsets = reg.subsets.clone();
+        true
+    }
+}
+
+/// The name of a type as the source spells it (a lexical type's key has its
+/// declaration's id behind it).
+// Cost: O(n), n = length of the key.
+fn source_name(key: &str) -> &str {
+    key.split('\u{0}').next().unwrap_or(key)
 }
 
 /// `MUTSU_EVAL_FULL_RESTORE=1` turns the ADR-22586 fast paths off: every
@@ -40,17 +91,17 @@ pub(crate) fn fast_paths_off() -> bool {
 impl Interpreter {
     /// The registry-derived names an `EVAL`'s parse and frontend start from.
     // Cost: O(1) while the registry's type keys are unchanged since the last
-    // call on this thread; otherwise O(T + V), T = registry types, V = enum
-    // values.
+    // call on this thread; O(m) when types were only added, m = the entries of
+    // the table shards written since; otherwise O(T + V), T = registry types,
+    // V = enum values.
     pub(crate) fn eval_world_names(&self) -> WorldNames {
         let stamp = self.types.registry().type_keys_stamp();
         if !fast_paths_off()
             && let Some(hit) = WORLD_NAMES.with(|cache| {
-                cache
-                    .borrow()
-                    .as_ref()
-                    .filter(|(at, _)| *at == stamp)
-                    .map(|(_, names)| names.clone())
+                let mut cache = cache.borrow_mut();
+                let built = cache.as_mut()?;
+                (built.stamp == stamp || built.extend(&self.types.registry()))
+                    .then(|| built.names.clone())
             })
         {
             #[cfg(debug_assertions)]
@@ -66,7 +117,18 @@ impl Interpreter {
             return hit;
         }
         let built = self.build_eval_world_names();
-        WORLD_NAMES.with(|cache| *cache.borrow_mut() = Some((stamp, built.clone())));
+        let reg = self.types.registry();
+        // Another thread may have declared a type meanwhile.
+        if reg.type_keys_stamp() == stamp {
+            let entry = BuiltNames {
+                stamp,
+                classes: reg.classes.clone(),
+                roles: reg.roles.clone(),
+                subsets: reg.subsets.clone(),
+                names: built.clone(),
+            };
+            WORLD_NAMES.with(|cache| *cache.borrow_mut() = Some(entry));
+        }
         built
     }
 
@@ -77,10 +139,7 @@ impl Interpreter {
             .collect_eval_user_type_names()
             .into_iter()
             .collect();
-        let types = raw
-            .iter()
-            .map(|n| n.split('\u{0}').next().unwrap_or(n).to_string())
-            .collect();
+        let types = raw.iter().map(|n| source_name(n).to_string()).collect();
         let mut terms = rustc_hash::FxHashSet::default();
         for (owner, variants) in &self.types.registry().enum_types {
             // As the source spells a `my enum` (`E\0<id>`).

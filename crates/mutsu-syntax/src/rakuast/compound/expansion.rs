@@ -1118,7 +1118,15 @@ fn assign_combined(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr
 // Cost: O(n), n = size of the target, plus `combine`.
 fn assign_combined_place(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
     let declaration = crate::ast::declared_root::take_declared_root(&mut lhs);
-    let store = store_combined_place(lhs, combine)?;
+    // `f() [R-]= 3`, `$o.m() mod= 3`: run the call once and store into the
+    // container it returned.
+    let store = if crate::ast::call_result::is_container_call(&lhs) {
+        let (mut body, result) = crate::ast::call_result::bind_call(lhs);
+        body.push(Stmt::Expr(store_combined_place(result, combine)?));
+        Expr::desugar_block(body)
+    } else {
+        store_combined_place(lhs, combine)?
+    };
     Ok(match declaration {
         Some(decl) => Expr::desugar_block(vec![Stmt::Expr(decl), Stmt::Expr(store)]),
         None => store,

@@ -30,7 +30,7 @@ fn truth(
     if list.coroutine.is_some() {
         return Some(interp.eval_truthy_result(target));
     }
-    if list.lazy_pipe.is_some() {
+    if list.is_true_by_first_element() {
         return Some(
             interp
                 .force_lazy_list_vm_n(list, 1)

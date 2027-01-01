@@ -2802,6 +2802,9 @@ impl Compiler {
                             // the container (#23236).
                             || Self::is_bind_container_block(expr);
                     }
+                    if effective_name == "_" {
+                        self.note_topic_rebind();
+                    }
                     // Signal rebind context for cleanup of old bind pairs.
                     if defer_bind_marks {
                         deferred_bind_marks.push(OpCode::MarkRebindContext {
@@ -2895,7 +2898,23 @@ impl Compiler {
                                 expr,
                                 Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                             );
+                        let source_start = self.code.ops.len();
                         self.compile_bind_source(expr);
+                        // (No source spells a literal container:
+                        // `Stmt::is_begin_bind_replay`.)
+                        if matches!(expr, Expr::Literal(_) | Expr::Host(_))
+                            && self.code.ops[source_start..].iter().any(|op| {
+                                matches!(op, OpCode::LoadConst(source)
+                                    if self.code.constants[*source as usize].is_container_ref())
+                            })
+                            && !effective_name.starts_with(['@', '%', '&'])
+                            && !crate::qualified::is_qualified_str(effective_name)
+                        {
+                            let name_idx = self
+                                .code
+                                .add_constant(Value::str(effective_name.to_string()));
+                            self.code.emit(OpCode::PublishReplayedOur(name_idx));
+                        }
                     }
                     // The markers are consumed by the store below, so they are
                     // emitted AFTER the source: a declaration inside it
@@ -3676,6 +3695,12 @@ impl Compiler {
                 {
                     return;
                 }
+                if !rw_branch
+                    && !*is_statement_modifier
+                    && self.compile_pointy_block_without_topic(topic, body, element_tagged)
+                {
+                    return;
+                }
                 // A pointy `-> $_ is copy` block starts with a parser-generated
                 // lexical declaration carrying `VarMarks::pointy_copy`: the
                 // topic becomes a fresh, writable copy with NO writeback to the
@@ -3969,7 +3994,17 @@ impl Compiler {
                 // `given` of an `is rw` routine, keep their by-name machinery.
                 // ADR-22515: a `when`/`default` ladder is slot-closed clause by
                 // clause, and flattens into jumps.
-                let ladder_shape = (!has_element_source
+                // Whether the body may run between `GivenEnter` and
+                // `GivenLeave`, with no scope of its own around it.
+                let needs_no_scope = (*is_statement_modifier
+                    || !self.branch_takes_names_back(body) && !Self::has_let_deep(body))
+                    && !Self::given_body_needs_phaser_scope(body)
+                    && !Self::has_catch_or_control(body)
+                    && !super::body_scans::declares_dynamic_local(body);
+                // A ladder kept as clause ops matches the `$_` of the env, so
+                // it may not have a slot.
+                let ladder_shape = (needs_no_scope
+                    && !has_element_source
                     && !has_pointy_topic_binding
                     && pointy_param_idx.is_none()
                     && !rw_branch
@@ -3992,13 +4027,7 @@ impl Compiler {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let takes_succeed = !ladder && Self::takes_succeed_calls(body);
-                let inline_given = topic_slot.is_some()
-                    && (*is_statement_modifier || !self.branch_takes_names_back(body))
-                    && (*is_statement_modifier || !Self::has_let_deep(body))
-                    && !Self::given_body_needs_phaser_scope(body)
-                    && !Self::has_catch_or_control(body)
-                    && !super::body_scans::declares_dynamic_local(body);
-                let ladder = ladder && inline_given;
+                let inline_given = topic_slot.is_some() && needs_no_scope;
                 let given_idx = if inline_given {
                     self.code.emit(OpCode::GivenEnter {
                         slot: topic_slot.unwrap(),
@@ -4292,10 +4321,9 @@ impl Compiler {
                 // and `sigil` is always `$`/`@`/`%` (the parser never produces
                 // `.`/`!`), so `CompiledAttrDecl::from_stmt`'s fields match
                 // this arm's historical `bare`/`sigil_ch` derivation exactly.
-                let decl = crate::opcode::CompiledAttrDecl::from_stmt(
-                    stmt,
-                    crate::opcode::AttrDeclChunks::default(),
-                );
+                // Inside a class its default can read what is declared around
+                // this statement, which gives it to the attribute when it runs.
+                let (decl, routines) = self.nested_attr_decl(stmt);
                 let twigil = if decl.is_public { "." } else { "!" };
                 let full_name = format!("{}{}{}", decl.sigil, twigil, decl.name);
                 let mut attrs = std::collections::HashMap::new();
@@ -4352,6 +4380,7 @@ impl Compiler {
                 });
                 let spec = crate::opcode::RuntimeHasDeclSpec {
                     decl,
+                    routines,
                     error: err,
                     enclosing_class,
                 };

@@ -44,6 +44,47 @@
 use super::*;
 
 impl Interpreter {
+    /// The container that the root package's stash holds for the scalar `key`,
+    /// which a `:=` of the variable leaves there: `our $z = 1; $z := $q` binds
+    /// the lexical alone, and `$OUR::z` is still 1. `None` for a name that is
+    /// qualified or has a sigil, or that no `our` of the root declares.
+    // Cost: O(d), d = env tiers.
+    pub(super) fn root_stash_scalar(&self, key: &str) -> Option<&Value> {
+        if key.starts_with(['@', '%', '&']) || crate::qualified::is_qualified_str(key) {
+            return None;
+        }
+        // A `GLOBAL::`-spelled store is the variable's one home (#18835).
+        let spelling = format!("GLOBAL::{key}");
+        if self.has_our_var(&spelling) || !self.has_our_var(key) {
+            return None;
+        }
+        self.env()
+            .get(&spelling)
+            .filter(|cell| cell.is_container_ref())
+    }
+
+    /// `OpCode::PublishReplayedOur`: the container on top of the stack, which a
+    /// parse-time `BEGIN` used as the variable `name`, takes the place of the
+    /// one the declaration made in the root stash. Nothing for a `name` that
+    /// is another variable here than the root's `our` one.
+    // Cost: O(d), d = env tiers.
+    pub(super) fn publish_replayed_our(&mut self, name: &str) {
+        let Some(cell) = self.stack.last().filter(|cell| cell.is_container_ref()) else {
+            return;
+        };
+        let cell = cell.clone();
+        let Some(declared) = self.root_stash_scalar(name) else {
+            return;
+        };
+        let current = self
+            .env()
+            .get(name)
+            .is_some_and(|v| v.same_binding(declared));
+        if current {
+            self.env_mut().insert(format!("GLOBAL::{name}"), cell);
+        }
+    }
+
     /// The package-qualified `our_vars` key for a bare `@`/`%` container name,
     /// as seen from the routine that is running, or `None` when the name does
     /// not name an `our` container of a package in scope.
@@ -66,11 +107,41 @@ impl Interpreter {
         })
     }
 
+    /// The container of the `our` variable `name`, an `@` or a `%`, that a
+    /// routine `code` of the current package means, when the env shows another
+    /// variable of the name as a cell: one of the routine's caller, which a
+    /// closure there captured (#26062). A plain value there is passed by in
+    /// favour of the package's everywhere.
+    // Cost: O(1) for a name that the env shows no cell of; else O(d) probes,
+    // d = depth of the package.
+    pub(super) fn our_container_behind_env_cell(
+        &self,
+        code: &CompiledCode,
+        name: Symbol,
+    ) -> Option<Value> {
+        let shown = self.env().get_sym(name)?;
+        if !shown.is_container_ref()
+            || !name.as_str().starts_with(['@', '%'])
+            || code.my_over_our.contains(&name)
+            || !self.lexicals.our_var_unqualified_exists_sym(name)
+        {
+            return None;
+        }
+        let held = crate::qualified::package_ancestors(self.current_package_sym())
+            .filter_map(|package| {
+                crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
+            })
+            .find_map(|key| self.get_our_var_sym(key))?
+            .into_deref();
+        (!crate::vm::vm_method_dispatch::cheaply_unchanged(&held, &shown.clone().into_deref()))
+            .then_some(held)
+    }
+
     /// Assign `val` to the `our` container `name` that `code` means although a
-    /// `my` of the name is around, and report whether there is one: the by-name
-    /// stores would find that `my`.
+    /// `my` of the name is around, its own or the caller's, and report whether
+    /// there is one: the by-name stores would find that `my`.
     // Cost: O(m), m = the names the chunk records (none for most code); then as
-    // `our_package_container_key`, plus the copy of the elements.
+    // `own_our_container_behind`, plus the copy of the elements.
     pub(super) fn our_container_write_over_my(
         &mut self,
         code: &CompiledCode,
@@ -78,16 +149,28 @@ impl Interpreter {
         sym: Symbol,
         val: &Value,
     ) -> bool {
+        if !name.starts_with(['@', '%']) {
+            return false;
+        }
+        let key = if code.our_over_my.contains(&sym) {
+            self.our_package_container_key(name)
+                .map(|key| Symbol::intern(&key))
+        } else {
+            self.own_our_container_behind(code, name, sym)
+                .map(|(key, _)| key)
+        };
+        key.is_some_and(|key| self.refill_our_container(key, name, val))
+    }
+
+    /// Put the elements of `val` into the `our` container of `key` (the code
+    /// names it `name`), which stays the same one for its other holders. False
+    /// when either is no plain container of that kind.
+    // Cost: O(1) for the container itself; else the copy of the elements.
+    pub(super) fn refill_our_container(&mut self, key: Symbol, name: &str, val: &Value) -> bool {
         use crate::vm::vm_var_assign_ops::{
             array_inplace_reassign, cell_store_preserving_container_identity, hash_inplace_refill,
         };
-        if !code.our_over_my.contains(&sym) {
-            return false;
-        }
-        let Some(key) = self.our_package_container_key(name) else {
-            return false;
-        };
-        let Some(held) = self.get_our_var(&key) else {
+        let Some(held) = self.get_our_var_sym(key) else {
             return false;
         };
         let stored = match (held.view(), val.view()) {
@@ -109,7 +192,7 @@ impl Interpreter {
             }
             _ => return false,
         };
-        self.set_our_var(key, stored);
+        self.set_our_var(key.as_str().to_string(), stored);
         true
     }
 
@@ -139,7 +222,7 @@ impl Interpreter {
     // Cost: O(1) amortized, plus the names `code` records as another scope's.
     pub(super) fn package_routine_our(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
         if !code.is_routine
-            || name.as_str().starts_with(['@', '%', '&'])
+            || name.as_str().starts_with('&')
             || (code.is_routine_scoped_free(name) && !code.our_over_my.contains(&name))
             || code.my_over_our.contains(&name)
             || code.means_block_in_package_body(name)
@@ -151,8 +234,10 @@ impl Interpreter {
             name,
             self.current_package_sym(),
         )?;
+        // An array or a hash is shared through its node, cell or no cell.
+        let container = name.as_str().starts_with(['@', '%']);
         self.get_our_var(key.as_str())
-            .filter(|held| held.is_container_ref())
+            .filter(|held| container || held.is_container_ref())
     }
 
     /// Whether the running code means an enclosing `my` by `name`, although the
@@ -170,6 +255,17 @@ impl Interpreter {
     pub(super) fn running_code_means_block_variable(&self, name: Symbol) -> bool {
         self.running_code()
             .is_some_and(|code| code.body_block_free.contains(&name))
+    }
+
+    /// The class of the running method, `None` while a block or a sub runs that
+    /// the method called: that is no code of the class, its own package answers
+    /// for its names.
+    // Cost: O(1).
+    pub(super) fn running_method_class(&self) -> Option<Symbol> {
+        let other = |f: &crate::runtime::RoutineFrame| !f.is_method && f.def_file.is_some();
+        self.types
+            .method_class_stack_top_sym()
+            .filter(|_| !self.routine_stack().last().is_some_and(other))
     }
 
     /// Sigil-agnostic core of [`Self::our_package_container_key`]: try the
@@ -234,7 +330,7 @@ impl Interpreter {
         let candidates = [
             nested_class,
             frame.and_then(|f| f.lexical_package),
-            self.types.method_class_stack_top_sym(),
+            self.running_method_class(),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -629,7 +725,7 @@ impl Interpreter {
         // and `builtins_dispatch_next`.
         let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
         if code.locals.iter().any(|n| n == name) {
-            return true;
+            return self.local_in_scope(code, Symbol::intern(name));
         }
         // A closure body does not list the enclosing lexicals it captures in
         // its own `locals`, but `compute_upvalues` — run ONLY for
@@ -651,12 +747,12 @@ impl Interpreter {
         // stage B (`OpCode::SetUpvalue`), but the slot proves nothing about
         // it: the capture record below decides it, as before.
         if !self.upvalues.is_empty()
-            && code
+            && let Some(at) = code
                 .upvalue_syms
                 .iter()
-                .any(|sym| !code.free_var_writes.contains(sym) && sym.with_str(|n| n == name))
+                .position(|sym| !code.free_var_writes.contains(sym) && sym.with_str(|n| n == name))
         {
-            return true;
+            return !self.upvalue_is_package_container(at, code.upvalue_syms[at]);
         }
         // `compute_upvalues` only rewrites *pure reads*, so a closure that
         // assigns its captured variable (`sub { $x ~= '!' }`) gets no upvalue
@@ -670,5 +766,22 @@ impl Interpreter {
             .iter()
             .zip(code.free_var_parent_slots.iter())
             .any(|(sym, parent)| parent.is_some() && sym.with_str(|n| n == name))
+    }
+
+    /// Whether the running closure's upvalue `at`, of the variable `name`, is
+    /// the container of the package's `our` of the name, which the routine that
+    /// made the closure reads (`capture_upvalues`), and no lexical.
+    // Cost: O(1).
+    fn upvalue_is_package_container(&self, at: usize, name: Symbol) -> bool {
+        let Some(Some(held)) = self.upvalues.get(at) else {
+            return false;
+        };
+        name.as_str().starts_with(['@', '%'])
+            && crate::vm::vm_env_helpers::package_qualified_candidate(
+                name,
+                self.current_package_sym(),
+            )
+            .and_then(|key| self.get_our_var_sym(key))
+            .is_some_and(|ours| ours.same_binding(held))
     }
 }

@@ -511,7 +511,7 @@ impl Interpreter {
         let mut inplace_old_hash: Option<crate::gc::Gc<crate::value::HashData>> = None;
         let old_hash_arc = if name.starts_with('%') {
             let current = self.get_env_with_main_alias(&name).or_else(|| {
-                code.locals.iter().position(|n| n == &name).and_then(|idx| {
+                self.find_local_slot(code, &name).and_then(|idx| {
                     if idx < self.locals.len() {
                         Some(self.locals[idx].clone())
                     } else {
@@ -540,7 +540,7 @@ impl Interpreter {
         let mut inplace_old_array: Option<crate::gc::Gc<crate::value::ArrayData>> = None;
         let old_array_arc = if name.starts_with('@') {
             let current = self.get_env_with_main_alias(&name).or_else(|| {
-                code.locals.iter().position(|n| n == &name).and_then(|idx| {
+                self.find_local_slot(code, &name).and_then(|idx| {
                     if idx < self.locals.len() {
                         Some(self.locals[idx].clone())
                     } else {
@@ -668,10 +668,8 @@ impl Interpreter {
             // back to the local slot (then env). Without this, an `@arr = (...)`
             // used as an expression (`is (@arr = ()), ...`) reads the stale
             // unshaped local and silently shrinks a fixed-dimension array.
-            let local_val = code
-                .locals
-                .iter()
-                .position(|n| n == &name)
+            let local_val = self
+                .find_local_slot(code, &name)
                 .and_then(|idx| self.locals.get(idx).cloned());
             let env_val = self.get_env_with_main_alias(&name);
             // Read through a shared `ContainerRef` cell: a `$scalar = @arr` share
@@ -943,10 +941,8 @@ impl Interpreter {
         }
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {
-            let current_proxy = code
-                .locals
-                .iter()
-                .position(|n| n == &name)
+            let current_proxy = self
+                .find_local_slot(code, &name)
                 .and_then(|idx| {
                     if idx < self.locals.len() {
                         crate::vm::vm_call_helpers::bound_proxy(&self.locals[idx])
@@ -995,10 +991,8 @@ impl Interpreter {
         // so an expression-context assignment mutates the shared cell instead of
         // detaching the alias. Mirrors the SetLocal / AssignExprLocal write-through.
         {
-            let current = code
-                .locals
-                .iter()
-                .position(|n| n == &name)
+            let current = self
+                .find_local_slot(code, &name)
                 .and_then(|idx| self.locals.get(idx).cloned())
                 .or_else(|| self.get_env_with_main_alias(&name));
             if let Some(ValueView::ContainerRef(arc)) = current.as_ref().map(Value::view) {
@@ -1047,7 +1041,7 @@ impl Interpreter {
                 }
                 let cell = self.materialize_entry_cell(&terminal, val.clone())?;
                 let cell_val = Value::container_ref(cell);
-                if let Some(idx) = code.locals.iter().position(|n| n == &name)
+                if let Some(idx) = self.find_local_slot(code, &name)
                     && idx < self.locals.len()
                 {
                     self.locals[idx] = cell_val.clone();
@@ -1173,8 +1167,7 @@ impl Interpreter {
         // explicitly assigned, record the value so `eval_map_over_items_rw_into` can
         // read it back even after the block return value overwrites `_`.
         if name == "_" {
-            self.env_mut()
-                .insert("__mutsu_rw_map_topic__".to_string(), val.clone());
+            self.note_rw_map_topic(&val);
         }
         let mut alias_name = self
             .env()
@@ -1619,7 +1612,13 @@ impl Interpreter {
                     // A Pair or out-of-band named argument from a writable
                     // `given $scalar` topic captures the source's cell. Plain
                     // value consumers still get the topic's value.
-                    || (captures_topic && self.topic_state.topic_source_var.is_some()))))
+                    || (captures_topic && self.topic_state.topic_source_var.is_some())
+                    // A callee does not find the container of a topic by the
+                    // name `$_`: neither the one of `$x` after `$_ := $x`, nor
+                    // the element that `capture_topic_element` boxed.
+                    // An element still bound by value is not in a container
+                    // of its own yet.
+                    || slot == u32::MAX && !self.topic_is_bound_element(code))))
             && let Some(captured) = self.env().get_sym(sym)
             && captured.is_container_ref()
         {
@@ -1863,6 +1862,9 @@ impl Interpreter {
             .env()
             .get_sym(name)
             .cloned()
+            // A file-scope variable of a module has no env entry, only its
+            // container in the compunit's store.
+            .or_else(|| self.captured_scalar_container(&source_name))
             .unwrap_or_else(|| inner.clone());
         // Already a location: a shared cell, or the deferred entry token a
         // `:=` to a not-yet-existent key left in the variable

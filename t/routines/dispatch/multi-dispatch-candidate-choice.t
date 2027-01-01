@@ -1,5 +1,5 @@
 use Test;
-plan 27;
+plan 30;
 
 # Which candidate of a multi a call takes: optional arrays, slurpies,
 # sub-signatures, `is rw` and coercions (#26032).
@@ -78,4 +78,13 @@ plan 27;
     multi t(::T $a where { True }, T $b) { 1 }
     multi t($a, $b) { 2 }
     is t(1, 2) ~ t(1, 'a'), '12', 'a later parameter of a captured type';
+}
+
+{
+    # No candidate takes the number of arguments: refused before the program
+    # runs, also when one candidate is narrower than another.
+    my $tiers = 'multi f(Int $a) { 1 }; multi f(Cool $a) { 2 };';
+    throws-like $tiers ~ 'f()', X::TypeCheck::Argument, 'no argument for candidates of one';
+    throws-like $tiers ~ 'f(1, 2)', X::TypeCheck::Argument, 'two arguments for candidates of one';
+    throws-like $tiers ~ 'f(Mu)', X::Multi::NoMatch, 'an argument of another type is left to the call';
 }

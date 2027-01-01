@@ -158,6 +158,27 @@ impl<'a> LoopSource<'a> {
 }
 
 impl Interpreter {
+    /// What the source element `first` is after a call that had it as `$_`:
+    /// the container it became when the block kept it, else its value, which
+    /// the block may have written.
+    // Cost: O(1).
+    fn grep_topic_after_call(&self, first: &Value, element: Option<(&Value, usize)>) -> Value {
+        let written = || {
+            self.env()
+                .get_sym(crate::symbol::wk::grep_topic_source())
+                .cloned()
+                .unwrap_or_else(|| first.clone())
+        };
+        if first.is_container_ref() {
+            return written();
+        }
+        // The loop aliases a source item that has no container (a literal
+        // list) through a scratch cell: the result is its (possibly updated)
+        // value, not that cell.
+        self.captured_topic_cell(element)
+            .unwrap_or_else(|| written().deref_container())
+    }
+
     /// Run `func` over `list_items`, returning the matched values, the
     /// (possibly `$_`-mutated) source items, and — when the grep consumed one
     /// element per iteration — the source index each matched value came from.
@@ -568,7 +589,8 @@ impl Interpreter {
                     // The topic element, and (arity > 1 only) the whole chunk: an
                     // arity-1 callback takes no per-element `Vec` (#19323).
                     let first = list_items[i].clone();
-                    array_topic.bind(vm, elements.map(|(a, start)| (a, start + i)), &first);
+                    let element = elements.map(|(a, start)| (a, start + i));
+                    array_topic.bind(vm, element, &first);
                     let chunk: Vec<Value> = if arity == 1 {
                         Vec::new()
                     } else {
@@ -656,6 +678,10 @@ impl Interpreter {
                                     );
                                     if !keeps_outer_topic {
                                         vm.env_mut().insert_sym(topic_source_key, first.clone());
+                                        vm.seat_topic_element(
+                                            element.filter(|_| !immutable_topic && !first.is_container_ref()),
+                                            code,
+                                        );
                                     }
                                 }
                             } else {
@@ -732,20 +758,7 @@ impl Interpreter {
                                     })
                                     .unwrap_or(Value::NIL);
                                 let updated_item = if topic_is_element {
-                                    let topic = vm
-                                        .env()
-                                        .get_sym(topic_source_key)
-                                        .cloned()
-                                        .unwrap_or_else(|| first.clone());
-                                    // The loop aliases a source item that has no
-                                    // container (a literal list) through a
-                                    // scratch cell: the result is its (possibly
-                                    // updated) value, not that cell.
-                                    if first.is_container_ref() {
-                                        topic
-                                    } else {
-                                        topic.deref_container()
-                                    }
+                                    vm.grep_topic_after_call(&first, element)
                                 } else {
                                     first.clone()
                                 };
@@ -782,20 +795,7 @@ impl Interpreter {
                                 vm.topic_state.set_when_matched(saved_when_matched);
                                 let pred = e.return_value.unwrap_or(Value::NIL);
                                 let updated_item = if topic_is_element {
-                                    let topic = vm
-                                        .env()
-                                        .get_sym(topic_source_key)
-                                        .cloned()
-                                        .unwrap_or_else(|| first.clone());
-                                    // The loop aliases a source item that has no
-                                    // container (a literal list) through a
-                                    // scratch cell: the result is its (possibly
-                                    // updated) value, not that cell.
-                                    if first.is_container_ref() {
-                                        topic
-                                    } else {
-                                        topic.deref_container()
-                                    }
+                                    vm.grep_topic_after_call(&first, element)
                                 } else {
                                     first.clone()
                                 };

@@ -639,7 +639,8 @@ impl Interpreter {
         // The same for a variable the running routine or closure closes over
         // through its frame's link to the declaring activation.
         if free_var_store
-            && self.env().frame_capture_holds(name_sym)
+            && (self.env().frame_capture_holds(name_sym)
+                || self.running_code_routine_scoped(name, Some(name_sym)))
             && let Some(ValueView::ContainerRef(cell)) =
                 self.env().get_sym(name_sym).map(Value::view)
         {
