@@ -935,7 +935,7 @@ impl Compiler {
                     self.code.emit(OpCode::Pop);
                 }
                 self.compile_expr(delete_index);
-                let slot = self.local_map.get(&var_name).copied();
+                let slot = self.delete_container_slot(&var_name);
                 let name_idx = self.variable_name_constant(&var_name);
                 self.emit_lex_import_subscript(*delete_positional);
                 self.note_subscript_key(delete_index, *delete_positional);

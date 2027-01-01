@@ -19,13 +19,15 @@ use crate::value::{PullOut, SubData};
 const KERNEL_ELEMENTS: usize = 16;
 
 /// Whether a loop that calls `data` once per element, because its signature
-/// needs the binder (`-> Int $x`, `-> ($a, $b)`, `|c`), may ask the light front
-/// first: nothing but the signature keeps the block off the loops' own body
-/// run. A `\a` is the element's container, or its bare value.
-// Cost: O(s + p), s = the block's top-level statements, p = its parameters.
+/// needs the binder (`-> Int $x`, `-> ($a, $b)`, `|c`) or its value is the
+/// container of a variable around it (`{ $w }`), may ask the light front
+/// first: nothing else keeps the block off the loops' own body run. A `\a` is
+/// the element's container, or its bare value.
+// Cost: O(s + p + n), s = the block's top-level statements, p = its
+// parameters, n = the ops of a block whose parameters need no binder.
 pub(crate) fn signature_block_runs_light(data: &SubData) -> bool {
     use crate::runtime::resolution_map_grep as loops;
-    !data.param_defs.is_empty()
+    (!data.param_defs.is_empty() || crate::runtime::callback_containers::hands_out_capture(data))
         && !data.body.is_empty()
         && data.assumed_positional.is_empty()
         && data.assumed_named.is_empty()
