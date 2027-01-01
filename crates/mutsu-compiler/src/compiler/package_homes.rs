@@ -347,7 +347,7 @@ impl Compiler {
     /// more than one where a `CATCH` puts the body in a region of its own
     /// (`ScopeFrame::no_block`).
     // Cost: O(1).
-    fn package_body_frames(&self) -> Option<std::ops::Range<usize>> {
+    pub(super) fn package_body_frames(&self) -> Option<std::ops::Range<usize>> {
         let at = self.package_body_frame?;
         let open = self.local_scopes.get(at..).unwrap_or_default();
         let wraps = open.iter().take_while(|frame| frame.no_block).count();

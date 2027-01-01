@@ -995,12 +995,13 @@ impl Compiler {
             esc.extend(cf.code.free_var_container_writes.iter().copied());
             esc.extend(cf.code.needs_cell_named_sub_free.iter().copied());
             esc.extend(cf.code.needs_cell_escaping_our_sub_free.iter().copied());
-            // An `EVAL` in a closure of the sub can name any variable around it;
-            // one of a package body is in the package's store, one further out is
-            // no variable of this code.
+            // An `EVAL` in a closure of the sub can name any variable around it.
+            // Those of a package body and of the code around it are found
+            // through the package's store: only the blocks of the body count.
+            let blocks = self.package_body_frames().map_or(0, |body| body.end);
             let evalled = cf.code.eval_reachable_syms();
             esc.extend(evalled.filter(|name| {
-                let declares = |n: &str| self.local_scopes.iter().any(|f| f.declares(n));
+                let declares = |n: &str| self.local_scopes[blocks..].iter().any(|f| f.declares(n));
                 cf.code.package_home(*name).is_none() && name.with_str(declares)
             }));
             // Only genuine `my` lexicals are captured this way. Exclude dynamic
