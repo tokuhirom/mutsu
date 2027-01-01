@@ -18,7 +18,8 @@ use super::eval_type_scans::{TypeArgs, scan};
 use super::undeclared_routines::unit_exports::exports_are_known;
 use super::undeclared_routines::{module_imports_no_names, scope_blind_declared_names};
 use super::*;
-use crate::ast_visit::{NameKind, Visit, walk_stmt, walk_stmts};
+use crate::ast::PhaserKind;
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
 
 /// Whether the unit declares a sub or class under a name only its run-time value
 /// knows (`class ::($name) { }`): any bareword may then be that name.
@@ -59,6 +60,60 @@ pub(super) fn imports_into(body: &[Stmt]) -> bool {
         Stmt::LanguageVersion { .. } => true,
         _ => false,
     })
+}
+
+/// Whether a `BEGIN` of the unit compiles code the walk cannot see
+/// (`BEGIN EVALFILE 'Recipe.rakumod'; class Build does Recipe { }`, #25978):
+/// what that declares in a package, the rest of the unit names.
+#[derive(Default)]
+struct BeginCompiles {
+    in_begin: bool,
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for BeginCompiles {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        let outer = self.in_begin;
+        self.in_begin |= matches!(
+            stmt,
+            Stmt::Phaser {
+                kind: PhaserKind::Begin,
+                ..
+            }
+        );
+        walk_stmt(self, stmt);
+        self.in_begin = outer;
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        let outer = self.in_begin;
+        self.in_begin |= matches!(
+            expr,
+            Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                ..
+            }
+        );
+        walk_expr(self, expr);
+        self.in_begin = outer;
+    }
+
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        self.found |= self.in_begin
+            && matches!(
+                kind,
+                NameKind::Call | NameKind::UserRoutineCall | NameKind::Method
+            )
+            && matches!(name, "EVAL" | "EVALFILE" | "require");
+    }
+}
+
+/// Whether a `BEGIN` of the unit `stmts` evaluates more source.
+// Cost: O(n), n = size of the unit's AST.
+pub(super) fn begin_compiles_more(stmts: &[Stmt]) -> bool {
+    let mut begins = BeginCompiles::default();
+    walk_stmts(&mut begins, stmts);
+    begins.found
 }
 
 /// Whether the unit pulls in names the walk cannot see. A `use` below the top

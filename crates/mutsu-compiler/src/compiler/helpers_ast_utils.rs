@@ -981,6 +981,15 @@ impl Compiler {
             .filter(|sym| seen.insert(*sym))
             .collect();
         self.code.eval_routine_scoped_names.extend(fresh);
+        // Of a block in the package's body, those that nothing in this code
+        // hides at the site.
+        let of_block: Vec<String> = self
+            .body_block_names
+            .iter()
+            .filter(|name| !self.local_scopes.iter().any(|frame| frame.declares(name)))
+            .cloned()
+            .collect();
+        self.evalled_block_names.extend(of_block);
         self.note_eval_site_chain();
         scope as u32
     }

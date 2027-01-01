@@ -7,7 +7,7 @@ impl Interpreter {
         mut args: Vec<Value>,
         compiled_fns: &CompiledFns,
         (fn_package_sym, fn_name_sym): (Symbol, Symbol),
-        activation: Option<&crate::env::Env>,
+        activation: Option<super::vm_call_named::HeldRoutine<'_>>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // ADR-0100: refuse the call while there is still stack left to raise
@@ -128,7 +128,7 @@ impl Interpreter {
             // A frame that skips its callers for a lexical (ADR-12529 phase 3).
             // The binder below still resolves each argument's source variable
             // in the caller's scope, so it runs with links suppressed.
-            if let Some(capture) = activation {
+            if let Some(capture) = activation.and_then(|held| held.capture) {
                 // A code object of its declaring activation: that capture is
                 // the frame's lexical outer, answering ahead of the per-routine
                 // stores (`Env::frame_capture_holds`).
@@ -172,12 +172,10 @@ impl Interpreter {
                 fn_package_sym,
                 fn_name_sym,
             );
-            // The registration a code object was captured under is its own, even
-            // where the calling frame sees another one of the name (#25991).
-            let captured_id = activation
-                .and_then(|capture| capture.get_sym(callable_key))
-                .and_then(Value::as_int);
-            let resolved_callable_id = match captured_id {
+            // A routine called as a code object runs as the registration the
+            // object was made in, by whatever name it is called.
+            let held_id = activation.and_then(|held| held.callable_id);
+            let resolved_callable_id = match held_id {
                 Some(id) => id,
                 None => self.frame_callable_id(cf, callable_key),
             };

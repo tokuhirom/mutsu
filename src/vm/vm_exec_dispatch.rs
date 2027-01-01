@@ -6810,7 +6810,11 @@ impl Interpreter {
                 depth,
                 positional_flags_idx,
                 target_slot,
+                one_subscript,
             } => {
+                if *one_subscript {
+                    self.refuse_bind_to_slice(code, (*name_idx, *target_slot), *depth)?;
+                }
                 self.exec_index_assign_deep_store(
                     code,
                     *ip,

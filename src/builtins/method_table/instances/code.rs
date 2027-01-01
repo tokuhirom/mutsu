@@ -412,21 +412,11 @@ fn method_object_clone(target: &Value) -> Option<Value> {
 /// identity, so its own `state` variables and its own `FIRST` flag.
 // Cost: O(1) plus a shallow copy of the code object's fields.
 pub(crate) fn closure_clone(data: &crate::value::SubData) -> Value {
-    let mut new_data = fresh_copy(data);
+    let new_data = fresh_copy(data);
     // A named routine runs in its registration's scope unless its routine
     // cell names another, so the clone records its own (#18165).
     if crate::value::SubData::is_named_routine(&new_data) {
         new_data.routine_cell.share_state_scope(new_data.id);
-        // A capture that names the registration's scope names the clone's own.
-        let key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
-            new_data.package,
-            new_data.name,
-        );
-        if new_data.env.is_activation_capture() && new_data.env.get_sym(key).is_some() {
-            new_data
-                .env
-                .insert_sym_noting(key, Value::int(new_data.id as i64));
-        }
     }
     Value::sub_value(crate::gc::Gc::new(new_data))
 }

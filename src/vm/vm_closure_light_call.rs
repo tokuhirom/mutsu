@@ -91,6 +91,9 @@ struct LightAdmission<'a> {
     needs_names: bool,
     /// A parameter has a `where` clause to run before the body.
     runs_wheres: bool,
+    /// The parameters bound to the argument's container
+    /// (`vm_closure_light_terms`).
+    terms: u64,
 }
 
 /// Make `frame`, the env of a call of `data`, resolve a lexical through the
@@ -227,18 +230,27 @@ impl Interpreter {
         if loop_item && !shape.param_method_sites.is_empty() {
             self.note_light_method_rows(cc, shape, args);
         }
-        let admitted =
-            self.closure_light_admits(data, cc, shape, param_syms, (args, laid_out), sources_any)?;
+        let admitted = self.closure_light_admits(
+            data,
+            cc,
+            shape,
+            param_syms,
+            (args, laid_out),
+            // A call whose site knows a variable among the arguments hands over
+            // their values; only a loop's items are the containers.
+            (sources_any, loop_item || !sources_any),
+        )?;
         // A loop binds the parameters of a body that calls methods by name for
         // less than an env tier costs, but not those of a list of variables.
-        if loop_item && admitted.needs_names && shape.list_items.is_empty()
+        // One with a `\x` has no such loop: its elements take the full call.
+        if loop_item && admitted.needs_names && shape.list_items.is_empty() && admitted.terms == 0
             || laid_out
                 .is_some_and(|params| params.iter().any(crate::vm::LightDefParam::aliases_arg))
         {
             return None;
         }
         let base = self.bind_closure_light(
-            admitted.bind,
+            (admitted.bind, admitted.terms),
             args.len(),
             (cc.locals.len(), shape.first_param),
             |_, i| args[i].clone(),
@@ -350,6 +362,18 @@ impl Interpreter {
             (kinds.slip, arg_sources_idx),
             shape.computes_with_capture,
         )?;
+        let spread = match spread {
+            Some(spread) => Some(spread),
+            None => {
+                let params = param_syms.light_call_params.as_deref();
+                match super::vm_closure_light_terms::container_terms(params, shape) {
+                    0 => None,
+                    terms => {
+                        Some(self.light_term_args(terms, code, (start, end), arg_sources_idx)?)
+                    }
+                }
+            }
+        };
         let laid_out = match (fill, &param_syms.light_parts_params) {
             (Some(fill), _) if !kinds.slip => Some(&*fill.params),
             (None, Some(parts)) => Some(&*parts.params),
@@ -380,7 +404,9 @@ impl Interpreter {
                 spread.as_deref().unwrap_or(&self.stack[start..end]),
                 laid_out,
             ),
-            sources_any,
+            // Of a call laid out for another signature, which argument is a
+            // variable is lost.
+            (sources_any, laid_out.is_none() && !kinds.slip),
         )?;
         if super::vm_closure_topic_twin::callee_may_name_topic(shape) && !admitted.needs_names {
             if !self.light_params_can_be_named(&data, &cc) {
@@ -396,13 +422,13 @@ impl Interpreter {
         }
         let base = match &spread {
             Some(args) => self.bind_closure_light(
-                admitted.bind,
+                (admitted.bind, admitted.terms),
                 args.len(),
                 (cc.locals.len(), shape.first_param),
                 |_, i| args[i].clone(),
             )?,
             None => self.bind_closure_light(
-                admitted.bind,
+                (admitted.bind, admitted.terms),
                 arity,
                 (cc.locals.len(), shape.first_param),
                 |me, i| me.stack[start + i].clone(),
@@ -468,6 +494,7 @@ impl Interpreter {
 
     /// Whether the call qualifies, and how its arguments bind. Reads only.
     /// `filled`: the signature `args` were laid out for (`SpreadArgs::fill`).
+    /// `terms_bound`: the arguments of `\x` parameters are the containers.
     fn closure_light_admits<'p>(
         &self,
         data: &'p crate::value::SubData,
@@ -475,7 +502,7 @@ impl Interpreter {
         shape: &LightClosureShape,
         param_syms: &'p crate::value::ParamNameSyms,
         (args, filled): (&[Value], Option<&'p [crate::vm::LightDefParam]>),
-        sources_any: bool,
+        (sources_any, terms_bound): (bool, bool),
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
         // (`claim_task_root`), nor be the task's root frame, so an `await`
@@ -672,6 +699,16 @@ impl Interpreter {
             return None;
         }
         let mut runs_wheres = false;
+        let mut terms = 0;
+        if let LightBind::Def(params) = bind {
+            terms = super::vm_closure_light_terms::container_terms(Some(params), shape);
+            if terms != 0 && !Self::light_terms_are_lean(cc, shape, terms) {
+                if !self.light_params_can_be_named(data, cc) {
+                    return None;
+                }
+                names_params = true;
+            }
+        }
         if let LightBind::Def(params) = bind
             && params.iter().any(crate::vm::LightDefParam::checked)
         {
@@ -708,6 +745,9 @@ impl Interpreter {
                     return None;
                 }
                 params.iter().zip(args).enumerate().all(|(i, (p, a))| {
+                    if i < 64 && terms & (1u64 << i) != 0 {
+                        return terms_bound && self.light_term_admits(p, a, cc);
+                    }
                     if p.sigilless() {
                         return value_params.slots & (1u64 << i) != 0
                             && light_def_arg_is_plain_value(a)
@@ -781,6 +821,7 @@ impl Interpreter {
             returns,
             needs_names: needs_names || names_params || runs_wheres,
             runs_wheres,
+            terms,
         })
     }
 
@@ -851,7 +892,7 @@ impl Interpreter {
     /// is closed again), before anything else is touched.
     fn bind_closure_light(
         &mut self,
-        bind: LightBind<'_>,
+        (bind, terms): (LightBind<'_>, u64),
         arity: usize,
         (num_locals, first_param): (usize, u32),
         arg_at: impl Fn(&Self, usize) -> Value,
@@ -859,6 +900,11 @@ impl Interpreter {
         let base = self.locals.push_frame(num_locals);
         for i in 0..arity {
             let arg = arg_at(self, i);
+            // A `\x` is the container, or the value, that it was given.
+            if i < 64 && terms & (1u64 << i) != 0 {
+                self.locals[first_param as usize + i] = arg;
+                continue;
+            }
             let val = match bind {
                 LightBind::Def(params) if params[i].aggregate().is_some() => {
                     super::vm_light_aggregate_params::light_aggregate_value(arg)
@@ -930,6 +976,8 @@ impl Interpreter {
             && shape.first_param == 0
             && shape.written_params == 0
             && !admitted.runs_wheres
+            // Nor does it know a `\x` from a variable.
+            && admitted.terms == 0
             && !shape.uses_capture_env()
             // Nor does it load what a `state` variable kept.
             && cc.state_locals.is_empty()
@@ -967,6 +1015,7 @@ impl Interpreter {
             || shape.written_params != 0
             || shape.boxes_slots
             || uses_capture_env
+            || admitted.terms != 0
             || owner;
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
@@ -1014,6 +1063,9 @@ impl Interpreter {
             if admitted.needs_names {
                 self.mark_light_params_readonly(data, cc, shape);
             }
+        }
+        if admitted.terms != 0 {
+            self.mark_light_terms(cc, admitted.terms, uses_capture_env || shape.makes_closures);
         }
         if shape.written_params != 0 {
             for slot in (0..params).filter(|i| shape.written_params & (1u64 << i) != 0) {

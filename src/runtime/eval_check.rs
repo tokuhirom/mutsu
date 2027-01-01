@@ -324,8 +324,8 @@ impl Interpreter {
             error: None,
         };
         match scan(checker, stmts).error {
-            Some(e) => Err(e),
-            None => Ok(()),
+            Some(e) if !super::undeclared_names::begin_compiles_more(stmts) => Err(e),
+            _ => Ok(()),
         }
     }
 

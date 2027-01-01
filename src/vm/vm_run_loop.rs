@@ -838,12 +838,10 @@ impl Interpreter {
         }
         let key =
             crate::runtime::runtime_var_meta::callable_id_key_for_syms(data.package, data.name);
-        // The registration the code object was captured under, once its
-        // declaring scope may be over (`capture_lexsub_activation`).
-        if data.env.is_activation_capture()
-            && let Some(id) = data.env.get_sym(key).and_then(Value::as_int)
-        {
-            return id as u64;
+        // A routine held past the block that declares it: the block's marker is
+        // gone from the env, or a later activation's stands there.
+        if let Some(own) = data.env.get_sym(key).and_then(Value::as_int) {
+            return own as u64;
         }
         self.registration_callable_id(key)
             .map_or(data.id, |i| i as u64)

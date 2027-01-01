@@ -589,6 +589,9 @@ impl Interpreter {
                 .and_then(|s| self.locals.get(s))
                 .filter(|v| !v.is_nil())
                 .cloned()
+                // A variable of the package body around the routine: the env
+                // need not hold it, or holds another one of the name.
+                .or_else(|| self.package_scope_lexical_in(code, bare))
                 .or_else(|| self.get_env_with_main_alias(bare))?;
             return Some(raw.deref_container().into_descalarized());
         }

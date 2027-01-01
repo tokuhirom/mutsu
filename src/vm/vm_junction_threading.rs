@@ -102,19 +102,12 @@ impl Interpreter {
         // The routine runs under its declaring method's record.
         let fixtures_mark = data.fixtures.clone().map(|f| self.push_scoped_fixtures(f));
         self.rearm_task_root_call_as_routine();
-        // The routine's own name, not that of the variable it is called
-        // through: its `state` is kept under its declaration (#25991).
-        let routine = if data.name.with_str(str::is_empty) {
-            (self.current_package_sym(), name_sym)
-        } else {
-            (data.package, data.name)
-        };
         let result = self.call_compiled_function_named_in(
             cf,
             args,
             cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
-            routine,
-            data.env.is_activation_capture().then_some(&data.env),
+            (self.current_package_sym(), name_sym),
+            Some(super::vm_call_named::HeldRoutine::of(data, cf)),
             site,
         );
         if let Some(mark) = fixtures_mark {

@@ -61,6 +61,14 @@ impl Interpreter {
         {
             return Err(CoercionBindError::Impossible(error));
         }
+        // A variable that a closure captured arrives in its container: what is
+        // converted is the value it holds. One of the target type keeps its
+        // container, which an `is rw` parameter binds.
+        let value = match value.is_container_ref() && !self.matches_coercion_target(target, &value)
+        {
+            true => value.deref_container(),
+            false => value,
+        };
         let original = value.clone();
         let value = match self.try_coerce_value_for_constraint(constraint, value) {
             Ok(value) => value,

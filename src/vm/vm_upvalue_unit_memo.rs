@@ -299,7 +299,7 @@ impl Interpreter {
     /// entered with comes before the alias of the last declaration that ran.
     // Cost: O(f), f = the code's `body_block_free` (usually 0), plus O(v),
     // v = the cells selected at call entry, plus the env and alias probes.
-    fn body_block_binding(
+    pub(super) fn body_block_binding(
         &self,
         code: &CompiledCode,
         name: crate::symbol::Symbol,

@@ -1124,6 +1124,7 @@ impl Compiler {
                 depth,
                 positional_flags_idx,
                 target_slot,
+                one_subscript: false,
             });
         } else if let Some((name, inner_index, inner_positional)) =
             self.index_assign_nested_target(target)
