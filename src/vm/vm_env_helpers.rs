@@ -1337,7 +1337,7 @@ impl Interpreter {
     /// beside the role as `?ROLE`. The role body's own scope in the class is
     /// nearer than the class.
     // Cost: O(1).
-    fn role_body_lexical_home(&self, current: Symbol, key: &str) -> Option<Symbol> {
+    pub(super) fn role_body_lexical_home(&self, current: Symbol, key: &str) -> Option<Symbol> {
         let fixtures = self.frame_fixtures()?;
         let role = fixtures.role?;
         let ValueView::Package(class) = fixtures.class.as_ref()?.view() else {
@@ -1346,15 +1346,13 @@ impl Interpreter {
         if role != current && class != current {
             return None;
         }
-        let table = self.lexicals.package_lexicals.read();
-        [self.types.role_body_scope(class, role), Some(class)]
-            .into_iter()
-            .flatten()
-            .find(|package| {
-                table
-                    .get(package.as_str())
-                    .is_some_and(|names| names.contains_key(key))
-            })
+        let home = self.types.role_body_scope(class, role).unwrap_or(class);
+        self.lexicals
+            .package_lexicals
+            .read()
+            .get(home.as_str())
+            .is_some_and(|names| names.contains_key(key))
+            .then_some(home)
     }
 
     /// Whether the body of the package `current`, or of one around it that is
@@ -1739,7 +1737,9 @@ impl Interpreter {
         }) {
             return false;
         }
+        let role_home = self.role_body_lexical_home(cur_sym, name);
         let own = package_qualified_candidate(name_sym, cur_sym)
+            .filter(|_| role_home.is_none())
             .filter(|candidate| self.has_our_var(candidate.as_str()))
             .or_else(|| {
                 // A lexical package (`my class C { module M { our @a } }`)
@@ -1797,6 +1797,7 @@ impl Interpreter {
         let owner: Symbol = if let Some(home) = self
             .package_lexical_home(name)
             .filter(|home| holds(home.as_str()))
+            .or(role_home)
         {
             home
         } else if holds(cur) {
