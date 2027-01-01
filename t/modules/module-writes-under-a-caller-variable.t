@@ -1,6 +1,6 @@
 # A module's routines write the module's `$n`, never the `$n` of the program
 # that uses it, whatever that program's own code does with its variable.
-use lib $?FILE.IO.parent(3).add('lib-file-scalars').absolute;
+use lib $?FILE.IO.parent(2).add('lib-file-scalars').absolute;
 use ClashWrites;
 
 my $n = 5;
