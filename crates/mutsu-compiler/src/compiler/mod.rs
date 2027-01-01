@@ -1457,6 +1457,9 @@ pub struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// The routines of the class or role body being compiled that a scope
+    /// further in hides: its statements are units of their own.
+    hidden_body_lexsubs: Vec<Symbol>,
     /// The `my regex` / `token` / `rule` names of the active scopes with their
     /// scope level, which `MY::` lists as `&name`.
     scope_rule_decls: Vec<(usize, Symbol)>,
@@ -3019,6 +3022,7 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            hidden_body_lexsubs: Vec::new(),
             scope_rule_decls: Vec::new(),
             lexical_rules: Vec::new(),
             block_lex_marks: Vec::new(),

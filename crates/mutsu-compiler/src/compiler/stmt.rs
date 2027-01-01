@@ -4871,6 +4871,7 @@ impl Compiler {
                 self.next_body_outer_args =
                     spans.as_ref().map(|s| s.outer_args).unwrap_or_default();
                 let escapes_block = self.holds_block_routines
+                    || self.holds_hidden_lexsubs()
                     || (*scope == crate::ast::SubScope::Our || *is_export)
                         && self.our_sub_outlives_block();
                 self.next_body_escapes_block = escapes_block;

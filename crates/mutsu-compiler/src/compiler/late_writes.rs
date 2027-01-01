@@ -489,6 +489,9 @@ pub(super) struct UnitWrites {
     /// call outside of that scope means the core one, also while the scope
     /// runs (#25877).
     pub(super) hidden_core: HashSet<Symbol>,
+    /// The routines of the unit that a routine of a scope further in hides
+    /// (`block_lexsubs.rs`, #26024).
+    pub(super) hidden_routines: Vec<Symbol>,
 }
 
 /// Whether `name` is a core routine that a call may reach through its value
@@ -532,6 +535,7 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
     }
     UnitWrites {
         hidden_core: scan.core_named,
+        hidden_routines: super::block_lexsubs::hidden_routines(body),
         captured: scan.written,
         bound: scan.bound,
         pair_values: scan.pair_values,

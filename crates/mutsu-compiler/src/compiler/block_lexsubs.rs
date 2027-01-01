@@ -35,7 +35,7 @@
 use super::Compiler;
 use super::frame_lexical_ast_scan::{NamedApart, declares_stateful_routine, stmt_names};
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{Visit, contains_word};
+use crate::ast_visit::{Visit, contains_word, walk_stmts};
 use crate::symbol::Symbol;
 use mutsu_core::regex_syntax::rule_call_sites::calls_rule;
 
@@ -63,9 +63,63 @@ impl Compiler {
         }
     }
 
+    /// Record the routines of a mainline that a scope
+    /// further in declares again. The registry answers such a name with the
+    /// block's routine while the block runs, so a closure of the mainline that
+    /// is called from there has to hold the one it means (#26024).
+    // Cost: O(1) for a unit that hides no routine; else O(n * h), n = `stmts`,
+    // h = the names hidden in the unit.
+    pub(super) fn note_hidden_lexsubs(&mut self, stmts: &[Stmt]) {
+        if self.unit_writes.hidden_routines.is_empty() {
+            return;
+        }
+        for stmt in stmts {
+            if self.declares_hidden_routine(stmt) {
+                self.note_block_lexsubs(std::slice::from_ref(stmt));
+            }
+        }
+    }
+
+    /// The routines `body` declares that a scope further in hides.
+    // Cost: as `note_hidden_lexsubs`.
+    pub(super) fn hidden_routines_of(&self, body: &[Stmt]) -> Vec<Symbol> {
+        if self.unit_writes.hidden_routines.is_empty() {
+            return Vec::new();
+        }
+        body.iter()
+            .filter(|stmt| self.declares_hidden_routine(stmt))
+            .filter_map(Self::plain_lexsub_name)
+            .collect()
+    }
+
+    /// Whether `stmt` declares a routine whose name is hidden somewhere in
+    /// the unit by a routine of a scope further in.
+    // Cost: O(h), h = the names hidden in the unit.
+    fn declares_hidden_routine(&self, stmt: &Stmt) -> bool {
+        let hidden = &self.unit_writes.hidden_routines;
+        !hidden.is_empty()
+            && Self::plain_lexsub_name(stmt).is_some_and(|name| hidden.contains(&name))
+    }
+
+    /// Whether a named sub declared in this block holds the routines around
+    /// it, as an `our sub` does: one of them is hidden by a scope further in,
+    /// from which the sub may be called (#26024).
+    // Cost: O(1) for a unit that hides no routine; else O(d * h), d = the
+    // routines recorded, h = the names hidden in the unit.
+    pub(super) fn holds_hidden_lexsubs(&self) -> bool {
+        let hidden = &self.unit_writes.hidden_routines;
+        !hidden.is_empty()
+            && self
+                .block_lexsub_decls
+                .iter()
+                .any(|(_, name)| hidden.contains(name))
+            && self.our_sub_outlives_block()
+    }
+
     /// Record all routines of a block in a package body at the block's entry
     /// when it declares an `our` or exported sub: that one holds the bindings
-    /// of its siblings, those declared after it too.
+    /// of its siblings, those declared after it too. So does every sub of a
+    /// block with a routine that a scope further in hides.
     // Cost: O(n) as `note_block_lexsubs`, and one pass over `stmts`.
     pub(super) fn note_lexsubs_of_escaping_subs(&mut self, stmts: &[Stmt]) {
         let escapes = |stmt: &Stmt| {
@@ -74,7 +128,9 @@ impl Compiler {
         };
         if (self.decl_scope_depth > 0 || self.is_closure_block)
             && self.our_sub_outlives_block()
-            && stmts.iter().any(escapes)
+            && stmts
+                .iter()
+                .any(|stmt| escapes(stmt) || self.declares_hidden_routine(stmt))
         {
             self.note_block_lexsubs(stmts);
         }
@@ -683,4 +739,47 @@ fn is_new_operator(name: &str) -> bool {
         "term" => true,
         _ => false,
     }
+}
+
+/// The name of the routine a statement declares.
+// Cost: O(1).
+fn declared_routine(stmt: &Stmt) -> Option<Symbol> {
+    match stmt {
+        Stmt::SubDecl { name, .. } | Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
+            Some(*name)
+        }
+        _ => None,
+    }
+}
+
+/// Collects the routines that a scope declares while a scope around it
+/// declares one of the same name.
+#[derive(Default)]
+struct HiddenRoutines {
+    /// The routines of the scopes open around the visited node.
+    open: Vec<Symbol>,
+    found: Vec<Symbol>,
+}
+
+impl<'ast> Visit<'ast> for HiddenRoutines {
+    fn visit_stmts(&mut self, body: &'ast [Stmt]) {
+        let outer = self.open.len();
+        for name in body.iter().filter_map(declared_routine) {
+            if self.open[..outer].contains(&name) && !self.found.contains(&name) {
+                self.found.push(name);
+            }
+            self.open.push(name);
+        }
+        walk_stmts(self, body);
+        self.open.truncate(outer);
+    }
+}
+
+/// The names of `unit`'s routines that a routine of a scope further in hides.
+// Cost: O(n * r), n = size of `unit`, r = the routines of the scopes open at a
+// declaration.
+pub(super) fn hidden_routines(unit: &[Stmt]) -> Vec<Symbol> {
+    let mut scan = HiddenRoutines::default();
+    scan.visit_stmts(unit);
+    scan.found
 }
