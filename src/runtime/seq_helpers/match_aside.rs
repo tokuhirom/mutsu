@@ -103,9 +103,10 @@ impl Interpreter {
         }
     }
 
-    /// The element `item` as a matcher sees it: what a `Proxy` fetches.
+    /// The element `item` as a matcher or a comparison sees it: what a `Proxy`
+    /// fetches.
     // Cost: O(1), plus the `FETCH` of a Proxy.
-    fn fetched_element<'a>(
+    pub(crate) fn fetched_element<'a>(
         &mut self,
         item: &'a Value,
     ) -> Result<std::borrow::Cow<'a, Value>, RuntimeError> {
