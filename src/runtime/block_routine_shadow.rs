@@ -27,6 +27,10 @@
 //! view removes the key, so a unit-level routine dispatches over the unit's
 //! candidates only (#22076).
 //!
+//! A block's plain `sub` over a family the unit declares candidates of takes
+//! the candidates out of the registry; each has a record with no block
+//! definition, and the unit view puts it back.
+//!
 //! The records are empty unless a mainline block shadows a unit-level
 //! routine, so a call pays one emptiness test.
 
@@ -40,12 +44,23 @@ pub(crate) struct BlockRoutineShadow {
     key: Symbol,
     /// The routine's base name, for the resolution caches.
     base: Symbol,
-    /// The block's definition.
-    block_def: Arc<FunctionDef>,
+    /// The block's definition; `None` for a candidate of the unit's that the
+    /// block's plain routine of the name hides.
+    block_def: Option<Arc<FunctionDef>>,
     /// The unit's definition it replaced; `None` for a key the unit never
     /// had (a block's `multi` candidate, keyed apart from the unit's
     /// candidates of the same family), which the unit view removes.
     unit_def: Option<Arc<FunctionDef>>,
+}
+
+impl BlockRoutineShadow {
+    /// Whether `def` is the block's definition.
+    // Cost: O(1).
+    fn installed(&self, def: &Arc<FunctionDef>) -> bool {
+        self.block_def
+            .as_ref()
+            .is_some_and(|own| Arc::ptr_eq(own, def))
+    }
 }
 
 /// What [`Interpreter::enter_routine_view`] changed, for
@@ -117,14 +132,14 @@ impl Interpreter {
         }
         let shadows = &mut self.lexicals.block_routine_shadows;
         if let Some(rec) = shadows.iter().rev().find(|r| r.key == key)
-            && Arc::ptr_eq(&rec.block_def, &block_def)
+            && rec.installed(&block_def)
         {
             return;
         }
         shadows.push(BlockRoutineShadow {
             key,
             base,
-            block_def,
+            block_def: Some(block_def),
             unit_def: Some(unit_def),
         });
     }
@@ -176,16 +191,68 @@ impl Interpreter {
             let shadows = &mut self.lexicals.block_routine_shadows;
             if shadows
                 .iter()
-                .any(|r| r.key == *key && Arc::ptr_eq(&r.block_def, &block_def))
+                .any(|r| r.key == *key && r.installed(&block_def))
             {
                 continue;
             }
             shadows.push(BlockRoutineShadow {
                 key: *key,
                 base,
-                block_def,
+                block_def: Some(block_def),
                 unit_def: prior,
             });
+        }
+    }
+
+    /// Record that a mainline block's plain routine `key` took the place of
+    /// the unit's candidates of the name: `before` is the family's keys and
+    /// definitions as the registration found them.
+    // Cost: O(k * s), k = candidates of the family, s = live records.
+    pub(crate) fn note_block_routine_over_family(
+        &mut self,
+        key: Symbol,
+        base: Symbol,
+        before: &[(Symbol, Arc<FunctionDef>)],
+    ) {
+        let of_unit = |def: &Arc<FunctionDef>| {
+            def.compiled_fn()
+                .is_some_and(|cf| is_unit_level_routine(&cf.code))
+        };
+        let routines = self.types.routines();
+        let hidden: Vec<_> = before
+            .iter()
+            .filter(|(k, def)| of_unit(def) && routines.function_def(*k).is_none())
+            .map(|(k, def)| (*k, None, Some(def.clone())))
+            .collect();
+        let own = routines.function_def(key).filter(|def| !of_unit(def));
+        drop(routines);
+        // A family that is still installed is not hidden. The registration in
+        // sequence replaces the definition that the one ahead of the block
+        // recorded.
+        let shadows = &mut self.lexicals.block_routine_shadows;
+        let hides = !hidden.is_empty()
+            || shadows
+                .iter()
+                .any(|r| r.base == base && r.block_def.is_none());
+        let Some(own) = own.filter(|_| hides) else {
+            return;
+        };
+        for (key, block_def, unit_def) in std::iter::once((key, Some(own), None)).chain(hidden) {
+            let known = shadows.iter().any(|r| {
+                r.key == key
+                    && match &block_def {
+                        Some(def) => r.installed(def),
+                        None => r.block_def.is_none(),
+                    }
+            });
+            if !known {
+                shadows.push(BlockRoutineShadow {
+                    key,
+                    base,
+                    block_def,
+                    unit_def,
+                });
+            }
         }
     }
 
@@ -203,10 +270,10 @@ impl Interpreter {
                 .iter()
                 .map(|r| {
                     // What is deferred is no block's definition.
-                    routines
-                        .functions
-                        .get_materialized(r.key)
-                        .is_some_and(|d| Arc::ptr_eq(d, &r.block_def))
+                    match routines.functions.get_materialized(r.key) {
+                        Some(def) => r.installed(def),
+                        None => r.block_def.is_none(),
+                    }
                 })
                 .collect()
         };
@@ -315,12 +382,11 @@ impl Interpreter {
                     continue;
                 }
                 done.push(rec.key);
-                match (unit, &rec.unit_def) {
-                    (true, Some(def)) => routines.install_function(rec.key, def.clone()),
-                    (true, None) => {
+                match if unit { &rec.unit_def } else { &rec.block_def } {
+                    Some(def) => routines.install_function(rec.key, def.clone()),
+                    None => {
                         routines.functions_mut().remove(&rec.key);
                     }
-                    (false, _) => routines.install_function(rec.key, rec.block_def.clone()),
                 }
                 bases.push(rec.base);
             }
