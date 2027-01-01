@@ -520,7 +520,11 @@ impl Interpreter {
             return None;
         }
         let sym = sym.unwrap_or_else(|| Symbol::intern(name));
-        if self.env().get_sym(sym).is_some() || self.running_frame_declares_local(name) {
+        // The topic and its like are no package variables.
+        if self.env().get_sym(sym).is_some()
+            || !crate::vm::vm_env_helpers::name_has_package_candidates(sym)
+            || self.running_frame_declares_local(name)
+        {
             return None;
         }
         match self.get_our_var_sym(sym)?.view() {
@@ -544,6 +548,7 @@ impl Interpreter {
             && !self.lexicals.our_vars_is_empty()
             && crate::qualified::is_global_package(self.current_package_sym())
             && self.env().get_sym(sym).is_none()
+            && crate::vm::vm_env_helpers::name_has_package_candidates(sym)
             && !self.running_frame_declares_local(name)
             && self.refill_our_container(sym, name, val)
     }
