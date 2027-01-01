@@ -217,7 +217,6 @@ impl Compiler {
         chunk_compiler.class_body_static_code_vars = class_body_static_code_vars.clone();
         chunk_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
         chunk_compiler.body_statement_unit = true;
-        chunk_compiler.seed_enclosing_lexsubs(self.hidden_body_lexsubs.iter().copied());
         chunk_compiler.fatalize_calls = self.fatalize_active();
         self.inherit_my_over_our(&mut chunk_compiler);
         self.hand_homes_to_type_body(&mut chunk_compiler, package, package_body_lexicals);
@@ -255,13 +254,10 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
-        let hidden = self.hidden_routines_of(body);
-        let outer_hidden = std::mem::replace(&mut self.hidden_body_lexsubs, hidden);
         // What a type of a role is stored as depends on the type being composed:
         // it is only known to be nearer than one of the scopes around.
         let result = self.within_body_types(body, class, f);
         self.declaring_scopes.pop();
-        self.hidden_body_lexsubs = outer_hidden;
         result
     }
 
@@ -797,6 +793,7 @@ impl Compiler {
             })
             .collect();
         let body_lexicals = self.package_chunk_lexicals(body);
+        let hidden_routines = self.hidden_routines_of(body);
         let callable_writes = super::late_writes::unit_writes(body).captured;
         let class_body_type_aliases = body
             .iter()
@@ -909,6 +906,7 @@ impl Compiler {
                 Some((package_name, is_hidden)),
             );
             chunk_compiler.body_statement_is_block = matches!(raw, Stmt::Block(_));
+            chunk_compiler.seed_enclosing_lexsubs(hidden_routines.iter().copied());
             chunk_compiler
                 .lexical_roles_current_scope
                 .clone_from(&roles_so_far);

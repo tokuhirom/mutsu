@@ -102,6 +102,15 @@ impl Interpreter {
             if entry.is_none() && code.is_routine {
                 *entry = self.enclosing_lexsub_binding(code, name);
             }
+            // The statements of a class body are chunks of their own, so the
+            // one that makes the closure does not declare the body's routine.
+            if entry.is_none() && !code.is_routine && !self.current_package_is_global() {
+                let own = crate::qualified::qualified(self.current_package_sym(), name);
+                let val = self.resolve_code_var_unshadowed(own.as_str());
+                if matches!(val.view(), ValueView::Sub(_)) {
+                    *entry = Some(val);
+                }
+            }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
             // in the env its closure carries.

@@ -113,7 +113,6 @@ impl Compiler {
                 .block_lexsub_decls
                 .iter()
                 .any(|(_, name)| hidden.contains(name))
-            && self.our_sub_outlives_block()
     }
 
     /// Record all routines of a block in a package body at the block's entry
@@ -127,10 +126,8 @@ impl Compiler {
                 if *scope == crate::ast::SubScope::Our || *is_export)
         };
         if (self.decl_scope_depth > 0 || self.is_closure_block)
-            && self.our_sub_outlives_block()
-            && stmts
-                .iter()
-                .any(|stmt| escapes(stmt) || self.declares_hidden_routine(stmt))
+            && (self.our_sub_outlives_block() && stmts.iter().any(escapes)
+                || stmts.iter().any(|stmt| self.declares_hidden_routine(stmt)))
         {
             self.note_block_lexsubs(stmts);
         }

@@ -1,0 +1,10 @@
+# A closure calls the sub that is visible where it is written
+
+A closure, a class method or a sub of a block that was called from a block with
+a sub of the same name called the block's one (#26024):
+
+```raku
+sub q { "outer" }
+my $c = { q() };
+{ my sub q { "inner" }; say $c() }   # outer; was inner
+```

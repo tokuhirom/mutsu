@@ -125,19 +125,22 @@ impl Compiler {
     /// [`Compiler::lexical_sub_free_vars`] entry. Empty unless this scope is a
     /// routine body (or lexically inside one), or a closure's block that the
     /// sub outlives (`escapes_block`, [`Self::our_sub_outlives_block`]).
+    /// With `holds_routines` the sub's body reads the routines around it as
+    /// bindings (`next_body_escapes_block`).
     pub(super) fn alloc_lexsub_free_aliases(
         &mut self,
         name: &str,
         fingerprint: Option<u64>,
         keys: &[Symbol],
         escapes_block: bool,
+        holds_routines: bool,
     ) -> Vec<LexSubFreeAlias> {
         if name.contains("::") {
             return Vec::new();
         }
         let routines_only =
             !self.binds_lexsub_free_vars() && !(escapes_block && self.is_closure_block);
-        if routines_only && !self.in_block_of_global() {
+        if routines_only && !self.in_block_of_global() && !holds_routines {
             return Vec::new();
         }
         let mut vars: Vec<Symbol> = Vec::new();
