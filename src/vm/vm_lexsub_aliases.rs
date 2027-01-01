@@ -611,12 +611,11 @@ impl Interpreter {
         {
             return None;
         }
-        let frame = self.routine_stack().last()?;
-        // A method only shares its name with such a sub.
-        if frame.is_block || frame.is_method {
+        let frame = self.lexsub_alias_frame()?;
+        let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
+        if self.unit_hides_held(name) {
             return None;
         }
-        let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
         let env = self.env();
         if let Some(cell) = self.lexsub_own_alias(name).and_then(|a| env.get_sym(a)) {
             return Some(cell);
@@ -641,12 +640,11 @@ impl Interpreter {
         if self.topic_state.active_loop_param_shadows(name) {
             return None;
         }
-        let frame = self.routine_stack().last()?;
-        // A method only shares its name with such a sub.
-        if frame.is_block || frame.is_method {
+        let frame = self.lexsub_alias_frame()?;
+        let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
+        if self.unit_hides_held(name) {
             return None;
         }
-        let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
         if let Some(alias) = self.lexsub_own_alias(name)
             && self.env().get_sym(alias).is_some()
         {
@@ -664,9 +662,39 @@ impl Interpreter {
         if self.lexicals.lexsub_free_aliases.is_empty() {
             return false;
         }
-        self.routine_stack().last().is_some_and(|f| {
-            !f.is_block && !f.is_method && self.lexicals.lexsub_free_aliases.contains_key(&f.name)
+        self.lexsub_alias_frame()
+            .is_some_and(|f| self.lexicals.lexsub_free_aliases.contains_key(&f.name))
+    }
+
+    /// Whether a block that is open in the sub declares `name` itself: the
+    /// running code is that block's, or a unit in it
+    /// (`CompiledCode::hides_held`).
+    // Cost: O(h), h = the names that blocks of the sub hide, mostly none; for
+    // one of them O(b), b = the open blocks.
+    #[inline]
+    pub(super) fn unit_hides_held(&self, name: &str) -> bool {
+        self.running_code().is_some_and(|code| {
+            let named = |sym: &&Symbol| sym.as_str() == name;
+            code.hides_held.iter().any(|sym| named(&sym))
+                || code
+                    .hiding_locals
+                    .iter()
+                    .find(named)
+                    .is_some_and(|sym| self.local_in_scope(code, *sym))
         })
+    }
+
+    /// The frame of the running sub, also in a block of it that runs in place
+    /// (`try { ... }`). `None` in a closure and in a method, which only shares
+    /// its name with such a sub.
+    // Cost: O(b), b = the blocks in place that are open in the sub.
+    #[inline]
+    pub(super) fn lexsub_alias_frame(&self) -> Option<&crate::runtime::RoutineFrame> {
+        self.routine_stack()
+            .iter()
+            .rev()
+            .find(|frame| !frame.runs_in_place())
+            .filter(|frame| !frame.is_block && !frame.is_method)
     }
 
     /// The running routine-nested sub's own binding of its free variable
@@ -711,16 +739,16 @@ impl Interpreter {
         if self.lexicals.lexsub_latest_cells.is_empty() {
             return None;
         }
-        let frame = self.routine_stack().last()?;
-        if frame.is_block || frame.is_method {
-            return None;
-        }
+        let frame = self.lexsub_alias_frame()?;
         let running = (frame.package, frame.def_file);
         let var = name_sym.unwrap_or_else(|| Symbol::intern(name));
         let entry = self
             .lexicals
             .lexsub_latest_cells
             .get((frame.name, var), running)?;
+        if self.unit_hides_held(name) {
+            return None;
+        }
         // A program-scope routine of the same name, package and file (a
         // `sub sv { $s }` beside a routine's nested `sub sv { $s }`) runs a
         // body of its own with its own captured cells: the nested sub's
@@ -743,7 +771,7 @@ impl Interpreter {
             Some(alias) => self.env_mut().get_mut_sym(alias),
             None => {
                 self.lexsub_latest_cell(name, None)?;
-                let frame = self.routine_stack().last()?;
+                let frame = self.lexsub_alias_frame()?;
                 let (sub, running) = (frame.name, (frame.package, frame.def_file));
                 crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
                     .get_mut((sub, Symbol::intern(name)), running)
@@ -859,8 +887,12 @@ impl Interpreter {
         if !self.lexsub_alias_frame_active() {
             return;
         }
-        for sym in &cc.free_var_syms {
+        for (i, sym) in cc.free_var_syms.iter().enumerate() {
             if self.env().frame_capture_holds(*sym) {
+                continue;
+            }
+            // A variable that a block of the sub declares is nearer.
+            if matches!(cc.free_var_parent_slots.get(i), Some(Some(_))) {
                 continue;
             }
             if let Some(cell) = sym.with_str(|s| self.lexsub_alias_slot(s).cloned()) {

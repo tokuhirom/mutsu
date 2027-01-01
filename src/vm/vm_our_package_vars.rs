@@ -329,16 +329,16 @@ impl Interpreter {
         let cur_sym = self.current_package_sym();
         let frame = self.routine_stack().last();
         // The class of a method declared in `package A { class B { … } }` is
-        // nearer than `A`, which is its `lexical_package` (#25054).
-        let nested_class = frame.and_then(|f| {
+        // nearer than `A`, which is its `lexical_package` (#25054). So is the
+        // package of a sub: `unit module A; module B { our $n; our sub s { $n } }`.
+        let nested_package = frame.and_then(|f| {
             let around = f.lexical_package?;
-            (f.is_method
-                && f.package != around
+            (f.package != around
                 && crate::qualified::package_ancestors(f.package).any(|p| p == around))
             .then_some(f.package)
         });
         let candidates = [
-            nested_class,
+            nested_package,
             frame.and_then(|f| f.lexical_package),
             self.running_method_class(),
             frame

@@ -97,11 +97,20 @@ impl Interpreter {
             let mut shadowed = Vec::new();
             // The parameters are bound already, and are nearer; so are the
             // leaves of a rename or a sub-signature (`:l(:$low)`).
-            let bound = if cf.param_defs.iter().any(|pd| pd.sub_signature.is_some()) {
+            let mut bound = if cf.param_defs.iter().any(|pd| pd.sub_signature.is_some()) {
                 std::borrow::Cow::Owned(signature_syms(cf))
             } else {
                 std::borrow::Cow::Borrowed(&cf.param_name_syms[..])
             };
+            // So are the variables of a routine around a nested sub.
+            for names in [
+                &cf.code.routine_scoped_free,
+                &cf.code.eval_routine_scoped_names,
+            ] {
+                if !names.is_empty() {
+                    bound.to_mut().extend_from_slice(names);
+                }
+            }
             self.inject_class_body_statics_saving_except(home, &mut shadowed, &bound);
             Some(shadowed.into_boxed_slice())
         } else {
