@@ -389,6 +389,13 @@ impl Interpreter {
     ) -> Option<HandlerEnv> {
         let live_slots = installing_slots_live(code, scope.base, self.locals.base());
         if let Some(st) = self.enter_installing_env(scope.base, scope.depth, live_slots) {
+            // That env is the one of the call: a block around the call shows
+            // its own variable under a name that means another one here.
+            for &(name, slot) in scope.visible_locals.iter() {
+                if slot.is_none() && let Some(outer) = scope.env.get_sym(name).cloned() {
+                    self.env_mut().insert_sym(name, outer);
+                }
+            }
             return Some(st);
         }
         let dynamics = self.env().tier_dynamic_entries();

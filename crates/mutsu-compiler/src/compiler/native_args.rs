@@ -387,9 +387,9 @@ fn nqp_op_type(op: &str) -> Option<&'static str> {
         | "not_i" | "unbox_i" | "atpos_i" | "push_i" | "pop_i" | "shift_i" | "bindpos_i"
         | "eqaddr" | "istype" | "isconcrete" | "isnull" | "isnull_s" | "istrue" | "isfalse"
         | "islist" | "ishash" | "isint" | "isnum" | "isstr" | "existskey" | "existspos"
-        | "elems" | "chars" | "codes" | "ord" | "ordat" | "ordfirst" | "ordbaseat" | "index"
-        | "rindex" | "eqat" | "iscclass" | "findcclass" | "findnotcclass" | "coerce_si"
-        | "coerce_ni" | "objectid" | "where" | "isprime_I" | "bool_I" => Some("int"),
+        | "elems" | "chars" | "codes" | "ord" | "ordat" | "ordfirst" | "ordbaseat" | "getcp_s"
+        | "index" | "rindex" | "eqat" | "iscclass" | "findcclass" | "findnotcclass"
+        | "coerce_si" | "coerce_ni" | "objectid" | "where" | "isprime_I" | "bool_I" => Some("int"),
         "unbox_u" | "time" => Some("uint"),
         "add_n" | "sub_n" | "mul_n" | "div_n" | "neg_n" | "abs_n" | "pow_n" | "sqrt_n"
         | "floor_n" | "ceil_n" | "sin_n" | "cos_n" | "exp_n" | "log_n" | "unbox_n" | "atpos_n"

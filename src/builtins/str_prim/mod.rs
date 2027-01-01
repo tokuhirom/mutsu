@@ -328,6 +328,33 @@ pub(crate) fn nqp_ordat(v: &Value, pos: i64) -> i64 {
     with_str_index(v, |text, idx| ordat_in(text, idx, pos))
 }
 
+/// `nqp::getcp_s($s, $pos)`: what stands for the grapheme at `$pos` -- its
+/// codepoint, or a negative number of its own for a grapheme of several
+/// (`"e\x[323]\x[301]"`, `"\r\n"`), the same one wherever that grapheme
+/// occurs, as MoarVM numbers its synthetics. `Err` has the last position of a
+/// string that `$pos` is outside of.
+///
+/// Cost: O(g) amortized, g = chars of that grapheme; the first use of a
+/// grapheme of several codepoints interns it for good.
+pub(crate) fn nqp_getcp(v: &Value, pos: i64) -> Result<i64, i64> {
+    use unicode_normalization::UnicodeNormalization;
+    with_str_index(v, |text, idx| {
+        let at = usize::try_from(pos)
+            .ok()
+            .filter(|&p| p < idx.len())
+            .ok_or(idx.len() as i64 - 1)?;
+        let grapheme = slice(text, idx, at, 1);
+        let mut composed = grapheme.nfc();
+        Ok(match (composed.next(), composed.next()) {
+            (Some(only), None) => only as i64,
+            _ => {
+                let composed: String = grapheme.nfc().collect();
+                -1 - i64::from(crate::symbol::Symbol::intern(&composed).id())
+            }
+        })
+    })
+}
+
 /// `nqp::ordbaseat($s, $pos)`: the base character of the grapheme at `$pos`
 /// -- the first codepoint of its canonical decomposition (`é` is 101) --
 /// or -1 outside the string.
