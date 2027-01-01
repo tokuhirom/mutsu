@@ -381,6 +381,10 @@ impl Interpreter {
         }
         if !reached {
             for v in emitted {
+                // The reader ran `done`: the rest of the block opens nothing.
+                if self.reader_of_callback_ended(consumer_cb) {
+                    break;
+                }
                 if crate::runtime::Interpreter::is_supply_subscription_registration(&v) {
                     if let ValueView::Array(inner, ..) = v.view()
                         && let Some(inner_src) = inner.first()
