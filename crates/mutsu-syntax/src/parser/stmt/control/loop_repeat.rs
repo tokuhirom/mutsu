@@ -4,8 +4,9 @@ use crate::ast::parsed::{BlockParams, LoopKind, LoopStmt};
 /// Parse a single init/step item for a C-style loop header.
 /// In loop headers, commas separate statements, so `my $a = 1, my $b = 2`
 /// must parse as two separate declarations, not one list assignment.
-/// This function parses `my`/`state` declarations using `expression()` (not
-/// `parse_assign_expr_or_comma()`) for the RHS, preventing comma consumption.
+/// This function parses `my`/`state` declarations of a scalar using
+/// `expression()` (not `parse_assign_expr_or_comma()`) for the RHS, preventing
+/// comma consumption. An array or a hash takes the whole list, as anywhere.
 fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
     let (input, _) = ws(input)?;
     // Try simple my/state scalar declarations with non-comma-consuming RHS.
@@ -18,9 +19,12 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
             .unwrap();
         let (rest, _) = ws1(rest)?;
         // Only handle simple scalar declarations (no type constraint).
-        // Typed declarations like `my int $i` fall through to statement().
+        // Typed declarations like `my int $i`, and list assignments
+        // (`my @s = 1, 2`), fall through to statement().
         let name_input = rest;
-        if let Ok((rest, name)) = crate::parser::stmt::lexical_var_name(rest) {
+        if !rest.starts_with(['@', '%'])
+            && let Ok((rest, name)) = crate::parser::stmt::lexical_var_name(rest)
+        {
             let marks = crate::ast::var_marks::VarMarks {
                 declared_at: crate::parser::stmt::decl::declared_site(name_input, rest),
                 ..Default::default()
