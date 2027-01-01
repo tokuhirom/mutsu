@@ -136,34 +136,26 @@ impl Interpreter {
         }
     }
 
-    /// Give the sub `name` of a `module` or `package` body in the program's
-    /// mainline the variables of the file that `body` names: it reads those,
-    /// not the ones of a block that calls it (#25924). `visible` holds the
-    /// slots of `code` that the declaration can see, `own` those of the
-    /// package's own variables, which are in the package store.
+    /// Give the sub `name` of a `module` or `package` body in the mainline of
+    /// the program or of an `EVAL` the variables `around` the package: it reads
+    /// those, not the ones of a block that calls it (#25924).
     // Cost: O(1) elsewhere; else O(d + v * l), d = the package's depth, v = the
-    // free variables of `body`, l = `visible`.
+    // free variables of `body`, l = `around`.
     pub(super) fn capture_around_package(
         &mut self,
         code: &CompiledCode,
         name: &str,
         body: &crate::compiled_lazy::LazyFn,
-        visible: &[(Symbol, u32)],
-        own: &[u32],
+        around: &[(Symbol, u32)],
     ) {
-        let package = self.current_package_sym();
-        if crate::qualified::is_global_package(package)
-            || visible.is_empty()
-            || !self.routine_stack().is_empty()
+        if around.is_empty()
             || self.module.module_load_active()
             || self.io.is_thread_clone()
-            || self
-                .env()
-                .get("__mutsu_in_eval")
-                .is_some_and(|v| v.truthy())
+            || !(self.at_eval_unit_top_level() || self.routine_stack().is_empty())
         {
             return;
         }
+        let package = self.current_package_sym();
         // A class or role takes the variables of its subs, and of the packages
         // in its body, where its own declaration runs.
         let in_type = {
@@ -176,13 +168,6 @@ impl Interpreter {
         if in_type {
             return;
         }
-        let around: Vec<(Symbol, u32)> = visible
-            .iter()
-            .filter(|(name, slot)| {
-                !own.contains(slot) && !self.package_declares_later(code, visible, name.as_str())
-            })
-            .copied()
-            .collect();
         let body = body.get();
         // Per body: the candidates of a family can see different variables.
         let bucket = format!(
@@ -192,7 +177,14 @@ impl Interpreter {
             std::sync::Arc::as_ptr(&body.code) as usize
         );
         let names = crate::opcode::ClassBodyNames::default();
-        self.capture_class_sub(code, (package.as_str(), &names), name, body, &bucket, &around);
+        self.capture_class_sub(
+            code,
+            (package.as_str(), &names),
+            name,
+            body,
+            &bucket,
+            &around,
+        );
     }
 
     /// Let the sub `name`, declared by the running sub of a class or role body

@@ -4979,6 +4979,8 @@ impl Compiler {
                         1 + signature_alternates.len(),
                     );
                 }
+                let around = self.variables_around_package(&compiled_routine_keys);
+                self.code.set_sub_decl_variables_around_package(idx, around);
                 self.code
                     .set_sub_decl_compiled_routine_keys(idx, compiled_routine_keys);
                 let own_scope_slots = self.own_scope_decl_slots(&free_var_decl_slots, true);

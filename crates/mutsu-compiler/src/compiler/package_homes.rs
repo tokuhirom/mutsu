@@ -369,44 +369,46 @@ impl Compiler {
                 .any(|frame| frame.declares(name))
     }
 
-    /// Add to `out` the slots of the file's variables that a sub of the package
-    /// body being compiled can name without having them among its free
-    /// variables: in its signature, or by string (`EVAL`).
+    /// The slots of the variables around the package body being compiled, and
+    /// around the packages it stands in, that the sub with the bodies `keys`
+    /// can name: freely, in its signature, or by string (`EVAL`). Empty for a
+    /// sub in a block or a routine, which has aliases of its variables.
     // Cost: O(k * (p * f + v)), k = `keys`, p = a signature's parameters, f =
     // the names they read, v = the variables in scope; O(1) elsewhere.
-    pub(super) fn bake_file_variables_of_package_sub(
-        &self,
-        keys: &[Symbol],
-        out: &mut Vec<(Symbol, u32)>,
-    ) {
-        if self.package_body_frame.is_none() || self.in_block_of_package_body() {
-            return;
+    pub(super) fn variables_around_package(&self, keys: &[Symbol]) -> Vec<(Symbol, u32)> {
+        let mut out: Vec<(Symbol, u32)> = Vec::new();
+        if self.package_body_frame.is_none() || self.binds_lexsub_free_vars() {
+            return out;
         }
-        let mut add = |sym: Symbol, slot: u32| {
-            if !out.iter().any(|(known, _)| *known == sym) {
-                out.push((sym, slot));
+        let mut add = |sym: Symbol| {
+            let name = sym.as_str();
+            if let Some(slot) = self.local_map.get(name)
+                && crate::env::is_user_variable_key(name)
+                && !self.package_body_has(name)
+                && !out.iter().any(|(known, _)| *known == sym)
+            {
+                out.push((sym, *slot));
             }
         };
         for key in keys {
             let Some(cf) = self.compiled_functions.get(key) else {
                 continue;
             };
-            for sym in cf.signature_free_vars() {
-                if let Some(slot) = self.local_map.get(sym.as_str()) {
-                    add(sym, *slot);
-                }
-            }
-            if cf.code.static_name_lookup {
-                for (sym, slot) in self.local_slots_by_name() {
-                    if crate::env::is_user_variable_key(sym.as_str())
-                        && !cf.code.locals_sym.contains(&sym)
-                        && !self.package_body_has(sym.as_str())
-                    {
-                        add(sym, slot);
-                    }
-                }
+            let code = &cf.code;
+            code.free_var_syms
+                .iter()
+                .chain(&code.free_var_writes)
+                .chain(&code.free_var_rebinds)
+                .for_each(|sym| add(*sym));
+            cf.signature_free_vars().into_iter().for_each(&mut add);
+            if code.static_name_lookup {
+                self.local_slots_by_name()
+                    .into_iter()
+                    .filter(|(sym, _)| !code.locals_sym.contains(sym))
+                    .for_each(|(sym, _)| add(sym));
             }
         }
+        out
     }
 
     /// Hand a nested body's compiler the names that a block standing in a
