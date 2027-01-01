@@ -183,6 +183,7 @@ impl CompiledCode {
                             | OpCode::StrictNe
                             | OpCode::Not
                             | OpCode::BoolCoerce
+                            | OpCode::ExistsIndexAdv(_)
                             | OpCode::LoadTrue
                             | OpCode::LoadFalse
                     ),
