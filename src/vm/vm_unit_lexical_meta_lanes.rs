@@ -96,6 +96,27 @@ impl Interpreter {
             .or_else(|| self.env().get_record_sym(lane).cloned())
     }
 
+    /// [`Self::declared_meta_lane`] of the variable `name`. A loaded module's
+    /// own untyped `@`/`%` has no lane, and what the env shows below the
+    /// module's frame is the lane of the caller's variable of the spelling.
+    // Cost: as `declared_meta_lane`; for an `@`/`%` in a module's code plus one
+    // by-name lookup.
+    pub(crate) fn declared_meta_lane_of(&self, name: Symbol, lane: Symbol) -> Option<Value> {
+        let found = self.declared_meta_lane(lane)?;
+        let text = name.as_str();
+        if text.starts_with(['@', '%'])
+            && self.running_code().is_some_and(|code| {
+                self.module.code_is_loaded_module_code(code) && !code.is_routine_scoped_free(name)
+            })
+            && self.env().get_sym_in_frame(lane).is_none()
+            && (self.unit_lexical_slot(text, Some(name)).is_some()
+                || self.our_package_container_for(text, Some(name)).is_some())
+        {
+            return self.unit_lexical_meta_lane(lane);
+        }
+        Some(found)
+    }
+
     /// The running unit's recorded lane `lane` (a `Str` type name).
     // Cost: O(1) when no unit recorded a lane of that name; otherwise O(c·d),
     // c = candidate packages (at most four), d = their `::` depth.
