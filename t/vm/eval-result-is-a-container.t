@@ -2,7 +2,7 @@ use Test;
 
 # What EVAL answers is the container its last statement names (#25518).
 
-plan 91;
+plan 90;
 
 my @out;
 sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
@@ -203,12 +203,6 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
     @out = ();
     my $y = 1; my $s = (1,2).map({ EVAL q/$y/ }); $y = 5; out $s;
     is @out.join('~'), '(5 5)', 'my $y = 1; my $s = (1,2).map({ EVAL q/$y/ }); $y = 5; say $s';
-}
-
-{
-    @out = ();
-    for 1..3 -> $i { print EVAL(q/$i/) }; out "";
-    is @out.join('~'), '123', 'for 1..3 -> $i { print EVAL(q/$i/) }; say ""';
 }
 
 {

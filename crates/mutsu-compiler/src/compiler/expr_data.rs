@@ -1585,6 +1585,8 @@ impl Compiler {
     /// an env-based name, an expression — compiles normally, because those have
     /// their own read emitters in `compile_expr_var`. Returns whether it emitted
     /// the read.
+    // ast-walkers: allow -- it emits code for one variable, looking through
+    // the parentheses or the declaration around it
     pub(super) fn emit_bind_chain_raw_target(&mut self, target: &Expr) -> bool {
         // `($x)<a>`, `(@a[0])<a>`: the parentheses do not change the place.
         if let Expr::Grouped(inner) = target

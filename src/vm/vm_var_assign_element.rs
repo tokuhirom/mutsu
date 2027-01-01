@@ -557,9 +557,9 @@ impl Interpreter {
             && !kind.is_itemized()
         {
             let mut values = self.assignment_rhs_values(val)?.into_iter();
-            for index in indices.to_vec() {
+            for index in indices.iter() {
                 let value = values.next().unwrap_or(Value::NIL);
-                match self.try_lazylist_element_cell_assign(&list, &index, &value, true)? {
+                match self.try_lazylist_element_cell_assign(&list, index, &value, true)? {
                     Some(Ok(())) => {}
                     other => return Ok(other),
                 }
