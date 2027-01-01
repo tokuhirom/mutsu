@@ -1,4 +1,5 @@
 use Test;
+use MONKEY-SEE-NO-EVAL;
 
 # A `BEGIN` in the body of a class, role or module that names a variable of the
 # file leaves the variable alone: the types declared ahead of it read and write
@@ -11,7 +12,7 @@ sub shows(Str $program, *@expected) {
     is-deeply @got.splice.List, @expected.List, $program;
 }
 
-plan 60;
+plan 61;
 
 class B1 { my $w = 4; { my $z1; BEGIN { $z1 = 3; $w = 5 };
 out $z1;
@@ -463,3 +464,10 @@ class B60 { BEGIN { @z60.push(1) } }; A60.m;
 out @z60;
 shows Q«my @z60; class A60 { method m { @z60.push(3) } }; class B60 { BEGIN { @z60.push(1) } }; A60.m; say @z60»,
     '[1 3]';
+
+# A class's own variable stays its own when its routine binds it.
+my $z61 = 3;
+class C61 { our $z61 = 35; sub s { our sub g { $z61 := 44; out EVAL q[$z61] } }; s };
+C61::g();
+shows Q«my $z = 3; class C { our $z = 35; sub s { our sub g { $z := 44; say EVAL q[$z] } }; s }; C::g()»,
+    '44';

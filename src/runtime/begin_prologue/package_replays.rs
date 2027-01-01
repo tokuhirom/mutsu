@@ -49,6 +49,8 @@ struct Taker<'a> {
 impl Taker<'_> {
     /// Walk the body of `stmt` when it is a class or package.
     // Cost: O(n), n = size of `stmt`.
+    // ast-walkers: allow -- the entry to a package's body; the walk is the
+    // `VisitMut` below.
     fn take_from_package(&mut self, stmt: &mut Stmt) {
         if let Stmt::ClassDecl { body, .. } | Stmt::Package { body, .. } = stmt {
             self.visit_stmts_mut(body);
@@ -73,6 +75,7 @@ impl Taker<'_> {
 }
 
 impl VisitMut for Taker<'_> {
+    // ast-walkers: allow -- a `VisitMut` impl that keeps the body's own names.
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
         let own = crate::ast::scope_members(body)
             .filter_map(|member| match member {
@@ -107,7 +110,6 @@ impl VisitMut for Taker<'_> {
         }
     }
 
-    // ast-walkers: allow -- as `visit_stmt_mut`.
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         match expr {
             Expr::PhaserExpr {

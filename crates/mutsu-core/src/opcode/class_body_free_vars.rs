@@ -37,6 +37,58 @@ impl CompiledCode {
             .map(|chunk| chunk.code.as_ref())
     }
 
+    /// The variables of this code, or of one further out, that a statement of a
+    /// type's body declared in this code binds with `:=`. A `BEGIN` in the
+    /// body that ran at parse time does, for the variables it used.
+    /// A variable the body declares itself is the body's: each statement is a
+    /// chunk of its own, so the others name it as a free one.
+    // Cost: O(c * d), c = statements across this code's class and role bodies,
+    // d = variables a body declares.
+    pub(super) fn type_body_rebinds(&self) -> Vec<Symbol> {
+        let mut rebinds = Vec::new();
+        let classes = self.class_decl_plans.iter().map(|plan| {
+            let members: Vec<(&Stmt, Option<&CompiledDeclExpr>)> = plan
+                .body_plan
+                .iter()
+                .filter_map(|op| match op {
+                    ClassBodyOp::ClassSub { raw, chunk, .. }
+                    | ClassBodyOp::CodeAlias { raw, chunk, .. }
+                    | ClassBodyOp::LeavePhaser { raw, chunk, .. }
+                    | ClassBodyOp::Other { raw, chunk, .. } => Some((raw, chunk.as_ref())),
+                    _ => None,
+                })
+                .collect();
+            members
+        });
+        let roles = self.role_decl_plans.iter().map(|plan| {
+            plan.deferred_body_ops
+                .iter()
+                .map(|op| (&op.raw, op.chunk.as_ref()))
+                .collect()
+        });
+        for members in classes.chain(roles) {
+            let binds = || {
+                members
+                    .iter()
+                    .filter_map(|(_, chunk)| *chunk)
+                    .flat_map(|chunk| chunk.code.free_var_rebinds.iter())
+            };
+            if binds().next().is_none() {
+                continue;
+            }
+            let own: Vec<Symbol> = members
+                .iter()
+                .flat_map(|(raw, _)| crate::ast::scope_members(std::slice::from_ref(*raw)))
+                .filter_map(|stmt| match stmt {
+                    Stmt::VarDecl { name, .. } => Some(Symbol::intern(name)),
+                    _ => None,
+                })
+                .collect();
+            rebinds.extend(binds().filter(|sym| !own.contains(sym)));
+        }
+        rebinds
+    }
+
     /// Whether a chunk of a class or role declared in this code (a statement
     /// of its body, an attribute's default) names a lexical by string, as an
     /// `EVAL` does. The chunk finds the lexicals of this code by name, so this
