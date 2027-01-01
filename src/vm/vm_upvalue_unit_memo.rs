@@ -413,7 +413,7 @@ impl Interpreter {
     /// The `unit_lexicals` cell a by-name read of the plain scalar `name`
     /// answers from, when it provably does (see the module docs).
     // Cost: as `unit_lexical_slot`.
-    fn unit_read_cell(&self, name: &str, sym: crate::symbol::Symbol) -> Option<Value> {
+    pub(super) fn unit_read_cell(&self, name: &str, sym: crate::symbol::Symbol) -> Option<Value> {
         if name.is_empty()
             || name.starts_with(['@', '%', '&', '*', '?', '!', '.', '^', '=', '~'])
             || crate::qualified::is_qualified(sym)

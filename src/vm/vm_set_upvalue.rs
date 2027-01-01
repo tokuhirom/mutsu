@@ -119,20 +119,7 @@ impl Interpreter {
         let arc = arc.clone();
         #[cfg(debug_assertions)]
         let binding = arc.clone();
-        let decision = if crate::value::readonly_binding_cells_possible() {
-            crate::vm::vm_check_read_only_binding::binding_chain_decision(cell.clone())
-        } else {
-            None
-        };
-        match decision {
-            Some(crate::vm::vm_check_read_only::FreeVarBinding::Readonly(kind, bound)) => {
-                return Err(crate::vm::vm_check_read_only::readonly_binding_error(
-                    kind, &bound,
-                ));
-            }
-            Some(crate::vm::vm_check_read_only::FreeVarBinding::Writable) => {}
-            None => self.check_readonly_for_modify_sym(name, sym)?,
-        }
+        self.check_store_cell_writable(cell, name, sym)?;
         #[cfg(debug_assertions)]
         self.debug_assert_upvalue_cell_is_binding(name, sym, &binding);
         let v = self.stack.pop().unwrap_or(Value::NIL);
@@ -178,7 +165,7 @@ impl Interpreter {
 /// Whether `value` is of exactly the type `constraint` names, a builtin value
 /// type or a class, with nothing else to check: storing it changes nothing.
 // Cost: O(n), n = the length of the type's name.
-fn is_exactly_of(constraint: &crate::value::CellConstraint, value: &Value) -> bool {
+pub(super) fn is_exactly_of(constraint: &crate::value::CellConstraint, value: &Value) -> bool {
     if constraint.where_check.is_some() || constraint.hook.is_some() {
         return false;
     }
