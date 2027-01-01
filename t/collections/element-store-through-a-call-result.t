@@ -1,8 +1,8 @@
 use Test;
 
-# A store through the subscripts of what a method or routine answers reaches its container.
+# A store through what a method or routine answers reaches its container, whatever the arguments.
 
-plan 73;
+plan 120;
 
 my @out;
 sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
@@ -443,4 +443,286 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
     @out = ();
     my class A { has @.l = 1,2,3; has %.h = a=>1,b=>2; has $.s is rw = 5; method m(@x) { @x }; method i($i) { @!l[$i] }; method two(@x, $y) { @x }; method n(:@x) { @x }; method sl(*@x) { @!l }; method none { @!l }; method r($k) is rw { %!h{$k} }; method hs { %!h } }; my $o = A.new; my @a = 1,2,3; my %h = a=>1,b=>2; my @i = 0,1; A.n(:x(@a))[0,1] = 7,8; out @a, $o.l;
     is @out.join('~'), '[7 8 3][1 2 3]', 'my class A { has @.l = 1,2,3; has %.h = a=>1,b=>2; has $.s is rw = 5; method m(@x) { @x }; method i(';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].m(:k<x>) = 3; out @o[0].h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].m(:k<x>) = 3; say @o[';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].m(k => "x") = 3; out @o[0].h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].m(k => "x") = 3; say ';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m($p, :$k) is rw { %!h{$k ~ $p} } }; my %o = a=>{b=>A.new}; %o<a><b>.m(1, :k<x>) = 3; out %o<a><b>.h;
+    is @out.join('~'), '{x1 => 3}', 'my class A { has %.h; method m($p, :$k) is rw { %!h{$k ~ $p} } }; my %o = a=>{b=>A.new}; %o<a><b>.m(';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m($p, :$k) is rw { %!h{$k ~ $p} } }; my %o = a=>A.new; %o<a>.m(1, :k<x>) += 3; out %o<a>.h;
+    is @out.join('~'), '{x1 => 3}', 'my class A { has %.h; method m($p, :$k) is rw { %!h{$k ~ $p} } }; my %o = a=>A.new; %o<a>.m(1, :k<x>';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m($p, :$k) is rw { %!h{$k ~ $p} } }; my %o = a=>A.new; %o<a>.m(1, :k<x>)++; out %o<a>.h;
+    is @out.join('~'), '{x1 => 1}', 'my class A { has %.h; method m($p, :$k) is rw { %!h{$k ~ $p} } }; my %o = a=>A.new; %o<a>.m(1, :k<x>';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(&c) is rw { %!h{c()} } }; my @o = A.new,; my &f = { "q" }; @o[0].m(&f) = 3; out @o[0].h;
+    is @out.join('~'), '{q => 3}', 'my class A { has %.h; method m(&c) is rw { %!h{c()} } }; my @o = A.new,; my &f = { "q" }; @o[0].m(&f';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(*%n) is rw { %!h{%n.keys} } }; my @o = A.new,; my %n = x=>1; @o[0].m(|%n) = 3; out @o[0].h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(*%n) is rw { %!h{%n.keys} } }; my @o = A.new,; my %n = x=>1; @o[0].m(';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m($p) is rw { %!h{$p.^name} } }; my @o = A.new,; my $p = (k => 1); @o[0].m($p) = 3; out @o[0].h;
+    is @out.join('~'), '{Pair => 3}', 'my class A { has %.h; method m($p) is rw { %!h{$p.^name} } }; my @o = A.new,; my $p = (k => 1); @o[0';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m($p) is rw { %!h{$p.^name} } }; my @o = A.new,; @o[0].m((k => 1)) = 3; out @o[0].h;
+    is @out.join('~'), '{Pair => 3}', 'my class A { has %.h; method m($p) is rw { %!h{$p.^name} } }; my @o = A.new,; @o[0].m((k => 1)) = 3;';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my $o = A.new; $o.m(:k<x>) = 3; out $o.h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my $o = A.new; $o.m(:k<x>) = 3; say $o.h';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my $o = A.new; $o.m(:k<x>)<z> = 3; out $o.h;
+    is @out.join('~'), '{x => {z => 3}}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my $o = A.new; $o.m(:k<x>)<z> = 3; say $o.h';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].m(:k<x>)<z> = 3; out @o[0].h;
+    is @out.join('~'), '{x => {z => 3}}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].m(:k<x>)<z> = 3; say ';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].?m(:k<x>) = 3; out @o[0].h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; @o[0].?m(:k<x>) = 3; say @o';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; my $n = "m"; @o[0]."$n"(:k<x>) = 3; out @o[0].h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = A.new,; my $n = "m"; @o[0]."$n"(:k<';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = [A.new,],; @o[0][0].m(:k<x>) = 3; out @o[0][0].h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; my @o = [A.new,],; @o[0][0].m(:k<x>) = 3; s';
+}
+
+{
+    @out = ();
+    my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; sub o { state $o = A.new }; o().m(:k<x>) = 3; out o().h;
+    is @out.join('~'), '{x => 3}', 'my class A { has %.h; method m(:$k) is rw { %!h{$k} } }; sub o { state $o = A.new }; o().m(:k<x>) = ';
+}
+
+{
+    @out = ();
+    my @z = [1,2,3],; try @z[0].first({ $_ == 2 }, :k) = 44; out $!.^name, @z;
+    is @out.join('~'), 'X::Assignment::RO[[1 2 3]]', 'my @z = [1,2,3],; try @z[0].first({ $_ == 2 }, :k) = 44; say $!.^name, @z';
+}
+
+{
+    @out = ();
+    my @z = 1,2,3; try @z.first({ $_ == 2 }, :k) = 44; out $!.^name, @z;
+    is @out.join('~'), 'X::Assignment::RO[1 2 3]', 'my @z = 1,2,3; try @z.first({ $_ == 2 }, :k) = 44; say $!.^name, @z';
+}
+
+{
+    @out = ();
+    my @z = [1,2,3],; try @z[0].first({ $_ == 2 }, :end) = 44; out $!.^name, @z;
+    is @out.join('~'), 'X::AdHoc[[1 2 3]]', 'my @z = [1,2,3],; try @z[0].first({ $_ == 2 }, :end) = 44; say $!.^name, @z';
+}
+
+{
+    @out = ();
+    my @z = [1,2,3],; try @z[0].first({ $_ == 2 }, :v) = 44; out $!.^name, @z;
+    is @out.join('~'), 'Nil[[1 44 3]]', 'my @z = [1,2,3],; try @z[0].first({ $_ == 2 }, :v) = 44; say $!.^name, @z';
+}
+
+{
+    @out = ();
+    my %h = a=>[1,2,3]; try %h<a>.first({ $_ == 2 }, :k) = 44; out $!.^name, %h;
+    is @out.join('~'), 'X::Assignment::RO{a => [1 2 3]}', 'my %h = a=>[1,2,3]; try %h<a>.first({ $_ == 2 }, :k) = 44; say $!.^name, %h';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(:k<x>) = 3; $!o.h ~ "" }; method u { @!l[0].m(:k<x>) = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 3}{"x-" => 3}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(:k<x>)++; $!o.h ~ "" }; method u { @!l[0].m(:k<x>)++; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 1}{"x-" => 1}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(:k<x>) += 4; $!o.h ~ "" }; method u { @!l[0].m(:k<x>) += 4; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 4}{"x-" => 4}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(:k<x>) //= 2; $!o.h ~ "" }; method u { @!l[0].m(:k<x>) //= 2; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 2}{"x-" => 2}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(:k<x>).push(4); $!o.h ~ "" }; method u { @!l[0].m(:k<x>).push(4); @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => $[4]}{"x-" => $[4]}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(:k<x>)<a> = 3; $!o.h ~ "" }; method u { @!l[0].m(:k<x>)<a> = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => ${:a(3)}}{"x-" => ${:a(3)}}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, :k<x>) = 3; $!o.h ~ "" }; method u { @!l[0].m(1, :k<x>) = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(3)}{:x1(3)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, :k<x>)++; $!o.h ~ "" }; method u { @!l[0].m(1, :k<x>)++; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(1)}{:x1(1)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, :k<x>) += 4; $!o.h ~ "" }; method u { @!l[0].m(1, :k<x>) += 4; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(4)}{:x1(4)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, :k<x>) //= 2; $!o.h ~ "" }; method u { @!l[0].m(1, :k<x>) //= 2; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(2)}{:x1(2)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, :k<x>).push(4); $!o.h ~ "" }; method u { @!l[0].m(1, :k<x>).push(4); @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1($[4])}{:x1($[4])}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, :k<x>)<a> = 3; $!o.h ~ "" }; method u { @!l[0].m(1, :k<x>)<a> = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(${:a(3)})}{:x1(${:a(3)})}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|%(k=>"x")) = 3; $!o.h ~ "" }; method u { @!l[0].m(|%(k=>"x")) = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 3}{"x-" => 3}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|%(k=>"x"))++; $!o.h ~ "" }; method u { @!l[0].m(|%(k=>"x"))++; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 1}{"x-" => 1}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|%(k=>"x")) += 4; $!o.h ~ "" }; method u { @!l[0].m(|%(k=>"x")) += 4; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 4}{"x-" => 4}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|%(k=>"x")) //= 2; $!o.h ~ "" }; method u { @!l[0].m(|%(k=>"x")) //= 2; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => 2}{"x-" => 2}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|%(k=>"x")).push(4); $!o.h ~ "" }; method u { @!l[0].m(|%(k=>"x")).push(4); @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => $[4]}{"x-" => $[4]}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|%(k=>"x"))<a> = 3; $!o.h ~ "" }; method u { @!l[0].m(|%(k=>"x"))<a> = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{"x-" => ${:a(3)}}{"x-" => ${:a(3)}}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, |%(k=>"x")) = 3; $!o.h ~ "" }; method u { @!l[0].m(1, |%(k=>"x")) = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(3)}{:x1(3)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, |%(k=>"x"))++; $!o.h ~ "" }; method u { @!l[0].m(1, |%(k=>"x"))++; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(1)}{:x1(1)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, |%(k=>"x")) += 4; $!o.h ~ "" }; method u { @!l[0].m(1, |%(k=>"x")) += 4; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(4)}{:x1(4)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, |%(k=>"x")) //= 2; $!o.h ~ "" }; method u { @!l[0].m(1, |%(k=>"x")) //= 2; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(2)}{:x1(2)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, |%(k=>"x")).push(4); $!o.h ~ "" }; method u { @!l[0].m(1, |%(k=>"x")).push(4); @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1($[4])}{:x1($[4])}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(1, |%(k=>"x"))<a> = 3; $!o.h ~ "" }; method u { @!l[0].m(1, |%(k=>"x"))<a> = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:x1(${:a(3)})}{:x1(${:a(3)})}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|\(1, :k<y>)) = 3; $!o.h ~ "" }; method u { @!l[0].m(|\(1, :k<y>)) = 3; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:y1(3)}{:y1(3)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
+}
+
+{
+    @out = ();
+    my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p is rw, $v) is rw { $p = $v; %!h<w> }; method me { self } }; my class B { has $.o = A.new; has @.l = A.new,; method t { $!o.m(|\(1, :k<y>))++; $!o.h ~ "" }; method u { @!l[0].m(|\(1, :k<y>))++; @!l[0].h ~ "" } }; my $o = A.new; my @o = A.new,; my %o = a => {b => A.new}; my %n = k => "x"; my $v = 1; sub o { $o }; my $b = B.new; $b.t; $b.u; out $b.o.h.raku, $b.l[0].h.raku;
+    is @out.join('~'), '{:y1(1)}{:y1(1)}', 'my class A { has %.h is rw; method m($p?, :$k) is rw { %!h{($k // "-") ~ ($p // "-")} }; method w($p';
 }

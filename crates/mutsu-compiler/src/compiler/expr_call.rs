@@ -376,6 +376,15 @@ impl Compiler {
         }
     }
 
+    /// The bracketed `args` of a method call that is assigned to: a named
+    /// argument stays one.
+    // Cost: O(n), n = AST nodes of `args`.
+    fn compile_assigned_method_args(&mut self, args: &Expr) {
+        self.pending_named_arg_list = true;
+        self.compile_expr(args);
+        self.pending_named_arg_list = false;
+    }
+
     /// Whether argument `i` of the call `name(args)` is the list literal
     /// carrying the real callee's arguments in a parser-rewritten lvalue call
     /// (`__mutsu_assign_method_lvalue`, `__mutsu_assign_named_sub_lvalue`).
@@ -1771,7 +1780,7 @@ impl Compiler {
             self.compile_expr(call.invocant);
             self.mark_trailing_index_as_invocant_ref(call.invocant, false, false, true);
             self.compile_expr(call.method);
-            self.compile_expr(call.method_args);
+            self.compile_assigned_method_args(call.method_args);
             self.emit_run_assigned_call(LvalueCallForm::AssignMethod, *name, args, call.value);
             self.compile_expr(call.value);
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
@@ -1814,7 +1823,7 @@ impl Compiler {
 
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
-            self.compile_expr(call.method_args);
+            self.compile_assigned_method_args(call.method_args);
             self.emit_run_assigned_call(LvalueCallForm::AssignMethod, *name, args, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));
@@ -1882,7 +1891,7 @@ impl Compiler {
 
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
-            self.compile_expr(call.method_args);
+            self.compile_assigned_method_args(call.method_args);
             self.emit_run_assigned_call(LvalueCallForm::AssignMethod, *name, args, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));

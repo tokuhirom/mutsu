@@ -8,3 +8,6 @@
   hands out the elements: `f(@a)[0] = 9` and `$_++ for f(@a)` write `@a`.
 - `my $r = Int; $r[^2] = 1, 2` puts an Array into `$r`, not a Hash with the key
   `0 1`, and so does a slice store into a class's type object.
+- `@o[0].m(:k<x>) = 3` and `%o<a><b>.m(|%n) = 3` pass the named arguments as
+  such to the method of an element; they arrived as pairs.
+  `@a[0].first({ … }, :k) = 1` is refused, as `$a.first({ … }, :k) = 1` was.
