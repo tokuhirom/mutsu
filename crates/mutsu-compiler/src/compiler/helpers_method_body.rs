@@ -125,6 +125,7 @@ impl Compiler {
         self.hand_down_import_hiders(&mut method_compiler);
         self.inherit_deferred_unit_sets(&mut method_compiler);
         self.inherit_my_over_our(&mut method_compiler);
+        method_compiler.hoisted_from_names = std::rc::Rc::clone(&self.next_method_eval_names);
         let block_names = std::mem::take(&mut self.next_method_block_names);
         method_compiler.mean_block_variables(&block_names);
         method_compiler.body_block_names = block_names;
