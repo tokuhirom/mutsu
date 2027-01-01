@@ -279,13 +279,16 @@ pub(crate) fn antipairs(target: &Value, _args: &[Value]) -> Result<Value, Runtim
     ))
 }
 
-// Cost: O(1), a plain positional value is already eager and is returned as-is.
+// Cost: O(1), a plain positional value is already eager: itself, no longer
+// itemized.
 pub(crate) fn eager(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {
         return None;
     }
     match target.view() {
-        ValueView::Array(_, kind) if !kind.is_lazy() => Some(Ok(target.clone())),
+        ValueView::Array(_, kind) if !kind.is_lazy() => {
+            Some(Ok(target.clone().deitemize_element()))
+        }
         _ => None,
     }
 }
