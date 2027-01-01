@@ -615,10 +615,13 @@ impl Compiler {
                 }
             };
             // A `my \v` or `my &v` is told from a bare word or a routine only by
-            // the chunk, which was compiled in its scope.
+            // the chunk, which was compiled in its scope. So is the variable of
+            // a routine around the sub from one of the package's.
             for sym in &chunk.code.free_var_syms {
                 let captured = sym.with_str(|name| {
-                    name.starts_with([crate::term_names::TERM_PREFIX, '&'])
+                    (name.starts_with([crate::term_names::TERM_PREFIX, '&'])
+                        || (chunk.code.routine_scoped_free.contains(sym)
+                            && crate::env::is_plain_user_lexical(name)))
                         && !bound.iter().any(|b| b == name)
                         && !code.locals.iter().any(|l| l == name)
                 });

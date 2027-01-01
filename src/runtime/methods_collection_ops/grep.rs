@@ -787,8 +787,14 @@ impl Interpreter {
             Vec::new()
         };
         for i in holes {
-            if let Some(cell) = slot_cell(&grepped_array, i) {
-                promoted[i - start] = cell;
+            // The matcher stored there through its `$_`: that is an element now.
+            let at = i - start;
+            let untouched = given
+                .borrow()
+                .get(at)
+                .is_none_or(|given| given.nanbox_bits() == promoted[at].nanbox_bits());
+            if untouched && let Some(cell) = slot_cell(&grepped_array, i) {
+                promoted[at] = cell;
             }
         }
         // Held from the hole check through the in-place store: no user code
