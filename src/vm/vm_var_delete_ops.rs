@@ -1016,7 +1016,7 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn exec_delete_index_expr_op(
+    pub(crate) fn exec_delete_index_expr_op(
         &mut self,
         kind: SubscriptKind,
     ) -> Result<(), RuntimeError> {

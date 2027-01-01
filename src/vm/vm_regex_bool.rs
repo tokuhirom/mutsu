@@ -104,9 +104,30 @@ impl Interpreter {
         cell
     }
 
-    /// Record an assignment to `$_` for the map rw writeback.
+    /// Hand `val`, which a call left in the `$_` it was passed, on to what the
+    /// topic aliases, as an assignment to `$_` in the running body does.
+    // Cost: O(1) env/slot writes.
+    pub(super) fn publish_topic_write(&mut self, val: &Value) {
+        // An element bound by value may have an assignment noted already, which
+        // this one replaces.
+        if self.topic_state.given_topic_depth > 0 || self.topic_state.topic_element.is_some() {
+            self.note_rw_map_topic(val);
+        }
+        let code = self.current_code as *const crate::opcode::CompiledCode;
+        if !code.is_null() {
+            // SAFETY: `current_code` is the address of the live frame's
+            // `CompiledCode` (see `running_code`), which outlives this call.
+            self.write_topic_to_source_var(unsafe { &*code }, val);
+        }
+    }
+
+    /// Record an assignment to `$_` for the map rw writeback. A `$_` that a
+    /// body bound to something else is no element any more.
     // Cost: O(1).
     pub(crate) fn note_rw_map_topic(&mut self, val: &Value) {
+        if self.topic_state.given_topic_rebound || self.topic_state.element_rebound {
+            return;
+        }
         self.env_mut()
             .insert("__mutsu_rw_map_topic__".to_string(), val.clone());
     }

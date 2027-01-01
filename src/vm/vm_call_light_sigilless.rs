@@ -15,6 +15,7 @@
 //! and the call keeps the general binder exactly as before.
 
 use super::*;
+use crate::param_code::ParamCode;
 
 /// How one sigilless parameter binds its argument on the light path.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,8 +89,40 @@ impl Interpreter {
             let Some(arg) = args.get(i) else {
                 return true;
             };
-            self.light_container_bind(pd, arg, caller_code, &cf.code)
+            self.positional_container_bind(cf, pd, arg, caller_code)
                 .is_some()
+        })
+    }
+
+    /// [`Self::light_container_bind`] for the parameter `pd` of `cf`, where a
+    /// `where` clause or the default of another parameter may write it (`sub f(\x, $b = x++)`).
+    // Cost: as `light_container_bind`, plus O(p) for a topic that is an
+    // element of a `.map`, p = parameters.
+    fn positional_container_bind(
+        &self,
+        cf: &CompiledFunction,
+        pd: &crate::ast::ParamDef,
+        arg: &Value,
+        caller_code: Option<&CompiledCode>,
+    ) -> Option<LightSigillessBind> {
+        let bind = self.light_container_bind(pd, arg, caller_code, &cf.code)?;
+        let promotes = bind == LightSigillessBind::TopicValue
+            && arg.varref_slot() == Some(u32::MAX)
+            && caller_code
+                .or_else(|| self.running_code())
+                .is_some_and(|code| self.topic_is_bound_element(code))
+            && cf.param_defs.iter().any(|pd| {
+                pd.code.chunks().is_some_and(|chunks| {
+                    [&chunks.default_chunk, &chunks.where_chunk]
+                        .into_iter()
+                        .flatten()
+                        .any(|chunk| chunk.code.stores_variables())
+                })
+            });
+        Some(if promotes {
+            LightSigillessBind::Promote
+        } else {
+            bind
         })
     }
 
@@ -460,7 +493,11 @@ impl Interpreter {
                 .get_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(topic))
                 .is_some()
         {
-            return None;
+            // `$_ := $x`: the topic is the container of `$x`.
+            return self
+                .captured_light_cell(topic, value)
+                .is_some()
+                .then_some(LightSigillessBind::RelayCaptured);
         }
         if value.is_proxy_value() || matches!(value.view(), ValueView::HashEntryRef { .. }) {
             return None;
@@ -471,13 +508,18 @@ impl Interpreter {
         if light_sigilless_array_is_slice(value) {
             return None;
         }
-        if self
-            .env()
-            .get_sym(topic)
-            .is_some_and(|live| live.is_container_ref())
+        let bound_element = caller_code
+            .or_else(|| self.running_code())
+            .is_some_and(|code| self.topic_is_bound_element(code));
+        if !bound_element
+            && self
+                .env()
+                .get_sym(topic)
+                .is_some_and(|live| live.is_container_ref())
         {
             // The element of a `.map` that is a container already: the tag
-            // has its contents.
+            // has its contents. One that is bound by value has none: a cell in
+            // `$_` is the one that the blocks of the body share.
             return self
                 .captured_light_cell(topic, value)
                 .is_some()
@@ -485,9 +527,7 @@ impl Interpreter {
         }
         Some(if self.name_is_readonly_binding_for("_", Some(topic)) {
             LightSigillessBind::Readonly
-        } else if caller_code
-            .or_else(|| self.running_code())
-            .is_some_and(|code| self.topic_is_bound_element(code))
+        } else if bound_element
             && (callee.hands_on_containers()
                 || (callee.stores_variables() && self.topic_element_is_constrained()))
         {
@@ -572,8 +612,8 @@ impl Interpreter {
     /// The container of the `$` variable `name` that is no local of the
     /// calling frame, whose tag carried `value`: the cell in the tag, else the
     /// one the name has in the environment, where the general binder finds it
-    /// too. `None` for a variable without a cell, a read-only one, a name that
-    /// stands for another, and a name that has another value there.
+    /// too. `None` for a variable without a cell, a read-only one, a name
+    /// other than the topic that stands for another, and a name that has another value there.
     // Cost: O(1) env probes, plus the cells chained in front of the container.
     fn captured_light_cell(&self, name: Symbol, value: &Value) -> Option<Value> {
         let source = name.as_str();
@@ -590,6 +630,8 @@ impl Interpreter {
                 || !held.deref_container().same_binding(value)
                 || self.name_is_readonly_binding_for(source, Some(name))
                 || (self.lexicals.sigilless_alias_seen
+                    // The topic holds the container it was bound to.
+                    && name != crate::symbol::wk::topic()
                     && self
                         .env()
                         .get_sym(
@@ -632,7 +674,7 @@ impl Interpreter {
                 continue;
             }
             let pos = args_base + param_idx;
-            let bind = self.light_container_bind(pd, &self.stack[pos], caller_code, &cf.code);
+            let bind = self.positional_container_bind(cf, pd, &self.stack[pos], caller_code);
             match bind {
                 Some(bind) => {
                     // A body that hands the topic's container on gets one. It
@@ -748,7 +790,17 @@ impl Interpreter {
         for now in finals {
             match topic_slot {
                 Some(slot) => self.locals[slot as usize] = now,
-                None => self.set_env_with_main_alias("_", now),
+                None => {
+                    let topic = self.env().get_sym(crate::symbol::wk::topic());
+                    match topic.map(Value::view) {
+                        // The cell that the blocks of the body share.
+                        Some(ValueView::ContainerRef(cell)) => {
+                            cell.store(now.clone());
+                        }
+                        _ => self.set_env_with_main_alias("_", now.clone()),
+                    }
+                    self.publish_topic_write(&now);
+                }
             }
         }
     }

@@ -459,6 +459,14 @@ impl Interpreter {
         {
             return Some(own).filter(Value::is_container_ref);
         }
+        // Likewise an `our @x`/`our %x` of the package, which the reads find
+        // by its package-qualified name.
+        if !code.is_routine_scoped_free(a.var)
+            && self.lexsub_alias_slot(&name).is_none()
+            && self.our_package_container_for(&name, Some(a.var)).is_some()
+        {
+            return None;
+        }
         // A variable of an enclosing frame reaches this one as a captured
         // binding; only a shared cell tracks the original.
         let found = self

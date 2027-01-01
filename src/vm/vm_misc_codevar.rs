@@ -1041,7 +1041,9 @@ impl Interpreter {
         // A whole array/hash assign (`@!a = (...)`) always replaces the value, so
         // there is no stale-copy hazard; pass `None` as the pre-snapshot to force
         // the mirror.
-        let r = self.exec_assign_expr_op_inner(code, name_idx, dot_twigil_rmw);
+        let r = self.with_our_container_seeded(code, name_idx, |vm| {
+            vm.exec_assign_expr_op_inner(code, name_idx, dot_twigil_rmw)
+        });
         if r.is_ok() {
             self.record_foreign_dynamic_write(code, code.const_sym(name_idx));
         }

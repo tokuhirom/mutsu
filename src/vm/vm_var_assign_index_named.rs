@@ -6522,7 +6522,10 @@ impl Interpreter {
         outer_positional: bool,
     ) -> Option<RuntimeError> {
         let structure = self.chained_root_guard(place, var_name);
-        let root = self.place_env_get(place, var_name)?.deref_container();
+        // By the read precedence: the env shows a module's routine the
+        // caller's variable of the name.
+        let sym = Symbol::intern(var_name);
+        let root = self.place_get_sym(place, var_name, sym)?.into_deref();
         let (ty, existing, slot_name) = match root.view() {
             ValueView::Array(arr, _) => {
                 let inner_i = inner_key.parse::<usize>().ok()?;
@@ -6572,7 +6575,7 @@ impl Interpreter {
             Err(refused) => return Some(refused),
         };
         if let Some(made) = made {
-            let mut root = self.place_env_get(place, var_name)?.deref_container();
+            let mut root = self.place_get_sym(place, var_name, sym)?.into_deref();
             let stored = root
                 .with_array_mut(|arc, _| {
                     let i = inner_key.parse::<usize>().unwrap_or_default();
@@ -8499,6 +8502,8 @@ hash.insert(
                     let data = unsafe { crate::value::gc_contents_mut(&arc) };
                     let fill = data.gap_fill(Value::package(crate::symbol::wk::any()));
                     Self::autoviv_grow(data, i + 1, fill)?;
+                    // What the store replaces is let go after the lock.
+                    let displaced = data.items().get(i).cloned();
                     match &bind_cell {
                         // Bind mode installs the shared cell at the element;
                         // the same cell is written back to the source var
@@ -8530,6 +8535,7 @@ hash.insert(
                         }
                     }
                     drop(structure);
+                    drop(displaced);
                     // For a fresh-cell bind, write the cell back to the source var.
                     if let Some((Some(src), cell)) = &bind_cell {
                         let cell_val = Value::container_ref(cell.clone());

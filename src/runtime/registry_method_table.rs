@@ -31,7 +31,7 @@ use rustc_hash::FxHashSet as HashSet;
 use crate::symbol::Symbol;
 
 use super::MethodDef;
-use super::registry::{MethodEntry, MethodEntryKey, Registry};
+use super::registry::{MethodEntry, MethodEntryKey, Registry, Sharded};
 #[cfg(test)]
 use super::{ClassAttributeDef, ClassDef};
 
@@ -79,6 +79,38 @@ fn method_def_takes_some_container(def: &MethodDef) -> bool {
         crate::runtime::rw_arg_container::param_takes_container(p, true)
             || crate::runtime::rw_arg_container::slurpy_shows_containers(p)
     }) || crate::runtime::rw_arg_container::named_binds_container(&def.param_defs)
+}
+
+/// See [`Registry::method_rows_snapshot`].
+pub(crate) struct MethodRowsSnapshot {
+    names: Sharded<Symbol, Vec<Symbol>>,
+    entries: Sharded<MethodEntryKey, MethodEntry>,
+}
+
+impl MethodRowsSnapshot {
+    /// What [`Registry::user_method_rows_for_owner`] answered at the time.
+    // Cost: O(r), r = the owner's rows.
+    pub(crate) fn rows_for_owner(&self, owner: Symbol) -> Vec<(Symbol, Vec<MethodDef>)> {
+        rows_for_owner(&self.names, &self.entries, owner)
+    }
+}
+
+// Cost: O(r), r = the owner's rows.
+fn rows_for_owner(
+    names: &Sharded<Symbol, Vec<Symbol>>,
+    entries: &Sharded<MethodEntryKey, MethodEntry>,
+    owner: Symbol,
+) -> Vec<(Symbol, Vec<MethodDef>)> {
+    names
+        .get(&owner)
+        .into_iter()
+        .flatten()
+        .filter_map(|name| {
+            entries
+                .get(&MethodEntryKey { owner, name: *name })
+                .map(|entry| (*name, entry.user_candidates.to_vec()))
+        })
+        .collect()
 }
 
 impl Registry {
@@ -521,37 +553,17 @@ impl Registry {
         &self,
         owner: Symbol,
     ) -> Vec<(Symbol, Vec<MethodDef>)> {
-        self.owner_method_names
-            .get(&owner)
-            .into_iter()
-            .flatten()
-            .filter_map(|name| {
-                self.method_entries
-                    .get(&MethodEntryKey { owner, name: *name })
-                    .map(|entry| (*name, entry.user_candidates.to_vec()))
-            })
-            .collect()
+        rows_for_owner(&self.owner_method_names, &self.method_entries, owner)
     }
 
-    /// [`Self::user_method_rows_for_owner`] for every owner that has user
-    /// rows and whose name `keep` accepts, keyed by the owner's name.
-    ///
-    /// An owner left out has no rows, which is what a caller reading the map
-    /// with `unwrap_or_default` gets anyway; walking the owners that do have
-    /// rows skips the (mostly built-in, row-less) rest of the class table.
-    // Cost: O(owners with rows + their rows).
-    pub(crate) fn user_method_rows_by_owner_name(
-        &self,
-        keep: impl Fn(&str) -> bool,
-    ) -> std::collections::HashMap<String, Vec<(Symbol, Vec<MethodDef>)>> {
-        self.owner_method_names
-            .keys()
-            .filter(|owner| keep(owner.as_str()))
-            .filter_map(|owner| {
-                let rows = self.user_method_rows_for_owner(*owner);
-                (!rows.is_empty()).then(|| (owner.as_str().to_string(), rows))
-            })
-            .collect()
+    /// The user-owned rows of every owner as they are now, to read one
+    /// owner's from later.
+    // Cost: O(1), reference counts; the next write copies the shard it is in.
+    pub(crate) fn method_rows_snapshot(&self) -> MethodRowsSnapshot {
+        MethodRowsSnapshot {
+            names: self.owner_method_names.clone(),
+            entries: self.method_entries.clone(),
+        }
     }
 
     /// Inverse of [`Self::user_method_rows_for_owner`](Self::

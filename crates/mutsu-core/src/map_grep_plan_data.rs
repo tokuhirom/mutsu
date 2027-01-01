@@ -116,6 +116,8 @@ pub struct LightPull {
     pub topic_element: bool,
     /// The twin hands out the container of its topic.
     pub lists_topic: bool,
+    /// Only a call without a frame is cheaper than the loop's own run.
+    pub leaf_only: bool,
 }
 
 /// Where a deferred `.map`/`.grep` keeps what it computed about its callback

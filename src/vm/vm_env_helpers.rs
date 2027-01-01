@@ -1019,26 +1019,34 @@ impl Interpreter {
         if crate::runtime::utils::has_anon_marker(name) {
             return None;
         }
+        // The running routine's own answer comes first: a module's sub, or one
+        // of a block, may have a variable of the mainline's spelling.
+        if let Some(slot) = self.unit_lexical_slot(name, None) {
+            return match slot.view() {
+                ValueView::ContainerRef(arc) => Some(crate::gc::Gc::clone(&arc)),
+                _ => None,
+            };
+        }
+        if crate::qualified::is_qualified(Symbol::intern(name)) {
+            return None;
+        }
         let eval_key = self.eval_unit_declaring_key();
-        if !crate::qualified::is_qualified(Symbol::intern(name))
-            && let Some(ValueView::ContainerRef(arc)) = self
-                .lexicals
-                .unit_lexicals
-                .read()
-                .get(
-                    eval_key
-                        .as_deref()
-                        .unwrap_or(crate::runtime::MAINLINE_UNIT_KEY),
-                )
-                .and_then(|m| m.get(name))
-                .map(Value::view)
+        let cell = match self
+            .lexicals
+            .unit_lexicals
+            .read()
+            .get(
+                eval_key
+                    .as_deref()
+                    .unwrap_or(crate::runtime::MAINLINE_UNIT_KEY),
+            )
+            .and_then(|m| m.get(name))
+            .map(Value::view)
         {
-            return Some(crate::gc::Gc::clone(&arc));
-        }
-        match self.unit_lexical_slot(name, None)?.view() {
-            ValueView::ContainerRef(arc) => Some(crate::gc::Gc::clone(&arc)),
-            _ => None,
-        }
+            Some(ValueView::ContainerRef(arc)) => crate::gc::Gc::clone(&arc),
+            _ => return None,
+        };
+        self.mainline_cell_is_read_here(name, &cell).then_some(cell)
     }
 
     /// ADR-0024: true while the running routine is a mainline-declared named

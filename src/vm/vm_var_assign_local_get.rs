@@ -28,6 +28,16 @@ impl Interpreter {
         local_idx: Option<u32>,
         sym: Option<Symbol>,
     ) {
+        // An `our $x` of the package has its cell in the `our` store; the env
+        // may show the caller's variable of the name.
+        if local_idx.is_none()
+            && self.unit_lexical_slot(name, sym).is_none()
+            && self.our_package_scalar_for(name, sym).is_some()
+            && let Some((_, cell)) = self.our_package_scalar_cell(name)
+        {
+            self.stack.push(Value::container_ref(cell));
+            return;
+        }
         // The loop topic is refreshed in env for every iteration.  Its compiled
         // local slot belongs to the enclosing gather body and can therefore be
         // a stale prior item; prefer the live topic binding.
@@ -1094,6 +1104,13 @@ impl Interpreter {
     ) {
         if self.locals[idx].is_container_ref() {
             crate::value::name_container_cell(&self.locals[idx], name);
+            // An `our` variable has its cell from the declaration on.
+            if rebound && Self::binding_cell_of(&self.locals[idx]).is_none() {
+                let binding =
+                    crate::vm::vm_register_ops::wrap_in_binding_cell(self.locals[idx].clone());
+                self.locals[idx] = binding.clone();
+                self.env_mut().insert(name.to_string(), binding);
+            }
             return;
         }
         // Mirrors `box_captured_lexicals`: decline while the name-keyed legacy

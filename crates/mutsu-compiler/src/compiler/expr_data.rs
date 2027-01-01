@@ -44,6 +44,9 @@ impl Compiler {
         } else if !name.starts_with('&') {
             self.code.emit(OpCode::MarkScalarBindContext);
         }
+        if name == "_" {
+            self.note_topic_rebind();
+        }
         // Signal rebind context for cleanup of old bind pairs / aliases.
         self.code
             .emit(OpCode::MarkRebindContext { topic: name == "_" });

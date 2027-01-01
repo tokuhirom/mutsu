@@ -832,6 +832,7 @@ mod vm_nested_stub;
 mod vm_numeric_uninit_warn;
 mod vm_our_package_vars;
 mod vm_outer_capture;
+mod vm_own_container_seed;
 pub(crate) mod vm_package_body_lexicals;
 mod vm_package_containers;
 mod vm_package_namespaces;
