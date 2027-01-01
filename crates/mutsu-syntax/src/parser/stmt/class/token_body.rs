@@ -256,7 +256,8 @@ pub fn inject_separator_ws(pattern: &str) -> String {
         }
         // Look for `%` (or `%%`) followed by a separator expression
         if c == '%' {
-            let ws_before_separator = out.ends_with(char::is_whitespace);
+            let aliased = super::rule_ws_quantified::is_aliased_repetition(&out);
+            let ws_before_separator = !aliased && out.ends_with(char::is_whitespace);
             out.push('%');
             i += 1;
             // `%%` (trailing-separator-allowed) is a single operator: emit its
@@ -289,6 +290,7 @@ pub fn inject_separator_ws(pattern: &str) -> String {
                 &chars,
                 &mut i,
                 ws_before_separator,
+                aliased,
             );
             continue;
         }
@@ -308,6 +310,7 @@ fn emit_rule_separator(
     chars: &[char],
     i: &mut usize,
     ws_before_separator: bool,
+    aliased: bool,
 ) {
     const WS: &str = "<.ws>";
     let mut j = *i;
@@ -321,7 +324,10 @@ fn emit_rule_separator(
         // The list can give items back when that `<.ws>` or a later term
         // fails, as `mark_backtracking_before_ws` lets a plain term. The rule
         // itself still hands its caller one match (`declared_ratchet`).
-        super::rule_ws_quantified::mark_separated_quantifier_backtracking(out);
+        // An aliased list is ratcheted on its own.
+        if !aliased {
+            super::rule_ws_quantified::mark_separated_quantifier_backtracking(out);
+        }
     }
     let opt = if optional { "?" } else { "" };
     let sep = sep.trim();

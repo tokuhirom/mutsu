@@ -1309,9 +1309,9 @@ impl Interpreter {
                             }
                             // Every end (up to the first that covers the subject): the
                             // match is kept and the run backtracks for the next one.
-                            Goal::Ends { out, stop_at_full } => {
+                            Goal::Ends { out, wanted } => {
                                 out.push((pos, root_snapshot!()));
-                                if *stop_at_full && pos == chars.len() {
+                                if wanted.ends_at(pos, chars.len()) {
                                     break 'run None;
                                 }
                                 false
