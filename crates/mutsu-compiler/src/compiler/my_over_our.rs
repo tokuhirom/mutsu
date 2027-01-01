@@ -173,6 +173,16 @@ impl Compiler {
         self.unit_constants = Arc::new(constants);
     }
 
+    /// The unit of an `EVAL` in code that means the variables `names` of a
+    /// block in a package body (`CompiledCode::body_block_free`).
+    // Cost: O(n), n = `names`.
+    pub fn seed_body_block_names(&mut self, names: &[Symbol]) {
+        for name in names {
+            self.body_block_names.insert(name.as_str().to_string());
+            self.evalled_block_names.insert(name.as_str().to_string());
+        }
+    }
+
     /// Hand the compiler of code written here the names that mean an `our`
     /// variable although a `my` is around, and those the other way round.
     // Cost: O(o * s), o = names the unit declares `our`, s = open scopes.

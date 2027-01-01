@@ -131,9 +131,20 @@ impl Interpreter {
         keys
     }
 
+    /// Whether `routine` is an `our` routine of a package other than `GLOBAL`,
+    /// where the code around the block would see the name too.
+    // Cost: O(1).
+    fn is_package_our_proto(&self, routine: Symbol) -> bool {
+        crate::qualified::package_parent(routine)
+            .is_some_and(|package| !crate::qualified::is_global_package(package))
+            && self.types.our_scoped_routines.contains(routine.as_str())
+    }
+
     /// The class-body routines among the keys `touched` that a restore to
-    /// `functions` and `protos` would drop.
-    // Cost: O(t), t = the touched keys (hash probes each).
+    /// `functions` and `protos` would drop, and the candidates of an `our
+    /// proto` of a package.
+    // Cost: O(t), t = the touched keys (hash probes each), plus O(p), p = the
+    // protos registered, for a scope that declared one.
     pub(crate) fn class_body_routines_to_keep(
         &self,
         touched: &[Symbol],
@@ -156,18 +167,37 @@ impl Interpreter {
                     .get(package.as_str())
                     .is_some_and(|subs| subs.contains_key(routine.as_str()))
             });
-            if !of_class {
+            // A `proto` from before the scope has its own candidates; one that
+            // the scope declared is another definition by now.
+            let proto = routines.proto_functions.get(&routine);
+            let declared_here = match (proto, protos.get(&routine)) {
+                (Some(now), Some(before)) => !Arc::ptr_eq(now, before),
+                (now, _) => now.is_some(),
+            };
+            let of_our_proto =
+                declared_here && key != routine && self.is_package_our_proto(routine);
+            if !of_class && !of_our_proto {
                 continue;
             }
             if let Some(def) = routines.functions.get_materialized(key) {
                 keep.functions.push((key, def.clone()));
             }
-            if !protos.contains_key(&routine)
+            if (of_our_proto || !protos.contains_key(&routine))
                 && !keep.protos.iter().any(|(kept, _)| *kept == routine)
-                && let Some(def) = routines.proto_functions.get(&routine)
+                && let Some(def) = proto
             {
                 keep.protos.push((routine, def.clone()));
             }
+        }
+        // An `our proto` without candidates, whose own body answers.
+        if routines.proto_functions.len() > protos.len() {
+            let fresh = routines.proto_functions.iter().filter(|(key, _)| {
+                !protos.contains_key(*key)
+                    && !keep.protos.iter().any(|(kept, _)| kept == *key)
+                    && self.is_package_our_proto(**key)
+            });
+            let fresh: Vec<_> = fresh.map(|(key, def)| (*key, def.clone())).collect();
+            keep.protos.extend(fresh);
         }
         keep
     }
