@@ -4295,10 +4295,9 @@ impl Compiler {
                 // and `sigil` is always `$`/`@`/`%` (the parser never produces
                 // `.`/`!`), so `CompiledAttrDecl::from_stmt`'s fields match
                 // this arm's historical `bare`/`sigil_ch` derivation exactly.
-                let decl = crate::opcode::CompiledAttrDecl::from_stmt(
-                    stmt,
-                    crate::opcode::AttrDeclChunks::default(),
-                );
+                // Inside a class its default can read what is declared around
+                // this statement, which gives it to the attribute when it runs.
+                let (decl, routines) = self.nested_attr_decl(stmt);
                 let twigil = if decl.is_public { "." } else { "!" };
                 let full_name = format!("{}{}{}", decl.sigil, twigil, decl.name);
                 let mut attrs = std::collections::HashMap::new();
@@ -4355,6 +4354,7 @@ impl Compiler {
                 });
                 let spec = crate::opcode::RuntimeHasDeclSpec {
                     decl,
+                    routines,
                     error: err,
                     enclosing_class,
                 };

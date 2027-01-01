@@ -7295,6 +7295,13 @@ impl Interpreter {
                     })
                     || self.package_body_accepts_attributes()
                 {
+                    // A lexical or nested class is stored under a name of
+                    // its own, which its running code knows.
+                    let running = self.lexical_closure_package_sym();
+                    self.bind_nested_attribute_default(
+                        &[running.as_str(), &spec.enclosing_class],
+                        spec,
+                    );
                     *ip += 1;
                 } else {
                     let val = spec.error.clone();
