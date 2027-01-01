@@ -508,11 +508,36 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         // `Hash[T].new(a => 1)` is empty: a parameterized hash takes no named data.
         let named_are_data =
             type_args.is_none() && !args.iter().any(|a| !a.is_string_pair_value());
+        // The slurpy of `Map.new` puts its items into containers of their own
+        // when it was given a container or had a list to flatten; the Map keeps
+        // those (#25961). `Map.new("k", 5)` holds the 5 itself.
+        let is_map = class_name == crate::sym!("Map");
+        let mut in_containers = false;
         let mut flat = Vec::new();
         for arg in args {
             if !named_are_data && arg.is_string_pair_value() {
                 continue;
             }
+            if is_map && !in_containers {
+                in_containers = is_contained_or_flattened(arg);
+            }
+            // An object that is a hash of its own and the only argument is
+            // copied entry by entry, in a variable too. `*@args` takes anything
+            // else that a container holds as one item.
+            let held;
+            let arg = if arg.is_container_ref() || arg.is_hash_entry_ref_value() {
+                held = arg.deref_container();
+                let copied = args.len() == 1
+                    && matches!(held.view(), ValueView::Instance { class_name, .. }
+                        if self.has_user_method(class_name.as_str(), "AT-KEY"));
+                if !copied {
+                    flat.push(arg.clone());
+                    continue;
+                }
+                &held
+            } else {
+                arg
+            };
             // A blessed Associative object (`class Foo does Associative`, e.g. a
             // Hash::Agnostic tied hash) is NOT enumerable by `value_to_list`, which
             // would keep it as one scalar item and turn it into a bogus
@@ -542,11 +567,7 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                 // A Buf/Blob is Positional but not Iterable: `*@args` keeps it
                 // whole (`Map.new("t", Blob.new(1, 2))` is `t => Blob:0x<01 02>`).
                 flat.push(arg.clone());
-            } else if let ValueView::Array(
-                items,
-                crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray,
-            ) = arg.view()
-            {
+            } else if let ValueView::Array(items, crate::value::ArrayKind::Array) = arg.view() {
                 // The elements of an Array are in containers.
                 flat.extend(items.iter().cloned());
             } else {
@@ -590,7 +611,16 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                             Some(&item),
                         ));
                     };
-                    (item.clone(), value.deref_container())
+                    let value = value.deref_container();
+                    let value = if in_containers && value.is_nil() {
+                        // A container holds no `Nil`.
+                        Value::package(crate::sym!("Any")).into_container_ref()
+                    } else if in_containers {
+                        value.itemize_for_element_store().into_container_ref()
+                    } else {
+                        value
+                    };
+                    (item.clone(), value)
                 }
             };
             let Some(key_type) = &key_type else {
@@ -618,7 +648,6 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         }
         // A Hash has element containers of its own; a Map keeps those its Pairs
         // hold.
-        let is_map = class_name.as_str() == "Map";
         if !is_map {
             for value in map.values_mut() {
                 *value = crate::builtins::map_hash_coerce::pair_value_for_new_hash(value);
@@ -791,6 +820,24 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             _ => None,
         }
     }
+}
+
+/// Whether an argument of a `*@args` slurpy is in a container, or is a list
+/// that the slurpy flattens.
+// Cost: O(1).
+fn is_contained_or_flattened(arg: &Value) -> bool {
+    arg.is_container_ref()
+        || arg.is_hash_entry_ref_value()
+        || arg.is_range()
+        || matches!(
+            arg.view(),
+            ValueView::Scalar(_)
+                | ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::Slip(_)
+                | ValueView::LazyList(_)
+                | ValueView::Hash(_)
+        )
 }
 
 // Cost: O(n), n = total number of nested items.

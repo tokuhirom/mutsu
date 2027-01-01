@@ -2005,6 +2005,10 @@ pub struct Compiler {
     pub body_statement_is_block: bool,
     /// See `body_block_names_here`, for the code around this one.
     pub(super) body_block_names: std::collections::HashSet<String>,
+    /// Those of `body_block_names` that an `EVAL` in this code can mean: they
+    /// are in `CompiledCode::body_block_free` although the code names them
+    /// nowhere.
+    pub(super) evalled_block_names: std::collections::BTreeSet<String>,
     /// While the run-time half of a split package body compiles: how many
     /// scopes are open directly in it. Those opened further in are its blocks.
     split_body_scopes: Option<usize>,
@@ -3128,6 +3132,7 @@ impl Compiler {
             body_statement_unit: false,
             body_statement_is_block: false,
             body_block_names: std::collections::HashSet::new(),
+            evalled_block_names: std::collections::BTreeSet::new(),
             split_body_scopes: None,
             next_method_block_names: std::collections::HashSet::new(),
             in_closure_body: false,
@@ -4714,6 +4719,12 @@ impl Compiler {
                 .filter(|sym| sym.with_str(|n| names.contains(n)))
                 .copied()
                 .collect();
+            for name in &self.evalled_block_names {
+                let sym = Symbol::intern(name);
+                if !self.code.body_block_free.contains(&sym) {
+                    self.code.body_block_free.push(sym);
+                }
+            }
         }
         if self.routine_scoped_names.is_empty() {
             return;

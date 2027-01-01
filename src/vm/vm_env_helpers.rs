@@ -1911,6 +1911,14 @@ impl Interpreter {
         // file-scope `my`, an `our` mirror, a unit module's imported
         // file-scope name) are scopes outside that routine (#17466).
         let routine_scoped = self.running_code_routine_scoped(name, Some(sym));
+        // The variable of a block in a package body, for the `our sub` of the
+        // block and for the unit of an `EVAL` in it; the env may have the
+        // body's.
+        if let Some(code) = self.running_code()
+            && let Some(own) = self.body_block_binding(code, sym)
+        {
+            return Some(own.into_deref());
+        }
         if !routine_scoped && let Some(v) = self.unit_scope_lexical(name, Some(sym)) {
             return Some(v.into_deref());
         }

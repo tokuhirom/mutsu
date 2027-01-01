@@ -107,7 +107,7 @@ impl Interpreter {
             args,
             cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
             (self.current_package_sym(), name_sym),
-            data.env.is_activation_capture().then_some(&data.env),
+            Some(super::vm_call_named::HeldRoutine::of(data, cf)),
             site,
         );
         if let Some(mark) = fixtures_mark {
