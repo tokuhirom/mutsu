@@ -95,6 +95,22 @@ impl Interpreter {
             .then(|| self.proto_signature_value(None))
     }
 
+    /// Whether `data` is the dispatcher of a `multi sub` family that declares
+    /// no proto, so that [`Self::sub_dispatcher_signature`] answers `(|)`.
+    // Cost: O(1) expected (the proto lookup).
+    pub(super) fn is_dispatcher_without_proto(&mut self, data: &crate::value::SubData) -> bool {
+        use crate::symbol::wk;
+        let own = [
+            wk::multi_dispatch_builtin_fallback(),
+            wk::multi_dispatch_declared_proto(),
+            wk::multi_dispatch_proto(),
+        ];
+        data.env.contains_key_sym(wk::multi_dispatch_candidates())
+            && !own.into_iter().any(|key| data.env.contains_key_sym(key))
+            && multi_sub_dispatcher_name(data)
+                .is_some_and(|name| self.dispatcher_proto(data.package.as_str(), &name).is_none())
+    }
+
     /// The signature value of `proto`, or of the proto Rakudo generates for a
     /// protoless multi (`(|)`) when there is none.
     // Cost: O(p), p = proto parameters.
