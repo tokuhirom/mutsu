@@ -151,8 +151,16 @@ impl Interpreter {
         } else {
             fn_name_sym
         };
+        // The frame is one of the package that declares the routine, as on the
+        // light calls: the variables of a nested sub are kept under it
+        // (`LexSubOwner`), and a caller can pass another package.
+        let frame_package = if cf.package.is_empty() {
+            fn_package_sym
+        } else {
+            cf.package_sym()
+        };
         self.push_routine_with_visibility(
-            fn_package_sym,
+            frame_package,
             routine_push_name,
             self.current_source_line(),
             self.executing_source_file_sym(),
