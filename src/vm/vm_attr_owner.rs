@@ -34,9 +34,25 @@ impl Interpreter {
             .is_some_and(|roles| roles.iter().any(|r| role_root(r) == role))
     }
 
+    /// The class that composed the role whose code `fixtures` describes:
+    /// `?CLASS` names it also when a parent and a child both compose the role
+    /// (#25973). `None` for code of no role, and for a role mixed into a value.
+    // Cost: O(r), r = roles that class composes.
+    fn composing_class(
+        &self,
+        fixtures: &crate::value::frame_fixtures::FrameFixtures,
+    ) -> Option<crate::symbol::Symbol> {
+        let role = fixtures.role?;
+        match fixtures.class.as_ref()?.view() {
+            ValueView::Package(class) if self.class_composes_role(class, role) => Some(class),
+            _ => None,
+        }
+    }
+
     /// The owner of a `$!x` access made at `site`, and whether it is a role:
-    /// the running method's owner for a method body, the creating method's
-    /// `?ROLE` (else `?CLASS`) for any other frame that has a fixture record.
+    /// the running method's owner for a method body; for any other frame that
+    /// has a fixture record the class that composed the creating method's
+    /// role, else its `?ROLE`, else its `?CLASS`.
     /// Without a site, `?CLASS` too.
     // Cost: O(1); without a site in code of a role O(r), r = roles the class
     // of the running method composes.
@@ -55,6 +71,9 @@ impl Interpreter {
             // record does, for a method body as for a closure (#25947). Only
             // the running method knows which level composed its role, and a
             // closure of a role may run in a method of another class.
+            if let Some(class) = self.frame_fixtures().and_then(|f| self.composing_class(f)) {
+                return (Some(class), false);
+            }
             return match self.frame_fixtures().map(|f| (f.role, f.class.as_ref())) {
                 Some((Some(role), _))
                     if !self
@@ -77,6 +96,9 @@ impl Interpreter {
         let Some(fixtures) = self.frame_fixtures() else {
             return method_owner();
         };
+        if let Some(class) = self.composing_class(fixtures) {
+            return (Some(class), false);
+        }
         if let Some(role) = fixtures.role {
             return (Some(role), true);
         }
@@ -115,6 +137,9 @@ impl Interpreter {
             return Some(role);
         };
         let composes = |level: &crate::symbol::Symbol| self.class_composes_role(*level, role);
+        if let Some(class) = self.composing_class(fixtures) {
+            return Some(class);
+        }
         // A role's method runs with the class that composed the role as its
         // owner, which names the level when several levels do.
         if running.as_ref().is_some_and(composes) {

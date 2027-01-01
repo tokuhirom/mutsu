@@ -233,7 +233,8 @@ fn map(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     if matches!(
         t.view(),
         ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
-    ) {
+    ) || t.is_range() && !crate::builtins::methods_0arg::is_infinite_range(t)
+    {
         let list = std::slice::from_ref(t);
         return Some(i.try_native_hash_construct(crate::sym!("Map"), &None, list));
     }

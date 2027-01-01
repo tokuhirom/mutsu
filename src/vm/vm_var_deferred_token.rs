@@ -542,6 +542,25 @@ pub(super) fn chain_read_guard(
     }
 }
 
+/// What another thread's guard over the row at `key` of `container` is keyed
+/// on: the cell the row is bound to, or the row's own node. `None` when there
+/// is no such row.
+// Cost: O(1) expected.
+pub(super) fn row_guard_key(container: &Value, key: &str, is_positional: bool) -> Option<usize> {
+    let of = |row: &Value| match row.descalarize().view() {
+        ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
+        _ => crate::value::container_lock::container_node_addr(row.descalarize()),
+    };
+    match container.descalarize().view() {
+        ValueView::Array(items, _) if is_positional => key
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| items.get(i).and_then(of)),
+        ValueView::Hash(map) if !is_positional => map.get(key).and_then(of),
+        _ => None,
+    }
+}
+
 /// Whether the element `key` of the variable value `root` has to get a
 /// container of its own before a store below it
 /// (`Interpreter::settle_deferred_element`, `Interpreter::vivify_element_cell`).

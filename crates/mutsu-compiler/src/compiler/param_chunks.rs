@@ -429,14 +429,24 @@ impl Compiler {
         if !pd.code.has_chunks() {
             let mut bound = Vec::new();
             Self::collect_signature_bound_names(std::slice::from_ref(pd), &mut bound);
+            let package = self
+                .enclosing_package
+                .clone()
+                .unwrap_or_else(|| self.current_package.clone());
+            // A parameter that an expression names is a lexical of the routine,
+            // no variable of the package. So is that of a `token`, which is
+            // compiled here only (#25975).
+            let scope = match crate::qualified::is_routine_scoped_package(
+                crate::symbol::Symbol::intern(&self.current_package),
+            ) {
+                true => self.current_package.clone(),
+                false => format!("{package}::&<anon>"),
+            };
             let scope = ParamChunkScope {
                 bound,
                 natives: self.native_params(std::slice::from_ref(pd)),
-                package: self
-                    .enclosing_package
-                    .clone()
-                    .unwrap_or_else(|| self.current_package.clone()),
-                scope: self.current_package.clone(),
+                package,
+                scope,
             };
             let defs = std::slice::from_ref(pd);
             let mut sigilless = Vec::new();

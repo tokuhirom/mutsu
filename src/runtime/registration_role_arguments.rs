@@ -297,16 +297,15 @@ impl Interpreter {
 
 impl Registry {
     /// Record that a composition made `class` (`R::K[Int]`) of the declaration
-    /// `base` (`R::K`), and answer all the classes made of it.
+    /// `base` (`R::K`), and answer all the classes made of it, the newest last.
     // Cost: O(s), s = those classes.
     pub(super) fn note_role_body_class(&mut self, base: &str, class: Symbol) -> &[Symbol] {
         let classes = self
             .role_body_class_compositions
             .entry(base.to_string())
             .or_default();
-        if !classes.contains(&class) {
-            classes.push(class);
-        }
+        classes.retain(|made| *made != class);
+        classes.push(class);
         classes
     }
 }

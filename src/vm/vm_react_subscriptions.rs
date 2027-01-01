@@ -307,15 +307,7 @@ impl Interpreter {
             for (sid, sink_id) in sink_regs {
                 supplier_sink_unregister(sid, sink_id);
             }
-            if let SupplyDrivePolicy::Promise {
-                promise,
-                last_value,
-                ..
-            } = &policy
-                && !promise.is_resolved()
-            {
-                promise.keep(last_value.clone(), String::new(), String::new());
-            }
+            policy.keep_awaited();
             return Ok(());
         }
 

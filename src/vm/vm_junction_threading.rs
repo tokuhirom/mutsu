@@ -107,7 +107,8 @@ impl Interpreter {
             args,
             cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
             (self.current_package_sym(), name_sym),
-            data.env.is_activation_capture().then_some(&data.env),
+            (data.env.is_activation_capture() || !cf.code.state_locals.is_empty())
+                .then_some(&data.env),
             site,
         );
         if let Some(mark) = fixtures_mark {
