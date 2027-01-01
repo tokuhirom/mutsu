@@ -43,7 +43,10 @@ pub(crate) fn topic_call_args(cc: &CompiledCode) -> Option<Box<[TopicArg]>> {
     for (ip, op) in cc.ops.iter().enumerate() {
         let (name_idx, sources) = match op {
             OpCode::WrapVarRef { name_idx, .. } if cc.const_sym(*name_idx) == topic => {
-                wrapped += usize::from(!crate::light_list_items::feeds_list(cc, ip));
+                wrapped += usize::from(
+                    !(crate::light_list_items::feeds_list(cc, ip)
+                        || crate::light_list_items::ends_body(cc, ip)),
+                );
                 continue;
             }
             OpCode::CallFunc {
