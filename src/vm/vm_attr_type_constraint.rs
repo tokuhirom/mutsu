@@ -38,21 +38,21 @@ impl Interpreter {
         let Some(bare) = attr_name.strip_prefix('!') else {
             return class;
         };
-        let Some(owner) = self.types.method_class_stack.last() else {
+        let (Some(owner), _) = self.attr_access_owner(None) else {
             return class;
         };
-        if owner.name != class
+        if owner != class
             && self
                 .types
                 .registry()
                 .classes
-                .get(owner.name.as_str())
+                .get(owner.as_str())
                 .is_some_and(|def| def.attributes.iter().any(|attr| attr.name == bare))
             // A block of a method of `class` may run inside a method of an
             // unrelated class.
-            && self.types.mro_syms_readonly(class.as_str()).contains(&owner.name)
+            && self.types.mro_syms_readonly(class.as_str()).contains(&owner)
         {
-            owner.name
+            owner
         } else {
             class
         }
@@ -117,10 +117,8 @@ impl Interpreter {
     pub(super) fn attr_declaring_start(&self, self_val: &Value) -> Option<Symbol> {
         instance_class_of(self_val).or_else(|| {
             let mixed_in = self_val.with_deref(|v| matches!(v.view(), ValueView::Mixin(..)));
-            let owner = self.types.method_class_stack.last().filter(|_| mixed_in)?;
-            self.types
-                .is_role(owner.name.as_str())
-                .then_some(owner.name)
+            let owner = self.attr_access_owner(None).0.filter(|_| mixed_in)?;
+            self.types.is_role(owner.as_str()).then_some(owner)
         })
     }
 

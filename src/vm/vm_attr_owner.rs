@@ -13,7 +13,8 @@
 use super::*;
 
 impl Interpreter {
-    /// The owner of a `$!x` access made at `site`, and whether it is a role:
+    /// The owner of a `$!x` access made at `site` (`None`: one that the
+    /// running code makes by the attribute's name), and whether it is a role:
     /// the running method's owner for a method body, the creating method's
     /// `?ROLE` (else `?CLASS`) for any other frame that has a fixture record.
     // Cost: O(1).
@@ -27,7 +28,7 @@ impl Interpreter {
                 self.types.method_class_top_is_role(),
             )
         };
-        let Some((code, _)) = site else {
+        let Some(code) = site.map(|(code, _)| code).or_else(|| self.running_code()) else {
             return method_owner();
         };
         if crate::vm::vm_var_assign_computed_attr::is_method_body(code) {
@@ -100,7 +101,7 @@ impl Interpreter {
     /// mixin type, the level class composing that role
     /// ([`Self::role_level_attr_owner`]); otherwise `owner` itself.
     // Cost: O(1) unless `owner` is a role; then role_level_attr_owner's.
-    pub(super) fn private_attr_owner_in(
+    pub(crate) fn private_attr_owner_in(
         &self,
         self_val: &Value,
         owner: Option<crate::symbol::Symbol>,

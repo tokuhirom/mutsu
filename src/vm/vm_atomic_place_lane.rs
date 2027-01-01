@@ -38,7 +38,7 @@ impl Interpreter {
         // runs under no method (a `start`), as `self_attr_cell_target` has it.
         let invocant = self.frame_invocant()?;
         let object = invocant.as_instance()?;
-        let owner = self.types.method_class_stack.last().map(|class| class.name);
+        let (owner, _) = self.attr_access_owner(None);
         if owner.is_some_and(|owner| owner != object.class_name) {
             return None;
         }

@@ -251,6 +251,7 @@ impl Interpreter {
                 // The tag of a bound element (`my $x := %h<k>`) is no variable:
                 // it keeps what the bind saw, and `$x` holds the container.
                 && !target.starts_with("__mutsu_bind_index_ref_")
+                && !self.bound_elsewhere_since(original_var_sym, target)
                 && (self.env().get(target).is_some()
                     || self.find_local_slot(code, target).is_some()
                     || self.module_scope_lexical(target).is_some())
@@ -6293,6 +6294,34 @@ impl Interpreter {
             return self.env_mut().get_mut(real);
         }
         self.get_our_var_mut(real)
+    }
+
+    /// Whether the env binds `sym` to a cell that holds another Array or Hash
+    /// than the variable `target`: a closure keeps the name that the variable
+    /// was bound to when it was captured (`my @b := @a`), and a later
+    /// `@b := @c` reseats the cell only.
+    // Cost: O(d), d = env tiers probed, plus the cells chained.
+    fn bound_elsewhere_since(&self, sym: Symbol, target: &str) -> bool {
+        let Some(held) = self
+            .env()
+            .get_sym(sym)
+            .filter(|held| held.is_container_ref())
+        else {
+            return false;
+        };
+        let Some(source) = self.env().get(target) else {
+            return false;
+        };
+        let (held, source) = (held.deref_container(), source.deref_container());
+        match (held.view(), source.view()) {
+            (ValueView::Array(held, _), ValueView::Array(source, _)) => {
+                !crate::gc::Gc::ptr_eq(&held, &source)
+            }
+            (ValueView::Hash(held), ValueView::Hash(source)) => {
+                !crate::gc::Gc::ptr_eq(&held, &source)
+            }
+            _ => false,
+        }
     }
 
     /// Deep nested index assignment (3+ levels): `@a[i][j][k]... = val`
