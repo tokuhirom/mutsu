@@ -207,6 +207,10 @@ pub(crate) fn is_assign_form_candidate(def: &FunctionDef) -> bool {
 pub(crate) fn is_plain_assign_form_candidate(def: &FunctionDef) -> bool {
     let mut positional = 0;
     for p in def.param_defs.iter().filter(|p| !p.named) {
+        // A slurpy hash takes named arguments only.
+        if p.name.starts_with('%') && p.is_variadic() {
+            continue;
+        }
         if p.is_variadic() || p.slurpy || p.name == "_capture" {
             return false;
         }

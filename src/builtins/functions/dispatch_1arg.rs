@@ -9,7 +9,7 @@ use unicode_normalization::UnicodeNormalization;
 
 /// The functions of `Cool` that compute with their argument's number.
 // Cost: O(1).
-fn is_cool_numeric_function(name: &str) -> bool {
+pub(crate) fn is_cool_numeric_function(name: &str) -> bool {
     matches!(
         name,
         "abs"

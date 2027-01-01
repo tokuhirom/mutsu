@@ -28,6 +28,13 @@ pub(super) fn deferred_onearg(pd: &crate::ast::ParamDef, single: &Value) -> Opti
             body.mark_cache_requested();
             Some(Value::seq_list_view(&body))
         }
+        // `Channel.list` in a `+a`: its elements are still to be sent (#26049).
+        // A `+@a` is an Array, which has them all.
+        ValueView::LazyList(ll)
+            if ll.is_unfinished_pull() && !ll.is_genuinely_lazy() && !ll.is_from_gather() =>
+        {
+            pd.sigilless.then(|| single.clone())
+        }
         ValueView::LazyList(ll) if ll.is_genuinely_lazy() || ll.is_from_gather() => {
             if pd.sigilless {
                 Some(single.clone())

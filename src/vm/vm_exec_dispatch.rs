@@ -3653,7 +3653,9 @@ impl Interpreter {
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 // The cell of a captured read-only parameter stands for its
                 // value, as the parameter's name does.
-                let (sources, value) = if value.is_readonly_cell() {
+                let (sources, value) = if value.is_readonly_cell()
+                    || Self::names_element_without_container(&sources, &value)
+                {
                     (
                         Value::array(vec![Value::str(String::new())]),
                         value.into_deref(),
@@ -8661,7 +8663,7 @@ impl Interpreter {
                     ValueView::Array(_, crate::value::ArrayKind::Lazy) => {
                         self.lazy_tail_mut_receiver(val.clone(), "eager", &[])?
                     }
-                    _ => val,
+                    _ => self.eager_of_other(val)?,
                 };
                 self.stack.push(result);
                 *ip += 1;

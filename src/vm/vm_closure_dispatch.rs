@@ -1122,7 +1122,7 @@ impl Interpreter {
             // enclosing construct left on `$_` -- `for 1, 2 { @a.map({ $_
             // = 5 }) }` (whose native rw-map topic IS a writable element)
             // wrongly threw. `push_call_frame` above journals either way.
-            if (topic_arg_is_bare || cc.immutable_topic || site.value_decides)
+            if (topic_arg_is_bare || cc.immutable_topic || cc.topic_by_item || site.value_decides)
                 && !capture_rw_topic
                 && explicit_topic.is_none()
                 && !Self::holds_container(first)

@@ -1,6 +1,6 @@
 use super::*;
 use crate::env::Env;
-use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot};
+use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot, holds_element_containers};
 use crate::runtime::resolution_grep_loop::{LoopFeed, LoopSource};
 use crate::value::{PullOut, SubData};
 use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
@@ -1754,6 +1754,9 @@ impl Interpreter {
             InlineLoopKind::First,
             &mut MapGrepPlanSlot {
                 one_value_source: source.one_value,
+                array_source: source
+                    .elements
+                    .is_some_and(|(receiver, _)| holds_element_containers(receiver)),
                 ..MapGrepPlanSlot::for_source(source.bare_values)
             },
         );

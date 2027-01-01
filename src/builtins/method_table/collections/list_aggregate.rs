@@ -253,6 +253,23 @@ pub(crate) fn has_dispatched_addend(target: &Value) -> bool {
         })
 }
 
+/// The sum of `items` when they are all machine integers, in containers or not,
+/// and so is every partial sum.
+// Cost: O(e), e = elements up to the first that is no such integer.
+fn machine_int_sum<'a>(mut items: impl Iterator<Item = &'a Value>) -> Option<i64> {
+    items.try_fold(0i64, |sum, item| {
+        let int = match item.view() {
+            ValueView::Int(int) => int,
+            ValueView::ContainerRef(_) => item.with_deref(|held| match held.view() {
+                ValueView::Int(int) => Some(int),
+                _ => None,
+            })?,
+            _ => return None,
+        };
+        sum.checked_add(int)
+    })
+}
+
 /// Sum values in an Any receiver's list, preserving numeric promotion and Junctions.
 // Cost: O(e + t + b), e = elements, t = numeric string bytes parsed, b = arithmetic digit growth.
 pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
@@ -261,6 +278,9 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
     }
     match target.view() {
         ValueView::Array(items, ..) => {
+            if let Some(sum) = machine_int_sum(items.iter()) {
+                return Some(Ok(Value::int(sum)));
+            }
             // `Interpreter::undefined_aggregate` folds these: the addend warns.
             if has_dispatched_addend(target) {
                 return None;
@@ -314,6 +334,9 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
             let list_target = crate::runtime::utils::hashlike_receiver_as_pairs_list(target, "sum")
                 .unwrap_or_else(|| target.clone());
             let items = crate::runtime::utils::value_to_list_for_receiver(&list_target);
+            if let Some(sum) = machine_int_sum(items.iter()) {
+                return Some(Ok(Value::int(sum)));
+            }
             if items.iter().any(is_dispatched_addend) {
                 return None;
             }

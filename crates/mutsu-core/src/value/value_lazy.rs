@@ -236,6 +236,15 @@ impl LazyList {
                 .is_some_and(|spec| !spec.lock().unwrap_or_else(|e| e.into_inner()).done)
     }
 
+    /// Whether the truth of this list is decided by pulling its first element:
+    /// a `gather`, a `.map`/`.grep` pipe, and a list that reads a live source
+    /// (`Channel.list`, a supply's `.list`, #26047). The other kinds always
+    /// have one.
+    // Cost: O(1).
+    pub fn is_true_by_first_element(&self) -> bool {
+        self.coroutine.is_some() || self.lazy_pipe.is_some() || self.cat_pull.is_some()
+    }
+
     /// Whether this list is backed by a live `IO::CatHandle` iterator.
     /// CatHandle iterators pull lazily internally, but Rakudo exposes both
     /// `.lines` and `.handles` as eager `Seq` values (`.is-lazy` is `False`).

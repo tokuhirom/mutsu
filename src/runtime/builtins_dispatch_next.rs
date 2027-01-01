@@ -55,16 +55,27 @@ enum DispatchFrameKind {
 impl Interpreter {
 
     /// The prefix counterpart of [`crate::runtime::builtins_dispatch_next::native_infix_next_candidate`]: the
-    /// core `prefix:<op>` is the implicit final candidate after a user one.
-    fn native_prefix_next_candidate(
+    /// core `prefix:<op>` or `postfix:<op>` is the implicit final candidate
+    /// after a user one.
+    // Cost: O(1) plus the operator.
+    pub(crate) fn native_prefix_next_candidate(
         &mut self,
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let op = name.strip_prefix("prefix:<")?.strip_suffix('>')?;
         let [arg] = args else {
             return None;
         };
+        if let Some(op) = name.strip_prefix("postfix:<") {
+            let op = op.strip_suffix('>')?;
+            return match crate::runtime::native_increment_dispatch::IncrementOp::from_routine_name(
+                name,
+            ) {
+                Some(step) => Some(self.run_core_increment(step, arg)),
+                None => self.core_postfix_op(op, arg),
+            };
+        }
+        let op = name.strip_prefix("prefix:<")?.strip_suffix('>')?;
         self.core_prefix_op(op, arg)
     }
 
@@ -123,6 +134,8 @@ impl Interpreter {
             Some(DispatchFrameKind::Multi) => {
                 if let Some(top) = self.dispatch.multi_dispatch_stack.last_mut() {
                     top.1.clear();
+                    // Nor is the built-in of an operator asked.
+                    top.0 = String::new();
                 }
                 Ok(Value::TRUE)
             }
@@ -2071,9 +2084,14 @@ impl Interpreter {
                 // not occur in `candidates`, but `callsame` from a user
                 // `infix:<op>` must still reach them.
                 let native_op = native_infix_next_candidate(&_name, &call_args)
-                    .or_else(|| self.native_prefix_next_candidate(&_name, &call_args));
+                    .or_else(|| self.native_prefix_next_candidate(&_name, &call_args))
+                    .or_else(|| self.native_subscript_next_candidate(&_name, &call_args));
                 if let Some(result) = native_op {
                     let result = result?;
+                    // It was the last one: a second `callsame` finds none.
+                    if let Some(frame) = self.dispatch.multi_dispatch_stack.last_mut() {
+                        frame.0 = String::new();
+                    }
                     if tail_call {
                         return Err(RuntimeError::return_signal(result));
                     }
@@ -2470,6 +2488,10 @@ impl Interpreter {
             // uses (`AccountableBagHash`'s `multi method AT-KEY`).
             if let Some(base) = self.container_element_base_callee() {
                 return Ok(base);
+            }
+            // Behind the last user candidate of an operator is the built-in.
+            if crate::runtime::lexical_imports::extends_builtin_operator(&_name) {
+                return Ok(self.core_routine_sub(&_name));
             }
             return Ok(Value::NIL);
         };

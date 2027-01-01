@@ -494,7 +494,10 @@ impl Interpreter {
                                 if !keeps_outer_topic && rw_param.is_none() {
                                     bound_topic = Some(item.clone());
                                     vm.seat_topic_element(
-                                        elements.as_ref().map(|(array, first)| (array, first + i)),
+                                        elements
+                                            .as_ref()
+                                            .filter(|_| !immutable_topic)
+                                            .map(|(array, first)| (array, first + i)),
                                         code,
                                     );
                                 }

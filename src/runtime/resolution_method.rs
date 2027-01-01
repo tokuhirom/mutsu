@@ -332,6 +332,31 @@ impl Interpreter {
         )
     }
 
+    /// The candidate of `class_name` that a call naming the class
+    /// (`$obj.Class::method(...)`) runs. A `proto method` the class or an
+    /// ancestor declares starts a candidate set of its own, so the levels
+    /// above it are not asked, as in an unqualified call.
+    // Cost: as `resolve_method_within_boundary`, plus the proto lookup: O(1)
+    // when no proto method of the name exists.
+    pub(crate) fn resolve_qualified_candidate(
+        &mut self,
+        class_name: &str,
+        method_name: &str,
+        arg_values: &[Value],
+        invocant: &Value,
+    ) -> MethodResolved {
+        let boundary = self
+            .lookup_proto_method(class_name, method_name)
+            .map(|(owner, _)| Symbol::intern(&owner));
+        self.resolve_method_within_boundary(
+            class_name,
+            method_name,
+            arg_values,
+            Some(invocant),
+            boundary,
+        )
+    }
+
     fn resolve_method_with_owner_impl(
         &mut self,
         class_name: &str,
