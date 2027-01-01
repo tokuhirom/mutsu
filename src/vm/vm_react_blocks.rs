@@ -93,10 +93,6 @@ impl Interpreter {
         depth: usize,
     ) -> Result<Result<bool, RuntimeError>, RuntimeError> {
         for v in emitted {
-            // Nobody reads the block any more: the rest of it opens nothing.
-            if self.reader_of_callback_ended(callback) {
-                break;
-            }
             if !crate::runtime::Interpreter::is_supply_subscription_registration(&v) {
                 match self.call_react_callback(callback, vec![v]) {
                     Err(e) if e.is_react_done() => return Ok(Ok(true)),
