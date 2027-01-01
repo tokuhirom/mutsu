@@ -2802,6 +2802,9 @@ impl Compiler {
                             // the container (#23236).
                             || Self::is_bind_container_block(expr);
                     }
+                    if effective_name == "_" {
+                        self.note_topic_rebind();
+                    }
                     // Signal rebind context for cleanup of old bind pairs.
                     if defer_bind_marks {
                         deferred_bind_marks.push(OpCode::MarkRebindContext {
