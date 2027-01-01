@@ -179,7 +179,7 @@ impl Interpreter {
             name,
             body,
             &bucket,
-            &around,
+            around,
         );
     }
 
