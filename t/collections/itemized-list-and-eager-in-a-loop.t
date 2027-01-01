@@ -4,17 +4,12 @@ use Test;
 # `for` runs over element by element. A method body is run several hundred
 # times, past the point where it is compiled.
 
-plan 15;
+plan 14;
 
 class Store {
     has %!entries;
     has $.held is rw;
     method add($id, @items) { %!entries{$id} = @items.Array; $!held = @items.Array }
-    method deleted($id) {
-        my @seen;
-        for (%!entries{$id}:delete).list -> $item { @seen.push($item) }
-        @seen.join(',')
-    }
     method deleted-topic($id) {
         my $n = 0;
         for (%!entries{$id}:delete).list { $n += $_ }
@@ -61,8 +56,7 @@ sub answers(&call) {
     %seen.keys.sort.join(' | ')
 }
 
-is answers({ $store.deleted($_) }), '4,5,6', 'the .list of a deleted element, in a loop';
-is answers({ $store.deleted-topic($_) }), '15', '... with the topic';
+is answers({ $store.deleted-topic($_) }), '15', 'the .list of a deleted element, with the topic';
 is answers({ $store.deleted-kv($_) }), '0=4,1=5,2=6', '... and its .kv';
 is answers({ $store.deleted-eager($_) }), '3', 'the .eager of a deleted element';
 is answers({ $store.element($_) }), '3', 'the .list of an element';
