@@ -153,14 +153,15 @@ impl Interpreter {
         stack.set_top(stored)
     }
 
-    /// Whether `.list` of `list` is `list` itself to a loop over its pairs:
-    /// a plain Array or List, and a `list` no user changed.
+    /// `.list` of `list` for the loop that runs over it: a plain Array or
+    /// List itself, no longer itemized (an itemized one is ONE item to a
+    /// loop), when no user changed `list`.
     // Cost: O(1) expected.
-    pub(super) fn spec_plain_list(&mut self, list: &Value) -> Option<()> {
+    pub(super) fn spec_plain_list(&mut self, list: &Value) -> Option<Value> {
         let method: Symbol = crate::sym!("list");
         (super::vm_spec_loop_source::is_plain_array(list)
             && !self.types.wrap_chains_may_reach(list)
             && !self.native_lever_a_user_override_sym(list, method))
-        .then_some(())
+        .then(|| list.clone().deitemize_element())
     }
 }
