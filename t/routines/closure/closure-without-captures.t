@@ -3,7 +3,7 @@ use Test;
 # Blocks that name no variable from outside compute without a call frame, in
 # a loop over a short array as well as in a built-in that calls them.
 
-plan 34;
+plan 39;
 
 my @i = 1, 2, 3, 4;
 my @n = 1e0, 2.5e0, -3e0;
@@ -70,3 +70,15 @@ is-deeply (1 | 2, 3).map({ ?($_ == 2) }).List, (True, False), 'a junction';
 is-deeply (1, 2, 3).map(* + 1).List, (2, 3, 4), 'a WhateverCode';
 is-deeply (1, 2).map(-> $x { $x - 1 }).List, (0, 1), 'a parameter of its own';
 is-deeply (1, 2).map(-> $x { -> $y { $y + 1 } }).map({ $_(1) }).List, (2, 2), 'a block that makes one';
+
+# A block that answers its parameter answers the parameter's container.
+{
+    my &f = -> $x { $x };
+    is f(5).VAR.^name, 'Scalar', 'a parameter is answered in its container';
+    is f(5).VAR.^name, 'Scalar', '... on the next call too';
+    dies-ok { f(5) = 6 }, '... which is read-only';
+    my &g = -> $x { my $y = $x + 1; $x };
+    is g(5).VAR.^name, 'Scalar', 'after a variable of the body';
+    my &h = -> $x { $x + 1 };
+    is h(5).VAR.^name, 'Int', 'a computed value has none';
+}

@@ -40,6 +40,8 @@ pub enum CellLeafOp {
     Nop,
     /// Push argument `n`.
     Param(u8),
+    /// Push argument `n`, which the body answers, in its read-only container.
+    AnswerParam(u8),
     /// Push constant `n` of the chunk.
     Const(u32),
     /// Push a truth value.
@@ -313,9 +315,8 @@ impl CellLeaf {
                 OpCode::CheckReadOnly(n) | OpCode::CheckReadOnlyModify(n) if vars.names_own(*n) => {
                     CellLeafOp::Nop
                 }
-                OpCode::GetLocal(slot) | OpCode::ReadonlyParamLocal(slot) => {
-                    CellLeafOp::Param(param(*slot)?)
-                }
+                OpCode::GetLocal(slot) => CellLeafOp::Param(param(*slot)?),
+                OpCode::ReadonlyParamLocal(slot) => CellLeafOp::AnswerParam(param(*slot)?),
                 OpCode::LoadConst(i) => {
                     let value = cc.constants.get(*i as usize)?;
                     if !(value.is_inert_scalar_store_payload() || empty_slip(value)) {
