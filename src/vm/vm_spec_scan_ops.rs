@@ -1,7 +1,7 @@
 //! Ops of a compiled body (ADR-22989) that look at each of several plain
 //! values: `x (elem) @list`, and a comparison with a Junction
-//! (`$v == any(1, 2, 3)`); and a slice of an Array. Values that could run user code are left to the
-//! frame.
+//! (`$v == any(1, 2, 3)`); and a slice of an Array. Values that could run
+//! user code are left to the frame.
 
 use super::vm_method_kernel_value::{self as kv, KV, NumCmp};
 use super::*;
@@ -21,17 +21,25 @@ impl Interpreter {
             return None;
         };
         let items = super::vm_list_assign_contents::private_source(&source);
-        if items.is_lazy()
-            || items.composition.is_composed()
-            || !items.iter().all(Value::is_builtin_scalar)
-        {
+        if items.is_lazy() || items.composition.is_composed() {
             return None;
         }
-        Some(
-            items
-                .iter()
-                .any(|item| crate::runtime::utils::values_identical(item, needle)),
-        )
+        let mut found = false;
+        for item in items.iter() {
+            // An element that was handed out (`@a[0..1]`) sits in its container.
+            let held;
+            let item = if item.is_container_ref() {
+                held = item.deref_container();
+                &held
+            } else {
+                item
+            };
+            if !item.is_builtin_scalar() {
+                return None;
+            }
+            found = found || crate::runtime::utils::values_identical(item, needle);
+        }
+        Some(found)
     }
 
     /// `array[from..to]` of an ordinary Array and two Ints within reach,

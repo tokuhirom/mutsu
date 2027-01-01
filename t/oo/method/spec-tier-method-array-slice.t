@@ -35,6 +35,7 @@ class P {
     method picks-str { @!a['0', '2'].List }
     method picks-item { my $i = (0, 2); @!a[$i] }
     method bump-picks { $_ = $_ + 1 for @!a[0, 3]; @!a.join(',') }
+    method has($v) { $v (elem) @!a }
     method sum { @!a[1..2].sum }
     method joined { @!a[0..2].join('-') }
     method elems { @!a[0..2].elems }
@@ -73,6 +74,8 @@ check (repeated { $p.picks-nested }), '((1, 2), 3)', 'a nested list';
 check (repeated { $p.picks-str }), (1, 3), 'strings as indices';
 check (repeated { $p.picks-item }), 3, 'a list in a $ is one index';
 check (repeated { P.new.bump-picks }), '2,2,3,5', 'writes through picked elements';
+check (repeated { $p.has(2) }), True, '(elem) of an array whose elements were handed out';
+check (repeated { $p.has(9) }), False, '(elem), absent';
 check (repeated { $p.sum }), 5, '.sum';
 check (repeated { $p.joined }), '1-2-3', '.join';
 check (repeated { $p.elems }), 3, '.elems';
