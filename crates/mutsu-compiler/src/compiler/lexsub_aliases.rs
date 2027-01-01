@@ -129,12 +129,15 @@ impl Compiler {
                 })
                 .flat_map(|chunk| chunk.code.free_var_syms.iter());
             let free = cf.code.free_var_syms.iter();
+            let called = cf.code.lexsub_refs.iter();
             for sym in free
                 .chain(cf.code.free_var_writes.iter())
                 .chain(in_signature)
+                .copied()
+                .chain(called.map(|name| crate::symbol::amp_sym(*name)))
             {
-                if !vars.contains(sym) {
-                    vars.push(*sym);
+                if !vars.contains(&sym) {
+                    vars.push(sym);
                 }
             }
         }
