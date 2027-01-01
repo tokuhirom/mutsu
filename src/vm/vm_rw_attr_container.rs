@@ -293,7 +293,8 @@ impl Interpreter {
 
     /// The shared container of the attribute `attr` of the object `base`, of
     /// class `class_name` with the storage `attributes`, reached from code of
-    /// `owner` (and whether that is a role).
+    /// `owner` (and whether that is a role). `attr` is the bare name, behind a
+    /// `&` for the code attribute `&!attr`.
     // Cost: O(1) attribute map probes, plus an MRO walk for a typed attribute.
     pub(super) fn promote_instance_attr(
         &mut self,
@@ -305,6 +306,10 @@ impl Interpreter {
         (owner, owner_is_role): (Option<crate::symbol::Symbol>, bool),
         attr: &str,
     ) -> Option<Value> {
+        let (sigil, attr) = match attr.strip_prefix('&') {
+            Some(code) => ('&', code),
+            None => ('$', attr),
+        };
         // Public `has $.v` stores under `v`; private-only `has $!v` under `v!`.
         // A scalar whose name another sigil's attribute also carries is stored
         // under the sigil-qualified key (`attribute_storage_key`), and the bare
@@ -313,14 +318,14 @@ impl Interpreter {
         // (`method args { $!left, $!right }`), so it allocates once, not three
         // times.
         let mut key = String::with_capacity(attr.len() + 1);
-        key.push('$');
+        key.push(sigil);
         key.push_str(attr);
         let current = {
             let map = attributes.as_map();
             let bare = crate::symbol::Symbol::intern(attr);
-            let owner = self.private_attr_owner_in(base, owner, owner_is_role, bare, '$', &map);
+            let owner = self.private_attr_owner_in(base, owner, owner_is_role, bare, sigil, &map);
             let owner_key = owner.and_then(|_| {
-                Self::attr_key_in_map(owner, bare, true, '$', &map)
+                Self::attr_key_in_map(owner, bare, true, sigil, &map)
                     .filter(|k| k.as_str().contains('\0'))
             });
             if let Some(owner_key) = owner_key
@@ -379,6 +384,16 @@ impl Interpreter {
             };
             let declaring = self.attr_declaring_class_for(class_name, owner, attr);
             self.describe_attr_cell(&cell, declaring.as_str(), attr);
+            // A `&` attribute holds nothing but code.
+            if sigil == '&' {
+                let of = crate::value::lookup_container_constraint(&cell);
+                let of = match of.as_deref() {
+                    Some(of) if of.starts_with("Callable") => of.to_string(),
+                    Some(of) => format!("Callable[{of}]"),
+                    None => "Callable".to_string(),
+                };
+                crate::value::register_container_constraint_named(&cell, &of, &format!("&!{attr}"));
+            }
         }
         Some(cell_val)
     }

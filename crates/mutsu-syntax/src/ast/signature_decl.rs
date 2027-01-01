@@ -133,6 +133,21 @@ pub struct SignatureVar {
     pub complaint: Option<Expr>,
 }
 
+impl SignatureVar {
+    /// The type of what the variable holds, `group` being the type written
+    /// before the list. A type on a `&` variable is the one its routine
+    /// returns: `my (Int &f)` holds a `Callable[Int]`, as `my Int &f` does.
+    // Cost: O(n), n = length of the type.
+    pub(crate) fn held_type(&self, group: Option<&str>) -> Option<String> {
+        let written = self.per_var_type_constraint.as_deref().or(group)?;
+        Some(if self.name.starts_with('&') {
+            format!("Callable[{written}]")
+        } else {
+            written.to_string()
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ParamTrait {
     Rw,

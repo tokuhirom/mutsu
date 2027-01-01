@@ -534,8 +534,10 @@ impl Interpreter {
                 let unset = match current.as_ref().map(Value::view) {
                     None | Some(ValueView::Nil) => true,
                     Some(ValueView::Package(n)) => {
-                        scope == crate::opcode::VarDeclScope::OurBare
-                            && (first_default || n == crate::symbol::wk::any())
+                        // `my Int &c is default(…)` starts as `Callable[Int]`.
+                        name.starts_with('&') && first_default
+                            || scope == crate::opcode::VarDeclScope::OurBare
+                                && (first_default || n == crate::symbol::wk::any())
                     }
                     _ => false,
                 };

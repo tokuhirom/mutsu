@@ -533,6 +533,52 @@ impl Interpreter {
         }
     }
 
+    /// Put the container of the `our` variable `name` of a file without a
+    /// package in the env of the running routine, when that shows none (see
+    /// [`Self::root_scalar_out_of_sight`]): `temp` and `let` save what the
+    /// name finds, and restore it there.
+    // Cost: O(1).
+    pub(super) fn show_root_variable(&mut self, name: &str) {
+        let sym = Symbol::intern(name);
+        if let Some((_, container)) = self.root_variable_out_of_sight(name, sym) {
+            self.env_mut().insert_sym_noting(sym, container);
+        }
+    }
+
+    /// The `our` variable `name` of a file without a package that the env does
+    /// not show: its key in the `our` store and its container.
+    // Cost: O(1).
+    pub(super) fn root_variable_out_of_sight(
+        &self,
+        name: &str,
+        sym: Symbol,
+    ) -> Option<(Symbol, Value)> {
+        if name.starts_with(['@', '%']) {
+            return self
+                .root_container_out_of_sight(name, sym)
+                .then(|| self.get_our_var_sym(sym))
+                .flatten()
+                .map(|held| (sym, held));
+        }
+        if name.starts_with(['&', '!', '.', '*', '$', '\\']) {
+            return None;
+        }
+        self.root_scalar_out_of_sight(name, Some(sym))
+            .map(|(key, cell)| (key, Value::container_ref(cell)))
+    }
+
+    /// Whether the array or hash `name` may be an `our` variable of a file
+    /// without a package that the env does not show.
+    // Cost: O(1).
+    fn root_container_out_of_sight(&self, name: &str, sym: Symbol) -> bool {
+        name.starts_with(['@', '%'])
+            && !self.lexicals.our_vars_is_empty()
+            && crate::qualified::is_global_package(self.current_package_sym())
+            && self.env().get_sym(sym).is_none()
+            && crate::vm::vm_env_helpers::name_has_package_candidates(sym)
+            && !self.running_frame_declares_local(name)
+    }
+
     /// Fill the array or hash `name` of a file without a package with `val` in
     /// place, when a routine of the file assigns it and the env shows none:
     /// see [`Self::root_scalar_out_of_sight`].
@@ -544,13 +590,7 @@ impl Interpreter {
         sym: Symbol,
         val: &Value,
     ) -> bool {
-        name.starts_with(['@', '%'])
-            && !self.lexicals.our_vars_is_empty()
-            && crate::qualified::is_global_package(self.current_package_sym())
-            && self.env().get_sym(sym).is_none()
-            && crate::vm::vm_env_helpers::name_has_package_candidates(sym)
-            && !self.running_frame_declares_local(name)
-            && self.refill_our_container(sym, name, val)
+        self.root_container_out_of_sight(name, sym) && self.refill_our_container(sym, name, val)
     }
 
     /// A scalar write through a `constant` alias of the variable's package

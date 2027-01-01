@@ -168,11 +168,12 @@ impl super::Compiler {
 /// upvalue array of its own, so its call of a block-declared routine
 /// (`&g(...)`, ADR-12529 phase 2) resolved `&g` by name on every call
 /// (#13049). Point each such `CallOnCodeVar` at `origin`'s upvalue for the
-/// name instead: the runner installs the closure's upvalue array, which is
-/// aligned with `origin.upvalue_syms`, while it runs the fresh chunk (the
-/// inline `map` path). A name the fresh chunk binds itself (a `my &g`
-/// anywhere in it) keeps the by-name call, as `compute_upvalues` would, and
-/// a run without the array installed falls back to it too.
+/// name instead, and each read of `&g` as a value: the runner installs the
+/// closure's upvalue array, which is aligned with `origin.upvalue_syms`, while
+/// it runs the fresh chunk (the inline `map` path). A name the fresh chunk
+/// binds itself (a `my &g` anywhere in it) keeps the by-name call, as
+/// `compute_upvalues` would, and a run without the array installed falls back
+/// to it too.
 // Cost: O(n + u), n = `target`'s ops, u = `origin`'s upvalues. Once per
 // compiled chunk.
 pub fn bind_origin_code_var_upvalues(target: &mut CompiledCode, origin: &CompiledCode) {
@@ -205,8 +206,9 @@ pub fn bind_origin_code_var_upvalues(target: &mut CompiledCode, origin: &Compile
             crate::opcode::OpCode::CallOnCodeVar {
                 name_idx,
                 upvalue: None,
+                local_slot,
                 ..
-            } => target
+            } if *local_slot != Some(crate::opcode::OpCode::NO_CODE_SLOT) => target
                 .constants
                 .get(*name_idx as usize)
                 .and_then(crate::value::Value::as_str)
@@ -215,5 +217,23 @@ pub fn bind_origin_code_var_upvalues(target: &mut CompiledCode, origin: &Compile
             _ => None,
         })
         .collect();
+    // So for a `&g` read as a value: the frame that runs the chunk can hold
+    // another routine under the name.
+    let mut reads: Vec<(u32, u32)> = target
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            crate::opcode::OpCode::GetCodeVar(name_idx) => {
+                let name = target.constants.get(*name_idx as usize)?.as_str()?;
+                Some((*name_idx, index_of(name)?))
+            }
+            _ => None,
+        })
+        .collect();
+    reads.sort_unstable();
+    reads.dedup();
     target.bind_code_var_calls(&rewrites);
+    if target.code_var_upvalue_reads.is_empty() {
+        target.code_var_upvalue_reads = reads;
+    }
 }
