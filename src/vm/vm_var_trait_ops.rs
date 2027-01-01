@@ -70,6 +70,28 @@ fn map_init_containers(raw: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// The list `given` with the Pairs its containers hold in place of those
+/// containers, as a `STORE` reads them; `None` when none holds a Pair.
+// Cost: O(n), n = items.
+fn with_bare_pairs(given: &Value) -> Option<Value> {
+    let pair_in = |item: &Value| {
+        let held = item.deref_container().into_descalarized();
+        held.is_any_pair_value().then_some(held)
+    };
+    let items = listed_items(given)?;
+    items
+        .iter()
+        .any(|item| !item.is_any_pair_value() && pair_in(item).is_some())
+        .then(|| {
+            Value::seq(
+                items
+                    .into_iter()
+                    .map(|item| pair_in(&item).unwrap_or(item))
+                    .collect::<Vec<_>>(),
+            )
+        })
+}
+
 /// The items of the list `raw`, `None` for anything else.
 // Cost: O(n), n = items.
 fn listed_items(raw: &Value) -> Option<Vec<Value>> {
@@ -90,7 +112,11 @@ impl Interpreter {
     // the iterator of an object.
     pub(crate) fn map_of_assigned(&mut self, given: Value) -> Result<Value, RuntimeError> {
         let given = given.into_deref().into_descalarized();
-        let hash = self.coerce_object_to_hash(given.clone())?;
+        let listed = match given.view() {
+            ValueView::Hash(_) => crate::builtins::map_hash_coerce::to_map(given.clone())?,
+            _ => with_bare_pairs(&given).unwrap_or_else(|| given.clone()),
+        };
+        let hash = self.coerce_object_to_hash(listed)?;
         Ok(self.map_of_stored_hash(hash, Some(&given)))
     }
 
