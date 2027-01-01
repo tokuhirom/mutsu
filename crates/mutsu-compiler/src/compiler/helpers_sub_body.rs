@@ -995,8 +995,14 @@ impl Compiler {
             esc.extend(cf.code.free_var_container_writes.iter().copied());
             esc.extend(cf.code.needs_cell_named_sub_free.iter().copied());
             esc.extend(cf.code.needs_cell_escaping_our_sub_free.iter().copied());
-            // An `EVAL` in a closure of the sub can name any variable around it.
-            esc.extend(cf.code.eval_reachable_syms());
+            // An `EVAL` in a closure of the sub can name any variable around it;
+            // one of a package body is in the package's store, one further out is
+            // no variable of this code.
+            let evalled = cf.code.eval_reachable_syms();
+            esc.extend(evalled.filter(|name| {
+                let declares = |n: &str| self.local_scopes.iter().any(|f| f.declares(n));
+                cf.code.package_home(*name).is_none() && name.with_str(declares)
+            }));
             // Only genuine `my` lexicals are captured this way. Exclude dynamic
             // (`$*X`), attribute (`$!x`/`$.x`), special (`$/`, `$0`, `$_`, `$!`) and
             // other twigled names: those resolve through their own stores (dynamic
