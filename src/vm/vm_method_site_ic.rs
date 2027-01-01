@@ -215,6 +215,18 @@ impl Interpreter {
         self.caches.method_site_ic_site = saved;
     }
 
+    /// Whether [`Self::install_method_site_ic`] records anything for a call of
+    /// `method` with `arity` arguments now.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn armed_site_keeps_entry(&self, method: Symbol, arity: usize) -> bool {
+        self.caches
+            .method_site_ic_site
+            .as_ref()
+            .is_some_and(|arm| arm.method == method && arm.arity == arity)
+            && !site_name_excluded(method)
+    }
+
     /// Record `action` for the armed site, if its op is a call of `method`
     /// with `arity` arguments (the receiver's class is `class`).
     ///
@@ -230,12 +242,10 @@ impl Interpreter {
         arity: usize,
         action: MethodSiteIcAction,
     ) {
-        let Some(arm) = self.caches.method_site_ic_site.take() else {
+        let keeps = self.armed_site_keeps_entry(method, arity);
+        let Some(arm) = self.caches.method_site_ic_site.take().filter(|_| keeps) else {
             return;
         };
-        if arm.method != method || arm.arity != arity || site_name_excluded(method) {
-            return;
-        }
         let key = arm.key;
         if let MethodSiteIcAction::Plan { plan, .. } = &action
             && !plan.runs_lean()
