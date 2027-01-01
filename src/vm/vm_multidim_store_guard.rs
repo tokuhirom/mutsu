@@ -1,0 +1,206 @@
+//! The store of a multi-dimensional subscript (`@a[3;1] = 1`) into a named
+//! container, and what keeps the other threads out of it meanwhile (ADR-0068).
+//!
+//! The walk mutates the levels in place, so it holds the structure guard of the
+//! root, as the chained store `@a[3][1] = 1` does. Code of the user must not run
+//! under that guard: a subscript that is code, a level that is an object or a
+//! `Proxy`, and a type that a `where` may check are stored without it.
+
+use super::*;
+use crate::value::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
+
+impl Interpreter {
+    /// Mutate the container held by `var_name` in place, then write the result
+    /// back to every store that holds it.
+    ///
+    /// The mutation runs against an owned copy rather than a `&mut` into env,
+    /// because the assignment needs `&mut self` (WhateverCode dimensions call
+    /// back into the interpreter).
+    ///
+    /// When the variable is bound to a shared container cell — e.g. it was
+    /// assigned by a sub/closure that captured the outer variable, leaving a
+    /// `ContainerRef` in both env and locals — the write goes THROUGH the cell,
+    /// so it is visible to every holder; mutating the env snapshot would only
+    /// touch a copy and silently drop the write.
+    ///
+    /// `itemize_undef_root`: a container this assignment had to autovivify into
+    /// a `$` scalar is held by a Scalar container, so it itemizes — the same
+    /// rule the single-subscript autoviv applies (`fresh_autoviv_container`).
+    /// A sigil already constrains `@x` / `%h`, which never itemize.
+    pub(super) fn mutate_named_container(
+        &mut self,
+        code: &CompiledCode,
+        var_name: &str,
+        target_slot: Option<u32>,
+        itemize_undef_root: bool,
+        f: impl FnOnce(&mut Self, &mut Value) -> Result<(), RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        let old_type_info = self
+            .env()
+            .get(var_name)
+            .cloned()
+            .and_then(|v| self.types.container_type_metadata(&v));
+
+        let container_cell = match self.env().get(var_name).map(Value::view) {
+            Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),
+            _ => self
+                .resolved_local(code, target_slot, var_name)
+                .and_then(|v| match v.view() {
+                    ValueView::ContainerRef(cell) => Some(cell.clone()),
+                    _ => None,
+                }),
+        };
+        // Another thread must not find the variable empty meanwhile, so the
+        // store works on what the cell holds and leaves it there.
+        if let Some(cell) = &container_cell
+            && crate::value::container_lock::multi_mutator_threads_live()
+        {
+            let mut contents = cell.load();
+            let root_was_undef = itemize_undef_root
+                && matches!(contents.view(), ValueView::Nil | ValueView::Package(..))
+                && !var_name.starts_with(['@', '%']);
+            let r = f(self, &mut contents);
+            if root_was_undef {
+                contents = contents.itemize_for_element_store();
+            }
+            cell.store(contents);
+            return r;
+        }
+        if let Some(cell) = container_cell {
+            // Move the contents out of the guard so the assignment can borrow
+            // `&mut self` without also holding a borrow tied to `self` through
+            // the cell.
+            let mut inner = cell.lock().unwrap();
+            let mut contents = std::mem::replace(&mut *inner, Value::NIL);
+            drop(inner);
+            let root_was_undef = itemize_undef_root
+                && matches!(contents.view(), ValueView::Nil | ValueView::Package(..))
+                && !var_name.starts_with(['@', '%']);
+            let r = f(self, &mut contents);
+            // What a `$` variable holds is one item, a container made for it too.
+            if root_was_undef {
+                contents = contents.itemize_for_element_store();
+            }
+            cell.store(contents);
+            return r;
+        }
+
+        if self.env().contains_key(var_name) {
+            let mut container = self.env().get(var_name).cloned().unwrap_or(Value::NIL);
+            let root_was_undef = itemize_undef_root
+                && matches!(container.view(), ValueView::Nil | ValueView::Package(..))
+                && !var_name.starts_with(['@', '%']);
+            f(self, &mut container)?;
+            if root_was_undef {
+                container = container.itemize_for_element_store();
+            }
+            self.env_mut().insert(var_name.to_string(), container);
+        } else if let Some(mut container) = self.resolved_local(code, target_slot, var_name) {
+            // The variable lives only in the locals slot (no env entry yet).
+            // Without this arm the mutation would be dropped on the floor.
+            f(self, &mut container)?;
+            self.update_resolved_local(code, target_slot, var_name, &container);
+            return Ok(());
+        }
+
+        // Also sync the updated container into the Interpreter locals slot (if any)
+        // so that a later locals write-through does not restore the stale
+        // pre-assignment copy from locals into env. Without this, shaped
+        // array element writes like `@a[i;j] = v` can be silently lost
+        // before a closure captures the env (e.g. `start { ... }`).
+        if let Some(updated) = self.env().get(var_name).cloned() {
+            self.update_resolved_local(code, target_slot, var_name, &updated);
+        }
+
+        // Re-register container type metadata if Arc pointer changed. Hashes
+        // embed metadata in `HashData`, so the re-tagged value must be written
+        // back (no-op Arc for array/instance side-table containers).
+        if let Some(info) = old_type_info
+            && let Some(updated) = self.env().get(var_name).cloned()
+        {
+            let tagged = self.tag_container_metadata(updated, info);
+            self.env_mut().insert(var_name.to_string(), tagged.clone());
+            self.update_resolved_local(code, target_slot, var_name, &tagged);
+        }
+
+        Ok(())
+    }
+
+    /// The structure guard of `root`, the value of the variable, for a store at
+    /// `dims` and for the reads that prepare it. `None` until a second VM
+    /// mutator thread exists, when this thread holds a guard already, and when
+    /// the walk may run code of the user.
+    // Cost: O(1) until a second mutator thread exists; then O(d + E), d =
+    // `dims`, E = elements that a slice selects.
+    pub(super) fn multi_dim_store_guard(
+        &self,
+        root: &Value,
+        dims: &[Value],
+    ) -> Option<ContainerStructGuard> {
+        if !multi_mutator_threads_live() || !dims.iter().all(is_plain_subscript) {
+            return None;
+        }
+        let guard = match root.descalarize().view() {
+            ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
+            _ => ContainerStructGuard::acquire_for(None, root),
+        }?;
+        self.levels_are_plain(root, dims).then_some(guard)
+    }
+
+    /// Whether a store at `dims` of `level` meets arrays, hashes and missing
+    /// levels only, none with a type of the user's.
+    // Cost: O(d) for single subscripts; O(E) for a slice of E elements.
+    fn levels_are_plain(&self, level: &Value, dims: &[Value]) -> bool {
+        let level = level.deref_container().into_descalarized();
+        let Some((dim, rest)) = dims.split_first() else {
+            return !matches!(level.view(), ValueView::Proxy { .. });
+        };
+        let builtin = |ty: Option<&str>| {
+            ty.is_none_or(|ty| {
+                crate::runtime::native_types::is_native_array_element_type(ty)
+                    || matches!(ty, "Int" | "Str" | "Num" | "Bool" | "Rat" | "Any" | "Mu")
+                        && self.types.subsets_keep_core_names()
+            })
+        };
+        let below = |element: &Value| self.levels_are_plain(element, rest);
+        match level.view() {
+            ValueView::Nil | ValueView::Package(..) => true,
+            ValueView::Array(items, kind) => {
+                !kind.is_lazy()
+                    && builtin(items.value_type.as_deref())
+                    && match dim.as_int() {
+                        Some(i) => usize::try_from(i)
+                            .ok()
+                            .and_then(|i| items.get(i))
+                            .is_none_or(below),
+                        None => items.iter().all(below),
+                    }
+            }
+            ValueView::Hash(map) => {
+                builtin(map.value_type.as_deref())
+                    && map.key_type.is_none()
+                    && match dim.view() {
+                        ValueView::Str(key) => map.get(key.as_str()).is_none_or(below),
+                        _ => map.values().all(below),
+                    }
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Whether `dim` is a number, a string, a `*` or a list of numbers and strings.
+// Cost: O(n), n = elements of a list.
+fn is_plain_subscript(dim: &Value) -> bool {
+    let scalar = |dim: &Value| {
+        matches!(
+            dim.view(),
+            ValueView::Int(_) | ValueView::Str(_) | ValueView::Num(_) | ValueView::Bool(_)
+        )
+    };
+    match dim.view() {
+        ValueView::Whatever => true,
+        ValueView::Array(items, kind) => !kind.is_lazy() && items.iter().all(scalar),
+        _ => scalar(dim),
+    }
+}
