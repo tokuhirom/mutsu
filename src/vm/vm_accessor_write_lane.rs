@@ -110,18 +110,16 @@ impl Interpreter {
             if assign_lane_excluded_name(name) || crate::sym_in!(class, "Date" | "DateTime") {
                 return None;
             }
-            let sigil = this
-                .types
-                .find_public_class_attribute(cn, name)
-                .filter(|attr| attr.is_public)
-                .and_then(|attr| match attr.sigil {
-                    '$' if attr.is_rw => Some('$'),
-                    // An `@` accessor answers the container itself, so a
-                    // list assignment through it refills that container
-                    // whether or not the attribute is `is rw`.
-                    '@' => Some('@'),
-                    _ => None,
-                })?;
+            let attr = this.types.find_public_class_attribute(cn, name)?;
+            let cn = attr.owner.as_str();
+            let sigil = match attr.sigil {
+                '$' if attr.is_rw => '$',
+                // An `@` accessor answers the container itself, so a
+                // list assignment through it refills that container
+                // whether or not the attribute is `is rw`.
+                '@' => '@',
+                _ => return None,
+            };
             Some(if sigil == '@' {
                 let typed = this
                     .get_attr_type_constraint(cn, name)
@@ -241,6 +239,11 @@ impl Interpreter {
             return None;
         }
         let attributes = attributes.clone();
+        // The type is the one declared beside the accessor.
+        let cn = self
+            .first_public_accessor_owner(cn, method_sym)
+            .unwrap_or(class_name)
+            .as_str();
         // A container brings its own type. An attribute with neither a type
         // nor a `where` constraint has nothing to check:
         // `check_attr_store_type` would return the value.

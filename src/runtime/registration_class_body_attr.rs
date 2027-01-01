@@ -428,7 +428,12 @@ impl Interpreter {
                     decl.sigil,
                     value,
                 )?;
-                crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
+                let value = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, decl.sigil);
+                match decl.sigil {
+                    '@' | '%' => value.detach_shared_container(),
+                    // A `$` one holds the array or hash itself (#26014).
+                    _ => value,
+                }
             }
         } else {
             // Class-level aggregate attributes are real containers from

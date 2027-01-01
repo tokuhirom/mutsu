@@ -119,7 +119,8 @@ impl Interpreter {
                     .types.registry()
                     .user_method_overloads(mro_class, method_name)
                     .is_some_and(|overloads| !overloads.is_empty());
-            for (role_name, mut method_def) in role_order {
+            let steps_before_roles = steps.len();
+            for (role_name, method_def) in role_order {
                 let role_base = role_name
                     .split_once('[')
                     .map(|(b, _)| b)
@@ -133,11 +134,6 @@ impl Interpreter {
                     .unwrap_or_else(|| "c".to_string());
                 if !class_is_6e && class_has_own && !revision_is_6e(&role_lang_rev) {
                     continue;
-                }
-                // It closes over the role body's run for this class, as the
-                // role's composed methods do (`role_method_scope`).
-                if method_def.role_origin.is_none() {
-                    method_def.role_origin = Some(role_base.to_string());
                 }
                 steps.push(ConstructionPhaseStep::Role {
                     def: Box::new(method_def),
@@ -158,8 +154,10 @@ impl Interpreter {
             // A `BUILD`/`TWEAK` declared as a method (not a submethod) is
             // inherited: rakudo's BUILDPLAN looks it up on every class of the
             // MRO, so a class that inherits it runs it once more for itself
-            // (#20791, #21182).
+            // (#20791, #21182). A submethod of its role is found first there,
+            // and has its step already (#26014).
             let inherits_method = !has_non_submethod
+                && steps.len() == steps_before_roles
                 && matches!(method_name, "TWEAK" | "BUILD")
                 && self.types.inherits_phase_method(&mro, mro_class, method_name);
             if has_non_submethod || inherits_method || dispatches_role_multis {
