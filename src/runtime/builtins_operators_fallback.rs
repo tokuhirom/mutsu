@@ -1029,23 +1029,6 @@ impl Interpreter {
         if self.type_matches_value(name, &coercee) {
             return Some(Ok(coercee));
         }
-        // A path is made of the text of a `Cool`, and of nothing else.
-        if name == "IO::Path" && coercee.is_instance_value() {
-            if !self.type_matches_value("Cool", &coercee) {
-                let source = crate::runtime::types::diagnostic_type_name(&coercee);
-                return Some(Err(impossible_coercion(
-                    &source,
-                    name,
-                    "no acceptable coercion method found",
-                )));
-            }
-            let text = match self.call_reader(&coercee, "Str") {
-                Ok(text) => text,
-                Err(err) => return Some(Err(err)),
-            };
-            let ty = Value::package(Symbol::intern(name));
-            return Some(self.call_method_with_values(ty, "new", vec![text]));
-        }
         // The core subset: `Int` coerces, then its `where` decides.
         if name == "UInt" {
             return Some(

@@ -471,6 +471,17 @@ impl Interpreter {
         name: &str,
         coercee: &Value,
     ) -> Result<Option<(String, Value)>, RuntimeError> {
+        // A path is made of the text of a `Cool`, and of no other object.
+        let text;
+        let coercee = if name == "IO::Path" && coercee.is_instance_value() {
+            if !self.type_matches_value("Cool", coercee) {
+                return Ok(None);
+            }
+            text = self.call_reader(coercee, "Str")?;
+            &text
+        } else {
+            coercee
+        };
         let is_role = self.types.has_role(name);
         for method in ["COERCE", "new"] {
             let declared = if is_role {
