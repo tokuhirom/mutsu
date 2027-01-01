@@ -189,6 +189,13 @@ impl Interpreter {
         if shape.lists_topic && !loop_item {
             return None;
         }
+        #[cfg(feature = "jit")]
+        if loop_item
+            && !matches!(cc.jit.leaf.cell.get(), Some(None))
+            && let Some(value) = self.try_cell_leaf(data, cc, shape, (args, true))
+        {
+            return Some(Ok(self.cell_leaf_item(cc, value)));
+        }
         let param_syms = data.param_name_syms();
         let sources_any = self
             .dispatch
@@ -343,6 +350,16 @@ impl Interpreter {
             && !matches!(cc.jit.leaf.int.get(), Some(None))
             && let Some(value) =
                 self.try_int_leaf_closure(&data, &cc, shape, (&self.stack[start..end], kinds.slip))
+        {
+            self.stack.truncate(keep);
+            return Some(Ok(value));
+        }
+        #[cfg(feature = "jit")]
+        if !kinds.named
+            && !kinds.slip
+            && !matches!(cc.jit.leaf.cell.get(), Some(None))
+            && let Some(value) =
+                self.try_cell_leaf(&data, &cc, shape, (&self.stack[start..end], false))
         {
             self.stack.truncate(keep);
             return Some(Ok(value));

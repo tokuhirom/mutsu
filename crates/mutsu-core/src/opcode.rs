@@ -36,6 +36,7 @@ pub use env_free_decl_slots::{
     ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
     ENV_FREE_DECL_STAGING,
 };
+pub mod cell_leaf;
 mod fixed_container_locals;
 pub mod int_leaf;
 #[cfg(feature = "jit")]

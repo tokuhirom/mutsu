@@ -147,7 +147,7 @@ impl IntLeaf {
 /// integer.
 // Cost: O(1).
 #[inline]
-fn apply(op: IntLeafOp, a: i64, b: i64) -> Option<i64> {
+pub fn apply(op: IntLeafOp, a: i64, b: i64) -> Option<i64> {
     match op {
         IntLeafOp::Add => a.checked_add(b),
         IntLeafOp::Sub => a.checked_sub(b),
