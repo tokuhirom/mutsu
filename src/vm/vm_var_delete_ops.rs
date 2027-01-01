@@ -515,7 +515,11 @@ impl Interpreter {
         // through here, `$h<k>:delete` a no-op). `try_hash_storage_delegate_mut`
         // itself defers to a real user override when the class declares one.
         if let Some(target) = self.place_env_get(place, &var_name).cloned()
-            && let ValueView::Instance { attributes, .. } = target.view()
+            && let ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } = target.view()
             && (attributes.contains_key(crate::symbol::wk::hash_storage())
                 || attributes.contains_key(crate::symbol::wk::baggy_data()))
         {
@@ -523,7 +527,8 @@ impl Interpreter {
             if let ValueView::Array(keys, kind) = idx.view()
                 && !kind.is_itemized()
                 && keys.len() > 1
-                && self.inherited_hash_storage(&target).is_some()
+                && attributes.contains_key(crate::symbol::wk::hash_storage())
+                && !self.has_user_method_including_role(class_name.as_str(), "DELETE-KEY")
             {
                 let mut deleted = Vec::with_capacity(keys.len());
                 for key in keys.iter() {
@@ -1141,7 +1146,10 @@ impl Interpreter {
     /// Delete from an `is Array` / `is Hash` instance's storage; an Array is
     /// shortened past the last element left, as a plain one is.
     // Cost: O(k + t), k = indices, t = trailing holes trimmed.
-    fn delete_from_storage(storage: &mut Value, idx: Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn delete_from_storage(
+        storage: &mut Value,
+        idx: Value,
+    ) -> Result<Value, RuntimeError> {
         let indices: Vec<usize> = crate::vm::vm_storage_backed_instance::slice_keys(&idx)
             .unwrap_or_else(|| vec![idx.clone()])
             .iter()

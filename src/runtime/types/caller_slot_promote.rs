@@ -262,6 +262,13 @@ impl Interpreter {
         match current.view() {
             ValueView::ContainerRef(_) => Some(current),
             ValueView::Proxy { .. } | ValueView::HashEntryRef { .. } => None,
+            // `f() [&g]= 5` where `f` answers an Array: the temporary is no
+            // Scalar, and the assignment stores into the Array itself.
+            ValueView::Array(..) | ValueView::Hash(_)
+                if crate::ast::call_result::is_call_result_name(source) =>
+            {
+                None
+            }
             _ => {
                 let mirror_in_sync = self
                     .call_frames

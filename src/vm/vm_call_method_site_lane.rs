@@ -69,11 +69,12 @@ impl Interpreter {
             return None;
         }
         let base = self.stack.len().checked_sub(arity as usize + 1)?;
-        if Self::retype_needed(code, name_idx, &self.stack[base]) {
+        if Self::retype_needed(code, name_idx, arity, &self.stack[base]) {
             return None;
         }
         if !inline_receiver_admitted(&self.stack[base])
             && !callback_range_admitted(code, name_idx, &self.stack[base])
+            && !(arity == 1 && callback_seq_admitted(code, name_idx, &self.stack[base]))
             && !(arity == 0 && shapeless_receiver_admitted(code, name_idx, &self.stack[base]))
         {
             return None;
@@ -89,9 +90,10 @@ impl Interpreter {
     /// Whether the full path may retype the call's answer to a native array
     /// receiver's type (`my int @a; (@a).sort`). A `Match` is no array.
     // Cost: O(|name|).
-    fn retype_needed(code: &CompiledCode, name_idx: u32, receiver: &Value) -> bool {
-        crate::builtins::method_table::native_array_result::retypes(
+    fn retype_needed(code: &CompiledCode, name_idx: u32, arity: u32, receiver: &Value) -> bool {
+        crate::builtins::method_table::native_array_result::retypes_call(
             crate::vm::vm_value_helpers::const_str(code, name_idx),
+            arity as usize,
         ) && !receiver.is_match_instance()
     }
 
@@ -182,6 +184,13 @@ fn callback_range_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value)
             crate::vm::vm_value_helpers::const_str(code, name_idx),
             "map" | "grep" | "first"
         )
+}
+
+/// Whether the one-argument call is a `.first` or `.sort` on a `Seq`, whose
+/// row asks the rest (`vm_callback_row_lane`).
+// Cost: O(1), a tag probe and a short name compare.
+fn callback_seq_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value) -> bool {
+    receiver.is_seq_value() && super::vm_callback_row_lane::takes_seq(code.const_sym(name_idx))
 }
 
 /// Whether the zero-argument call of the method at `name_idx` on `receiver`

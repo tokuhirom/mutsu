@@ -136,6 +136,15 @@ pub(super) fn storage_backed_write_target(v: &Value, positional: bool) -> Option
     })?
 }
 
+/// The refusal of a `:delete` on `target`, an `is Map` instance.
+// Cost: O(1).
+pub(crate) fn map_keeps_values(target: &Value) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Can not remove values from a {}",
+        crate::value::types::what_type_name(target)
+    ))
+}
+
 /// The keys a slice subscript names, `None` for a subscript of one element.
 /// A list of one (`$i[0,]`) is a slice; an itemized list is one element.
 // Cost: O(k), k = keys.
@@ -234,10 +243,7 @@ impl Interpreter {
         }
         let storage = self.storage_behind_subscript(target, positional, read)?;
         if deletes && storage.is_immutable_map() {
-            return Some(Err(RuntimeError::new(format!(
-                "Can not remove values from a {}",
-                crate::value::types::what_type_name(target)
-            ))));
+            return Some(Err(map_keeps_values(target)));
         }
         let mut args = args.to_vec();
         args[0] = storage;
