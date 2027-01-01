@@ -108,14 +108,14 @@ pub(crate) struct TopicState {
     pub(crate) topic_source_save_stack: Vec<(Value, crate::value::TopicSource)>,
     /// The named container the current topic/loop source came from
     /// (`TagContainerRef`), paired with its compile-time-baked local slot
-    /// (§1.5; `None` = non-local or runtime-derived) and the fingerprint of
-    /// the `CompiledCode` that set it (`resume_code_fp`). The slot lets the
+    /// (§1.5; `None` = non-local or runtime-derived) and the frame that set
+    /// it (`container_tag_frame`). The slot lets the
     /// for/given container writeback target the exact `locals` slot when
     /// shadow slots are active, instead of the by-name `position` search.
-    /// The fingerprint scopes the signal to its own frame: the tag is always
-    /// emitted immediately before the for/given op that consumes it, in the
-    /// SAME code object, so consumers (`take_container_ref_for`) discard a
-    /// tag whose fingerprint does not match — a leftover from a callee frame
+    /// The frame scopes the signal: the tag is always emitted immediately
+    /// before the for/given op that consumes it, in the SAME frame, so
+    /// consumers (`take_container_ref_for`) discard a tag whose frame does not
+    /// match — a leftover from a callee frame
     /// (e.g. a module method's own `for @x` loop) would otherwise be mistaken
     /// for the caller's loop source and its slot would index the WRONG frame's
     /// locals (Text::CSV t/90_csv.t 507-508: `method CSV`'s `@in` tag, slot 28
@@ -123,7 +123,7 @@ pub(crate) struct TopicState {
     /// write its items over the mainline's slot 28).
     /// The name is the interned constant the tag op carries, so setting the
     /// tag (once per `($x = ...)` expression) allocates nothing.
-    pub(crate) container_ref_var: Option<(crate::symbol::Symbol, Option<u32>, usize)>,
+    pub(crate) container_ref_var: Option<(crate::symbol::Symbol, Option<u32>, (usize, usize))>,
     pub(crate) container_ref_reversed: bool,
     /// The value that the `:=` of an element in progress binds, when it is an
     /// element that does not exist: the store settles one bound to itself.
