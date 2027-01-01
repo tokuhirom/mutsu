@@ -78,6 +78,8 @@ impl Compiler {
         // outlives it reads them as bindings too (#23952).
         if self.top_level_is_block_body || self.in_eval_unit {
             self.note_block_lexsubs(stmts);
+        } else if unit_split.is_none() {
+            self.note_hidden_lexsubs(stmts);
         }
         // Pre-register declaration-only shells of class/role declarations so a
         // mainline statement that runs before the textual declaration can

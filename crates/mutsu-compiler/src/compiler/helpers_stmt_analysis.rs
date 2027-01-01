@@ -272,6 +272,26 @@ impl Compiler {
         binding.is_some_and(|binding| binding < import)
     }
 
+    /// Whether a `use` in a block around the code compiled here is known to
+    /// export the operator `name`, and no nearer scope declares one. Another
+    /// routine is asked for in the import sets before its binding.
+    // Cost: O(1) outside every `use`-block and for a plain name; else O(c * d),
+    // c = open import sets, d = the routines of the scopes around the code.
+    pub(super) fn import_hides_operator(&self, name: Symbol) -> bool {
+        if self.lexical_import_chain.is_empty() || !name.with_str(|n| n.contains(":<")) {
+            return false;
+        }
+        let table = use_set_exports().read().unwrap_or_else(|e| e.into_inner());
+        self.lexical_import_chain.iter().any(|id| {
+            matches!(table.get(id), Some(Some(names)) if names.contains(&name))
+                && self.lexical_set_decl_mark.get(id).is_some_and(|mark| {
+                    let outer = self.inherited_scope_routine_decls.iter();
+                    let mut nearer = outer.chain(&self.scope_routine_decls).skip(*mark);
+                    !nearer.any(|&(_, decl)| decl == name)
+                })
+        })
+    }
+
     /// The `multi`/`proto` routine names `stmts` (a block body) declares
     /// directly, sorted. A built-in operator is left out: its family keeps
     /// its registry alias or binds through `crate::lexical_builtin_op`. A
@@ -707,7 +727,13 @@ impl Compiler {
                 .any(|id| Self::set_extends_family(*id, name))
         {
             self.note_lexsub_ref(name);
-            return;
+            // Unless a `use` nearer than that declaration binds the operator:
+            // its set is asked first, and answers only what it imported. Of a
+            // set that an `EVAL` was seeded with the place is not known.
+            let placed = |id: &Symbol| self.lexical_set_decl_mark.contains_key(id);
+            if !self.lexical_import_chain.iter().any(placed) {
+                return;
+            }
         }
         if let Some(chain_idx) = self.lexical_import_chain_idx(name) {
             let name_idx = self.code.add_constant(Value::str(name.resolve()));

@@ -18,7 +18,7 @@
 //! and a block frame on top opts out, so a closure keeps its own captures.
 
 use super::*;
-use crate::opcode::LexSubFreeAlias;
+use crate::opcode::{LexSubFreeAlias, LexsubOrigin};
 
 /// `Interpreter::lexsub_free_aliases`: sub name -> (free variable env key,
 /// alias local name). Several declarations may share a sub name; each adds
@@ -397,14 +397,16 @@ impl Interpreter {
         if a.var_slot.is_none()
             && let Some(routine) = name.strip_prefix('&').and_then(Symbol::lookup)
         {
-            if code.sub_decl_plans_named(routine).next().is_some()
+            if a.origin == LexsubOrigin::Outer {
+                // Of a scope around `code`.
+            } else if code.sub_decl_plans_named(routine).next().is_some()
                 || code.token_decl_plans.iter().any(|p| p.name == routine)
             {
                 if hoisted_pass {
                     return None;
                 }
                 return self
-                    .declared_lexsub_binding(code, routine)
+                    .declared_lexsub_binding(code, routine, a.origin)
                     .map(Value::into_container_ref);
             }
             // The running sub holds it itself, for the subs in it.

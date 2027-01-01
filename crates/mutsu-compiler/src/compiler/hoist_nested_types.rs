@@ -143,8 +143,11 @@ impl NestedTypeDecls {
             }
             stored
         });
-        // The routines taken from `decl` stand apart from its variables.
+        // The routines taken from `decl` stand apart from its variables and
+        // its types.
+        let mut body_types = Vec::new();
         if !std::ptr::eq(stmt, decl) {
+            body_types = types_in_body(decl);
             let own = body_variables(decl).filter(|(_, ours)| !ours);
             let depth = self.packages.len() as u32 + 1;
             homes.extend(own.map(|(name, _)| (name.to_string(), depth)));
@@ -153,6 +156,7 @@ impl NestedTypeDecls {
             packages: self.packages.clone(),
             homes,
             ours,
+            body_types,
             decl: stmt_with_own_signature_code(stmt),
         });
     }
@@ -260,6 +264,7 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                         packages: self.packages.clone(),
                         homes: Vec::new(),
                         ours: Vec::new(),
+                        body_types: Vec::new(),
                         decl: shell,
                     });
                 }
@@ -348,6 +353,28 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
     };
     collector.visit_stmt(stmt);
     collector.found
+}
+
+/// The types that the body of the class or package `decl` declares at its own
+/// level.
+// Cost: O(s), s = statements of the body, plus a copy of each such type.
+fn types_in_body(decl: &Stmt) -> Vec<Stmt> {
+    let (Stmt::ClassDecl { body, .. } | Stmt::Package { body, .. }) = decl else {
+        return Vec::new();
+    };
+    crate::ast::scope_members(body)
+        .filter(|stmt| {
+            matches!(
+                stmt,
+                Stmt::ClassDecl { .. }
+                    | Stmt::RoleDecl { .. }
+                    | Stmt::SubsetDecl { .. }
+                    | Stmt::EnumDecl { .. }
+                    | Stmt::Package { .. }
+            )
+        })
+        .cloned()
+        .collect()
 }
 
 /// The `our` routines and constants of the class or package `decl`, as a
@@ -466,8 +493,11 @@ impl Compiler {
             self.in_unit_package = true;
         }
         let mut enum_name = String::new();
-        if matches!(shell.decl, Stmt::Package { .. }) {
-            self.compile_stmt(&shell.decl);
+        if let Stmt::Package { name, .. } = &shell.decl {
+            let stored_as = self.qualify_package_name(name.as_str());
+            self.within_body_types(&shell.body_types, Some(&stored_as), |compiler| {
+                compiler.compile_stmt(&shell.decl);
+            });
         } else if matches!(shell.decl, Stmt::EnumDecl { .. }) {
             let idx = self.code.add_stmt(shell.decl.clone());
             if let Stmt::EnumDecl { name, .. } = &shell.decl {

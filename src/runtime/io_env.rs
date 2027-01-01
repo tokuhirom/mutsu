@@ -853,6 +853,11 @@ impl Interpreter {
         nil_value: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         let items = Self::expand_hash_subclasses(items);
+        if let [only] = items.as_slice()
+            && matches!(only.view(), ValueView::Instance { .. })
+        {
+            return Err(self.odd_object_error(only));
+        }
         // A key that is an unread Seq (`my %h = [@a.map(&f), 1]`).
         for item in items.iter().filter(|item| item.with_deref(Value::holds_seq_body)) {
             self.pull_argument_seq(&item.deref_container(), true)?;

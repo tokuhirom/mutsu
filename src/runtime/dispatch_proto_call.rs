@@ -545,7 +545,10 @@ impl Interpreter {
         let candidates = self.collect_multi_candidate_signatures(name);
         let mutable = self.mutable_sub_candidates(&candidates, args);
         let sig_lines: Vec<String> = candidates.into_iter().map(|(line, _)| line).collect();
-        let call_profile = if crate::runtime::call_value_profile::signatures_have_where(&sig_lines) {
+        let call_profile = if args.is_empty() {
+            // So does rakudo spell an empty argument list.
+            format!("{}(...)", crate::qualified::last_segment(Symbol::intern(name)))
+        } else if crate::runtime::call_value_profile::signatures_have_where(&sig_lines) {
             let name = crate::qualified::last_segment(Symbol::intern(name)).as_str();
             format!("{name}({})", self.call_values_profile(args))
         } else {
