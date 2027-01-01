@@ -262,6 +262,10 @@ impl Interpreter {
         if !listed && self.lexicals.unreached_block_variables.is_empty() {
             return None;
         }
+        // A closure of the sub that holds the variable of an inner block.
+        if self.frame_held_cell(crate::qualified::known_symbol(name)).is_some() {
+            return None;
+        }
         // The unit of an `EVAL` in the sub means the sub's own variable, where
         // it has one.
         let sym = Symbol::intern(name);
@@ -386,8 +390,11 @@ impl Interpreter {
         if self.lexicals.escaping_our_lexical_names.is_empty() {
             return None;
         }
-        if code.locals.iter().any(|n| n == name)
-            || code.upvalue_syms.iter().any(|s| s.with_str(|u| u == name))
+        // A local of the name that is also a free variable belongs to an inner
+        // block (`{ my $n = 5 }; $n = 7`): an access by name means the other.
+        let sym = crate::qualified::known_symbol(name);
+        if (code.locals.iter().any(|n| n == name) && !code.free_var_syms.contains(&sym))
+            || code.upvalue_syms.contains(&sym)
         {
             return None;
         }
@@ -396,6 +403,29 @@ impl Interpreter {
         // fall through to the normal env chain untouched.
         self.escaping_our_read(name)
             .filter(|v| v.is_container_ref())
+    }
+
+    /// The cell of the variable `sym` the running closure holds as its own
+    /// capture (`frame_authoritative`): a look-up by name could find another
+    /// variable of the name.
+    // Cost: O(a), a = the closure's vouched names (usually 0).
+    pub(crate) fn frame_held_cell(&self, sym: Symbol) -> Option<Value> {
+        if !self.frame_authoritative.contains(&sym) {
+            return None;
+        }
+        self.env
+            .get_sym(sym)
+            .filter(|held| held.is_container_ref())
+            .cloned()
+    }
+
+    /// Whether [`Self::frame_held_cell`] answers for `name`.
+    // Cost: as `frame_held_cell`.
+    pub(crate) fn frame_holds_cell(&self, name: &str, sym: Option<Symbol>) -> bool {
+        !self.frame_authoritative.is_empty()
+            && self
+                .frame_held_cell(sym.unwrap_or_else(|| crate::qualified::known_symbol(name)))
+                .is_some()
     }
 
     /// Whether routine `data` has an active (non-empty) wrap chain.

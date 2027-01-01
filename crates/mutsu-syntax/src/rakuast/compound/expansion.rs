@@ -64,7 +64,7 @@ where
         is_positional,
         spelling: Default::default(),
     };
-    let index = settled_star(&target, index, is_positional);
+    let index = settled_subscript(&target, index, is_positional);
     body.push(subscript_declaration(tmp_idx, index));
     // Preserve the subscript's positional/associative kind so an autovivified
     // intermediate is a Hash for `%h<a><b> += 1` (associative) and an Array for
@@ -143,66 +143,138 @@ fn is_chosen_root(root: &Expr) -> bool {
 /// written.
 // Cost: O(n), n = nodes of the subscripts.
 pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
-    let mut levels = Vec::new();
-    let mut level = target;
-    while let Expr::Index { target, index, .. } = level {
-        levels.push(&mut **index);
-        level = &mut **target;
-    }
-    let root = is_chosen_root(level.peel_parens()).then(|| {
-        let root = std::mem::replace(level, Expr::Whatever);
-        let (declaration, held) = crate::ast::call_result::bind_chosen_root(root);
-        *level = held;
-        declaration
-    });
-    // From the outermost level in: a variable an outer subscript may write is
-    // read before that subscript runs.
-    let mut settled = subscript_runs_no_code(index);
     let mut declarations = Vec::new();
-    for level in levels {
-        let stays = subscript_runs_no_code(level);
-        // A subscript that is a temporary already stays one.
-        let varies = matches!(level.peel_parens(), Expr::Var(name)
-            if !name.starts_with("__mutsu_"));
-        if !stays || (!settled && varies) {
-            let name = subscript_temp_name();
-            let subscript = std::mem::replace(level, Expr::Var(name.clone()));
-            declarations.push(subscript_declaration(name, subscript));
-        }
-        settled &= stays;
-    }
-    declarations.extend(root);
-    declarations.reverse();
+    hoist_subscripts_below(target, subscript_runs_no_code(index), &mut declarations);
     declarations
+}
+
+/// [`hoist_inner_subscripts`] for the chain `level`. `settled` says that no
+/// subscript written outside it runs code: a variable such a subscript may
+/// write is read before it runs.
+// Cost: O(n), n = nodes of the subscripts.
+// ast-walkers: allow -- a rewrite along the subscript chain of one lvalue
+fn hoist_subscripts_below(level: &mut Expr, settled: bool, declarations: &mut Vec<Stmt>) {
+    let Expr::Index {
+        target,
+        index,
+        is_positional,
+        ..
+    } = level
+    else {
+        if is_chosen_root(level.peel_parens()) {
+            let root = std::mem::replace(level, Expr::Whatever);
+            let (declaration, held) = crate::ast::call_result::bind_chosen_root(root);
+            *level = held;
+            declarations.push(declaration);
+        }
+        return;
+    };
+    let stays = subscript_runs_no_code(index);
+    hoist_subscripts_below(target, settled && stays, declarations);
+    // A subscript that is a temporary already stays one.
+    let varies = matches!(index.peel_parens(), Expr::Var(name)
+        if !name.starts_with("__mutsu_"));
+    if !stays || (!settled && varies) {
+        let name = subscript_temp_name();
+        let subscript = std::mem::replace(&mut **index, Expr::Var(name.clone()));
+        let subscript = settled_subscript(target, subscript, *is_positional);
+        declarations.push(subscript_declaration(name, subscript));
+    }
 }
 
 /// The subscript `index` of `target` for a store that also reads it: the `*` of
 /// `%h{*} += 2` is the keys the hash has now, since `*` itself is no place to
-/// assign to. Only a target that can be evaluated twice is asked.
-// Cost: O(n), n = nodes of `target`.
-pub fn settled_star(target: &Expr, index: Expr, is_positional: bool) -> Expr {
-    if is_positional || !matches!(index.peel_parens(), Expr::Whatever) {
+/// assign to, and a block is the position it answers for the length of the
+/// array, so that it runs once. Only a target that can be evaluated twice is
+/// asked.
+// Cost: O(n), n = nodes of `target` and `index`.
+pub fn settled_subscript(target: &Expr, index: Expr, is_positional: bool) -> Expr {
+    let asked = if is_positional {
+        is_position_block(&index)
+    } else {
+        matches!(index.peel_parens(), Expr::Whatever)
+    };
+    if !asked {
         return index;
     }
     let mut level = target.peel_parens();
-    while let Expr::Index { target, index, .. } = level {
-        if !subscript_runs_no_code(index) {
-            return Expr::Whatever;
+    while let Expr::Index {
+        target, index: key, ..
+    } = level
+    {
+        if !subscript_runs_no_code(key) {
+            return index;
         }
         level = target.peel_parens();
     }
-    if !matches!(level, Expr::Var(_) | Expr::HashVar(_)) {
-        return Expr::Whatever;
+    match level {
+        Expr::Var(_) | Expr::HashVar(_) => {}
+        Expr::ArrayVar(_) if is_positional => {}
+        _ => return index,
     }
-    let call = |target: Expr, name: &str| Expr::MethodCall {
+    if is_positional {
+        return block_position(target, &index);
+    }
+    ask(ask(target.clone(), "keys"), "List")
+}
+
+/// `target.name`
+// Cost: O(1).
+fn ask(target: Expr, name: &str) -> Expr {
+    Expr::MethodCall {
         target: Box::new(target),
         name: crate::symbol::Symbol::intern(name),
         args: Vec::new(),
         modifier: None,
         quoted: false,
         sugar: false,
+    }
+}
+
+/// Whether `index` is a block or `sub` written in a subscript that takes at most the
+/// length of the array. A WhateverCode is none: it stays in the subscript.
+// Cost: O(1).
+pub fn is_position_block(index: &Expr) -> bool {
+    match index.peel_parens() {
+        Expr::AnonSub { .. } => true,
+        Expr::Lambda {
+            is_whatever_code, ..
+        } => !is_whatever_code,
+        Expr::AnonSubParams {
+            params,
+            declarator,
+            is_whatever_code,
+            ..
+        } => {
+            params.len() == 1
+                && !is_whatever_code
+                && !matches!(
+                    declarator,
+                    crate::ast::RoutineDeclarator::Method
+                        | crate::ast::RoutineDeclarator::Submethod
+                )
+        }
+        _ => false,
+    }
+}
+
+/// The call that answers the position the block `index` names in `target`.
+// Cost: O(n), n = nodes of `target` and `index`.
+pub fn block_position(target: &Expr, index: &Expr) -> Expr {
+    let elems = ask(target.clone(), "elems");
+    let length = match target.peel_parens() {
+        Expr::ArrayVar(_) => elems,
+        // An array that has yet to be made is empty, a type object is one item.
+        _ => Expr::Ternary {
+            cond: Box::new(ask(target.clone(), "defined")),
+            then_expr: Box::new(elems),
+            else_expr: Box::new(Expr::Literal(crate::ast::Literal::int(0))),
+        },
     };
-    call(call(target.clone(), "keys"), "List")
+    Expr::CallOn {
+        target: Box::new(index.peel_parens().clone()),
+        args: vec![length],
+    }
 }
 
 /// `my $name = subscript`, for a temporary of an expansion.
@@ -326,7 +398,7 @@ fn compound_index_assign_op_expr(
     );
     let tmp_idx_expr = Expr::Var(tmp_idx.clone());
     let mut body = hoist_inner_subscripts(&mut target, &index);
-    let index = settled_star(&target, index, is_positional);
+    let index = settled_subscript(&target, index, is_positional);
     body.push(subscript_declaration(tmp_idx, index));
     let lhs_expr = Expr::Index {
         target: Box::new(target.clone()),

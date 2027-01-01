@@ -129,7 +129,7 @@ impl Interpreter {
         let value_kind = crate::opcode::spec_profile::observed_kind(value);
         let key = (layout_id, slot as u32, value_kind);
         let by_kind = kind_fixes_type_check(value_kind);
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         if by_kind {
             let memo = &mut self.types.attr_store_admits;
             if memo.generation != Some(generation) || memo.answers.len() >= MAX_ADMITS {
@@ -149,7 +149,7 @@ impl Interpreter {
         };
         let (answer, remember) = self.nominal_type_admits(&tc, value);
         // (A type match may load or compose a type.)
-        if by_kind && remember && self.types.registry_write_generation() == generation {
+        if by_kind && remember && self.types.registry_type_generation() == generation {
             self.types.attr_store_admits.answers.insert(key, answer);
         }
         answer

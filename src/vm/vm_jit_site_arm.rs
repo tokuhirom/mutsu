@@ -225,7 +225,7 @@ impl Interpreter {
             && !self.module.lexical_fatal_mode
             && super::vm_method_kernel_run::kernels_on()
             && self.types.registry().method_generation == site.method_generation
-            && self.types.registry_write_generation() == site.write_generation
+            && self.types.registry_type_generation() == site.write_generation
     }
 
     /// Run `site`'s kernel for the call at `code.ops[ip]` on the direct path:
@@ -356,7 +356,7 @@ impl Interpreter {
         if self.types.method_wrapped_on(class_name, arm.method) {
             return None;
         }
-        if self.types.registry_write_generation() != entry.write_generation {
+        if self.types.registry_type_generation() != entry.write_generation {
             return None;
         }
         // As a site-cache hit does: no armed site outlives this call.
