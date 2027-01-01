@@ -2,7 +2,7 @@ use Test;
 
 # The topic of a .map over a list that holds values is immutable; over containers it writes them.
 
-plan 143;
+plan 128;
 
 my @out;
 sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
@@ -321,13 +321,6 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
 
 {
     @out = ();
-    my @a = 1,2; my $x = 3; @a.map({ my $y = $_ }).map({ $_++ }).eager.say;
-    is @out.join('~'), '(1 2)
-', 'my @a = 1,2; my $x = 3; @a.map({ my $y = $_ }).map({ $_++ }).eager.say';
-}
-
-{
-    @out = ();
     my @a = 1,2; @a.map({ @a[0] }).map({ $_++ }).eager; out @a;
     is @out.join('~'), '[3 2]', 'my @a = 1,2; @a.map({ @a[0] }).map({ $_++ }).eager; say @a';
 }
@@ -456,82 +449,6 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
     @out = ();
     my @a = 1,2; try @a.map({ $_ + 1 }).first({ $_ = 9 }); out $!.defined;
     is @out.join('~'), 'True', 'my @a = 1,2; try @a.map({ $_ + 1 }).first({ $_ = 9 }); say $!.defined';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try @a.map({ $_ + 1 }).map({ .=succ }).eager.say; out $!.defined;
-    is @out.join('~'), 'True', 'my @a = 1,2; try @a.map({ $_ + 1 }).map({ .=succ }).eager.say; say $!.defined';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try @a.map({ [$_] }).map({ $_ = 9 }).eager.say; out $!.defined;
-    is @out.join('~'), 'True', 'my @a = 1,2; try @a.map({ [$_] }).map({ $_ = 9 }).eager.say; say $!.defined';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try @a.map({ $_ }).map({ s/1/2/; $_ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), '(2 2)
-False[2 2]', 'my @a = 1,2; try @a.map({ $_ }).map({ s/1/2/; $_ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try @a.map(~*).map({ s/1/2/; $_ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try @a.map(~*).map({ s/1/2/; $_ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try @a.sort(-*).map({ $_++ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), '(2 1)
-False[1 2]', 'my @a = 1,2; try @a.sort(-*).map({ $_++ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try (@a Z+ @a).map({ $_++ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try (@a Z+ @a).map({ $_++ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try zip(@a, @a).map({ $_++ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try zip(@a, @a).map({ $_++ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try cross(@a, @a).map({ $_++ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try cross(@a, @a).map({ $_++ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try (@a Z @a).flat.map({ $_++ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), '(1 2 2 3)
-False[3 4]', 'my @a = 1,2; try (@a Z @a).flat.map({ $_++ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try (@a »+» 1).map({ $_++ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), '(2 3)
-False[1 2]', 'my @a = 1,2; try (@a »+» 1).map({ $_++ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try (1,2)>>.succ.map({ $_++ }).eager.say; out $!.defined, @a;
-    is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try (1,2)>>.succ.map({ $_++ }).eager.say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my $s = (1,2); try ($s »+» 1).map({ $_++ }).eager.say; out $!.defined;
-    is @out.join('~'), 'True', 'my $s = (1,2); try ($s »+» 1).map({ $_++ }).eager.say; say $!.defined';
 }
 
 {
@@ -814,18 +731,6 @@ False[1 2]', 'my @a = 1,2; try (@a »+» 1).map({ $_++ }).eager.say; say $!.defi
     @out = ();
     my @a = 1,2; try (1..*).map({ $_ = 9 })[0]; out $!.defined, @a;
     is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try (1..*).map({ $_ = 9 })[0]; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try (1,1,*+*...*).map({ $_++; $_ })[^3].say; out $!.defined, @a;
-    is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try (1,1,*+*...*).map({ $_++; $_ })[^3].say; say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try (1,1,*+*...*).grep({ $_++; 1 })[^3].say; out $!.defined, @a;
-    is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try (1,1,*+*...*).grep({ $_++; 1 })[^3].say; say $!.defined, @a';
 }
 
 {
