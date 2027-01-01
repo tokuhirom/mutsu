@@ -247,7 +247,7 @@ impl Interpreter {
         }
         let answer = match self.types.find_public_class_attribute(class.as_str(), method.as_str()) {
             Some(attr) if attr.sigil == '%' => {
-                match self.get_attr_type_constraint(class.as_str(), method.as_str()) {
+                match self.get_attr_type_constraint(attr.owner.as_str(), method.as_str()) {
                     None => Some(None),
                     Some(tc) => {
                         let (value_type, key_type) =
@@ -261,7 +261,7 @@ impl Interpreter {
                 }
             }
             Some(attr) if attr.sigil == '@' => {
-                Some(self.get_attr_type_constraint(class.as_str(), method.as_str()))
+                Some(self.get_attr_type_constraint(attr.owner.as_str(), method.as_str()))
             }
             Some(attr) if attr.sigil == '$' => Some(None),
             _ => None,

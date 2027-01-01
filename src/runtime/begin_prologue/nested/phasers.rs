@@ -343,9 +343,25 @@ impl Walker<'_> {
                 }
                 _ => false,
             };
-            if walked {
+            // What a `BEGIN` in a block left in the block's variables waits for
+            // no statement of the body. The binding is made once, and the
+            // block's run-time statements start from it.
+            self.replays_only = !walked
+                && in_package
+                && matches!(
+                    member,
+                    Stmt::Block(_)
+                        | Stmt::If { .. }
+                        | Stmt::For { .. }
+                        | Stmt::While { .. }
+                        | Stmt::Loop { .. }
+                        | Stmt::Given { .. }
+                        | Stmt::When { .. }
+                );
+            if walked || self.replays_only {
                 self.walk_stmt(member, Some((i, false)));
             }
+            self.replays_only = false;
         }
         if declares_begin {
             self.lifted.needs_prologue = true;
@@ -389,29 +405,44 @@ fn has_phaser(stmt: &Stmt) -> bool {
     found.0
 }
 
-/// Whether `stmt` holds a value-form `BEGIN` outside the scopes nested in it.
+/// Whether `stmt` holds a value-form `BEGIN` outside the routines, closures
+/// and types nested in it, or a statement `BEGIN` in one of its blocks.
 // Cost: O(n), n = size of `stmt`.
 pub(in crate::runtime::begin_prologue) fn has_begin_value(stmt: &Stmt) -> bool {
-    let mut found = HasBeginValue(false);
+    let mut found = HasBeginValue {
+        found: false,
+        in_block: false,
+    };
     found.visit_stmt(stmt);
-    found.0
+    found.found
 }
 
-struct HasBeginValue(bool);
+struct HasBeginValue {
+    found: bool,
+    /// The walk is in the statements of a block of the statement.
+    in_block: bool,
+}
 
 impl<'ast> Visit<'ast> for HasBeginValue {
+    fn visit_stmts(&mut self, stmts: &'ast [Stmt]) {
+        let around = std::mem::replace(&mut self.in_block, true);
+        for stmt in stmts {
+            self.visit_stmt(stmt);
+        }
+        self.in_block = around;
+    }
+
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if !matches!(
-            stmt,
-            Stmt::Block(_)
-                | Stmt::SubDecl { .. }
-                | Stmt::MethodDecl { .. }
-                | Stmt::ClassDecl { .. }
-                | Stmt::RoleDecl { .. }
-                | Stmt::Package { .. }
-                | Stmt::Phaser { .. }
-        ) {
-            walk_stmt(self, stmt);
+        match stmt {
+            Stmt::Phaser { kind, .. } => {
+                self.found |= self.in_block && *kind == PhaserKind::Begin;
+            }
+            Stmt::SubDecl { .. }
+            | Stmt::MethodDecl { .. }
+            | Stmt::ClassDecl { .. }
+            | Stmt::RoleDecl { .. }
+            | Stmt::Package { .. } => {}
+            _ => walk_stmt(self, stmt),
         }
     }
 
@@ -420,7 +451,7 @@ impl<'ast> Visit<'ast> for HasBeginValue {
             Expr::PhaserExpr {
                 kind: PhaserKind::Begin,
                 ..
-            } => self.0 = true,
+            } => self.found = true,
             Expr::Block(_) | Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => {}
             _ => walk_expr(self, expr),
         }

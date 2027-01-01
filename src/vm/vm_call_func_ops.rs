@@ -1393,7 +1393,7 @@ impl Interpreter {
         if !skip_name_caches
             && !call_has_slip
             && self.try_multi_light_call(
-                (code, true),
+                (Some(code), true),
                 code.const_sym(name_idx),
                 arity,
                 compiled_fns,
@@ -3157,7 +3157,7 @@ impl Interpreter {
                     // candidate still work because compile_and_call_function_def pushes
                     // the same multi-dispatch + samewith frames the interpreter would.
                     self.run_trivial_proto_winner(
-                        code,
+                        Some(code),
                         (name, name_sym),
                         &def,
                         (args, arg_sources),
@@ -3230,7 +3230,7 @@ impl Interpreter {
                         && def_is_otf_compilable_multi_candidate(&def)
                     {
                         self.note_multi_light_def_call(
-                            code,
+                            Some(code),
                             (name, name_sym),
                             &args,
                             &def,

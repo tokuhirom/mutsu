@@ -1418,11 +1418,9 @@ pub(crate) enum AttrSeed {
 /// One pre-derived step of a construction phase (BUILD or TWEAK) — see
 /// `NativeCtorPlan::{build_steps, tweak_steps}`.
 pub(crate) enum ConstructionPhaseStep {
-    /// A role-composed `submethod` at this MRO level, with its owning role
-    /// (what `ordered_role_submethods_for_class` re-derived per construction).
+    /// A role-composed `submethod` at this MRO level (what `ordered_role_submethods_for_class` re-derived per construction).
     /// The candidates of a `multi submethod` are a `Class` step instead.
     Role {
-        role_name: String,
         def: Box<MethodDef>,
         /// The MRO class this step composes into.
         owner: crate::symbol::Symbol,

@@ -32,6 +32,9 @@ impl Interpreter {
         if let Some(threaded) = self.autothread_family_call_by_name(name, &args)? {
             return Ok(threaded);
         }
+        if let Some(result) = self.try_family_value_call(name, &args, &site) {
+            return result;
+        }
         if !Self::is_builtin_function(name) && !Self::is_core_code_ref_function(name) {
             return self.call_function_at(name, args, &site);
         }

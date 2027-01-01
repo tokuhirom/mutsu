@@ -137,7 +137,11 @@ impl Compiler {
     // Cost: O(n) without a stateful routine, n = size of `body`'s AST; else
     // O(r^2 * n), r = the routines.
     fn registered_for_state(&self, body: &[Stmt]) -> Vec<Symbol> {
-        let subs = || body.iter().filter(|s| matches!(s, Stmt::SubDecl { .. }));
+        // The candidates of a `multi` are bound through their family.
+        let subs = || {
+            body.iter()
+                .filter(|s| matches!(s, Stmt::SubDecl { multi: false, .. }))
+        };
         let mut found: Vec<Symbol> = subs()
             .filter(|stmt| declares_stateful_routine(stmt))
             .filter_map(Self::plain_lexsub_name)

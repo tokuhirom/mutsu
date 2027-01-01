@@ -103,7 +103,12 @@ impl Interpreter {
         method: Symbol,
         arity: usize,
     ) -> Option<Result<(), RuntimeError>> {
-        if mixin_answers_itself(method) || !self.method_site_ic_gates_clear_for_replay() {
+        // A site that keeps no entry (`.new` of a `CArray[num64]`) would
+        // decide the call again each time.
+        if mixin_answers_itself(method)
+            || super::vm_method_site_ic::site_name_excluded(method)
+            || !self.method_site_ic_gates_clear_for_replay()
+        {
             return None;
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
@@ -129,6 +134,7 @@ impl Interpreter {
         };
         let action = match current {
             Some(action) => action,
+            None if !self.armed_site_keeps_entry(method, arity) => return None,
             None => {
                 self.decide_mixin_type_object_site(class, method, target_idx)?;
                 self.method_site_ic_entry(key, class, method)?.0
