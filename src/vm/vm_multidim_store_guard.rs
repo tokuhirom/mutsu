@@ -2,13 +2,18 @@
 //! container, and what keeps the other threads out of it meanwhile (ADR-0068).
 //!
 //! The walk mutates the levels in place, so it holds the structure guard of the
-//! root, as the chained store `@a[3][1] = 1` does. Code of the user must not run
+//! root and of every row on its way, as the chained store `@a[3][1] = 1` does: a
+//! read of a row that was handed out (`@a[3]`) is keyed on that row alone
+//! (#26104). Code of the user must not run
 //! under that guard: a subscript that is code (`@a[3;*-1]`) is asked for its
 //! index first, and a level that is an object or a `Proxy` and a type that a
 //! `where` may check are stored without the guard.
 
 use super::*;
-use crate::value::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
+use crate::value::container_lock::{
+    ContainerRowGuard, container_node_addr, multi_mutator_threads_live,
+};
+use crate::vm::vm_var_deferred_token::chain_read_guard;
 
 impl Interpreter {
     /// Mutate the container held by `var_name` in place, then write the result
@@ -127,24 +132,31 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The structure guard of `root`, the value of the variable, for a store at
+    /// The structure guard of `root`, the value of the variable, and of the rows
+    /// that `dims` reach below it, for a store at
     /// `dims` and for the reads that prepare it. `None` until a second VM
     /// mutator thread exists, when this thread holds a guard already, and when
     /// the walk may run code of the user.
-    // Cost: O(1) until a second mutator thread exists; then O(d + E), d =
-    // `dims`, E = elements that a slice selects.
+    // Cost: O(1) until a second mutator thread exists; then O(d * E) expected,
+    // d = `dims`, E = elements of the levels that a slice goes through.
     pub(super) fn multi_dim_store_guard(
         &self,
         root: &Value,
         dims: &[Value],
-    ) -> Option<ContainerStructGuard> {
+    ) -> Option<ContainerRowGuard> {
         if !multi_mutator_threads_live() || !dims.iter().all(is_plain_subscript) {
             return None;
         }
-        let guard = match root.descalarize().view() {
-            ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
-            _ => ContainerStructGuard::acquire_for(None, root),
-        }?;
+        let guard = ContainerRowGuard::acquire(
+            || chain_read_guard(root),
+            |depth| {
+                // The last subscript selects elements, not rows.
+                let above = dims
+                    .get(..depth + 1)
+                    .filter(|above| above.len() < dims.len())?;
+                keys_of_rows(root, above)
+            },
+        )?;
         self.levels_are_plain(root, dims).then_some(guard)
     }
 
@@ -256,14 +268,56 @@ impl Interpreter {
     }
 }
 
+/// What the guards over the rows that `path` leads to from `root` are keyed on.
+/// `None` when there is no row. The caller holds the stripes of the levels
+/// above them.
+// Cost: O(d) for single subscripts, d = `path`; O(E) for slices through levels
+// of E elements.
+fn keys_of_rows(root: &Value, path: &[Value]) -> Option<Vec<Option<usize>>> {
+    let mut rows = vec![root.clone()];
+    for dim in path {
+        rows = rows
+            .iter()
+            .flat_map(|row| rows_at(&row.deref_container().into_descalarized(), dim))
+            .collect();
+    }
+    let mut keys = Vec::new();
+    for row in &rows {
+        let row = row.descalarize();
+        if let ValueView::ContainerRef(cell) = row.view() {
+            keys.push(Some(crate::gc::Gc::as_ptr(&cell) as usize));
+        }
+        keys.push(container_node_addr(
+            &row.deref_container().into_descalarized(),
+        ));
+    }
+    (!rows.is_empty()).then_some(keys)
+}
+
+/// The elements of `level` that `dim` may select: one for a single subscript,
+/// all for any other.
+// Cost: O(1) expected for a single subscript, else O(n), n = elements.
+fn rows_at(level: &Value, dim: &Value) -> Vec<Value> {
+    match (level.view(), dim.view()) {
+        (ValueView::Array(items, _), ValueView::Int(i)) => usize::try_from(i)
+            .ok()
+            .and_then(|i| items.get(i).cloned())
+            .into_iter()
+            .collect(),
+        (ValueView::Array(items, _), _) => items.iter().cloned().collect(),
+        (ValueView::Hash(map), ValueView::Str(key)) => {
+            map.get(key.as_str()).cloned().into_iter().collect()
+        }
+        (ValueView::Hash(map), _) => map.values().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The elements of the level that the single subscripts `path` lead to from
 /// `root`, 0 for a missing one; `None` for a level that is no array or hash.
 // Cost: O(d), d = `path`.
 fn len_of_level(root: &Value, path: &[Value]) -> Option<i64> {
-    let _structure = match root.descalarize().view() {
-        ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
-        _ => ContainerStructGuard::acquire_for(None, root),
-    };
+    let mut held = chain_read_guard(root);
     let mut level = root.deref_container().into_descalarized();
     for key in path {
         let next = match (level.view(), key.view()) {
@@ -274,16 +328,21 @@ fn len_of_level(root: &Value, path: &[Value]) -> Option<i64> {
             (ValueView::Hash(map), ValueView::Str(key)) => map.get(key.as_str()).cloned(),
             _ => return None,
         };
+        // A thread holds one guard at a time.
+        drop(held);
         let Some(next) = next else {
             return Some(0);
         };
+        held = chain_read_guard(&next);
         level = next.deref_container().into_descalarized();
     }
-    match level.view() {
+    let len = match level.view() {
         ValueView::Nil | ValueView::Package(..) => Some(0),
         ValueView::Array(items, kind) if !kind.is_lazy() => i64::try_from(items.len()).ok(),
         _ => None,
-    }
+    };
+    drop(held);
+    len
 }
 
 /// Whether `dim` is a number, a string, a `*`, a range of them or a list of
