@@ -8657,7 +8657,7 @@ impl Interpreter {
                     ValueView::Array(_, crate::value::ArrayKind::Lazy) => {
                         self.lazy_tail_mut_receiver(val.clone(), "eager", &[])?
                     }
-                    _ => val,
+                    _ => self.eager_of_other(val)?,
                 };
                 self.stack.push(result);
                 *ip += 1;

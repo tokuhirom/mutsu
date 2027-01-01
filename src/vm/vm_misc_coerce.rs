@@ -1,6 +1,29 @@
 use super::*;
 
 impl Interpreter {
+    /// What the prefix `eager` makes of a value that is no list: its class's
+    /// own `eager`, or its `.list` (the pairs of a hash or a set, `(Int,)`).
+    // Cost: O(1) for an array; otherwise one method call, O(e), e = elements.
+    pub(super) fn eager_of_other(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if matches!(value.view(), ValueView::Array(..)) {
+            return Ok(value);
+        }
+        if let ValueView::Instance { class_name, .. } = value.view()
+            && self.has_user_method(class_name.as_str(), "eager")
+        {
+            return self.try_compiled_method_or_interpret(value, "eager", Vec::new());
+        }
+        let list = self.try_compiled_method_or_interpret(value, "list", Vec::new())?;
+        match list.view() {
+            ValueView::Seq(body) => {
+                let (items, _) = self.take_seq_body(&std::sync::Arc::clone(&body))?;
+                Ok(Value::array(items))
+            }
+            ValueView::LazyList(lazy) => Ok(Value::array(self.force_lazy_list_vm(&lazy)?)),
+            _ => Ok(list),
+        }
+    }
+
     pub(super) fn exec_num_coerce_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap().hllize_operand();
         // The container an `is raw` routine returns numifies as its value
@@ -181,6 +204,14 @@ impl Interpreter {
                 // which the compiled resolver above already ran: its error is
                 // `+$range`'s error, not a reason to dispatch again.
                 Err(err) if is_range_instance => return Err(err),
+                // `Cool` has no `Numeric` of its own: `+C.new` is refused
+                // where the class declares none (#26055).
+                Err(err)
+                    if matches!(val.view(), ValueView::Instance { .. })
+                        && err.is_multi_no_match() =>
+                {
+                    return Err(err);
+                }
                 Err(_) => {}
             }
         }
