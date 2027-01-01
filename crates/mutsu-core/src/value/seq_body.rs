@@ -46,6 +46,7 @@ mod generations;
 mod grep_values;
 pub mod live_lists;
 mod map_grep_stream;
+pub(crate) use map_grep_stream::callbacks_all;
 pub use map_grep_stream::is_regex_comb_iterator;
 
 /// Which deferred `.map`/`.grep` shape a [`SeqSource::MapGrep`] body carries.
