@@ -55,14 +55,14 @@ struct ClauseScan<'a> {
 /// reached through it.
 // Cost: O(d), d = the depth of the chain.
 fn roots_at(expr: &Expr, param: &str) -> bool {
-    match expr {
-        Expr::Var(name) => name == param,
-        Expr::Grouped(inner) => roots_at(inner, param),
-        Expr::Index { target, .. }
-        | Expr::MultiDimIndex { target, .. }
-        | Expr::MethodCall { target, .. } => roots_at(target, param),
-        _ => false,
+    let mut expr = expr.peel_parens();
+    while let Expr::Index { target, .. }
+    | Expr::MultiDimIndex { target, .. }
+    | Expr::MethodCall { target, .. } = expr
+    {
+        expr = target.peel_parens();
     }
+    matches!(expr, Expr::Var(name) if name == param)
 }
 
 /// Whether a call of `name` may store through its argument `arg` when `param`
