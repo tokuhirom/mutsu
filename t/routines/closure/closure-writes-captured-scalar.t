@@ -5,7 +5,7 @@ use Test;
 # body without a call frame, and has to leave what it cannot compute there to
 # the ordinary call before anything has changed (#14779, #17497).
 
-plan 56;
+plan 66;
 
 # The value of the body, and the variable after it.
 {
@@ -216,4 +216,49 @@ plan 56;
     my $count = 0;
     EVAL '{ $count++ }() for ^3';
     is $count, 3, 'a block made by EVAL';
+}
+
+# Two names of one container.
+{
+    my $z = 0;
+    sub g($q is rw) { my &f = { $z++; $q++ }; f(); f() }
+    g($z);
+    is $z, 4, 'a variable and an rw parameter bound to it';
+}
+{
+    sub g($p is rw, $q is rw) { my &f = { $p++; $q++ }; f(); $p }
+    my $z = 0;
+    is g($z, $z), 2, 'two rw parameters bound to one variable';
+    my ($a, $b) = 0, 0;
+    is g($a, $b), 1, 'the same code with two variables';
+    is g($z, $z), 4, 'and with one again';
+}
+{
+    my $z = 1;
+    sub g($q is rw) { (1, 2).map({ $z += $_; $q += $_ }).eager }
+    g($z);
+    is $z, 7, 'in .map';
+}
+{
+    my @a = 1, 2;
+    my $p := @a[0];
+    my $q := @a[0];
+    my &f = { $p++; $q++ };
+    f();
+    is @a, [3, 2], 'two variables bound to one element';
+}
+{
+    my $z = 1;
+    my $s = 0;
+    sub g($q is rw) { my &f = { $q++; $s = $z; $s }; f() }
+    is g($z), 2, 'the other name only reads';
+    is $s, 2, 'and the value read is stored';
+}
+{
+    my $z = 1;
+    sub g(\q) { my &f = { $z = 5; q + 1 }; f() }
+    is g($z), 6, 'a raw parameter';
+    my $r := $z;
+    my &f = { $z++; $r++; $z };
+    is f(), 7, 'a variable bound to another';
 }
