@@ -430,6 +430,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn is_storage_of_member_compares_whole_names() {
+        assert!(is_storage_of_member("A::B", "A", "B"));
+        assert!(is_storage_of_member("A::B\u{0}12", "A", "B"));
+        assert!(is_storage_of_member("X::A::B", "X::A", "B"));
+        for other in ["B", "A::BC", "AA::B", "A::B::C", "A::", "A:B"] {
+            assert!(!is_storage_of_member(other, "A", "B"), "{other}");
+        }
+    }
+
+    #[test]
     fn is_qualified_str_agrees_with_the_symbol_flag() {
         for name in [
             "",

@@ -389,6 +389,26 @@ mod tests {
     }
 
     #[test]
+    fn iter_not_in_is_the_key_difference() {
+        let mut a: ShardedMap<String, u32> = ShardedMap::default();
+        let empty = a.clone();
+        for i in 0..50 {
+            a.insert(format!("k{i}"), i);
+        }
+        let before = a.clone();
+        assert_eq!(a.iter_not_in(&before).count(), 0);
+        assert_eq!(a.iter_not_in(&empty).count(), 50);
+        assert_eq!(empty.iter_not_in(&a).count(), 0);
+        a.insert("new".to_string(), 1);
+        a.insert("k7".to_string(), 99);
+        a.remove("k3");
+        let added: Vec<_> = a.iter_not_in(&before).collect();
+        assert_eq!(added, [(&"new".to_string(), &1)]);
+        let lost: Vec<_> = before.iter_not_in(&a).collect();
+        assert_eq!(lost, [(&"k3".to_string(), &3)]);
+    }
+
+    #[test]
     fn a_write_copies_only_the_shared_shard_it_touches() {
         let mut a: ShardedMap<String, u32> = ShardedMap::default();
         for i in 0..200 {
