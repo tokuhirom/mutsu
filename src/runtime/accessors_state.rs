@@ -1322,6 +1322,10 @@ impl Interpreter {
             {
                 return class.name;
             }
+            // Nor is a sub of the program that a method calls in the class.
+            if !f.is_method && f.def_file.is_some() {
+                return self.current_package_sym();
+            }
             break;
         }
         let pkg = self.current_package_sym();

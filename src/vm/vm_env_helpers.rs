@@ -1370,11 +1370,7 @@ impl Interpreter {
         [
             self.candidate_scope_lexical_package()
                 .or_else(|| frame.and_then(|f| f.lexical_package)),
-            // A block that a method calls is no code of the method's class: its
-            // own package answers for it.
-            self.types
-                .method_class_stack_top_sym()
-                .filter(|_| !frame.is_some_and(|f| f.is_block && f.def_file.is_some())),
+            self.running_method_class(),
             frame.map(|f| f.package),
             Some(cur),
         ]

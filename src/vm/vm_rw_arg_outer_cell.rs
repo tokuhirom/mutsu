@@ -101,7 +101,7 @@ impl Interpreter {
     /// variable is bound to `container` as well.
     // Cost: O(1), two table probes.
     pub(super) fn bind_our_var_of_method_class(&mut self, name: Symbol, container: &Value) {
-        if let Some(class) = self.types.method_class_stack_top_sym() {
+        if let Some(class) = self.running_method_class() {
             self.bind_our_var_of(class, name, container);
         }
     }
