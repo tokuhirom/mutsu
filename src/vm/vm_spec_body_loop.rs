@@ -561,11 +561,11 @@ pub(super) fn topic_key(slot: u32) -> u32 {
 }
 
 /// The frame's slot of a declared entry (`topic_key`, or one that stands for
-/// no slot at all, `ERROR_SLOT`).
+/// no slot at all, `ERROR_SLOT` or `MATCH_SLOT`).
 // Cost: O(1).
 pub(super) fn frame_slot(declared: u32) -> u32 {
     match declared {
-        super::vm_spec_try::ERROR_SLOT => declared,
+        super::vm_spec_try::ERROR_SLOT | super::vm_spec_match_truth::MATCH_SLOT => declared,
         _ => declared & !TOPIC_CELL,
     }
 }

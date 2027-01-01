@@ -328,6 +328,23 @@ pub(super) fn typed_op(
             let at = u16::try_from(at).ok()?;
             (SOp::ArrayRefill { k, at, keep: true }, 2)
         }
+        // `if e ~~ /.../`: only whether it matched.
+        OpCode::SmartMatchExpr {
+            rhs_pure_regex: true,
+            negate,
+            rhs_end,
+            ..
+        } => {
+            super::vm_spec_match_truth::match_truth_at(body, at)?;
+            let at16 = u16::try_from(at).ok()?;
+            (
+                SOp::MatchTruth {
+                    at: at16,
+                    negate: *negate,
+                },
+                *rhs_end as usize - at,
+            )
+        }
         // `e ~~ T` with a bare type name on the right (maybe behind its
         // lexical-import check): the type lane's match.
         OpCode::SmartMatchExpr {

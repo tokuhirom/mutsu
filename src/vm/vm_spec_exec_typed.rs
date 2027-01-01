@@ -44,7 +44,7 @@ impl Interpreter {
         run: &SpecRun<'_>,
         op: SOp,
         stack: &mut SpecStack,
-        locals: &[Value; MAX_SPEC_LOCALS],
+        locals: &mut [Value; MAX_SPEC_LOCALS],
     ) -> Option<()> {
         let body = run.body;
         match op {
@@ -117,6 +117,21 @@ impl Interpreter {
                 let literal = body.constants.get(usize::from(c))?;
                 let m = super::vm_spec_body_ladder::literal_matches(topic, literal)?;
                 stack.push(Value::truth(m))?;
+            }
+            SOp::MatchTruth { at, negate } => {
+                let left = stack.peek(0)?.deref_container();
+                let matched = self.spec_match_truth(body, usize::from(at), &left)?;
+                stack.set_top(Value::truth(matched != negate))?;
+            }
+            SOp::MatchKeep { at, k, gives } => {
+                let left = stack.peek(0)?.deref_container();
+                let kept = locals.get_mut(usize::from(k))?;
+                let v = self.spec_match_keep(body, (usize::from(at), gives), &left, kept)?;
+                stack.set_top(v)?;
+            }
+            SOp::MatchCapture(..) | SOp::MatchNamed(..) => {
+                let v = self.spec_match_read(body, op, &locals[..])?;
+                stack.push(v)?;
             }
             SOp::MatchNums { at, negate } => {
                 // `Num.ACCEPTS` / `Int.ACCEPTS` of a number: `NaN` accepts

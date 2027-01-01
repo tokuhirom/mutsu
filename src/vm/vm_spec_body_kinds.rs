@@ -55,6 +55,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Arith(_)
         | SOp::Divide(_)
         | SOp::Negate
+        | SOp::StrOf
+        | SOp::NumOf
         | SOp::NumCmp(_)
         | SOp::Order(_)
         | SOp::StrCmp(_)
@@ -109,6 +111,10 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::IndexUpvalue { .. }
         | SOp::Unscalar
         | SOp::MatchNums { .. }
+        | SOp::MatchTruth { .. }
+        | SOp::MatchKeep { .. }
+        | SOp::MatchCapture(..)
+        | SOp::MatchNamed(..)
         | SOp::LitMatch(..)
         | SOp::NamedPair
         | SOp::MakeHash(_)
@@ -201,6 +207,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Arith(_)
             | SOp::Divide(_)
             | SOp::Negate
+            | SOp::StrOf
+            | SOp::NumOf
             | SOp::NumCmp(_)
             | SOp::Order(_)
             | SOp::StrCmp(_)
@@ -275,6 +283,10 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::KeyUpvalue { .. }
             | SOp::IndexUpvalue { .. }
             | SOp::MatchNums { .. }
+            | SOp::MatchTruth { .. }
+            | SOp::MatchKeep { .. }
+            | SOp::MatchCapture(..)
+            | SOp::MatchNamed(..)
             | SOp::LitMatch(..)
             | SOp::NamedPair
             | SOp::MakeHash(_)
