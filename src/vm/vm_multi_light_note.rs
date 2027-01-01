@@ -114,7 +114,7 @@ impl Interpreter {
     // winner's parameters; once per key also the winner's (cached) compile.
     pub(super) fn note_multi_light_def_call(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         def: &Arc<crate::ast::FunctionDef>,
@@ -178,7 +178,7 @@ impl Interpreter {
                 name,
                 Self::positional_light_argc(args),
                 args,
-                Some(code),
+                code,
                 super::vm_call_eligibility::LightBindTrust::None,
             ) || Self::def_binds_without_arg_sources(def)
         };
