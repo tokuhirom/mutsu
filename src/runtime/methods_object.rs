@@ -1019,6 +1019,17 @@ impl Interpreter {
             let elems = self.buf_new_elements(class, std::slice::from_ref(&value))?;
             return Ok(crate::value::value_buf::make_buf(Symbol::intern(class), elems));
         }
+        // A Hash is a subtype of `Map`, but an `is Map` attribute owns a Map.
+        if type_name == "Map" {
+            let given = value.deref_container();
+            let is_map = matches!(given.view(), ValueView::Hash(data)
+                if data.declared_type.as_deref() == Some("Map"));
+            if is_map {
+                return Ok(given);
+            }
+            let class = Value::package(crate::sym!("Map"));
+            return self.call_method_with_values(class, "new", vec![crate::runtime::utils::pair_as_positional(&given)]);
+        }
         // A parameterized `Array[T]` is handled below even when the provided
         // value leniently matches (an untyped array whose current elements
         // happen to be `T`): it must be rebuilt as a genuinely typed array so

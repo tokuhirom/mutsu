@@ -20,7 +20,7 @@
 use super::vm_spec_exec::{SpecStack, Step};
 use super::vm_spec_ops::SpecBody;
 use super::*;
-use crate::opcode::WhenMatcherKind;
+use crate::opcode::{SucceedReach, WhenMatcherKind};
 use crate::runtime::when_clause_depth::WhenClauseGuard;
 
 /// One clause: body ops `test..from` test the topic (for `default`, the one
@@ -38,8 +38,10 @@ pub(super) struct SpecGiven {
     /// The body op a frame continues the `given` from, with the topic on
     /// top of its stack: the topic's `TagContainerRef`, or the `given`.
     enter: usize,
-    /// Its `DoGivenExpr` op, and the op after the `given`.
+    /// Its `DoGivenExpr` op, the first clause's test, and the op after the
+    /// `given`.
     pub(super) at: usize,
+    pub(super) first: usize,
     pub(super) end: usize,
     /// The values below the topic.
     pub(super) depth: usize,
@@ -113,7 +115,18 @@ pub(super) fn given_shape(body: &CompiledCode, i: usize, depth: usize) -> Option
     };
     let end = *body_end as usize;
     let mut clauses = Vec::new();
-    let mut test = at + 1;
+    // The barrier around the clauses takes the `succeed` of a callee: a run
+    // does that itself (`SpecBody::in_clause`), and a frame that continues it
+    // starts at a clause's test, behind the barrier.
+    let first = match body.ops.get(at + 1)? {
+        OpCode::SucceedBarrier {
+            body_end: to,
+            has_value: true,
+            reach: SucceedReach::CallsOnly,
+        } if *to as usize == end => at + 2,
+        _ => at + 1,
+    };
+    let mut test = first;
     loop {
         if let OpCode::Default { body_end } = body.ops.get(test)? {
             let clause = GivenClause {
@@ -128,6 +141,7 @@ pub(super) fn given_shape(body: &CompiledCode, i: usize, depth: usize) -> Option
             return Some(SpecGiven {
                 enter: i,
                 at,
+                first,
                 end,
                 depth: depth.checked_sub(1)?,
                 clauses,

@@ -1081,6 +1081,16 @@ impl Interpreter {
                     } else {
                         ClassBodyRun::Reentered
                     };
+                    // The subs of the body, which the body itself may call,
+                    // hold the variables of the entry before this one.
+                    if !is_hoisted_shell && body_run == ClassBodyRun::Reentered {
+                        self.capture_declared_class_subs(
+                            code,
+                            &storage_name,
+                            body_names,
+                            method_outer_lexical_slots,
+                        );
+                    }
                     self.reenter_class_decl(&storage_name, modifiers, body_run)?;
                 }
                 Vec::new()
