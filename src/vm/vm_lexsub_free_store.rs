@@ -65,11 +65,28 @@ impl Interpreter {
     /// write). `None` for a name any other table may answer for.
     // Cost: as `lexsub_frame_cell`, plus one `unit_lexical_slot`.
     pub(super) fn frame_store_cell(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
-        if let Some(cell) = self.lexsub_frame_cell(code, name_idx) {
-            return Some(cell.clone());
-        }
         let sym = code.const_sym(name_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if let Some(cell) = self.lexsub_frame_cell(code, name_idx) {
+            // A module's sub called through its code object (`my &f = &inc`)
+            // may have captured the caller's variable of the name. The read
+            // answers from the table of the file's variables, and so must this.
+            let of_file = self
+                .lexicals
+                .unit_lexicals
+                .read()
+                .contains_name(name)
+                .then(|| self.unit_lexical_slot(name, Some(sym)))
+                .flatten();
+            return match (of_file.as_ref().map(Value::view), cell.view()) {
+                (Some(ValueView::ContainerRef(file)), ValueView::ContainerRef(captured))
+                    if !crate::gc::Gc::ptr_eq(&file, &captured) =>
+                {
+                    None
+                }
+                _ => Some(cell.clone()),
+            };
+        }
         if name == "_" || !crate::env::is_plain_user_lexical(name) || self.io.is_thread_clone() {
             return None;
         }
