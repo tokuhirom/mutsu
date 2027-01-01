@@ -34,12 +34,17 @@ impl Interpreter {
     }
 
     /// `a cmp b` where one side is a Junction of plain numbers and the other
-    /// one a plain number: the Junction of the answers.
+    /// one a plain number: the Junction of the answers. `!=` is `not ==`, so it
+    /// is the one Bool that denies the Junction `==` makes.
     // Cost: O(e), e = eigenstates.
     #[inline(never)]
     pub(super) fn spec_junction_cmp(&self, cmp: NumCmp, a: &Value, b: &Value) -> Option<Value> {
         if !self.dispatch.user_declared_infix_ops.is_empty() {
             return None;
+        }
+        if matches!(cmp, NumCmp::Ne) {
+            let equal = self.spec_junction_cmp(NumCmp::Eq, a, b)?;
+            return Some(Value::truth(!junction_truth(&equal)?));
         }
         let one = |a: &Value, b: &Value| -> Option<Value> {
             Some(match super::vm_spec_exec_arith::rat_cmp(cmp, a, b) {
