@@ -456,6 +456,7 @@ mod vm_eval_capture_cells;
 mod vm_eval_unit_package_capture;
 mod vm_exec_dispatch;
 mod vm_exec_route;
+mod vm_file_variable_capture;
 pub(crate) mod vm_flipflop_ops;
 mod vm_for_loop_alias;
 mod vm_for_loop_autothread;
