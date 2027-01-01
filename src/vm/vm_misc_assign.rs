@@ -1845,6 +1845,15 @@ impl Interpreter {
             self.stack.push(inner);
             return;
         }
+        let boxes_slot = source_name != "_"
+            && Self::is_dollar_variable_name(&source_name)
+            && slot_hint.is_some_and(|hint| {
+                code.locals.get(hint as usize) == Some(&source_name)
+                    && self
+                        .locals
+                        .get(hint as usize)
+                        .is_some_and(|held| !held.is_container_ref())
+            });
         let (captured, has_slot) =
             self.capture_var_cell_located(code, &source_name, inner.clone(), true, slot_hint);
         // A local holding a reference value (a List, an object) is handed back
@@ -1854,6 +1863,11 @@ impl Interpreter {
             // From here on writes reach the cell, not the name, so the cell
             // carries the variable's declared type (`my $x := do { my Int $q }`).
             self.type_captured_cell(code, slot_hint, &source_name, &captured);
+            // So does the variable's name, for `.VAR.name`. What the slot held
+            // as a container already can be another variable's (`my $y := $v`).
+            if boxes_slot {
+                crate::value::name_container_cell(&captured, &source_name);
+            }
             self.stack.push(captured);
             return;
         }
