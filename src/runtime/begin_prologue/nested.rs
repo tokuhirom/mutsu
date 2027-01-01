@@ -530,7 +530,11 @@ impl Walker<'_> {
     /// unit-level slot. Returns whether the body was lifted.
     fn lift(&mut self, body: &[Stmt], slot: Option<&str>, kind: &PhaserKind) -> bool {
         let begin = *kind == PhaserKind::Begin;
-        if begin && self.lifted.halted || !begin && self.in_package_block {
+        // What one that ran at parse time left in a block of a package body is
+        // bindings alone, with no effect an earlier `BEGIN` has to run before:
+        // made when the block runs, they would replace what the unit stored.
+        let halted = self.lifted.halted && !(self.in_package_block && is_bind_replay(body));
+        if begin && halted || !begin && self.in_package_block {
             return false;
         }
         if !begin && !self.may_lift_phaser(body) {
@@ -916,4 +920,15 @@ impl Walker<'_> {
         };
         (copy_in, copy_out)
     }
+}
+
+/// Whether `body` is what a `BEGIN` that ran at parse time leaves: bindings of
+/// variables to their containers, then perhaps its value.
+// Cost: O(s), s = statements of `body`.
+fn is_bind_replay(body: &[Stmt]) -> bool {
+    let binds = match body {
+        [binds @ .., Stmt::Expr(Expr::Literal(_) | Expr::Host(_))] => binds,
+        all => all,
+    };
+    Stmt::is_begin_bind_replay(binds)
 }

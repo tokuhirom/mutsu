@@ -12,8 +12,8 @@
 //! containers, then a value), which waits here the same way.
 
 use super::lower::lower_block;
-use super::view::{block_node, statement_expression};
-use super::{RakuAstField, RakuAstFieldValue, RakuAstNode};
+use super::view::{block_node, leaf_field, statement_expression, view_literal};
+use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
@@ -104,4 +104,23 @@ pub(super) fn lower(
         Some(replay) if body.is_empty() => replay,
         replay => vec![Stmt::BeginRanAtParse { body, replay }],
     }))
+}
+
+/// The node of the literal `lit`. The value of a constant that was computed at
+/// parse time can be one no source spells as a literal (a list, a hash): on
+/// its way through a conversion it is a `RakuAST::Literal` of that value.
+// Cost: as `view_literal`.
+pub(super) fn constant(
+    names: &NameScope,
+    lit: &crate::ast::Literal,
+) -> Result<RakuAstNode, ParseFailure> {
+    let viewed = view_literal(names, lit);
+    match lit.host() {
+        Some(value) if viewed.is_err() && REPLAYING.get() => Ok(RakuAstNode {
+            origin: Default::default(),
+            class: RakuAstClass::Literal,
+            fields: vec![leaf_field(None, Item::host(value.clone()))],
+        }),
+        _ => viewed,
+    }
 }

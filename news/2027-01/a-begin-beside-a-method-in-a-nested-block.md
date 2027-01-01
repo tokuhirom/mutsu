@@ -20,3 +20,7 @@ A module's `constant k = $z.defined` in a class or package also changed its
 value once the module came from the cache: the cached tree computes it again,
 and did so after the module had assigned `$z`. It is computed ahead of the
 module's statements, and so is a `BEGIN` in a block of a class body.
+
+A `has` in a block of a class body declares its attribute now
+(`class A { { has $.a = 3 } }`), and a method in such a block reads what a
+`BEGIN` stored into an array or hash of the block.

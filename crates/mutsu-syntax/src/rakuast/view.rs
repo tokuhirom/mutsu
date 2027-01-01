@@ -2310,7 +2310,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
         {
             view_expr(names, &pair)
         }
-        _ if let Some(lit) = written_literal(expr) => view_literal(names, &lit),
+        _ if let Some(v) = written_literal(expr) => super::begin_at_parse_view::constant(names, &v),
         // A CORE term keyword the parser left shadowable (#9047) is the same
         // node as the plain keyword; lowering decides again whether it is.
         // `last` / `next` / `redo` in expression position (`COND or next`):
