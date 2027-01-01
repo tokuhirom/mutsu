@@ -320,8 +320,45 @@ impl Interpreter {
         invocant: &Value,
         chain: &[(u64, Value)],
     ) -> Result<Value, RuntimeError> {
+        self.run_dispatcher_wrap_chain_to(receiver_class, (method, method), args, invocant, chain)
+    }
+
+    /// The wrap chain of the dispatcher that `invocant.Qualifier::method(...)`
+    /// reaches, `None` when that one is not wrapped. Its `callsame` makes the
+    /// qualified call again: the receiver may have a dispatcher of its own.
+    // Cost: O(1) when no dispatcher of this name was ever wrapped; otherwise
+    // O(m), m = length of the qualifier's MRO, plus the wrappers' bodies.
+    pub(crate) fn run_qualified_dispatcher_wrap_chain(
+        &mut self,
+        qualifier: &str,
+        method: &str,
+        args: &[Value],
+        invocant: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let chain = self.dispatcher_wrap_chain(qualifier, method)?;
+        let qualified = crate::qualified::qualified_text(qualifier, method);
+        Some(self.run_dispatcher_wrap_chain_to(
+            qualifier,
+            (method, qualified.as_str()),
+            args,
+            invocant,
+            &chain,
+        ))
+    }
+
+    /// Run `chain` around `method`, whose last wrapper re-dispatches
+    /// `redispatched`.
+    // Cost: O(a + w), a = arguments, w = wrappers, besides their bodies.
+    fn run_dispatcher_wrap_chain_to(
+        &mut self,
+        receiver_class: &str,
+        (method, redispatched): (&str, &str),
+        args: &[Value],
+        invocant: &Value,
+        chain: &[(u64, Value)],
+    ) -> Result<Value, RuntimeError> {
         self.push_method_samewith_context(receiver_class, method, args, Some(invocant.clone()));
-        self.dispatch.push_dispatcher_wrap_frame(receiver_class, method, args, invocant.clone(), chain);
+        self.dispatch.push_dispatcher_wrap_frame(receiver_class, redispatched, args, invocant.clone(), chain);
         let mut call_args = vec![invocant.clone()];
         call_args.extend(args.iter().cloned());
         let outermost = chain.last().expect("dispatcher wrap chain is non-empty").1.clone();
@@ -370,8 +407,10 @@ impl Interpreter {
         // An `is rw` wrapper invocant is the caller's container: re-dispatch
         // on its current contents, which the wrapper may have assigned.
         let invocant = invocant.deref_container();
+        let plain = super::methods_qualified::split_method_qualifier_last(method)
+            .map_or(method, |(_, plain)| plain);
         let saved = self.dispatch.dispatcher_wrap_bypass.replace((
-            method.to_string(),
+            plain.to_string(),
             self.call_frames.len(),
             self.routine_stack_len(),
         ));
