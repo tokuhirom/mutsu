@@ -572,8 +572,8 @@ impl Interpreter {
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
                 match key.as_str() {
-                    "FETCH" => fetcher = value.clone(),
-                    "STORE" => storer = value.clone(),
+                    "FETCH" => fetcher = value.deref_container(),
+                    "STORE" => storer = value.deref_container(),
                     other => {
                         return Err(RuntimeError::new(format!(
                             "Unexpected named argument '{other}' passed"

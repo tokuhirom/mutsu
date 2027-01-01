@@ -716,6 +716,7 @@ impl Interpreter {
                 let ty = self.var_type_constraint(name);
                 let ty = ty.as_deref().unwrap_or("Callable");
                 crate::value::register_container_constraint_named(&container, ty, name);
+                self.register_container_cell_default_for_name(&container, name);
                 return;
             }
             let bare = name.strip_prefix('$').unwrap_or(name);

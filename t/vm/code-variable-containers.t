@@ -1,6 +1,6 @@
 use Test;
 
-plan 170;
+plan 174;
 
 # A variable `&c` is a container for code: what binds, loops over, lists, pairs
 # or captures it, or takes it as an argument, shares that container (#26004).
@@ -345,3 +345,11 @@ is do { my &c = { -$_ }; ((1,3,2).sort(:by(&c)) // 0).gist }, '(1 2 3)',
     'my &c = { -$_ }';
 is do { my &c = { -$_ }; ((1,3,2).max(by => &c)).gist }, '1',
     'my &c = { -$_ }';
+is do { my &g = sub { 1 }; { $_ = { 5 } }(&g); (g()).gist }, '5',
+    'my &g = sub { 1 }; { $_ = { 5 } }(&g)';
+is do { my &g = sub { 1 }; my $c = { $_ = { 5 } }; $c(&g); (g()).gist }, '5',
+    'my &g = sub { 1 }; my $c = { $_ = { 5 } }; $c(&g)';
+is do { my &g = { 1 }; ({ $_ }(&g) =:= &g).gist }, 'True',
+    'my &g = { 1 }';
+is do { my &c = { 1 }; my (&d) = do { my &c = { 2 }; (&c,) }; (d() + c() * 10).gist }, '12',
+    'my &c = { 1 }; my (&d) = do { my &c = { 2 }; (&c,) }';
