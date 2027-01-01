@@ -28,6 +28,16 @@ impl Interpreter {
         local_idx: Option<u32>,
         sym: Option<Symbol>,
     ) {
+        // An `our $x` of the package has its cell in the `our` store; the env
+        // may show the caller's variable of the name.
+        if local_idx.is_none()
+            && self.unit_lexical_slot(name, sym).is_none()
+            && self.our_package_scalar_for(name, sym).is_some()
+            && let Some((_, cell)) = self.our_package_scalar_cell(name)
+        {
+            self.stack.push(Value::container_ref(cell));
+            return;
+        }
         // The loop topic is refreshed in env for every iteration.  Its compiled
         // local slot belongs to the enclosing gather body and can therefore be
         // a stale prior item; prefer the live topic binding.

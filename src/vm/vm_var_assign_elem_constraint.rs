@@ -31,7 +31,11 @@ impl Interpreter {
         if !var_name.starts_with(['@', '%']) {
             return None;
         }
-        let container = self.env().get(var_name)?.deref_container();
+        // The env shows a module's routine the caller's variable of the name.
+        let container = match self.unit_lexical_slot(var_name, None) {
+            Some(own) => own.deref_container(),
+            None => self.env().get(var_name)?.deref_container(),
+        };
         if !matches!(container.view(), ValueView::Array(..) | ValueView::Hash(..)) {
             return None;
         }

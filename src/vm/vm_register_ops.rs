@@ -2063,6 +2063,17 @@ impl Interpreter {
                         .flatten()
                 };
                 let resolved = if let Some(val) = package_body() {
+                    // An `our @x`/`our %x` of the package is shared through
+                    // its node. Found by name once the routine is gone, it
+                    // would be the caller's variable of the spelling.
+                    if !val.is_container_ref()
+                        && sym.with_str(|s| s.starts_with(['@', '%']))
+                        && self
+                            .package_routine_our(code, *sym)
+                            .is_some_and(|ours| ours.same_binding(&val))
+                    {
+                        return Some(val);
+                    }
                     val
                 } else if let Some(val) = inherited_cell {
                     val.clone()
