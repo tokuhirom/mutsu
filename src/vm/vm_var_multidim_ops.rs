@@ -2000,8 +2000,8 @@ impl Interpreter {
                 };
                 let mut out = Vec::with_capacity(items.len());
                 for it in items.iter() {
-                    if let ValueView::Sub(..) = it.view() {
-                        out.push(self.call_sub_value(it.clone(), vec![len.clone()])?);
+                    if crate::runtime::utils::holds_code(it) {
+                        out.push(self.call_sub_value(it.deref_clone(), vec![len.clone()])?);
                     } else {
                         out.push(it.clone());
                     }
@@ -2518,8 +2518,9 @@ impl Interpreter {
                 };
                 let mut resolved_items = Vec::with_capacity(items.len());
                 for item in items.iter() {
-                    if let ValueView::Sub(..) = item.view() {
-                        let result = self.vm_call_sub_value(item.clone(), vec![len.clone()])?;
+                    if crate::runtime::utils::holds_code(item) {
+                        let result =
+                            self.vm_call_sub_value(item.deref_clone(), vec![len.clone()])?;
                         resolved_items.push(result);
                     } else {
                         resolved_items.push(item.clone());

@@ -1114,7 +1114,9 @@ impl Compiler {
         // than snapshot its value.
         let source_name = match arg {
             // A declared routine is no variable: there is no container to tag.
-            Expr::CodeVar(_) => arg.var_key().filter(|key| !self.code_name_is_routine(key)),
+            Expr::CodeVar(_) => arg.var_key().filter(|key| {
+                !self.code_name_is_routine(key) && !self.is_readonly_scalar_param(key)
+            }),
             // `f(my int $z = 2)` passes the assignment's native value, not `$z`.
             _ if !is_bind_target && self.leaves_native_value(arg) => None,
             // A bareword this frame does not know as a variable compiles to a

@@ -85,6 +85,17 @@ pub(super) fn type_node(names: &NameScope, name: &str) -> Result<RakuAstNode, Pa
     }
 }
 
+/// The type written for a `&` variable, whose declaration the parser gives the
+/// `Callable` of it: `Int` for the `Callable[Int]` of `my Int &f`.
+// Cost: O(n), n = length of the type.
+pub(super) fn returned_type(constraint: String) -> String {
+    constraint
+        .strip_prefix("Callable[")
+        .and_then(|inner| inner.strip_suffix(']'))
+        .map(str::to_string)
+        .unwrap_or(constraint)
+}
+
 /// A declaration's written type split into its `type` and the type of its
 /// `of` trait: `my @a of Int` keeps `Int` a `Trait::Of` (`marks.type_from_of`).
 // Cost: O(1).
@@ -103,14 +114,18 @@ pub(super) fn split_of<'a>(
 /// that type into the trait of `my Str %h is SetHash` (`SetHash[Str]`).
 // Cost: O(n), n = length of the type; plus O(t) for such a declaration, t =
 // its traits.
-pub(super) fn written<'a>(
+pub(super) fn split<'a>(
+    variable: &str,
     traits: &'a [(String, Option<Expr>)],
     type_constraint: &Option<String>,
     marks: &crate::ast::var_marks::VarMarks,
 ) -> (WrittenTraits<'a>, Option<String>) {
     let mut traits = std::borrow::Cow::Borrowed(traits);
     if !marks.type_in_trait {
-        let written = marks.written_type(type_constraint).map(str::to_string);
+        let mut written = marks.written_type(type_constraint).map(str::to_string);
+        if variable.starts_with('&') {
+            written = written.map(returned_type);
+        }
         return (traits, written);
     }
     let written = traits.to_mut().iter_mut().find_map(|(name, _)| {

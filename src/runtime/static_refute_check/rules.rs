@@ -213,6 +213,10 @@ impl Interpreter {
             .copied()
             .filter(|params| takes_count(params, args.len()))
             .collect();
+        // Its walk over the sorted candidates gives up where the first tier ends.
+        if !self.in_one_tier(candidates, user_types) {
+            return false;
+        }
         if of_arity.is_empty() {
             return true;
         }
@@ -252,6 +256,48 @@ impl Interpreter {
                 }
             }
             never
+        })
+    }
+
+    /// Whether no candidate is narrower than another, in the order of their
+    /// declarations.
+    // Cost: O(c^2 * p * t), c = candidates, p = parameters, t = one type match.
+    fn in_one_tier(&self, candidates: &[&[ParamDef]], user_types: &UnitTypes<'_>) -> bool {
+        if candidates.len() < 2 {
+            return true;
+        }
+        let shapes: Vec<_> = candidates
+            .iter()
+            .map(|params| self.declared_shape(&params.iter().collect::<Vec<_>>(), None))
+            .collect();
+        if self.declared_tiers(&shapes).iter().any(|tier| *tier != 0) {
+            return false;
+        }
+        // The unit's own types are not declared yet.
+        let type_at = |params: &[ParamDef], at: usize| {
+            params
+                .iter()
+                .filter(|p| is_fixed(p))
+                .nth(at)
+                .map(|p| p.type_constraint.clone().unwrap_or_else(|| "Any".to_string()))
+        };
+        let is_kind_of = |ty: &str, other: &str| {
+            user_types.written_type(ty).is_some_and(|(_, parents)| {
+                matches!(other, "Any" | "Mu")
+                    || parents.iter().any(
+                        |parent| matches!(parent.view(), ValueView::Package(name) if name.as_str() == other),
+                    )
+            })
+        };
+        !candidates.iter().enumerate().any(|(i, a)| {
+            candidates.iter().enumerate().any(|(j, b)| {
+                i != j
+                    && (0..a.len().min(b.len())).any(|at| {
+                        type_at(a, at)
+                            .zip(type_at(b, at))
+                            .is_some_and(|(a, b)| a != b && is_kind_of(&a, &b))
+                    })
+            })
         })
     }
 

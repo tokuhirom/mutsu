@@ -304,8 +304,12 @@ impl Compiler {
             }
             _ => None,
         };
-        let left_name = Self::resolve_container_var_name(left).or_else(|| sigilless_name(left));
-        let right_name = Self::resolve_container_var_name(right).or_else(|| sigilless_name(right));
+        let name_of = |e: &Expr| {
+            Self::resolve_container_var_name(e)
+                .or_else(|| sigilless_name(e))
+                .or_else(|| self.code_variable_key(e))
+        };
+        let (left_name, right_name) = (name_of(left), name_of(right));
         if let (Some(ln), Some(rn)) = (&left_name, &right_name) {
             self.compile_expr(left);
             self.compile_expr(right);

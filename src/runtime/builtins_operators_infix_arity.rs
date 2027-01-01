@@ -88,7 +88,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if self.type_matches_value("Callable", &left) && self.type_matches_value("Callable", &right)
         {
-            Ok(self.compose_callables(left, right))
+            Ok(self.compose_callables(left.into_deref(), right.into_deref()))
         } else {
             Err(routine_no_match("infix:<o>", &[left, right]))
         }

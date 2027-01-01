@@ -50,6 +50,23 @@ impl Compiler {
             || self.in_block_of_package()
     }
 
+    /// Whether an `our sub` declared here outlives the block around it and so
+    /// holds the routines beside it. In a block of the mainline it holds
+    /// those only: the variables are in the block's bucket (ADR-0024).
+    // Cost: as `binds_lexsub_free_vars`.
+    pub(super) fn our_sub_outlives_block(&self) -> bool {
+        !self.is_routine
+            && !self.lexically_in_routine
+            && (self.binds_lexsub_free_vars() || self.in_block_of_global() || self.is_closure_block)
+    }
+
+    /// Whether the site is in a block of the mainline, in no package body.
+    // Cost: O(1).
+    fn in_block_of_global(&self) -> bool {
+        (self.decl_scope_depth > 0 || self.is_closure_block)
+            && crate::qualified::is_global_package(Symbol::intern(&self.current_package))
+    }
+
     /// Whether the site is in a block of a class, role or package body.
     // Cost: as `binds_lexsub_free_vars`.
     pub(super) fn in_block_of_package(&self) -> bool {
@@ -106,14 +123,21 @@ impl Compiler {
     /// Allocate the hidden alias locals for the sub `name` whose bodies were
     /// compiled under `keys`, and add them to the sub's
     /// [`Compiler::lexical_sub_free_vars`] entry. Empty unless this scope is a
-    /// routine body (or lexically inside one).
+    /// routine body (or lexically inside one), or a closure's block that the
+    /// sub outlives (`escapes_block`, [`Self::our_sub_outlives_block`]).
     pub(super) fn alloc_lexsub_free_aliases(
         &mut self,
         name: &str,
         fingerprint: Option<u64>,
         keys: &[Symbol],
+        escapes_block: bool,
     ) -> Vec<LexSubFreeAlias> {
-        if !self.binds_lexsub_free_vars() || name.contains("::") {
+        if name.contains("::") {
+            return Vec::new();
+        }
+        let routines_only =
+            !self.binds_lexsub_free_vars() && !(escapes_block && self.is_closure_block);
+        if routines_only && !self.in_block_of_global() {
             return Vec::new();
         }
         let mut vars: Vec<Symbol> = Vec::new();
@@ -174,6 +198,11 @@ impl Compiler {
                     cf.code.lexsub_refs.iter().any(named)
                 })
             });
+            // A bucket holds no `my &h` either.
+            let code_var = escapes_block && var_slot.is_some() && var_name.starts_with('&');
+            if routines_only && !routine && !code_var {
+                continue;
+            }
             if var_slot.is_none()
                 && !env_param
                 && !routine

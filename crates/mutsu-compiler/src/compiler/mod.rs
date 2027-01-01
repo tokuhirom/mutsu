@@ -2104,6 +2104,10 @@ pub struct Compiler {
     /// already scoped through `is_routine`/`lexically_in_routine`; the flag is
     /// what extends it to the same shapes at mainline.
     pub lexically_in_block: bool,
+    /// The chunk is the body of a block that runs as a closure (`start { }`,
+    /// `.map({ })`, `my $b = { }`), not of a routine: its statements are in a
+    /// block although it opens no scope frame of its own.
+    is_closure_block: bool,
     /// Whether this compiler compiles a closure body (a block or pointy block
     /// that runs as its own frame), or code nested in one. A named sub
     /// declared here has that frame, not the program scope, as its lexical
@@ -2395,7 +2399,7 @@ pub struct Compiler {
     /// The types in [`Self::rebindable_typed_params`] of the chunks around this
     /// one: `my Int $x := 3; my &c = { $x := V }` checks `V`.
     enclosing_rebindable_types: std::collections::HashMap<String, String>,
-    /// READONLY `$` parameters of the routine being compiled (no `is rw` /
+    /// READONLY `$` and `&` parameters of the routine being compiled (no `is rw` /
     /// `is raw` / `is copy`, not sigilless): a `return-rw`/`is rw` tail
     /// naming one hands back a value, not a container (#11108), and a call
     /// argument naming one is passed as a value, not tagged as a container
@@ -3166,6 +3170,7 @@ impl Compiler {
             class_body_types: Default::default(),
             eval_context_dead_routine: false,
             lexically_in_block: false,
+            is_closure_block: false,
             lexically_in_method: false,
             is_method_body: false,
             wraps_method_body: false,
@@ -4663,7 +4668,10 @@ impl Compiler {
     // Cost: O(n * s), n = the names declared around the site, s = open scopes;
     // O(1) outside such a block.
     pub(super) fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
-        let blocks = if self.body_statement_is_block {
+        let in_closure = self.is_closure_block
+            && !self.lexically_in_routine
+            && !self.package_body_lexicals.is_empty();
+        let blocks = if self.body_statement_is_block || in_closure {
             Some(0)
         } else if self.body_statement_unit {
             let around = self.own_body_scopes();
@@ -4686,7 +4694,7 @@ impl Compiler {
                 .filter(|open| *open < self.local_scopes.len())
         };
         let own = blocks.map(|first| {
-            let whole = self.body_statement_is_block.then(|| self.local_map.keys());
+            let whole = (self.body_statement_is_block || in_closure).then(|| self.local_map.keys());
             whole
                 .into_iter()
                 .flatten()
@@ -5953,6 +5961,9 @@ impl Compiler {
             Expr::CodeVar(name) if self.code_name_is_routine(&format!("&{name}")) => None,
             // A constant is its value.
             Expr::BareWord(name) if self.names_term_constant(name) => None,
+            // A type of the program, an enum value, a call without arguments:
+            // a value no `is rw` parameter takes.
+            Expr::BareWord(name) if !self.bareword_denotes_variable(name) => None,
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
             Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }
@@ -6264,6 +6275,7 @@ impl Compiler {
     pub(super) fn is_readonly_param_operand(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Var(name) => self.is_readonly_scalar_param(name),
+            Expr::CodeVar(name) => self.is_readonly_scalar_param(&format!("&{name}")),
             Expr::Binary {
                 op: crate::token_kind::TokenKind::FatArrow,
                 right,
@@ -7484,7 +7496,7 @@ impl Compiler {
                 && !pd.slurpy
                 && !pd.double_slurpy
                 && !pd.is_invocant
-                && !pd.name.starts_with(['@', '%', '&'])
+                && !pd.name.starts_with(['@', '%'])
                 && !pd
                     .traits
                     .iter()
@@ -7536,6 +7548,10 @@ impl Compiler {
                     if self.scalar_var_is_item_container(name)) =>
             {
                 Expr::ArrayLiteral(vec![(**inner).clone()])
+            }
+            // `for &c`: the one item is the variable `&c`.
+            _ if self.code_variable_key(iterable).is_some() => {
+                Expr::ArrayLiteral(vec![iterable.peel_parens().clone()])
             }
             _ => iterable.clone(),
         }

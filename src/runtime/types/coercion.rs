@@ -469,6 +469,10 @@ impl Interpreter {
         {
             return Err(err);
         }
+        // An encoded string decodes, any other buffer refuses.
+        if base_target == "Str" && Self::is_buf_value(&value) {
+            return crate::vm::vm_coerce_concat_ops::concat_operand_stringy_via(value, "Str");
+        }
         if answers_own_collection(base_target, &value) {
             let coerced = self.call_method_with_values(value.clone(), base_target, vec![])?;
             return self.checked_coercion(base_target, target, &value, base_target, coerced);

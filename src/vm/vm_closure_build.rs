@@ -371,6 +371,25 @@ impl Interpreter {
                 }
             }
         }
+        // The variables of the routine around the running nested sub.
+        if let Some(cc) = &compiled_code
+            && code.declared_in_routine
+        {
+            for &name in &cc.free_var_syms {
+                let Some(held) = self.nested_sub_binding(code, name) else {
+                    continue;
+                };
+                let vouched = if held.is_container_ref() {
+                    &mut own_cell_captures
+                } else {
+                    &mut authoritative_captures
+                };
+                if !vouched.contains(&name) {
+                    vouched.push(name);
+                }
+                env.insert_sym(name, held);
+            }
+        }
         // The same in a module body, whose blocks record them per `our sub`.
         if let Some(cc) = &compiled_code
             && code.is_routine

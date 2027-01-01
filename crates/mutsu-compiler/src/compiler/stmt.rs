@@ -1877,6 +1877,9 @@ impl Compiler {
                 } else if scalar_bind_decont
                     && (item_source.is_some()
                         || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+                        // `my &d := &c` binds the container of the variable
+                        // `&c`. The name of a routine has none.
+                        || self.code_variable_key(expr).is_some()
                         // `my $k := $x = 4` binds `$x`'s container.
                         || crate::ast::bind_decl::assigns_a_container(expr)
                         // `my $x := 0 ^^ $y`
@@ -2167,6 +2170,9 @@ impl Compiler {
                         &mut self.code.ops[set_var_dynamic_idx]
                 {
                     *local_slot = Some(slot);
+                }
+                if !is_scalar_colon_bind && is_plain_my {
+                    self.code.assigned_decl_slots.push(slot);
                 }
                 if is_scalar_colon_bind {
                     let sym = Symbol::intern(name);
@@ -3820,6 +3826,8 @@ impl Compiler {
                         Expr::Var(name) => self.with_tmp_sources.get(name).cloned(),
                         _ => None,
                     };
+                    // `given &c { $_ = { 5 } }`: the variable `&c`.
+                    let code_topic = self.code_variable_key(topic);
                     let source_name = if is_copy_topic || alias_unobservable || choice_topic {
                         None
                     } else if with_tmp_source.is_some() {
@@ -3829,6 +3837,7 @@ impl Compiler {
                             .container_var_key()
                             .or_else(|| self.sigilless_local_container_name(topic))
                             .or_else(|| topic_decl_scalar.clone())
+                            .or_else(|| code_topic.clone())
                     };
                     if let Some(source_name) = source_name {
                         self.tag_topic_source(&source_name, body, pointy_rw);
@@ -3878,6 +3887,7 @@ impl Compiler {
                         && !choice_topic
                         && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
+                        && code_topic.is_none()
                         && !(scalar_assignment_topic && tagged_source);
                 }
                 // A pointy block (`given @a -> @p { ... }`) starts with a
@@ -4875,9 +4885,7 @@ impl Compiler {
                     spans.as_ref().map(|s| s.outer_args).unwrap_or_default();
                 let escapes_block = self.holds_block_routines
                     || (*scope == crate::ast::SubScope::Our || *is_export)
-                        && !self.is_routine
-                        && !self.lexically_in_routine
-                        && self.binds_lexsub_free_vars();
+                        && self.our_sub_outlives_block();
                 self.next_body_escapes_block = escapes_block;
                 if let Some(key) = self.compile_sub_body_with_deprecation(
                     &name_str,
@@ -4940,7 +4948,12 @@ impl Compiler {
                 // code object whose outer is the latest activation.
                 let lexsub_free_aliases = if name_expr.is_none() {
                     let fp = self.code.sub_decl_plan_fingerprint(idx);
-                    self.alloc_lexsub_free_aliases(&name_str, fp, &compiled_routine_keys)
+                    self.alloc_lexsub_free_aliases(
+                        &name_str,
+                        fp,
+                        &compiled_routine_keys,
+                        escapes_block,
+                    )
                 } else {
                     Vec::new()
                 };
