@@ -1518,6 +1518,7 @@ impl Compiler {
             .map(|decl| crate::ast::NestedTypeShell {
                 homes: Vec::new(),
                 ours: Vec::new(),
+                body_types: Vec::new(),
                 packages: Vec::new(),
                 decl: decl.clone(),
             })

@@ -194,6 +194,20 @@ impl Interpreter {
                 && self.env().get(name).is_some_and(names_it)
     }
 
+    /// Whether the array or hash `name` in the running code, bound as
+    /// `container`, is a variable of the code's file or of its package: a
+    /// calling frame's entry of the name is another variable.
+    // Cost: as `our_package_container_key`, then as `names_the_units_own`.
+    pub(super) fn names_own_container(&self, name: &str, container: &Value) -> bool {
+        let ours = self
+            .our_package_container_key(name)
+            .and_then(|key| self.get_our_var(&key));
+        ours.is_some_and(|held| {
+            held.deref_container()
+                .same_binding(&container.deref_container())
+        }) || self.names_the_units_own(name)
+    }
+
     /// Whether the scalar `name` in the running code is a variable of the
     /// file's own scope or of a package block: the code has no local of that
     /// name, and the env may show the one of a calling routine.
