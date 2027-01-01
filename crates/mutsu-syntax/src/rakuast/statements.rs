@@ -43,6 +43,13 @@ pub(super) fn statement_list_inner(
 ) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::block(stmts);
     let _block = bareword::BlockScope::enter(names, stmts);
+    if let Some(replay) = super::begin_at_parse_view::view_replay(names, stmts) {
+        return Ok(RakuAstNode {
+            origin: Default::default(),
+            class: RakuAstClass::StatementList,
+            fields: vec![node_field(None, replay?)],
+        });
+    }
     let mut fields = Vec::new();
     // The line of the statement about to be converted: the `SetLine` marker
     // in front of it becomes the node's hidden origin (see `origin`).

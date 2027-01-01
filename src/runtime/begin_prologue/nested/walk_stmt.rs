@@ -355,6 +355,16 @@ impl Walker<'_> {
                     self.declare_token(stmt);
                 }
             }
+            // A has-scoped method outside a class belongs to no package and has
+            // no name that code of the scope could mean.
+            Stmt::MethodDecl {
+                name_expr: None,
+                is_my: false,
+                is_our: false,
+                is_export: false,
+                custom_traits,
+                ..
+            } if custom_traits.is_empty() && !self.directly_in_package() => {}
             // A proto of a multi a lifted BEGIN calls is copied with its
             // candidates; so is a method outside a package, when it is lexical
             // (`my method`).
