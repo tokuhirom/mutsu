@@ -35,6 +35,10 @@
 //! decides it (#17876). SBOM::CycloneDX's `Map` tests every attribute value
 //! with `~~ Positional`, `~~ Str:D`, `~~ Enumify`, ...
 //!
+//! The type object of a nominal type is remembered too, by its name and under
+//! check kinds of its own: `Foo` and an instance of `Foo` answer `Foo:D`
+//! differently (#15688).
+//!
 //! Every registry write may change an MRO or a composition, so the table is
 //! dropped whenever the registry's write generation moves.
 
@@ -62,6 +66,9 @@ impl Interpreter {
         {
             return self.scalar_type_object_accepts(left, kind, type_name);
         }
+        if let Some(name) = left.package_symbol() {
+            return self.accepts_type_object(left, name, type_name);
+        }
         let Some(class) = self.memo_receiver_key(left) else {
             return self.type_object_accepts_uncached(left, type_name);
         };
@@ -71,6 +78,34 @@ impl Interpreter {
         }
         // Every receiver the memo keys is definite, so `T:D` answers as `T`.
         if !self.nominal_memo_type_admitted(type_name, true) {
+            return self.type_object_accepts_uncached(left, type_name);
+        }
+        self.memoized_instance_type_check(key, |vm| {
+            vm.type_object_accepts_uncached(left, type_name)
+        })
+    }
+
+    /// [`Self::type_object_accepts_resolved`] for the type object `left` of
+    /// the type `name`. A nominal type's object matches by the type's
+    /// registered composition alone, and the name it carries means the same
+    /// type in every scope ([`Self::type_object_matches_memo_key`]). The key
+    /// keeps the smiley of `type_name`: no type object is a `T:D`.
+    // Cost: O(1) expected on a hit (one memo probe); a miss is the full check
+    // plus two admission-table probes and one scope lookup.
+    fn accepts_type_object(
+        &mut self,
+        left: &Value,
+        name: Symbol,
+        type_name: Symbol,
+    ) -> bool {
+        let key = (name, type_name, MemoCheck::TypeObjectAccepts);
+        if let Some(hit) = self.remembered_type_check(&key) {
+            return hit;
+        }
+        if self.nominal_type_admission(name, false).0
+            == super::nominal_memo_admission::NominalAdmission::Refused
+            || !self.nominal_memo_type_admitted(type_name, true)
+        {
             return self.type_object_accepts_uncached(left, type_name);
         }
         self.memoized_instance_type_check(key, |vm| {
