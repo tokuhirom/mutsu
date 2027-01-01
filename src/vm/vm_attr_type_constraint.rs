@@ -5,7 +5,7 @@
 //! declaring class's type, and the nested-class qualification of that type --
 //! and it depends on nothing but the class, the attribute name and the
 //! registry. So it is memoized per `(class, attribute name)` and keyed on
-//! [`crate::runtime::type_state::TypeState::registry_write_generation`]: every registry write goes through
+//! [`crate::runtime::type_state::TypeState::registry_type_generation`]: every registry write goes through
 //! `registry_mut()`, which bumps that generation on acquisition, so a later
 //! class declaration, `augment` or MOP change cannot leave a stale answer
 //! behind. It over-invalidates (any registry write drops every answer), which
@@ -138,7 +138,7 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         let key = (class, attr_sym);
         {
             let mut cache = self.types.attr_type_constraint_cache.borrow_mut();
@@ -158,7 +158,7 @@ impl Interpreter {
         // The walk reads the registry only, but guard against a write made
         // during it all the same: remember the answer only for the generation
         // it was computed under.
-        if self.types.registry_write_generation() == generation {
+        if self.types.registry_type_generation() == generation {
             self.types
                 .attr_type_constraint_cache
                 .borrow_mut()

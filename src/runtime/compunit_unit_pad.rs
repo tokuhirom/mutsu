@@ -10,6 +10,62 @@
 use super::*;
 
 impl Interpreter {
+    /// Why each `$` or sigilless constant of the module that was just loaded is
+    /// read-only. Asked while the marks by name that its body made are there.
+    // Cost: O(c), c = constants of the file.
+    pub(super) fn constant_kinds(
+        &self,
+        facts: &super::module_load_facts::ModuleLoadFacts,
+    ) -> HashMap<String, crate::ast::ReadonlyKind> {
+        let names = facts.unit_package_scope_names.iter().chain(&facts.my_constant_names);
+        names
+            .filter(|name| !name.starts_with(['@', '%', '&']))
+            .filter_map(|name| Some((name.clone(), self.lexicals.readonly_kind(name)?)))
+            .collect()
+    }
+
+    /// The cell in which the routines of a loaded module find its constant
+    /// `name`. It says that a scalar is read-only ([`Self::constant_kinds`]):
+    /// the mark by name is gone once the load is over (#26074).
+    // Cost: O(1).
+    pub(super) fn unit_constant_cell(
+        kinds: &HashMap<String, crate::ast::ReadonlyKind>,
+        name: &str,
+        value: Value,
+    ) -> Value {
+        let kind = kinds.get(name).copied();
+        if let ValueView::ContainerRef(cell) = value.view() {
+            // The cell the module's routines captured.
+            if kind.is_some() {
+                cell.set_binding_decision(kind);
+            }
+            return value;
+        }
+        match kind {
+            Some(kind) => Value::container_ref(crate::gc::Gc::new(
+                crate::value::ContainerCell::new_readonly_binding(value, kind),
+            )),
+            None => value.into_container_ref(),
+        }
+    }
+
+    /// The constants of a file without `unit` stay visible to the program that
+    /// loads it: put the ones not declared with `my` in cells that say they are
+    /// read-only ([`Self::unit_constant_cell`]).
+    // Cost: O(c * m), c = constants of the file, m = those declared with `my`.
+    pub(super) fn keep_file_constants_read_only(
+        &mut self,
+        kinds: &HashMap<String, crate::ast::ReadonlyKind>,
+        declared_with_my: &[String],
+    ) {
+        for name in kinds.keys().filter(|name| !declared_with_my.contains(*name)) {
+            if let Some(value) = self.env.get(name).cloned() {
+                let cell = Self::unit_constant_cell(kinds, name, value);
+                self.env.insert(name.clone(), cell);
+            }
+        }
+    }
+
     /// Register the loading unit's own `$=pod` (just established under
     /// `env["=pod"]`) as a compunit lexical of `unit`, so a mainline read
     /// finds it before the free-variable walk climbs to an ancestor package's

@@ -88,37 +88,49 @@ impl Interpreter {
     /// RHS and answers `true` when it handled the store; a declared slot (or a
     /// `PROCESS::` dynamic) is left to the ordinary list assignment. The
     /// `our @a = ...` declaration itself publishes through this same store
-    /// before the slot exists, which `code.our_locals` identifies.
+    /// before the slot exists, which `code.our_locals` identifies. A declared
+    /// container with an element type or a default is list-assigned here.
     // Cost: O(o + n), o = `our` declarations of the running chunk, n = the
     // length of a qualified name; O(1) for an unqualified name.
     pub(crate) fn package_container_item_assign(
         &mut self,
         code: &CompiledCode,
         name_sym: Symbol,
-    ) -> bool {
+    ) -> Result<bool, RuntimeError> {
         let positional = crate::qualified::is_package_array(name_sym);
         if !positional && !crate::qualified::is_package_hash(name_sym) {
-            return false;
+            return Ok(false);
         }
         let name = name_sym.as_str();
-        if code
-            .our_locals
-            .iter()
-            .any(|(_, qualified)| qualified == name)
-        {
-            return false;
-        }
         let bare = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name);
         if bare.as_deref().is_some_and(|b| b[1..].starts_with('*')) {
-            return false;
+            return Ok(false);
         }
         let key = self.package_container_key(name);
         let existing = self.get_our_var(&key).or_else(|| {
             let written = self.env().get(name);
             written.filter(|_| !names_our_stash(name)).cloned()
         });
-        if existing.is_some_and(|v| is_declared_package_container(&v, positional)) {
-            return false;
+        if let Some(declared) =
+            existing.filter(|held| is_declared_package_container(held, positional))
+        {
+            // The type and the default of the elements are the container's own:
+            // the record by name has only the spelling of the declaration.
+            let typed = match declared.view() {
+                ValueView::Array(array, _) => array.value_type.is_some() || array.default.is_some(),
+                ValueView::Hash(map) => map.value_type.is_some() || map.default.is_some(),
+                _ => false,
+            };
+            if !typed {
+                return Ok(false);
+            }
+            let rhs = self.stack.pop().unwrap_or(Value::NIL);
+            self.assign_to_expression_value(declared, rhs)?;
+            return Ok(true);
+        }
+        let declares = |(_, qualified): &(_, String)| qualified == name;
+        if code.our_locals.iter().any(declares) {
+            return Ok(false);
         }
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
         let stored = Self::itemize_scalar_store_value(rhs);
@@ -126,7 +138,7 @@ impl Interpreter {
             self.env_mut().insert(name.to_string(), stored.clone());
         }
         self.set_our_var(key, stored);
-        true
+        Ok(true)
     }
 
     /// Before an element write to a package-qualified container

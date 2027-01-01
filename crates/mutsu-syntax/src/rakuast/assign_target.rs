@@ -331,8 +331,15 @@ fn hold_saved_operands(stmt: &mut Stmt, body: &mut Vec<Stmt>) {
             }
         }
         Stmt::Let {
-            index: Some(index), ..
-        } => hold_operand(index, body),
+            name,
+            index: Some(index),
+            ..
+        } => hold_subscript(
+            &crate::ast::temporize::variable_expr(name),
+            index,
+            !name.starts_with('%'),
+            body,
+        ),
         Stmt::Let {
             value: Some(element),
             nested_lvalue: true,
@@ -355,40 +362,53 @@ fn hold_saved_operands(stmt: &mut Stmt, body: &mut Vec<Stmt>) {
 }
 
 /// Bind `operand` to a temporary unless naming it twice computes nothing
-/// twice; of an element, its subscripts and its root.
-// Cost: O(d), d = subscript depth (operands are moved).
+/// twice; of an element, its root and its subscripts, from left to right.
+// Cost: O(n), n = nodes of the operand.
+// ast-walkers: allow -- a rewrite along the subscript chain of one lvalue
 fn hold_operand(operand: &mut Expr, body: &mut Vec<Stmt>) {
-    let mut rest = Some(operand);
-    let mut held = Vec::new();
-    while let Some(expr) = rest.take() {
-        match expr {
-            Expr::Index { target, index, .. } => {
-                held.push(index.as_mut());
-                rest = Some(target.as_mut());
-            }
-            root => held.push(root),
-        }
+    if let Expr::Index {
+        target,
+        index,
+        is_positional,
+        ..
+    } = operand
+    {
+        hold_operand(target, body);
+        hold_subscript(target, index, *is_positional, body);
+        return;
     }
-    // The root runs first, then the subscripts from left to right.
-    for expr in held.into_iter().rev() {
-        if matches!(
-            expr.peel_parens(),
-            Expr::Literal(_)
-                | Expr::LiteralSrc(..)
-                | Expr::Var(_)
-                | Expr::ArrayVar(_)
-                | Expr::HashVar(_)
-                | Expr::BareWord(_)
-                | Expr::Whatever
-                | Expr::WhateverCurry(..)
-        ) {
-            continue;
-        }
-        let computed = std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL));
-        let (decl, name) = crate::ast::call_result::bind_call_result(computed);
-        body.push(decl);
-        *expr = name;
+    hold_computed(operand, body, |computed| computed);
+}
+
+/// [`hold_operand`] for the subscript `index` of `target`.
+// Cost: O(n), n = nodes of both.
+fn hold_subscript(target: &Expr, index: &mut Expr, is_positional: bool, body: &mut Vec<Stmt>) {
+    hold_computed(index, body, |index| {
+        super::compound::settled_subscript(target, index, is_positional)
+    });
+}
+
+/// Bind what `settle` makes of `expr` to a temporary, when `expr` computes
+/// something.
+// Cost: O(1) plus `settle`.
+fn hold_computed(expr: &mut Expr, body: &mut Vec<Stmt>, settle: impl FnOnce(Expr) -> Expr) {
+    if matches!(
+        expr.peel_parens(),
+        Expr::Literal(_)
+            | Expr::LiteralSrc(..)
+            | Expr::Var(_)
+            | Expr::ArrayVar(_)
+            | Expr::HashVar(_)
+            | Expr::BareWord(_)
+            | Expr::Whatever
+            | Expr::WhateverCurry(..)
+    ) {
+        return;
     }
+    let computed = std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL));
+    let (decl, name) = crate::ast::call_result::bind_call_result(settle(computed));
+    body.push(decl);
+    *expr = name;
 }
 
 /// The variable of a binding expression, `$c := @b`.

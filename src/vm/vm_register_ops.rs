@@ -1972,6 +1972,26 @@ impl Interpreter {
         }
     }
 
+    /// The cell in `slot` of the running frame when it is that of a variable
+    /// `sym` of an inner block whose name means, elsewhere in the frame, one of
+    /// a scope around it (`{ my $n = 5; { $n }() }; $n`).
+    // Cost: O(f) when `sym` needs a cell, f = the frame's free variables.
+    pub(super) fn inner_block_variable_cell(
+        &self,
+        code: &CompiledCode,
+        sym: Symbol,
+        slot: u32,
+    ) -> Option<Value> {
+        if !code.needs_cell_unvouched_locals.contains(&sym)
+            || !code.free_var_syms.contains(&sym)
+            || code.locals_sym.get(slot as usize) != Some(&sym)
+        {
+            return None;
+        }
+        let own = self.locals.get(slot as usize)?;
+        own.is_container_ref().then(|| own.clone())
+    }
+
     /// Build the closure's upvalue array (aligned with `cc.upvalue_syms`) from the
     /// creating frame's current bindings. Each entry resolves from the creating
     /// frame's own local slot first (authoritative in the single-store model —
@@ -2012,6 +2032,12 @@ impl Interpreter {
                     .as_ref()
                     .and_then(|view| view.get(sym))
                     .filter(|value| value.is_container_ref());
+                // Every look-up by name below would answer the enclosing one.
+                if let Some(Some(slot)) = cc.upvalue_parent_slots.get(i)
+                    && let Some(own) = self.inner_block_variable_cell(code, *sym, *slot)
+                {
+                    return Some(own);
+                }
                 // Resolve the creating frame's current binding: an inherited
                 // captured cell, then own local slot, then the enclosing env.
                 // Whether `resolved` is this frame's own slot of `sym`.

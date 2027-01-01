@@ -110,7 +110,7 @@ impl Interpreter {
             && cf
                 .code
                 .param_type_cache
-                .get(self.types.registry_write_generation(), cf.package_sym())
+                .get(self.types.registry_type_generation(), cf.package_sym())
                 .is_none()
     }
 
@@ -132,7 +132,7 @@ impl Interpreter {
         if !has_nominal_params(cf) {
             return true;
         }
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         let Some(keys) = cf.code.param_type_cache.get(generation, cf.package_sym()) else {
             return false;
         };
@@ -202,7 +202,7 @@ impl Interpreter {
         cc: &CompiledCode,
     ) -> Option<crate::opcode::ParamTypeKeys> {
         cc.param_type_cache
-            .get(self.types.registry_write_generation(), data.package)
+            .get(self.types.registry_type_generation(), data.package)
     }
 
     /// Whether `arg` is known to satisfy the parameter type `key`: by its
@@ -233,7 +233,7 @@ impl Interpreter {
         cf: &CompiledFunction,
         param_idx: usize,
     ) -> Option<Value> {
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         let keys = cf.code.param_type_cache.get(generation, cf.package_sym())?;
         keys.get(param_idx)?.as_ref()?.omitted.clone()
     }
@@ -254,7 +254,7 @@ impl Interpreter {
             return self.checked_default_param_value(pd, value);
         }
         let value = self.materialize_default_parametric_role(value)?;
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         if let Some(keys) = cf.code.param_type_cache.get(generation, cf.package_sym())
             && let Some(Some(key)) = keys.get(param_idx)
             && (self.light_nominal_arg_admitted(key, &value)
@@ -292,7 +292,7 @@ impl Interpreter {
             return false;
         }
         let keys = if nominal {
-            let generation = self.types.registry_write_generation();
+            let generation = self.types.registry_type_generation();
             match cf.code.param_type_cache.get(generation, cf.package_sym()) {
                 Some(keys) => Some(keys),
                 None => return false,
@@ -428,7 +428,7 @@ impl Interpreter {
         param_idx: usize,
         val: &Value,
     ) -> Result<bool, RuntimeError> {
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         let keys = cf.code.param_type_cache.get(generation, cf.package_sym());
         let key = keys
             .as_deref()

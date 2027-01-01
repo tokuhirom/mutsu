@@ -109,7 +109,7 @@ impl Interpreter {
                         super::vm_method_site_ic::site_ic_simple_arg_key(arg) == *key
                     })
             })?;
-        let current = self.types.registry_write_generation() == entry.generation
+        let current = self.types.registry_type_generation() == entry.generation
             && self.method_site_ic_gates_clear_for_replay();
         current.then(|| Arc::clone(&entry.plan))
     }
@@ -148,7 +148,7 @@ impl Interpreter {
         };
         Some(SpecCallMemoEntry {
             site,
-            generation: self.types.registry_write_generation(),
+            generation: self.types.registry_type_generation(),
             class,
             method,
             arity: args.len() as u8,
@@ -181,7 +181,7 @@ impl Interpreter {
             entry.site == site
                 && entry.method == method
                 && usize::from(entry.arity) == n
-                && entry.generation == self.types.registry_write_generation()
+                && entry.generation == self.types.registry_type_generation()
         })
     }
 
