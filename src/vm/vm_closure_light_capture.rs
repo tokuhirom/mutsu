@@ -87,6 +87,16 @@ impl Interpreter {
         Some(SpreadArgs::with_capture(&args[..params.fixed], elements))
     }
 
+    /// The cell in which the running closure holds the variable `name`, whose
+    /// value is `value`.
+    // Cost: O(u), u = upvalues of `code`.
+    fn upvalue_cell_of(&self, code: &CompiledCode, name: Symbol, value: &Value) -> Option<Value> {
+        let index = code.upvalue_syms.iter().position(|sym| *sym == name)?;
+        let cell = self.upvalues.get(index)?.as_ref()?;
+        (cell.is_container_ref() && cell.deref_container().same_binding(value))
+            .then(|| cell.clone())
+    }
+
     /// Whether `arg`, no variable of the caller's as far as the call site
     /// knows, is what a `|c` holds for it: a value, or a cell on the stack.
     // Cost: O(1); O(n) for an Array, n = its elements.
@@ -96,7 +106,7 @@ impl Interpreter {
 
     /// The element of a `|c` for the argument `arg` at `position` of the call.
     // Cost: O(|name|), plus one cell promotion for a variable that has none.
-    fn capture_light_element(
+    pub(super) fn capture_light_element(
         &mut self,
         code: &CompiledCode,
         arg_sources_idx: Option<u32>,
@@ -130,7 +140,13 @@ impl Interpreter {
         {
             return Some(arg.deref_container());
         }
-        let varref = Value::varref_slotted(name, arg.clone(), None, Some(slot.unwrap_or(u32::MAX)));
+        // A closed-over variable's container is the one the running closure
+        // holds, as in the tag `WrapVarRef` makes.
+        let held = (slot.is_none() && !arg.is_container_ref())
+            .then(|| self.upvalue_cell_of(code, name, arg))
+            .flatten()
+            .unwrap_or_else(|| arg.clone());
+        let varref = Value::varref_slotted(name, held, None, Some(slot.unwrap_or(u32::MAX)));
         let bind = self.light_capture_element_bind(&varref, Some(code), code)?;
         self.stack.push(varref);
         self.bind_light_sigilless_arg(self.stack.len() - 1, bind, Some(code));

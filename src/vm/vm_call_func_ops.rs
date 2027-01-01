@@ -1582,8 +1582,11 @@ impl Interpreter {
                                 name_sym,
                                 site,
                             )
-                        } else if !named_share
-                            && !call_has_named
+                        } else if !call_has_named
+                            // The positional gate asks about every argument
+                            // itself. `named_share` is about the named bind,
+                            // which refuses more: the topic for a `\x`.
+                            //
                             // This cache holds no multi candidate.
                             && self.is_positional_light_call_eligible_where(
                                 &cf,

@@ -370,7 +370,8 @@ impl Interpreter {
     /// Whether the call is the native `Pair.new` (no user `Pair.new`
     /// shadows it), whose value argument compiled as a `VarRef` is boxed into
     /// a shared cell so the built Pair's value aliases the variable.
-    /// `List.new` holds its variable arguments' containers in the same way.
+    /// `List.new` holds its variable arguments' containers in the same way, and
+    /// `Map.new` asks whether it was given one.
     // Cost: O(1).
     pub(crate) fn constructs_native_container_holder(
         &mut self,
@@ -381,6 +382,8 @@ impl Interpreter {
             && ((matches!(target.view(), ValueView::Package(cn) if cn == crate::sym!("Pair"))
                 && !self.has_user_method("Pair", "new"))
                 || (matches!(target.view(), ValueView::Package(cn) if cn == crate::sym!("List"))
-                    && !self.has_user_method("List", "new")))
+                    && !self.has_user_method("List", "new"))
+                || (matches!(target.view(), ValueView::Package(cn) if cn == crate::sym!("Map"))
+                    && !self.has_user_method("Map", "new")))
     }
 }

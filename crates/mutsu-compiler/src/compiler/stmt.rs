@@ -1711,6 +1711,12 @@ impl Compiler {
                     .then(|| Self::container_behind_item(expr))
                     .flatten();
                 let expr = item_source.unwrap_or(expr);
+                // `my %m is Map = @a[0, 1]` keeps the containers of the list.
+                let map_entries = (stash_raw_init
+                    && custom_traits.iter().any(|(t, a)| t == "Map" && a.is_none()))
+                .then(|| super::list_item_cells::map_entries_source(expr))
+                .flatten();
+                let expr = map_entries.as_ref().unwrap_or(expr);
                 // `my $x := <value>` / `my $x := <readonly alias>` binds no
                 // container: a call argument `$x` is a value (ADR-19693 D2).
                 // Asked before the declaration is in scope.
@@ -5000,6 +5006,8 @@ impl Compiler {
                         1 + signature_alternates.len(),
                     );
                 }
+                let around = self.variables_around_package(&compiled_routine_keys);
+                self.code.set_sub_decl_variables_around_package(idx, around);
                 self.code
                     .set_sub_decl_compiled_routine_keys(idx, compiled_routine_keys);
                 let own_scope_slots = self.own_scope_decl_slots(&free_var_decl_slots, true);

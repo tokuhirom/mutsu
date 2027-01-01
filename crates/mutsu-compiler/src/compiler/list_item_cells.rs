@@ -1155,6 +1155,13 @@ fn pick_source(list: &Expr) -> Option<Expr> {
     containers_source(list)
 }
 
+/// The initializer of a `my %m is Map`, handing out the containers of its
+/// items. `None` for a list that holds them already.
+// Cost: O(n), n = AST nodes of `init`.
+pub(super) fn map_entries_source(init: &Expr) -> Option<Expr> {
+    pick_source(init)
+}
+
 /// The subscript or the pick (`LIST.head`) `element` with its target rewritten
 /// by [`containers_source`].
 // Cost: O(n), n = AST nodes of `element`.

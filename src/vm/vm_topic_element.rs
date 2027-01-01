@@ -57,6 +57,18 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// [`Self::capture_topic_element`] once the running body is known to have
+    /// such a topic: its container, or `current` when the array lost the
+    /// element.
+    // Cost: O(1).
+    pub(super) fn capture_running_topic_element(&mut self, current: Value) -> Value {
+        let Some(cell) = self.promote_topic_element(current.clone()) else {
+            return current;
+        };
+        self.set_env_with_main_alias("_", cell.clone());
+        cell
+    }
+
     /// [`Self::capture_topic_element`] for a closure `code` creates that names
     /// the topic without having one of its own (a pointy block, a routine).
     // Cost: O(p + f), p = parameters, f = free names of the closure, in a
@@ -97,6 +109,24 @@ impl Interpreter {
             .saved_env
             .insert_sym(topic, cell.clone());
         Some(cell)
+    }
+
+    /// The container a `$_` argument of the call that pushed the running
+    /// frame was read from, when the caller's topic is no slot of its frame.
+    // Cost: O(d) env probe, d = scope depth.
+    pub(crate) fn caller_env_topic_cell(&self, arg: &Value) -> Option<Value> {
+        if arg.varref_slot()? != u32::MAX
+            || self.name_is_readonly_binding_for("_", Some(crate::symbol::wk::topic()))
+        {
+            return None;
+        }
+        let frame = self.call_frames.last()?;
+        let cell = frame.saved_env.get_sym(crate::symbol::wk::topic())?;
+        (cell.is_container_ref()
+            && cell
+                .deref_container()
+                .same_binding(&crate::runtime::types::unwrap_varref_value(arg.clone())))
+        .then(|| cell.clone())
     }
 
     /// Turn the element behind the topic into a container holding `current`,

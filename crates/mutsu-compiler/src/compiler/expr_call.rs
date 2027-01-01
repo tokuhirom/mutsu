@@ -959,6 +959,14 @@ impl Compiler {
         // assigns through it does not capture it at all. Retarget the call at
         // the code variable itself, the same way the bare-call branch just
         // above does for a plain `f(...)`.
+        // (A routine of an enclosing block is held as for a plain call.)
+        if let Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && let Expr::Literal(callee) = call.routine
+            && let Some(callee) = callee.as_str()
+        {
+            self.note_lexsub_code_var(callee);
+        }
         if let Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3

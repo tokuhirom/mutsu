@@ -42,6 +42,14 @@ class P {
     method all-true($v) { $v > all(1, 2, 3) ?? 'above' !! 'not' }
     method one-true($v) { $v == one(1, 2, 2) ?? 'one' !! 'not' }
     method none-true($v) { $v == none(1, 2) ?? 'none' !! 'some' }
+    method ne($v) { $v != any(1, 2) }
+    method ne-all($v) { $v != all(1, 2) }
+    method ne-none($v) { $v != none(1, 2) }
+    method ne-one($v) { $v != one(1, 2) }
+    method ne-left($v) { any(1, 2) != $v }
+    method ne-if($v) { if $v != any(1, 2) { 'other' } else { 'same' } }
+    method ne-count { my $r = 0; my $q = 0; while $r < 3000 { $r++; $q++ if $r != any(5, 2000) }; $q }
+    method ne-while { my $r = 0; while $r != all(3, 4) { $r++; last if $r > 5 }; $r }
     method left($v) { any(1, 2) < $v ?? 'less' !! 'not' }
     method not($v) { !($v == any(1, 2)) }
     method so($v) { so $v == any(1, 2) }
@@ -99,6 +107,19 @@ check (repeated { $p.any(2).raku }), 'any(Bool::False, Bool::True, Bool::False)'
 check (repeated { $p.any-true(2) }), 'in', 'any, true';
 check (repeated { $p.any-true(9) }), 'out', 'any, false';
 check (repeated { $p.any-true(2.0) }), 'in', 'a Rat';
+check (repeated { $p.ne(2).raku }), 'Bool::False', '!= any denies ==, in one Bool';
+check $p.ne(5).raku, 'Bool::True', '!= any of others';
+check (repeated { $p.ne-all(2).raku }), 'Bool::True', '!= all';
+check (repeated { $p.ne-none(2).raku }), 'Bool::True', '!= none';
+check $p.ne-none(5).raku, 'Bool::False', '!= none of others';
+check (repeated { $p.ne-one(2).raku }), 'Bool::False', '!= one';
+check (repeated { $p.ne-left(2).raku }), 'Bool::False', 'a Junction on the left of !=';
+check (repeated { $p.ne-if(2) }), 'same', 'if with != any';
+check $p.ne-if(2.0), 'same', '!= with a Rat';
+check $p.ne-if(3e0), 'other', '!= with a Num';
+check $p.ne-count, 2998, '!= any in a loop that gets hot';
+check $p.ne-count, 2998, 'and once it is hot';
+check (repeated { $p.ne-while }), 6, '!= all as a loop condition';
 check $p.any-true('2'), 'in', 'a Str';
 check (repeated { $p.all-true(4) }), 'above', 'all, true';
 check (repeated { $p.all-true(3) }), 'not', 'all, false';

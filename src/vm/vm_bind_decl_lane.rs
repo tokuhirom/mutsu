@@ -90,7 +90,7 @@ impl Interpreter {
                 return false;
             }
         }
-        if !Self::bind_decl_replaces(&self.locals[idx]) {
+        if !self.bind_decl_replaces(code, idx) {
             return false;
         }
         // -- committed: from here the store cannot fall back --
@@ -114,15 +114,25 @@ impl Interpreter {
         true
     }
 
-    /// Whether a `:=` declaration replaces `held`, what its slot still holds:
-    /// a value, or the cell the declaration itself bound a turn before. The
-    /// body of an `nqp::while` is no block, so its slots are not reset between
-    /// turns (#15786). A cell other code could reach is no concern: the slot is
-    /// env-free, and a pending hoist cell makes it not so.
-    // Cost: O(1), a tag probe.
+    /// Whether a `:=` declaration only replaces what slot `idx` still holds: a
+    /// value, or the cell the declaration itself bound a turn before. The body
+    /// of an `nqp::while` is no block, so its slots are not reset between turns
+    /// (#15786). A cell that other code reaches by the name is no such cell:
+    /// the slot of a variable that a `use` imports holds the one the module's
+    /// routines write, and the general store binds the name with the slot.
+    // Cost: O(1), a tag probe; for a slot that holds a cell also O(d), d =
+    // depth of the env chain.
     #[inline]
-    pub(super) fn bind_decl_replaces(held: &Value) -> bool {
-        held.is_plain_scalar_store_slot() || held.is_container_ref()
+    pub(super) fn bind_decl_replaces(&self, code: &CompiledCode, idx: usize) -> bool {
+        self.locals.get(idx).is_some_and(|held| {
+            held.is_plain_scalar_store_slot()
+                || held.is_container_ref()
+                    && !code.locals_sym.get(idx).is_some_and(|name| {
+                        self.env()
+                            .get_sym(*name)
+                            .is_some_and(|named| named.same_binding(held))
+                    })
+        })
     }
 
     /// The `SetLocal` store that binds a call's result to the temporary
@@ -257,8 +267,7 @@ impl Interpreter {
             return false;
         };
         let src = src as usize;
-        if code.locals_sym.get(src).copied() != Some(src_sym)
-            || !self.locals.get(idx).is_some_and(Self::bind_decl_replaces)
+        if code.locals_sym.get(src).copied() != Some(src_sym) || !self.bind_decl_replaces(code, idx)
         {
             return false;
         }
@@ -325,7 +334,7 @@ impl Interpreter {
         }
         if self.env_free_bind_decl_slot(code, name, idx).is_none()
             || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
-            || !self.locals.get(idx).is_some_and(Self::bind_decl_replaces)
+            || !self.bind_decl_replaces(code, idx)
         {
             return false;
         }

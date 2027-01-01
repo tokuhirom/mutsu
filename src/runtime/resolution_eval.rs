@@ -424,6 +424,7 @@ impl Interpreter {
                 compiler.seed_eval_our_beside_my(code, in_method, body);
                 eval_routine_names = code.eval_routine_scoped_names.clone();
                 eval_routine_names.extend_from_slice(&code.body_block_free);
+                compiler.seed_body_block_names(&code.body_block_free);
                 compiler
                     .routine_scoped_names
                     .extend(eval_routine_names.iter().map(|sym| sym.as_str().to_string()));
@@ -493,6 +494,12 @@ impl Interpreter {
         let (mut code, mut fns) = compiler.compile(body);
         if !eval_routine_names.is_empty() {
             code.routine_scoped_free = eval_routine_names;
+        }
+        if is_eval_unit
+            && code.body_block_free.is_empty()
+            && let Some(caller) = self.running_code()
+        {
+            code.body_block_free.clone_from(&caller.body_block_free);
         }
         // The enclosing package bodies of an EVAL are those of its caller.
         if is_eval_unit && let Some(caller) = self.running_code() {

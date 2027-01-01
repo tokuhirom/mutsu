@@ -3673,7 +3673,10 @@ impl Interpreter {
                                     .get(&crate::symbol::wk::topic())
                                     .copied()
                                     .and_then(|slot| self.caller_topic_slot_cell(slot))
-                                    .or_else(|| self.capture_caller_topic_element());
+                                    .or_else(|| self.capture_caller_topic_element())
+                                    .or_else(|| {
+                                        self.caller_env_topic_cell(&args[positional_idx])
+                                    });
                             }
                             // Write back to the root of a sigilless alias chain.
                             // The argument may itself be a `\name` parameter in
