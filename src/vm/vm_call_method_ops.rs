@@ -1383,6 +1383,10 @@ impl Interpreter {
                 // proven-pure compiled method path clears this (sets it true),
                 // letting the opcode tail skip the env_dirty mark + per-call pull.
                 self.dispatch.method_dispatch_pure = false;
+                let target = (!skip_native)
+                    .then(|| self.elements_for_storing_callback(&target, method_sym, &args))
+                    .flatten()
+                    .unwrap_or(target);
                 let optional_receiver = (modifier == Some("?")).then(|| target.clone());
                 let saved_optional_target = std::mem::replace(
                     &mut self.dispatch.optional_call_target,

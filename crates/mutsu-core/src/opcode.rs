@@ -9482,6 +9482,11 @@ pub struct CompiledCode {
     /// of a routine whose other items are containers. See
     /// `Compiler::makes_list_of_values`.
     pub topic_by_item: bool,
+    /// The block is the callback of a `.map`, `.grep` or `.first` over an
+    /// array variable whose elements it changes by the variable's own name
+    /// (`@a.map({ @a[0]++; $_ })`): its `$_` is the element's container, and
+    /// so shows the change.
+    pub changes_mapped_array: bool,
     /// The names this block reads as native values, each with its type and
     /// whether it was declared with it: the native variables around it, and
     /// their aliases. The body of a
@@ -11783,6 +11788,7 @@ impl CompiledCode {
             immutable_topic: false,
             topic_site_decided: false,
             topic_by_item: false,
+            changes_mapped_array: false,
             visible_natives: Vec::new(),
             declarator_doc: Default::default(),
             writes_topic: false,

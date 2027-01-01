@@ -470,7 +470,7 @@ impl Compiler {
         if let Expr::MultiDimIndex {
             target: mdtarget,
             dimensions,
-            ..
+            is_positional,
         } = target
         {
             let adverb_str = match adverb {
@@ -491,6 +491,9 @@ impl Compiler {
                 Expr::Literal(crate::ast::Literal::str(adverb_str.to_string())),
             ];
             call_args.extend(dimensions.iter().cloned());
+            if *is_positional {
+                call_args.push(crate::ast::subscript_adverb::positional_marker());
+            }
             let call = Expr::Call {
                 name: crate::symbol::Symbol::intern("__mutsu_multidim_exists_adverb"),
                 args: call_args,

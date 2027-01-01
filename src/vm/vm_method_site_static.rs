@@ -114,7 +114,9 @@ fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
             && attribute_takes_back(name)
             && !(arity == 0
                 && matches!(name, "sort" | "reverse")
-                && (only_values_read(code, ip) || copied_into_array(code, ip))))
+                && (only_values_read(code, ip) || copied_into_array(code, ip)))
+            // With a comparator it answers values (`vm_callback_row_lane`).
+            && !(arity == 1 && name == "sort"))
         && (target_name_idx.is_some() || !INLINE_RECEIVER_FULL_PATH.contains(&name))
         && (arity != 0
             || !matches!(name, "sort" | "reverse" | "Seq")

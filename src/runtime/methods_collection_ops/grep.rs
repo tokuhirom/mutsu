@@ -678,7 +678,8 @@ impl Interpreter {
         let cells = func.as_ref().is_some_and(|func| {
             binds_element_containers(func)
                 || matches!(func.view(), ValueView::Sub(data)
-                    if crate::runtime::callback_containers::closure_writes_topic(&data))
+                    if crate::runtime::callback_containers::closure_writes_topic(&data)
+                        || data.compiled_code.as_ref().is_some_and(|code| code.changes_mapped_array))
                 || crate::runtime::callback_containers::callback_writes_typed_elements(
                     &source, func,
                 )
@@ -695,9 +696,19 @@ impl Interpreter {
             }
             live.get(i)
         };
+        // What the callback was given, to tell a write to its `$_`, which goes
+        // back to the slot, from one to the array by its own name.
+        let given = std::cell::RefCell::new(Vec::new());
         let grepped = match max_matches {
             Some(max_matches) => {
-                let fetch = |i: usize| element(start + i);
+                let fetch = |i: usize| {
+                    let item = element(start + i);
+                    let mut given = given.borrow_mut();
+                    if given.len() == i {
+                        given.extend(item.clone());
+                    }
+                    item
+                };
                 let feed = crate::runtime::resolution_grep_loop::LoopFeed::new(&fetch, max_matches);
                 self.eval_grep_loop(func, Vec::new(), Some(feed), plan, &mut matches, Some((&source, start)))
             }
@@ -709,6 +720,7 @@ impl Interpreter {
                     let end = range.end.min(items.len()).max(start);
                     items[start..end].to_vec()
                 };
+                given.borrow_mut().extend_from_slice(&slice);
                 self.eval_grep_loop(func, slice, None, plan, &mut matches, Some((&source, start)))
             }
         };
@@ -755,6 +767,16 @@ impl Interpreter {
         // Held from the hole check through the in-place store: no user code
         // runs in between, so §7.4's "never across user code" holds.
         let promotion_guard = lock(&items);
+        // The callback may have stored into the array by name: what it left
+        // alone through its `$_` is what the slot holds now.
+        for ((i, item), given) in promoted.iter_mut().enumerate().zip(given.into_inner()) {
+            if item.nanbox_bits() == given.nanbox_bits()
+                && let Some(held) = items.get(start + i)
+                && held.nanbox_bits() != item.nanbox_bits()
+            {
+                *item = held.clone();
+            }
+        }
         // `alias` is false when the result's consumer copies the values and
         // nobody else can see the Seq (`MapGrepMode::GrepArrayValues`): no
         // cell is minted, and only the callback's own writes are published.
