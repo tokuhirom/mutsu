@@ -62,13 +62,7 @@ impl CompiledCode {
                 OpCode::GetUpvalue { .. }
                 | OpCode::IndexUpvalue { .. }
                 | OpCode::KeyUpvalue { .. }
-                | OpCode::KeyUpvalueAt { .. }
-                | OpCode::GetLocalDeferred(_)
-                | OpCode::Index { .. }
-                | OpCode::IndexTailElem { .. }
-                | OpCode::StringConcat(_)
-                | OpCode::StrEqLocalConst { .. }
-                | OpCode::StrCmpLocals { .. } => true,
+                | OpCode::KeyUpvalueAt { .. } => true,
                 // An argument's source name is looked up in the frame
                 // (`is rw` writeback), which reaches the capture.
                 OpCode::CallMethod {
@@ -173,7 +167,26 @@ impl CompiledCode {
             | OpCode::Pop
             | OpCode::Jump(_)
             | OpCode::JumpIfFalse(_)
-            | OpCode::JumpIfTrue(_) => true,
+            | OpCode::JumpIfTrue(_)
+            | OpCode::JumpIfNotNil(_)
+            | OpCode::CallDefined
+            | OpCode::StrictEq
+            | OpCode::StrictNe
+            | OpCode::StringConcat(_)
+            | OpCode::GetLocalDeferred(_)
+            | OpCode::Index { .. }
+            | OpCode::IndexTailElem { .. }
+            | OpCode::StrEqLocalConst { .. }
+            | OpCode::StrCmpLocals { .. }
+            | OpCode::MakeArray(_) => true,
+            // `%x<k>:exists`, negated or not. The forms that delete write the
+            // container, and the others take an argument or a second adverb.
+            OpCode::ExistsIndexAdv(flags) => {
+                flags & (super::EXISTS_THEN_DELETE | 0xF0 | 0b110) == 0
+            }
+            // Ask the import sets of the chunk's own chain, not the env; the
+            // operator after them answers for itself.
+            OpCode::LexImportBuiltinOp { .. } | OpCode::LexImportInfix { .. } => true,
             _ => false,
         }
     }
