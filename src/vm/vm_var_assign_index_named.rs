@@ -6526,7 +6526,10 @@ impl Interpreter {
         outer_positional: bool,
     ) -> Option<RuntimeError> {
         let structure = self.chained_root_guard(place, var_name);
-        let root = self.place_env_get(place, var_name)?.deref_container();
+        // By the read precedence: the env shows a module's routine the
+        // caller's variable of the name.
+        let sym = Symbol::intern(var_name);
+        let root = self.place_get_sym(place, var_name, sym)?.into_deref();
         let (ty, existing, slot_name) = match root.view() {
             ValueView::Array(arr, _) => {
                 let inner_i = inner_key.parse::<usize>().ok()?;
@@ -6576,7 +6579,7 @@ impl Interpreter {
             Err(refused) => return Some(refused),
         };
         if let Some(made) = made {
-            let mut root = self.place_env_get(place, var_name)?.deref_container();
+            let mut root = self.place_get_sym(place, var_name, sym)?.into_deref();
             let stored = root
                 .with_array_mut(|arc, _| {
                     let i = inner_key.parse::<usize>().unwrap_or_default();

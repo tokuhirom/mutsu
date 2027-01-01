@@ -162,6 +162,10 @@ fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> 
         match *op {
             CellLeafOp::Nop => {}
             CellLeafOp::Param(n) => stack.push(args.get(usize::from(n))?.clone())?,
+            CellLeafOp::AnswerParam(n) => {
+                let value = args.get(usize::from(n))?.clone();
+                stack.push(Interpreter::readonly_param_cell(value))?;
+            }
             CellLeafOp::Const(i) => stack.push(cc.constants.get(i as usize)?.clone())?,
             CellLeafOp::Bool(b) => stack.push(Value::truth(b))?,
             CellLeafOp::Cell(n) => {
