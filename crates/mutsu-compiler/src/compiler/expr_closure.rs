@@ -749,7 +749,20 @@ impl Compiler {
             // accessor or routine and an element hand on: with nothing in it
             // yet, the chain puts an Array or a Hash there.
             self.compile_expr_assign(&tmp, root_expr, true);
-            self.code.emit(OpCode::Pop);
+            // The bind's own value, read back from the temp, is not wanted.
+            if let [
+                ..,
+                OpCode::SetGlobal(..),
+                OpCode::GetGlobal(..),
+                OpCode::TagContainerRef(..),
+            ] = self.code.ops.as_slice()
+            {
+                let kept = self.code.ops.len() - 2;
+                self.code.ops.truncate(kept);
+                self.code.op_lines.truncate(kept);
+            } else {
+                self.code.emit(OpCode::Pop);
+            }
             return Some(Self::rebuild_index_chain(Expr::Var(tmp), levels));
         } else {
             self.compile_expr(root_expr);
