@@ -23,7 +23,7 @@ use crate::value::{MapGrepMode, RuntimeError, Value, ValueView};
 
 /// [`SeqBody::map_grep_callbacks_all`] from `source` up its chain.
 // Cost: O(c), c = chained stages, plus `test` for each.
-fn callbacks_all(source: &SeqSource, test: &dyn Fn(&Value) -> bool) -> bool {
+pub(crate) fn callbacks_all(source: &SeqSource, test: &dyn Fn(&Value) -> bool) -> bool {
     let SeqSource::MapGrep { items, func, .. } = source else {
         return false;
     };
