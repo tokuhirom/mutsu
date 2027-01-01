@@ -237,6 +237,11 @@ impl Interpreter {
         }
         let mut failure = None;
         for phaser in lasts {
+            // A `done` ended what the phaser is written in: it does not see
+            // the end of the source.
+            if self.reader_of_callback_ended(phaser) || self.block_reader_is_done(sid) {
+                break;
+            }
             match self.call_react_callback(phaser, Vec::new()) {
                 Ok(_) => {}
                 Err(e) if e.is_react_done() => {
@@ -306,11 +311,23 @@ impl Interpreter {
             .any(|c| c.supplier_id == sid && c.ended)
     }
 
+    /// Did a `done` end what the `whenever` that reads the block `sid` is
+    /// written in?
+    // Cost: O(c), c = streaming consumers.
+    fn block_reader_is_done(&self, sid: u64) -> bool {
+        self.async_state
+            .supply_stream_consumers
+            .iter()
+            .any(|c| c.supplier_id == sid && c.done)
+    }
+
     /// Did the `whenever` that reads the block `callback` is written in end
-    /// itself with `last`? The block is closed then, and runs no more phasers.
+    /// itself with `last`, or did a `done` end the block? The block is closed then, and runs no more phasers.
     // Cost: O(c), c = streaming consumers.
     pub(super) fn reader_of_callback_ended(&self, callback: &Value) -> bool {
-        Self::block_of_callback(callback).is_some_and(|sid| self.block_reader_ended(sid))
+        Self::block_of_callback(callback).is_some_and(|sid| {
+            crate::runtime::whenever_end::block_is_over(sid) || self.block_reader_ended(sid)
+        })
     }
 
     /// The supply block the `whenever` with the body `callback` is written in.
@@ -354,10 +371,17 @@ impl Interpreter {
     /// Is `err` the `done` that a routine called in a body or phaser of the
     /// block `own` raised? It ends that block, and nothing around it (#25913).
     /// With no `own` it is the `done` of the react, or of the awaited block.
-    // Cost: O(1), plus what waits for the end of the block.
+    /// Nor is it the signal an `emit` of that block raises once the reader of
+    /// the block is over: the `done` was the reader's, which ends more than the
+    /// block.
+    // Cost: O(c), c = streaming consumers, plus what waits for the end of the block.
     pub(crate) fn ends_block(&self, err: &RuntimeError, own: Option<u64>) -> bool {
         match own {
-            Some(sid) if err.is_react_done() && err.exception.is_none() => {
+            Some(sid)
+                if err.is_react_done()
+                    && err.exception.is_none()
+                    && !self.block_reader_is_done(sid) =>
+            {
                 supplier_done(sid);
                 true
             }

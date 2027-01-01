@@ -84,10 +84,10 @@ pub struct TrirCompiler<'a> {
     /// `my $end := nqp::index(...)` narrows exactly as `nqp::index(...) + 1`
     /// does.
     pub(super) nqp_bound: HashSet<u16>,
-    /// Boxed slots rebound (`$s := EXPR`) to a plain value after their
-    /// declaration. The value is immutable, so a later write is
-    /// `X::Assignment::RO` in Raku: such a write declines, as one to an
-    /// [`Self::nqp_bound`] slot does.
+    /// Boxed slots bound to what is not an `nqp::` op's result, by their
+    /// declaration (`my $s := EXPR`) or after it (`$s := EXPR`). A value is
+    /// immutable, so a later write is `X::Assignment::RO` in Raku: such a
+    /// write declines, as one to an [`Self::nqp_bound`] slot does.
     pub(super) value_bound: HashSet<u16>,
     /// Native slots declared with a sized type (`uint32`, `int8`, ...):
     /// `(bits, signed)`. Every store wraps to the width.
@@ -120,6 +120,8 @@ pub struct TrirCompiler<'a> {
     pub(super) nqp_loop_depth: u32,
     /// See [`TrirScope::bareword_term`].
     pub(super) bareword_term: Option<&'a dyn Fn(&str) -> BarewordTerm>,
+    /// See [`TrirScope::answers_value`].
+    pub(super) answers_value: Option<&'a dyn Fn(Symbol) -> bool>,
     /// See [`TrirScope::outer_is_unit`].
     pub(super) outer_is_unit: bool,
 }
@@ -147,6 +149,9 @@ pub struct TrirScope<'a> {
     /// What a bareword of the body denotes in the routine's lexical scope.
     /// `None` leaves every bareword to its run-time resolution.
     pub bareword_term: Option<&'a dyn Fn(&str) -> BarewordTerm>,
+    /// Whether a call of the named sub is known to answer a value, never a
+    /// container it was handed. `None` knows no sub.
+    pub answers_value: Option<&'a dyn Fn(Symbol) -> bool>,
     /// Whether the routine is declared at a compunit's top level
     /// (`CompiledCode::outer_is_unit`).
     pub outer_is_unit: bool,
@@ -195,6 +200,7 @@ impl<'a> TrirCompiler<'a> {
             closure_templates,
             cached_return_package,
             bareword_term,
+            answers_value,
             outer_is_unit,
             written_return_type,
         } = scope;
@@ -257,6 +263,7 @@ impl<'a> TrirCompiler<'a> {
         };
         let mut c = TrirCompiler {
             bareword_term,
+            answers_value,
             outer_is_unit,
             ops: Vec::new(),
             constants: Vec::new(),

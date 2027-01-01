@@ -212,7 +212,12 @@ impl Interpreter {
             && matches!(
                 saved_topic.as_ref().map(Value::view),
                 Some(ValueView::ContainerRef(_))
-            ) {
+            )
+            // A loop that keeps its item in a slot leaves an older `$_` here.
+            && saved_topic
+                .as_ref()
+                .is_some_and(|outer| super::vm_given_topic_alias::given_source_holds(outer, &topic))
+        {
             saved_topic.clone().unwrap_or(topic)
         } else if let Some(cell) = alias_cell {
             // `given $x { ... }` binds `$_` to `$x`'s container, as rakudo
@@ -890,13 +895,10 @@ impl Interpreter {
     ) -> Option<Value> {
         // The slot was resolved in the frame that raised the signal; keep it
         // only where it names the same variable here.
+        let frame = self.container_tag_frame(code);
         self.topic_state.container_ref_var = e.take_container_ref().map(|(n, slot)| {
             let slot = slot.filter(|&s| code.locals.get(s as usize) == Some(&n));
-            (
-                Symbol::intern(&n),
-                slot,
-                crate::vm::vm_run_loop::resume_code_fp(code),
-            )
+            (Symbol::intern(&n), slot, frame)
         });
         e.return_value.take()
     }

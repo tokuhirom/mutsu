@@ -152,6 +152,11 @@ impl SpecBody {
                 return None;
             }
         }
+        // `$/`, when the body reads the Match of a literal.
+        let match_k = match region.running || target.closure {
+            true => None,
+            false => super::vm_spec_match_truth::match_local(body, from..n, &mut declared),
+        };
         let mut i = from;
         while i < n || (i == n && open_loop.is_some()) {
             // The end of a `do given`: its `default` clause falls through
@@ -245,6 +250,24 @@ impl SpecBody {
                     }
                 }
                 _ if let Some(k) = fused => SOp::MatchValue(k),
+                OpCode::SmartMatchExpr { .. }
+                    if let Some(k) = match_k
+                        && let Some(keep) =
+                            super::vm_spec_match_truth::match_keep_at(body, i, k) =>
+                {
+                    width = 2;
+                    keep
+                }
+                OpCode::GetGlobal(..) | OpCode::GetCaptureVar(..)
+                    if let Some(k) = match_k
+                        && let Some((read, w)) =
+                            super::vm_spec_match_truth::match_read(body, i, k) =>
+                {
+                    width = w;
+                    read
+                }
+                OpCode::StrCoerce => SOp::StrOf,
+                OpCode::NumCoerce => SOp::NumOf,
                 // `do given $x { when T { ... } ... }` (`vm_spec_body_given`).
                 OpCode::TagContainerRef(..) | OpCode::DoGivenExpr { .. }
                     if !in_given

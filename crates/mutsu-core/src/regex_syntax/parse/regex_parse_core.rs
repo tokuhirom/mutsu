@@ -190,7 +190,8 @@ impl RegexParser<'_> {
             return false;
         }
         while lookahead.next_if(|c| c.is_whitespace()).is_some() {}
-        lookahead.peek().is_some_and(|c| *c != '%')
+        // The end of the pattern counts too: `rule { a? }` ends in a `<.ws>`.
+        lookahead.peek().is_none_or(|c| *c != '%')
     }
 }
 

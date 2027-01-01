@@ -97,7 +97,14 @@ impl Compiler {
             // `{ $c ?? $_ !! 0 }`, `{ $_ || 0 }`: each arm is a tail of its own.
             choice if self.rw_tail_block && self.is_container_choice(choice) => {
                 self.rw_return_operand = saved_rw;
-                self.compile_container_choice(choice, |c, arm| c.compile_routine_tail_expr(arm));
+                self.compile_container_choice(choice, |c, arm| {
+                    // The body of a loop is a tail in the middle of its routine.
+                    if !c.rw_tail && c.names_tail_container(arm) {
+                        c.compile_return_rw_arg(arm);
+                    } else {
+                        c.compile_routine_tail_expr(arm);
+                    }
+                });
             }
             // `$flag ?? c<x> !! c<y>`: the condition is an ordinary value read;
             // each arm is itself a location the routine may hand back, so both
@@ -185,8 +192,7 @@ impl Compiler {
                     self.emit_wrap_var_ref(&name);
                     self.code.emit(OpCode::CaptureVarCell);
                 } else if let Expr::Var(name) = arg.peel_parens()
-                    && name.starts_with('*')
-                    && !self.rw_tail_block
+                    && Self::is_dynamic_scalar(name)
                     && !self.rw_tail_elems_only
                 {
                     self.emit_dynamic_variable_cell(name);
@@ -197,6 +203,13 @@ impl Compiler {
             }
         }
         self.rw_return_operand = saved_rw;
+    }
+
+    /// Whether `name`, the name of an `Expr::Var`, is a dynamic variable's
+    /// (`$*q`).
+    // Cost: O(1).
+    pub(super) fn is_dynamic_scalar(name: &str) -> bool {
+        name.len() > 1 && name.starts_with('*')
     }
 
     /// The bare attribute name a `$!attr` rw-tail exposes (`v` for `$!v`).
@@ -1530,6 +1543,19 @@ impl Compiler {
         self.compile_named_callee_index_arg(callee, positional, arg, escaping);
     }
 
+    /// [`argument_source`](super::list_item_cells::argument_source) of an
+    /// argument of the routine `callee`, which may write the items of
+    /// `f(@a.unique)`. A core routine only reads them.
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn routine_argument_source(&self, callee: &str, arg: &Expr) -> Option<Expr> {
+        let core = callee.starts_with("__mutsu_")
+            || crate::builtin_functions::is_builtin_function(callee)
+                && !self.routine_name_taken(Symbol::intern(callee), callee);
+        (!core)
+            .then(|| self.core_list_cells(arg, super::list_item_cells::argument_source))
+            .flatten()
+    }
+
     fn compile_named_callee_index_arg(
         &mut self,
         callee: Option<&str>,
@@ -1538,7 +1564,9 @@ impl Compiler {
         escaping: bool,
     ) {
         // `f(@a.map({ $_ })[0])` hands over the Array element's container.
-        let cells = self.core_list_cells(arg, super::list_item_cells::element_of_containers);
+        let cells = callee
+            .and_then(|callee| self.routine_argument_source(callee, arg))
+            .or_else(|| self.core_list_cells(arg, super::list_item_cells::element_of_containers));
         let arg = cells.as_ref().unwrap_or(arg);
         let callee = callee.filter(|callee| {
             matches!(arg, Expr::Index { .. })

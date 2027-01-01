@@ -141,8 +141,14 @@ impl TrirCompiler<'_> {
             self.sized.insert(slot, w);
         }
         let bound = *bind == Some(crate::ast::bind_decl::BindKind::Scalar);
-        if kind == TrKind::Obj && bound && tc.is_none() && from_nqp {
-            self.nqp_bound.insert(slot);
+        if kind == TrKind::Obj && bound && tc.is_none() {
+            // Whether a later write changes a container or dies on a value is
+            // the VM's to say: it declines.
+            if from_nqp {
+                self.nqp_bound.insert(slot);
+            } else {
+                self.value_bound.insert(slot);
+            }
         }
         self.store(slot, kind);
         if kind == TrKind::Obj {

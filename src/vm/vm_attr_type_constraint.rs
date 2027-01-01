@@ -38,24 +38,33 @@ impl Interpreter {
         let Some(bare) = attr_name.strip_prefix('!') else {
             return class;
         };
-        let Some(owner) = self.types.method_class_stack.last() else {
-            return class;
+        self.attr_declaring_class_for(class, self.lexical_attr_owner(Some(class)), bare)
+    }
+
+    /// The class whose declaration of the private attribute `bare` code written
+    /// in `owner` means on an object of `class`: `owner` when it is a parent
+    /// that declares one, otherwise `class`.
+    // Cost: O(1) when `owner` is `class`; otherwise O(a + d), a = attributes
+    // `owner` declares, d = ancestors of `class`.
+    pub(super) fn attr_declaring_class_for(
+        &self,
+        class: Symbol,
+        owner: Option<Symbol>,
+        bare: &str,
+    ) -> Symbol {
+        let declares = |owner: &Symbol| {
+            *owner != class
+                && self
+                    .types
+                    .registry()
+                    .classes
+                    .get(owner.as_str())
+                    .is_some_and(|def| def.attributes.iter().any(|attr| attr.name == bare))
+                // A block of a method of `class` may run inside a method of an
+                // unrelated class.
+                && self.types.mro_syms_readonly(class.as_str()).contains(owner)
         };
-        if owner.name != class
-            && self
-                .types
-                .registry()
-                .classes
-                .get(owner.name.as_str())
-                .is_some_and(|def| def.attributes.iter().any(|attr| attr.name == bare))
-            // A block of a method of `class` may run inside a method of an
-            // unrelated class.
-            && self.types.mro_syms_readonly(class.as_str()).contains(&owner.name)
-        {
-            owner.name
-        } else {
-            class
-        }
+        owner.filter(declares).unwrap_or(class)
     }
 
     /// Look up the declared type constraint of an attribute of the current
@@ -117,10 +126,8 @@ impl Interpreter {
     pub(super) fn attr_declaring_start(&self, self_val: &Value) -> Option<Symbol> {
         instance_class_of(self_val).or_else(|| {
             let mixed_in = self_val.with_deref(|v| matches!(v.view(), ValueView::Mixin(..)));
-            let owner = self.types.method_class_stack.last().filter(|_| mixed_in)?;
-            self.types
-                .is_role(owner.name.as_str())
-                .then_some(owner.name)
+            let owner = mixed_in.then(|| self.lexical_attr_owner(None))??;
+            self.types.is_role(owner.as_str()).then_some(owner)
         })
     }
 

@@ -54,6 +54,14 @@ fn is_held(key: &Expr) -> bool {
     matches!(key, Expr::Var(held) if held.starts_with(KEY_SLOT))
 }
 
+/// Whether `expr` is one element of a `@` or `%` variable (`%h<a>`, `@a[$i]`),
+/// whose container can be asked for without making the element.
+// Cost: O(d), d = the parentheses around `expr`.
+fn is_variable_element(expr: &Expr) -> bool {
+    matches!(expr.peel_parens(), Expr::Index { target, index, .. }
+        if is_aggregate_var(target) && !Compiler::index_expr_is_slice(index))
+}
+
 // Cost: O(1).
 fn is_aggregate_var(expr: &Expr) -> bool {
     matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
@@ -132,6 +140,9 @@ enum ArmKind {
     /// The operand itself: an accessor on the left is called once, by the arm,
     /// and its container tested.
     Operand,
+    /// The container the operand names: an element of a variable on the left is
+    /// read once, by the arm, and its container tested.
+    Container,
     /// The marker of an element bind.
     ElementBind,
     Other,
@@ -283,6 +294,23 @@ impl Compiler {
         false
     }
 
+    /// Whether `expr` chooses between operands of which one is `$_`.
+    // Cost: O(a), a = arms of the conditional.
+    pub(super) fn chooses_topic(expr: &Expr) -> bool {
+        let mut arms = match Choice::of(expr) {
+            Some(choice) => choice.arms().to_vec(),
+            None => return false,
+        };
+        while let Some(arm) = arms.pop() {
+            match Choice::of(arm) {
+                Some(choice) => arms.extend(choice.arms()),
+                None if matches!(arm.peel_parens(), Expr::Var(name) if name == "_") => return true,
+                None => {}
+            }
+        }
+        false
+    }
+
     /// Whether `arm`, no conditional itself, names a container.
     // Cost: O(1).
     fn names_container(&self, arm: &Expr) -> bool {
@@ -315,6 +343,17 @@ impl Compiler {
         arm: impl FnMut(&mut Self, &Expr),
     ) -> bool {
         self.is_container_choice(expr) && self.compile_choice(expr, ArmKind::Operand, arm)
+    }
+
+    /// [`Self::compile_container_choice`] for an `arm` that compiles an element
+    /// as its container, or as the token of a missing one.
+    // Cost: as `compile_container_choice`.
+    pub(super) fn compile_chosen_container(
+        &mut self,
+        expr: &Expr,
+        arm: impl FnMut(&mut Self, &Expr),
+    ) -> bool {
+        self.is_container_choice(expr) && self.compile_choice(expr, ArmKind::Container, arm)
     }
 
     /// Compile a conditional that an element is bound to (`%h<k> := Any // $y`,
@@ -371,10 +410,11 @@ impl Compiler {
                 }
                 let mut chosen = Vec::with_capacity(row.len());
                 for operand in std::iter::once(rest).chain(row.drain(1..).rev()) {
-                    let is_call = kind == ArmKind::Operand
+                    let tests_container = matches!(kind, ArmKind::Operand | ArmKind::Container)
                         && matches!(operand.peel_parens(), Expr::MethodCall { .. })
-                        && Self::is_accessor_shaped_arg(operand);
-                    let held = if is_call {
+                        && Self::is_accessor_shaped_arg(operand)
+                        || kind == ArmKind::Container && is_variable_element(operand);
+                    let held = if tests_container {
                         arm(self, operand);
                         None
                     } else {
@@ -1275,7 +1315,7 @@ impl Compiler {
             self.compile_outer_entry_cell(elem);
             return true;
         }
-        self.compile_container_choice(elem, Self::compile_list_choice_arm)
+        self.compile_chosen_container(elem, Self::compile_list_choice_arm)
     }
 
     // Cost: O(n), n = nodes of `arm`.

@@ -749,6 +749,7 @@ impl Compiler {
     }
 
     pub(super) fn hoist_sub_decls(&mut self, stmts: &[Stmt], lexical_hoist: bool) {
+        self.note_routine_answers(stmts);
         if lexical_hoist {
             self.begin_block_lexical_routines(stmts);
             self.note_lexsubs_of_escaping_subs(stmts);

@@ -46,7 +46,7 @@ pub(crate) fn native_sprintf(args: &[Value], z_mode: bool) -> Option<Result<Valu
     let mut flattened: Vec<Value> = Vec::with_capacity(rest.len());
     runtime::types::flatten_into_slurpy(rest, &mut flattened);
     // An argument is formatted by its value, whatever cell holds it.
-    for arg in flattened.iter_mut().filter(|a| a.is_container_ref()) {
+    for arg in flattened.iter_mut().filter(|a| a.names_container()) {
         *arg = arg.deref_container();
     }
     let actual_args = &flattened[..];

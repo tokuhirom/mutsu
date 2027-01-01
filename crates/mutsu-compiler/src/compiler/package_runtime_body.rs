@@ -309,7 +309,9 @@ impl Compiler {
     }
 
     /// The `my` lexicals a class or package body declares at its top level,
-    /// for [`Compiler::package_body_lexicals`].
+    /// for [`Compiler::package_body_lexicals`]. A `my constant $x` is one of
+    /// them; a sigilless constant has a name of its own kind.
+    // Cost: O(n), n = the body's top-level statements.
     pub fn package_body_lexical_names(body: &[Stmt]) -> HashSet<String> {
         let mut names = HashSet::new();
         for stmt in crate::ast::scope_members(body) {
@@ -318,10 +320,11 @@ impl Compiler {
                     name,
                     is_our: false,
                     is_dynamic: false,
-                    custom_traits,
                     constant,
                     ..
-                } if !name.starts_with('&') && !constant.is_some() => {
+                } if !name.starts_with('&')
+                    && *constant != Some(crate::ast::ConstantSigil::Term) =>
+                {
                     names.insert(name.clone());
                 }
                 _ => {}

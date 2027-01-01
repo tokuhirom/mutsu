@@ -1195,6 +1195,78 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
     })
 }
 
+/// The argument `arg` of a routine that may write the items it gets, handing
+/// out containers: `f(@a.unique)`, `f(p => @a.rotate)`, `f(@a.values[0])`.
+/// `.reverse` and `.sort` of an Array hand them out by themselves. A `.map`
+/// whose block does more than answer a variable is left alone: mostly it
+/// computes a value or picks one out of an item, for a routine that reads it.
+// ast-walkers: allow -- it follows the value of one pair, not a subtree
+// Cost: O(n), n = AST nodes of `arg`.
+pub(super) fn argument_source(arg: &Expr) -> Option<Expr> {
+    if let Expr::Binary {
+        left,
+        op: TokenKind::FatArrow,
+        right,
+        form,
+    } = arg
+    {
+        return Some(Expr::Binary {
+            left: left.clone(),
+            op: TokenKind::FatArrow,
+            right: Box::new(argument_source(right)?),
+            form: *form,
+        });
+    }
+    element_of_containers(arg).or_else(|| match arg.peel_parens() {
+        list @ (Expr::MethodCall { .. } | Expr::Call { .. }) if !maps_items(list) => {
+            kept_source(arg)
+        }
+        _ => None,
+    })
+}
+
+/// Whether a method of the chain `list`, or the routine it calls, answers what
+/// a block computes from the items, or puts them in an order of its own.
+// Cost: O(d), d = length of the chain.
+fn maps_items(list: &Expr) -> bool {
+    let answers_others = |name: Symbol, args: &[Expr]| match name.as_str() {
+        "sort" => true,
+        "map" | "flatmap" | "duckmap" => !args.iter().any(answers_variable),
+        _ => false,
+    };
+    let mut link = list.peel_parens();
+    loop {
+        match link {
+            Expr::MethodCall {
+                target, name, args, ..
+            } => {
+                if answers_others(*name, args) {
+                    return true;
+                }
+                link = target.peel_parens();
+            }
+            Expr::Call { name, args, .. } => return answers_others(*name, args),
+            _ => return false,
+        }
+    }
+}
+
+/// `{ $_ }`, `-> $x is rw { $x }`: a block whose only statement is a variable.
+// Cost: O(s), s = statements of the block.
+fn answers_variable(block: &Expr) -> bool {
+    let (Expr::AnonSub { body, .. } | Expr::AnonSubParams { body, .. }) = block.peel_parens()
+    else {
+        return false;
+    };
+    let mut statements = body
+        .iter()
+        .filter(|statement| !matches!(statement, Stmt::SetLine(..)));
+    matches!(
+        (statements.next(), statements.next()),
+        (Some(Stmt::Expr(Expr::Var(_))), None)
+    )
+}
+
 /// `Some` when every call of the chain `expr` keeps the items it gets, and its
 /// bottom holds containers: an Array, a hash, whose Pairs carry them, or a list
 /// literal, which holds those of its variables.

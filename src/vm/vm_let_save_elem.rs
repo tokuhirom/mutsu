@@ -275,6 +275,8 @@ fn existing_element_cell(container: &Value, key: &Value) -> Option<Value> {
 }
 
 /// Whether `container[key]` is an entry of a Map that holds a bare value.
+/// Rakudo also has a container in the entry of `Map.new("k", $x)`, which mutsu
+/// does not keep.
 // Cost: O(1) expected.
 fn is_map_value(container: &Value, key: &Value) -> bool {
     container.is_immutable_map()

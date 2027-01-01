@@ -3036,6 +3036,8 @@ impl Compiler {
                         self.code.emit(OpCode::RunAssignedCall(form));
                         self.mark_assigned_call_site(*name, args);
                     }
+                    let cells = name.with_str(|name| self.routine_argument_source(name, arg));
+                    let arg = cells.as_ref().unwrap_or(arg);
                     // `start` keeps marking EVERY argument escaping, exactly as
                     // before; other calls mark only a closure literal.
                     let value_expr = Self::unwrap_named_arg_value(arg);
