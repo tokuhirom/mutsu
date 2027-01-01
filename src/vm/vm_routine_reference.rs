@@ -21,6 +21,11 @@
 //! that out searches the whole table for candidates, so it is kept as well:
 //! a declaration of the operator changes the same facts.
 //!
+//! The dispatcher of a `multi` family is kept the same way when none of its
+//! candidates closes over anything. Gathering and ranking the family is most
+//! of what such a read costs. It has no registration id of its own, so the
+//! entry records the one its declaration had.
+//!
 //! An entry must not keep a user's object alive after the program dropped it.
 //! The names a routine binds itself (`@_`, `$/`), another scope's variables
 //! under their reserved `OUTER::` names and the reading block are of no use to
@@ -42,6 +47,9 @@ pub(crate) struct RoutineReferences {
 struct RoutineReference {
     value: Value,
     world_gen: u64,
+    /// The registration of a dispatcher's family when it was built
+    /// ([`Interpreter::dispatcher_registration`]).
+    registration: Option<u64>,
 }
 
 /// Writes after which the table starts over, which bounds what it holds.
@@ -108,8 +116,13 @@ impl Interpreter {
             && kept.world_gen == world_gen
             && match kept.value.view() {
                 ValueView::Sub(data) => {
-                    self.registration_clone_id(data.package.as_str(), data.name.as_str())
-                        == Some(data.id)
+                    let registration =
+                        self.registration_clone_id(data.package.as_str(), data.name.as_str());
+                    if is_dispatcher(&data) {
+                        registration == kept.registration
+                    } else {
+                        registration == Some(data.id)
+                    }
                 }
                 _ => true,
             }
@@ -130,12 +143,15 @@ impl Interpreter {
             }
             table.written += 1;
             let kept = value.clone();
+            let registration = self.dispatcher_registration(&value);
+            let table = &mut self.caches.routine_references;
             table.entries.insert(
                 generation,
                 key,
                 RoutineReference {
                     value: kept,
                     world_gen,
+                    registration,
                 },
             );
             return value;
@@ -186,7 +202,13 @@ impl Interpreter {
             }
             _ => return None,
         };
-        if !self.routine_closes_over_nothing(&data, name) {
+        if is_dispatcher(&data) {
+            return self.dispatcher_without_reading_frame(&data, name);
+        }
+        if !self.routine_closes_over_nothing(&data, name)
+            || self.registration_clone_id(data.package.as_str(), data.name.as_str())
+                != Some(data.id)
+        {
             return None;
         }
         let mut own = (**data).clone();
@@ -218,9 +240,147 @@ impl Interpreter {
             && body.outer_ref_names.is_empty()
             && !body.declared_in_routine
             && !body.needs_reflective_capture
-            && self.registration_clone_id(data.package.as_str(), data.name.as_str())
-                == Some(data.id)
     }
+
+    /// The registration id of the family a dispatcher value was built from.
+    // Cost: O(1).
+    fn dispatcher_registration(&self, value: &Value) -> Option<u64> {
+        match value.view() {
+            ValueView::Sub(data) if is_dispatcher(&data) => {
+                self.registration_clone_id(data.package.as_str(), data.name.as_str())
+            }
+            _ => None,
+        }
+    }
+
+    /// The dispatcher `data` of the family `name`, built for a `&name` read,
+    /// with envs that hold nothing of the reading frame: what the builder put
+    /// there for the family, and for each candidate what an `only` routine
+    /// captures. `None` when a candidate or a proto that runs closes over
+    /// anything.
+    // Cost: O(c * s), c = candidates, s = names a candidate captures.
+    fn dispatcher_without_reading_frame(
+        &self,
+        data: &crate::value::SubData,
+        name: Symbol,
+    ) -> Option<Value> {
+        use crate::symbol::wk;
+        if data.name != name || data.fixtures.is_some() {
+            return None;
+        }
+        let (candidates, kind) = data
+            .env
+            .get_sym(wk::multi_dispatch_candidates())?
+            .clone()
+            .into_array()?;
+        let candidates = candidates
+            .iter()
+            .map(|candidate| self.candidate_without_reading_frame(candidate, name))
+            .collect::<Option<Vec<_>>>()?;
+        let mut env = Env::new();
+        env.insert_sym(
+            wk::multi_dispatch_candidates(),
+            Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(candidates)),
+                kind,
+            ),
+        );
+        if let Some(proto) = data.env.get_sym(wk::multi_dispatch_proto()) {
+            env.insert_sym(
+                wk::multi_dispatch_proto(),
+                self.candidate_without_reading_frame(proto, name)?,
+            );
+        }
+        if let Some(proto) = data.env.get_sym(wk::multi_dispatch_declared_proto()) {
+            env.insert_sym(
+                wk::multi_dispatch_declared_proto(),
+                only_star_proto_without_reading_frame(proto)?,
+            );
+        }
+        for key in [
+            wk::callable_type(),
+            crate::symbol::well_known::multi_dispatch_name(),
+            crate::sym!("__mutsu_multi_dispatch_gen"),
+            wk::multi_dispatch_builtin_fallback(),
+            wk::multi_dispatch_proto_shadows_core(),
+            wk::multi_dispatch_lexical_family(),
+        ] {
+            if let Some(held) = data.env.get_sym(key) {
+                env.insert_sym(key, held.clone());
+            }
+        }
+        let mut own = data.clone();
+        own.env = env;
+        Some(Value::sub_value(crate::gc::Gc::new(own)))
+    }
+
+    /// The candidate code object `candidate` of the family `name` as
+    /// [`Self::without_reading_frame`] leaves an `only` routine's.
+    // Cost: O(s), s = names it captures.
+    fn candidate_without_reading_frame(&self, candidate: &Value, name: Symbol) -> Option<Value> {
+        let ValueView::Sub(data) = candidate.view() else {
+            return None;
+        };
+        if !self.routine_closes_over_nothing(&data, name) {
+            return None;
+        }
+        let mut env = self.routine_code_object_env(data.compiled_routine.as_ref());
+        env.retain(|key, _| !belongs_to_reading_frame(*key));
+        copy_routine_marks(&data.env, &mut env);
+        if !env.iter().all(|(_, held)| holds_no_user_object(held)) {
+            return None;
+        }
+        let mut own = (**data).clone();
+        own.env = env;
+        Some(Value::sub_value(crate::gc::Gc::new(own)))
+    }
+}
+
+/// Whether `data` is the dispatcher value of a `multi` family.
+// Cost: O(1) env probe.
+fn is_dispatcher(data: &crate::value::SubData) -> bool {
+    data.env
+        .contains_key_sym(crate::symbol::wk::multi_dispatch_candidates())
+}
+
+/// Give `env` the routine's own kind, return type and `is default` mark as
+/// `from` has them; those of the reading frame are not the routine's.
+// Cost: O(1).
+fn copy_routine_marks(from: &Env, env: &mut Env) {
+    for key in [
+        crate::symbol::wk::callable_type(),
+        crate::symbol::wk::multi_is_default(),
+        crate::symbol::well_known::return_type(),
+    ] {
+        env.remove_sym(key);
+        if let Some(held) = from.get_sym(key) {
+            env.insert_sym(key, held.clone());
+        }
+    }
+}
+
+/// An only-star proto's code object, which is kept for introspection and
+/// never runs, without the frame that read it. `None` when a parameter holds
+/// an expression, which could name that frame's variables.
+// Cost: O(p), p = its parameters.
+fn only_star_proto_without_reading_frame(proto: &Value) -> Option<Value> {
+    let ValueView::Sub(data) = proto.view() else {
+        return None;
+    };
+    let plain = data.fixtures.is_none()
+        && data.param_defs.iter().all(|param| {
+            param.default.is_none()
+                && param.where_constraint.is_none()
+                && param.sub_signature.is_none()
+        });
+    if !plain {
+        return None;
+    }
+    let mut env = Env::new();
+    copy_routine_marks(&data.env, &mut env);
+    let mut own = (**data).clone();
+    own.env = env;
+    Some(Value::sub_value(crate::gc::Gc::new(own)))
 }
 
 /// Whether `name` is an operator's full name, `infix:<cmp>`.
@@ -237,6 +397,30 @@ fn is_operator_name(name: &str) -> bool {
 #[cfg(debug_assertions)]
 fn debug_check_routine_reference(name: &str, fresh: &Value, kept: &Value) {
     let same = match (fresh.view(), kept.view()) {
+        (ValueView::Sub(fresh), ValueView::Sub(kept)) if is_dispatcher(&kept) => {
+            let bodies = |data: &crate::value::SubData| -> Vec<Option<*const ()>> {
+                let held = data
+                    .env
+                    .get_sym(crate::symbol::wk::multi_dispatch_candidates())
+                    .cloned()
+                    .and_then(Value::into_array);
+                held.map_or_else(Vec::new, |(candidates, _)| {
+                    candidates
+                        .iter()
+                        .map(|candidate| match candidate.view() {
+                            ValueView::Sub(data) => data
+                                .compiled_routine
+                                .as_ref()
+                                .map(|body| Arc::as_ptr(body).cast()),
+                            _ => None,
+                        })
+                        .collect()
+                })
+            };
+            fresh.package == kept.package
+                && fresh.routine_cell.same(&kept.routine_cell)
+                && bodies(&fresh) == bodies(&kept)
+        }
         (ValueView::Sub(fresh), ValueView::Sub(kept)) => {
             fresh.id == kept.id
                 && fresh.package == kept.package
