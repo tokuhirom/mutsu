@@ -267,6 +267,31 @@ impl Interpreter {
             .filter(|held| container || held.is_container_ref())
     }
 
+    /// The `our` variable `name` of the package, for a closure or a `gather`
+    /// that the running `code` makes: a sub's as `package_routine_our` finds
+    /// it, and what a method or a block in one reads itself when the env shows
+    /// another variable of the name.
+    // Cost: O(1) without an `our` variable of the name; else as
+    // `package_routine_our` and `own_our_container_behind`.
+    pub(super) fn our_variable_for_capture(
+        &self,
+        code: &CompiledCode,
+        name: Symbol,
+    ) -> Option<Value> {
+        if let Some(ours) = self.package_routine_our(code, name) {
+            return Some(ours);
+        }
+        if code.is_routine
+            || !self.lexicals.our_var_unqualified_exists_sym(name)
+            || crate::qualified::is_global_package(self.current_package_sym())
+            || code.is_routine_scoped_free(name)
+        {
+            return None;
+        }
+        name.with_str(|bare| self.own_our_container_behind(code, bare, name))
+            .map(|(_, held)| held)
+    }
+
     /// Whether the running code means an enclosing `my` by `name`, although the
     /// package has a variable of the name (`CompiledCode::my_over_our`, #23622).
     // Cost: O(m), m = the names the chunk records (none for most units).
