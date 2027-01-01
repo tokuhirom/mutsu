@@ -214,7 +214,9 @@ impl Interpreter {
                 .free_var_syms
                 .iter()
                 .chain(&body.code.free_var_writes)
-                .filter_map(|sym| Some((*sym, cells.get(sym.as_str())?)))
+                .copied()
+                .chain(body.signature_free_vars())
+                .filter_map(|sym| Some((sym, cells.get(sym.as_str())?)))
                 .collect();
             let shadowed = |sym: &Symbol| code.locals_sym.contains(sym);
             if held.iter().any(|(sym, _)| shadowed(sym)) {
