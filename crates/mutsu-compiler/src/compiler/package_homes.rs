@@ -79,12 +79,18 @@ impl Compiler {
         self.package_in_block = around.in_block;
     }
 
+    /// Whether the site is in a routine of the unit: the top level of an `EVAL`
+    /// that a routine runs is none.
+    // Cost: O(1).
+    fn declares_in_routine(&self) -> bool {
+        (self.is_routine || self.lexically_in_routine) && !self.is_mainline && !self.in_eval_unit
+    }
+
     /// Whether a package body that starts here stands in a block or a routine
     /// of the unit, or of the package around it.
     // Cost: O(s), s = the scopes open around the site.
     fn package_here_is_in_block(&self) -> bool {
-        self.is_routine
-            || (self.lexically_in_routine && !self.is_mainline && !self.in_eval_unit)
+        self.declares_in_routine()
             || self.lexically_in_block
             || match self.package_body_frame {
                 Some(_) => self.in_block_of_package_body(),
@@ -401,7 +407,8 @@ impl Compiler {
         let mut out: Vec<(Symbol, u32)> = Vec::new();
         if self.package_body_frame.is_none()
             || self.package_in_block
-            || self.binds_lexsub_free_vars()
+            || self.declares_in_routine()
+            || self.in_block_of_package()
         {
             return out;
         }

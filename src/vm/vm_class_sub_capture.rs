@@ -148,11 +148,7 @@ impl Interpreter {
         body: &crate::compiled_lazy::LazyFn,
         around: &[(Symbol, u32)],
     ) {
-        if around.is_empty()
-            || self.module.module_load_active()
-            || self.io.is_thread_clone()
-            || !(self.at_eval_unit_top_level() || self.routine_stack().is_empty())
-        {
+        if around.is_empty() || self.module.module_load_active() || self.io.is_thread_clone() {
             return;
         }
         let package = self.current_package_sym();
@@ -203,7 +199,7 @@ impl Interpreter {
             let Some((key, cells)) = self.active_unit_lexical_entry() else {
                 return;
             };
-            if !key.starts_with(crate::runtime::CLASS_CAPTURE_PREFIX) {
+            if !crate::runtime::is_package_capture_key(key) {
                 return;
             }
             // Read only here: a module's routines are registered outside any
