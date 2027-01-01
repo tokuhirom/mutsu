@@ -57,6 +57,14 @@ class P {
     method nested($s) { $s ~~ /((\w)(\d))/; ~$0[1] }
     method raku($s) { $s ~~ /(\d)/; $/.raku.contains('from') }
     method dq($s) { if $s ~~ /(\w)$<d>=(\d)/ { "$0-$<d>-$/[0]-$/<d>" } else { 'none' } }
+    method maybe($a, $n) { $a ~~ /(a)/ if $n < 2; $/ }
+    method maybe-first($a, $n) { $a ~~ /(a)/ if $n < 2; $0 }
+    method maybe-named($a, $n) { $a ~~ /$<x>=(a)/ if $n < 2; $<x> }
+    method early($a, $n) { return $/ if $n > 1; $a ~~ /(a)/; ~$/ }
+    method either($a, $n) { $n > 2 || $a ~~ /(b)/ ?? $/ !! $0.defined }
+    method inner($z) { $z ~~ /(.)/; $0 }
+    method after-call($a, $n) { $a ~~ /(a)/ if $n < 2; my $k = self.inner($a); $/.from }
+    method error-first($n) { my $e = $!; try { die 'x' if $n }; $e }
     method str($x) { ~$x }
     method num($x) { +$x }
     method trying($s) { my $r = 'none'; try { $s ~~ /(\d)/; $r = ~$0 }; $r ~ $0 }
@@ -93,6 +101,18 @@ check (repeated { $p.trying('a1') }), '11', 'a match in a try';
 check (repeated { $p.first(<x 5 y>) }), 5, 'a List as the subject';
 check (repeated { $p.first(42) }), 42, 'an Int as the subject';
 check (repeated { $p.dq('ab1') }), 'b-1-b-1', 'captures in a string';
+sub kinds(&run) {
+    my %seen;
+    %seen{run($_ % 4).^name}++ for ^2000;
+    %seen.sort.map({ .key ~ '=' ~ .value }).join(' ')
+}
+check kinds({ $p.maybe('a', $_) }), 'Match=1000 Nil=1000', '$/ is Nil when nothing was matched';
+check kinds({ $p.maybe-first('a', $_) }), 'Match=1000 Nil=1000', '$0 too';
+check kinds({ $p.maybe-named('a', $_) }), 'Match=1000 Nil=1000', 'and $<x>';
+check kinds({ $p.early('a', $_) }), 'Nil=1000 Str=1000', 'returned before the match';
+check kinds({ $p.either('b', $_) }), 'Match=1500 Nil=500', 'the other side of ||';
+check kinds({ $p.after-call('a', $_) }), 'Int=1000 Nil=1000', 'asked after a call that matches';
+check kinds({ $p.error-first($_) }), 'Any=2000', 'a variable given $! before an error';
 check (repeated { $p.str(12) }), '12', '~ of an Int';
 check $p.str(1.5), '1.5', '~ of a Rat';
 check $p.str(2e0), '2', '~ of a Num';
