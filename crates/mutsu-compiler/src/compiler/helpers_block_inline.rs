@@ -328,6 +328,16 @@ impl Compiler {
         self.patch_nested_block_state_reset(state_reset);
     }
 
+    /// [`Self::compile_tail_block_inline`] for the last block of a routine. One
+    /// that hides a variable of a scope around the routine is a scope when it
+    /// runs too: what looks the name up then (an `EVAL`) asks which blocks are
+    /// open.
+    // Cost: O(n), n = size of the block body.
+    pub(super) fn compile_routine_tail_block(&mut self, stmts: &[Stmt]) {
+        let hides = self.body_hides_enclosing_variable(stmts);
+        self.in_block_local_scope_if(hides, |c| c.compile_tail_block_inline(stmts));
+    }
+
     /// [`Compiler::compile_bare_block_inline`]'s twin for a tail block that
     /// carries an ENTER/LEAVE/KEEP/UNDO phaser: those must run through a real
     /// `BlockScope` (inlining would silently drop them), but the block is still

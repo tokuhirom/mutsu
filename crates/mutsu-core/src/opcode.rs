@@ -2790,7 +2790,9 @@ pub enum OpCode {
     MarkRwArgRefContextCallee(Box<RwArgCalleeMark>),
     /// Stands right before the call of an `EVAL` (or of a method that
     /// compiles in its caller's scope): the index into
-    /// [`CompiledCode::eval_scopes`] of the names in scope at that call.
+    /// [`CompiledCode::eval_scopes`] of the names in scope at that call. It
+    /// stands before a look-up of a routine by a run-time name (`::($n)`) too,
+    /// when a block around it declares routines.
     EvalSite(u32),
     /// Slice 2a/2b (`docs/scalar-array-sharing.md`): signal that the next
     /// SetLocal/AssignExpr assigns to a `$` scalar via plain `=` and that the
@@ -7267,6 +7269,7 @@ pub struct CompiledSubDeclPlan {
 /// captured binding; `alias` / `alias_slot` name the hidden local.
 /// `env_param` marks a slotless variable the declaring frame itself binds by
 /// name in its env: a single `for ... -> $i` loop parameter (mutsu#10512).
+/// `hidden_inside`: a block of the sub declares a variable of the name too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct LexSubFreeAlias {
@@ -7275,6 +7278,7 @@ pub struct LexSubFreeAlias {
     pub var: Symbol,
     pub var_slot: Option<u32>,
     pub env_param: bool,
+    pub hidden_inside: bool,
     pub alias: Symbol,
     pub alias_slot: u32,
 }
@@ -10284,6 +10288,9 @@ pub struct CompiledCode {
     /// parameter shadows a same-named class-body `my` there too (#21673).
     /// Empty unless the chunk calls `EVAL` inside a routine.
     pub eval_routine_scoped_names: Vec<Symbol>,
+    /// Those of `eval_routine_scoped_names` that this chunk declares and no
+    /// routine around it, nor a block around it in the package's body.
+    pub eval_own_names: Vec<Symbol>,
     /// `&name` reads (`GetCodeVar`, `CallOnCodeVar`) whose read site the
     /// compiler proved has NO `&name` lexical binding in scope -- no `my &name`,
     /// `&name` parameter or role `&name` type parameter in any scope it can
@@ -11905,6 +11912,7 @@ impl CompiledCode {
             constants_over_terms: Vec::new(),
             eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
+            eval_own_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
             needs_cell_free_vars: Vec::new(),
@@ -16206,6 +16214,15 @@ impl CompiledCode {
         // leaves the containers it used, which the variables of this code
         // adopt after an earlier type's methods captured them (#25999).
         let type_body_rebinds = self.type_body_rebinds();
+        // A block here declares the name, but the closure that binds it stands
+        // outside of that block: `{ my $n = 5 }; { $n := 4 }()`.
+        for nested in &self.closure_compiled_codes {
+            free_rebinds.extend(nested.free_var_rebinds.iter().filter(|sym| {
+                let at = nested.free_var_syms.iter().position(|free| free == *sym);
+                let slot = at.and_then(|at| nested.free_var_parent_slots.get(at));
+                matches!(slot, Some(None))
+            }));
+        }
         for sym in self
             .rebound_free_names
             .iter()
@@ -21234,6 +21251,16 @@ impl CompiledCode {
     #[inline]
     pub fn is_routine_scoped_free(&self, sym: Symbol) -> bool {
         !self.routine_scoped_free.is_empty() && self.routine_scoped_free.contains(&sym)
+    }
+
+    /// The variables of scopes around this routine, nearer than its package,
+    /// that an `EVAL` in it can name. One that the routine alone declares, in
+    /// a block, is none: outside that block the name is the package's.
+    // Cost: O(n * o), n = the names such an `EVAL` can use, o = the routine's
+    // own among them.
+    pub fn evalled_outer_names(&self) -> impl Iterator<Item = Symbol> + '_ {
+        let names = self.eval_routine_scoped_names.iter().copied();
+        names.filter(|sym| !self.eval_own_names.contains(sym))
     }
 
     /// The package whose body declares the free variable `name` when that is

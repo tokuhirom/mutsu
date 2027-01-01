@@ -317,6 +317,20 @@ impl Compiler {
         self.code.emit(OpCode::IndirectTypeLookup { types_idx });
     }
 
+    /// [`Self::emit_indirect_type_lookup`] for a name that can be a routine's
+    /// (`::("&f")`). `name`: the expression that gives it, or its head.
+    // Cost: as `emit_indirect_type_lookup` and `emit_code_name_site`.
+    pub(super) fn emit_indirect_name_lookup(&mut self, name: &Expr) {
+        let known = match name {
+            Expr::Literal(name) => name.as_str(),
+            _ => None,
+        };
+        if known.is_none_or(|name| name.starts_with('&')) {
+            self.emit_code_name_site();
+        }
+        self.emit_indirect_type_lookup();
+    }
+
     /// Compile the unit of an `EVAL` where `words` name types that hide the
     /// terms of the same spelling ([`Self::words_of_types_over_terms`]). Called
     /// behind the seeding of those terms.

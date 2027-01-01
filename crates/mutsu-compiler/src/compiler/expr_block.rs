@@ -2318,7 +2318,7 @@ impl Compiler {
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).
             // One whose routine hides a held one of the name has no slot here.
-            let local_slot = self.local_map.get(amp.as_str()).copied().or_else(|| {
+            let local_slot = self.code_var_slot(name).or_else(|| {
                 self.hides_enclosing_lexsub(name)
                     .then_some(OpCode::NO_CODE_SLOT)
             });

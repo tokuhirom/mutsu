@@ -2393,7 +2393,7 @@ impl Compiler {
                 // A `&name` local in scope here is read through ITS slot: the
                 // frame may hold several same-named slots (see
                 // `OpCode::GetCodeVarLocal`).
-                let slot = self.local_map.get(format!("&{name}").as_str()).copied();
+                let slot = self.code_var_slot(name);
                 // `local_map` keeps the slots of blocks that are over. An
                 // operator has candidates beside the slot, so the one of a
                 // `my &infix:<+>` that is out of scope is not read (#25883).
@@ -2904,7 +2904,7 @@ impl Compiler {
                 }
                 self.note_eval_site_chain();
                 self.compile_expr(inner);
-                self.emit_indirect_type_lookup();
+                self.emit_indirect_name_lookup(inner);
             }
             // `::(EXPR)::A::B` looks up `EXPR ~ "::A::B"`; a trailing `::`
             // names the same package (Rakudo resolves `::($n)::` to it).
@@ -2916,7 +2916,7 @@ impl Compiler {
                     self.code.emit(OpCode::LoadConst(tail_idx));
                     self.code.emit(OpCode::Concat);
                 }
-                self.emit_indirect_type_lookup();
+                self.emit_indirect_name_lookup(head);
             }
             Expr::IndirectCodeLookup {
                 package,
@@ -2944,6 +2944,9 @@ impl Compiler {
                 self.compile_expr(expr);
                 let sigil_idx = self.code.add_constant(Value::str(sigil.clone()));
                 let scopes_idx = self.bake_lex_scope_chain();
+                if sigil == "&" {
+                    self.emit_code_name_site();
+                }
                 self.code.emit(OpCode::SymbolicDeref {
                     sigil_idx,
                     scopes_idx,

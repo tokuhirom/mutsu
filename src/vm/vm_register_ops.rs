@@ -1543,9 +1543,14 @@ impl Interpreter {
         };
         let mut authoritative = Vec::new();
         let mut own_cell = Vec::new();
-        for sym in &cc.free_var_syms {
+        for (i, sym) in cc.free_var_syms.iter().enumerate() {
             let vouched = self.frame_authoritative.contains(sym);
+            // Outside the block that declares the name here, it means a
+            // variable of an enclosing scope.
+            let means_outer = matches!(cc.free_var_parent_slots.get(i), Some(None))
+                && code.free_var_syms.contains(sym);
             let own = own_cells
+                && !means_outer
                 && (code.needs_cell_unvouched_locals.contains(sym)
                     || code.needs_cell_captured_containers.contains(sym));
             if !(vouched || own) {
