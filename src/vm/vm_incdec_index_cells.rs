@@ -40,6 +40,7 @@ impl Interpreter {
             None => self
                 .unit_lexical_slot(name, None)
                 .filter(|v| v.is_container_ref())
+                .or_else(|| self.our_container_behind_env_cell(code, name_sym))
                 .or_else(|| self.env().get_sym(name_sym).cloned()),
         }
         .and_then(|v| match v.descalarize().view() {

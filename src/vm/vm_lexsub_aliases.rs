@@ -459,6 +459,12 @@ impl Interpreter {
         {
             return Some(own).filter(Value::is_container_ref);
         }
+        // So does the package's `our @a`, which the sub finds by name.
+        if self.lexsub_alias_slot(&name).is_none()
+            && self.our_container_behind_env_cell(code, a.var).is_some()
+        {
+            return None;
+        }
         // A variable of an enclosing frame reaches this one as a captured
         // binding; only a shared cell tracks the original.
         let found = self

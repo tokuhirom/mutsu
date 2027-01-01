@@ -781,6 +781,15 @@ impl Interpreter {
             // (`my $x is default(Nil)` stays Nil, `is default(42)` becomes 42).
             val = def.clone();
         }
+        // The package's `our @a`, where the env shows the caller's variable of
+        // the name, as `SetGlobal` decides (#26062).
+        if bind_source.is_none()
+            && self.our_container_write_over_my(code, &name, code.const_sym(name_idx), &val)
+        {
+            let held = self.our_package_container_for(&name, None).unwrap_or(val);
+            self.stack.push(held);
+            return Ok(());
+        }
         // Validate/coerce against a scalar type constraint. Nil resets to the
         // type object; a non-Nil value that violates the constraint throws
         // X::TypeCheck::Assignment (e.g. `infix:<=>($int, "foo")`), matching the

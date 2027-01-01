@@ -439,6 +439,14 @@ impl Interpreter {
                     && let Some(own) = self
                         .package_body_routine_read(code, sym.as_str())
                         .or_else(|| self.package_routine_our(code, *sym))
+                        .or_else(|| {
+                            self.our_container_to_capture(
+                                code,
+                                cc,
+                                cc.free_var_parent_slots.get(i),
+                                *sym,
+                            )
+                        })
                 {
                     env.insert_sym(*sym, own);
                 }
@@ -2049,6 +2057,15 @@ impl Interpreter {
                         })
                         .flatten()
                 };
+                // The closure reads the package's container by name, from its own
+                // env (`inject_file_variables`).
+                if slotless
+                    && self
+                        .our_container_to_capture(code, cc, cc.upvalue_parent_slots.get(i), *sym)
+                        .is_some()
+                {
+                    return None;
+                }
                 let resolved = if let Some(val) = package_body() {
                     val
                 } else if let Some(val) = inherited_cell {

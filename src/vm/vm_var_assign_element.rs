@@ -1155,7 +1155,8 @@ impl Interpreter {
     /// values) for the caller to restore once the store is done. An `@`/`%`
     /// owner keeps the slot-aware cell handling its store paths already have
     /// (the `:=`-bound container lane).
-    // Cost: O(s + d), s = the chunk's slots for the name, d = one env probe.
+    // Cost: O(s + d), s = the chunk's slots for the name, d = one env probe; for
+    // a name without a slot also as `our_container_behind_env_cell`.
     pub(super) fn capture_cell_for_element_store(
         &self,
         code: &CompiledCode,
@@ -1168,7 +1169,12 @@ impl Interpreter {
         };
         let slots = code.local_slots_of(var_sym);
         if slots.is_empty() {
-            return Some(cell);
+            // The cell of the caller's variable is not the one that the code
+            // of a package means.
+            return self
+                .our_container_behind_env_cell(code, var_sym)
+                .is_none()
+                .then_some(cell);
         }
         if var_sym.with_str(|n| n.starts_with(['@', '%', '&'])) {
             return None;
