@@ -23,6 +23,13 @@ use super::*;
 use crate::builtins::method_table::{self, Receiver, RowFlags, RowId};
 use crate::value::DispatchShape;
 
+/// The methods this lane answers on a `Seq`.
+// Cost: O(1).
+#[inline]
+pub(super) fn takes_seq(method: Symbol) -> bool {
+    crate::sym_in!(method, "sort" | "first")
+}
+
 /// The row answering `method` called with one callback on `receiver`, for the
 /// methods and receivers of this lane.
 // Cost: O(o * m), o = the receiver type's owners, m = the rows an owner has
@@ -30,7 +37,7 @@ use crate::value::DispatchShape;
 pub(super) fn callback_row(receiver: Receiver, method: Symbol, arity: usize) -> Option<RowId> {
     let listed = match receiver.shape {
         DispatchShape::Array | DispatchShape::List => method == crate::sym!("sort"),
-        DispatchShape::Seq => crate::sym_in!(method, "sort" | "first"),
+        DispatchShape::Seq => takes_seq(method),
         _ => false,
     };
     if arity != 1 || receiver.type_object || !listed {
@@ -45,13 +52,12 @@ pub(super) fn callback_row(receiver: Receiver, method: Symbol, arity: usize) -> 
 }
 
 /// Whether `row`, remembered for a receiver of `shape`, came from
-/// [`callback_row`]: the table's own lookup answers neither kind.
+/// [`callback_row`]: the table's own lookup answers no owner-only row, and
+/// the lane gives a `Seq` its shape for these rows alone.
 // Cost: O(1).
 #[inline]
 pub(super) fn is_callback_row(shape: DispatchShape, row: RowId) -> bool {
-    let flags = method_table::row(row).flags;
-    flags.contains(RowFlags::OWNER_ONLY)
-        || (shape == DispatchShape::Seq && flags.contains(RowFlags::CONSUMES))
+    shape == DispatchShape::Seq || method_table::row(row).flags.contains(RowFlags::OWNER_ONLY)
 }
 
 impl Interpreter {

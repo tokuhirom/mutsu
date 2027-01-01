@@ -190,11 +190,7 @@ fn callback_range_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value)
 /// row asks the rest (`vm_callback_row_lane`).
 // Cost: O(1), a tag probe and a short name compare.
 fn callback_seq_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value) -> bool {
-    receiver.dispatch_shape() == Some(crate::value::DispatchShape::Seq)
-        && matches!(
-            crate::vm::vm_value_helpers::const_str(code, name_idx),
-            "first" | "sort"
-        )
+    receiver.is_seq_value() && super::vm_callback_row_lane::takes_seq(code.const_sym(name_idx))
 }
 
 /// Whether the zero-argument call of the method at `name_idx` on `receiver`
