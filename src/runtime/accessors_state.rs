@@ -1209,7 +1209,21 @@ impl Interpreter {
         {
             return OnceKey::Block { scope, op: op_ip };
         }
-        match self.env.callable_id() {
+        // A named routine called through its code object runs under the id of
+        // that object, which each thread and each capture makes anew: its clone
+        // is the registration it holds, as for its `state` variables.
+        let registration = self
+            .routine_stack
+            .last()
+            .filter(|frame| candidate != 0 && !frame.is_block && frame.name != crate::sym!(""))
+            .and_then(|frame| {
+                let key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+                    frame.package,
+                    frame.name,
+                );
+                self.env.get_sym(key).and_then(Value::as_int)
+            });
+        match registration.or_else(|| self.env.callable_id()) {
             Some(id) if id >= 0 => OnceKey::Callable {
                 id,
                 op: op_ip,

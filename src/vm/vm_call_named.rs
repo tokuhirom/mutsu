@@ -20,7 +20,9 @@ impl<'a> HeldRoutine<'a> {
         };
         HeldRoutine {
             capture: data.env.is_activation_capture().then_some(&data.env),
-            callable_id: (!cf.code.state_locals.is_empty()).then(id).flatten(),
+            callable_id: (!cf.code.state_locals.is_empty() || cf.code.has_once)
+                .then(id)
+                .flatten(),
         }
     }
 }

@@ -227,22 +227,31 @@ impl Interpreter {
                 continue;
             }
             let name = crate::qualified::last_segment(key);
-            let dispatcher = match self.proto_answering_alone(key) {
-                Some(proto) => self.sub_value_from_function_def((*proto).clone()),
-                None => self.resolve_code_var(name.as_str()),
-            };
-            if matches!(dispatcher.view(), crate::value::ValueView::Sub(..)) {
+            if let Some(dispatcher) = self.our_proto_value(key) {
                 self.set_our_var(format!("&{}", name.as_str()), dispatcher);
             }
         }
     }
 
-    /// The proto `key` when it has no candidates and a body of its own.
-    // Cost: O(c), c = the candidates of the name.
-    fn proto_answering_alone(&self, key: Symbol) -> Option<Arc<FunctionDef>> {
-        let proto = self.types.routines().proto_functions.get(&key).cloned()?;
-        (!crate::runtime::lexical_imports::proto_body_only_dispatches(&proto.body)
-            && self.resolve_all_multi_candidates(key.as_str()).is_empty())
-        .then_some(proto)
+    /// The code object of the `our proto` registered as `key`, with its
+    /// candidates.
+    // Cost: O(c + e), c = the candidates, e = the proto's captured env.
+    fn our_proto_value(&self, key: Symbol) -> Option<Value> {
+        let routines = self.types.routines();
+        let proto = routines.proto_functions.get(&key).cloned()?;
+        // A plain `sub` of the name is another routine.
+        let plain = routines.functions.get_materialized(key).cloned();
+        drop(routines);
+        let mut candidates = self.resolve_all_multi_candidates(key.as_str());
+        candidates.retain(|def| !plain.as_ref().is_some_and(|plain| Arc::ptr_eq(plain, def)));
+        if candidates.is_empty()
+            && !crate::runtime::lexical_imports::proto_body_only_dispatches(&proto.body)
+        {
+            return Some(self.sub_value_from_function_def((*proto).clone()));
+        }
+        let name = crate::qualified::last_segment(key);
+        let dispatcher = self.sub_value_from_multi_candidates(name.as_str(), candidates);
+        let dispatcher = self.with_declared_proto(dispatcher, &proto);
+        Some(Self::adopt_routine_proto_cell(dispatcher, &proto))
     }
 }
