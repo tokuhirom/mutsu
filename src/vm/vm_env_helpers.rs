@@ -1734,10 +1734,9 @@ impl Interpreter {
         {
             return false;
         }
-        if self
-            .running_code()
-            .is_some_and(|code| code.means_block_in_package_body(name_sym))
-        {
+        if self.running_code().is_some_and(|code| {
+            code.means_block_in_package_body(name_sym) || code.is_routine_scoped_free(name_sym)
+        }) {
             return false;
         }
         let own = package_qualified_candidate(name_sym, cur_sym)
@@ -4034,10 +4033,12 @@ impl Interpreter {
                 )
         })
             // A sub of an `EVAL` unit that is written in a routine captured
-            // the routine's variable in the unit's bucket.
-            && self
-                .active_unit_lexical_entry()
-                .is_none_or(|(_, cells)| !cells.contains_key(name))
+            // the routine's variable in the unit's bucket. What the sub
+            // declares itself is not in it, for the `EVAL`s in the sub either.
+            && (self.unit_hides_held(name)
+                || self
+                    .active_unit_lexical_entry()
+                    .is_none_or(|(_, cells)| !cells.contains_key(name)))
     }
 
     /// Whether the running routine declares `name` and its frame binds it in

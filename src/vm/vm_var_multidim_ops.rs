@@ -1,3 +1,4 @@
+use super::vm_var_multidim_typecheck::{MissingLevel, level_elems, refuse_negative_index};
 use super::*;
 use crate::runtime::element_nil_reset::StoredLeaf;
 use crate::value::ValueMap;
@@ -1863,6 +1864,8 @@ impl Interpreter {
                 value,
             )?;
         } else {
+            let leaf_value = (!is_slice_assignment).then_some(&value);
+            self.multi_dim_store_type_check(&target, "", &dims, leaf_value, is_positional)?;
             self.multi_dim_assign(
                 &mut target,
                 &dims,
@@ -1901,10 +1904,7 @@ impl Interpreter {
                 _ => Ok(vec![]),
             },
             ValueView::Array(items, ..) => {
-                let len = match deref.view() {
-                    ValueView::Array(arr, ..) => Value::int(arr.len() as i64),
-                    _ => Value::int(0),
-                };
+                let len = Value::int(level_elems(&deref));
                 let mut out = Vec::with_capacity(items.len());
                 for it in items.iter() {
                     if crate::runtime::utils::holds_code(it) {
@@ -1916,10 +1916,7 @@ impl Interpreter {
                 Ok(out)
             }
             ValueView::Sub(..) => {
-                let len = match deref.view() {
-                    ValueView::Array(items, ..) => Value::int(items.len() as i64),
-                    _ => Value::int(0),
-                };
+                let len = Value::int(level_elems(&deref));
                 Ok(vec![self.call_sub_value(dim.clone(), vec![len])?])
             }
             _ => Ok(vec![dim.clone()]),
@@ -2071,12 +2068,16 @@ impl Interpreter {
         let rest = &dims[1..];
         let assoc = assoc_level(target, is_positional);
         for key in keys {
+            if !assoc {
+                refuse_negative_index(&key)?;
+            }
             if rest.is_empty() {
                 // The next value of the right side, or the element's default
                 // past its end.
                 let v = values.get(*vi).cloned().unwrap_or(Value::NIL);
                 *vi += 1;
                 let v = self.leaf_store_value(target, StoredLeaf::At(&key), v)?;
+                self.leaf_type_check(target, &key, &v)?;
                 assigned_values.push(v);
             }
             if rest.is_empty()
@@ -2099,8 +2100,9 @@ impl Interpreter {
             if assoc {
                 refuse_immutable_map(target, &key, rest.is_empty())?;
                 ensure_hash(target);
+                let missing = MissingLevel::of(target, &key, rest);
                 let made = self.missing_level_of_type(target, &key, rest, is_positional)?;
-                target
+                let stored = target
                     .with_hash_mut(|map| {
                         let map = crate::value::gc_data_mut(map);
                         let entry = assoc_entry(map, &key, rest.is_empty(), made);
@@ -2115,15 +2117,19 @@ impl Interpreter {
                         itemize_assoc_leaf(entry, rest.is_empty());
                         r
                     })
-                    .transpose()?;
+                    .transpose();
+                missing.settle(target, &key, stored)?;
             } else if !matches!(target.view(), ValueView::Hash(..))
                 && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&key)
             {
                 refuse_immutable_row(target, i, rest.is_empty(), true)?;
+                let missing = MissingLevel::of(target, &key, rest);
                 ensure_array_size(target, i + 1);
                 let rest_is_leaf = rest.is_empty();
                 let made = self.missing_level_of_type(target, &key, rest, is_positional)?;
-                target
+                let below = self.dims_below_made_level(made.as_ref(), rest)?;
+                let rest = below.as_deref().unwrap_or(rest);
+                let stored = target
                     .with_array_mut(|items, kind| {
                         let items = crate::value::gc_data_mut(items);
                         let slot = items.elem_slot_raw(i).expect("element index in range");
@@ -2147,7 +2153,8 @@ impl Interpreter {
                         }
                         r
                     })
-                    .transpose()?;
+                    .transpose();
+                missing.settle(target, &key, stored)?;
             } else if let ValueView::Str(s) = key.view() {
                 ensure_hash(target);
                 target
@@ -2249,11 +2256,14 @@ impl Interpreter {
             && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&key)
         {
             refuse_immutable_row(target, i, rest.is_empty(), false)?;
+            let missing = MissingLevel::of(target, &key, rest);
             ensure_array_size(target, i + 1);
             let rest_is_leaf = rest.is_empty();
             let value = self.leaf_or_deeper(target, &key, rest, value, stored)?;
             let made = self.missing_level_of_type(target, &key, rest, is_positional)?;
-            target
+            let below = self.dims_below_made_level(made.as_ref(), rest)?;
+            let rest = below.as_deref().unwrap_or(rest);
+            let written = target
                 .with_array_mut(|items, kind| {
                     let items = crate::value::gc_data_mut(items);
                     let slot = items.elem_slot_raw(i).expect("element index in range");
@@ -2274,7 +2284,8 @@ impl Interpreter {
                     }
                     r
                 })
-                .transpose()?;
+                .transpose();
+            missing.settle(target, &key, written)?;
         } else if let ValueView::Str(s) = key.view() {
             ensure_hash(target);
             let value = self.leaf_or_deeper(target, &key, rest, value, stored)?;
@@ -2288,6 +2299,7 @@ impl Interpreter {
                 })
                 .transpose()?;
         } else {
+            refuse_negative_index(&key)?;
             return Err(RuntimeError::new("Invalid index for multi-dim assignment"));
         }
         Ok(())

@@ -766,8 +766,14 @@ impl Interpreter {
         // A `:delete`d (or never-assigned) slot gets a container that leaves it
         // empty until something is stored there.
         for &i in indices.iter().filter(|&&i| alias && items.hole_at(i)) {
-            if let Some(cell) = grepped_array.array_slot_ref(i, true) {
-                promoted[i - start] = cell;
+            // The matcher stored there through its `$_`: that is an element now.
+            let at = i - start;
+            let untouched = given
+                .borrow()
+                .get(at)
+                .is_none_or(|given| given.nanbox_bits() == promoted[at].nanbox_bits());
+            if untouched && let Some(cell) = grepped_array.array_slot_ref(i, true) {
+                promoted[at] = cell;
             }
         }
         // Held from the hole check through the in-place store: no user code
