@@ -79,11 +79,17 @@ impl Interpreter {
         };
         if !matches!(
             kind,
-            Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep)
+            Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep | ReadonlyKind::TypeObject)
         ) {
             return None;
         }
         let value = value?.deref_container();
+        if let (Some(ReadonlyKind::TypeObject), ValueView::Package(class)) = (kind, value.view()) {
+            return Some(RuntimeError::assignment_ro_type_object(class.as_str()));
+        }
+        if value.is_nil() {
+            return Some(RuntimeError::assignment_ro_nil());
+        }
         crate::runtime::types::value_is_defined(&value)
             .then(|| RuntimeError::assignment_ro_value(value))
     }

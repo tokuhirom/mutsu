@@ -7963,6 +7963,10 @@ hash.insert(
                 kind, &target,
             ));
         }
+        // `f()<a> = 1` where `f` answered `Nil`: an element of `Nil` is `Nil`.
+        if target.is_nil() && !Self::is_bind_index_value(&raw_val) {
+            return Err(RuntimeError::assignment_ro_nil());
+        }
         let target = match self.subclass_storage_for_store(&target, is_positional, &raw_val) {
             // A `Map` subclass names itself where it refuses the store.
             Some(storage) if !is_positional && storage.is_immutable_map() => {
