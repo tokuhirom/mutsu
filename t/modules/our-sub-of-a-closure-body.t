@@ -3,7 +3,7 @@ use Test;
 # An `our sub` outlives the block that declares it, whatever runs the block,
 # and keeps the variables and the routines beside it.
 
-plan 63;
+plan 65;
 
 module ByBlock {
     { my $z = 14; my sub h { $z }; our sub in-map { h() ~ $z } }
@@ -141,3 +141,13 @@ prints 'module P { my $x = "P"; my $c = { my $x = "B"; sub f is export { $x = 2;
 unreached '{ my $x = 1; our sub f { $x } }; our sub r { await start $c() }',
     'print P::f().raku; P::r(); print P::f()', 'Any1T', 'a block that a thread runs later';
 unreached '{ my $x = 1; our sub f { $x = 2; $x } }; await start $c()', 'print P::f()', '2T', 'a block that a thread runs';
+
+# An `our sub` of a block elsewhere says nothing about the variables of other
+# subs, whatever their callers name their parameters.
+{
+    sub to-w($z is rw) { $z = 'w' }
+    sub rw-in() { my $x = 1; my sub g { to-w($x) }; my sub h($x) { callframe; g }; h(3); $x }
+    is rw-in(), 'w', 'an `is rw` argument beside an `our sub` of a block';
+    sub subst-in() { my $x = 'ab'; my sub g { $x ~~ s/a/c/ }; my sub h($x) { callframe; g }; h(5); $x }
+    is subst-in(), 'cb', 's/// beside one';
+}
