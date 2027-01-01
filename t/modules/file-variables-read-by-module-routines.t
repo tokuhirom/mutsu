@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # a routine of a module reads the variables of the file, not those of the block that calls it (#25924)
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 27;
+plan 30;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -74,3 +74,9 @@ shows Q«my $z = 3; class O8 { our sub g($p = $z) { $p }; our sub w($a where { $
     "3ok\n";
 shows Q«sub r2 { EVAL 'my $z = 3; module Q2 { our sub g { sub dd { $z }; $z ~ dd } }; { my $z = 600; say Q2::g }' }; r2»,
     "33\n";
+shows Q«my @x = 1, 2; my %x = a => 1; my $x = 3; module Q3 { our sub a { ::('@x').raku }; our sub h { ::('%x').raku }; our sub s { ::('$x').raku } }; (1, 2).map({ my @x = 9; my %x = b => 9; my $x = 9; say Q3::a, Q3::h, Q3::s }).eager; say EVAL 'my @x = 9; Q3::a'»,
+    "[1, 2]\{:a(1)}3\n[1, 2]\{:a(1)}3\n[1, 2]\n";
+shows Q«my &x = { 1 }; EVAL q<<module Q4 { our sub f { my sub h { x() }; h() } }>>; say Q4::f; &x = { 5 }; say Q4::f»,
+    "1\n5\n";
+shows Q«sub s8 { my $z = 19; class Q5 { sub h10 { say $z; $z = 8 }; h10() } }; s8; s8»,
+    "19\n19\n";

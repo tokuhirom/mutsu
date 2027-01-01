@@ -213,6 +213,9 @@ impl Interpreter {
                 .copied()
                 .chain(body.signature_free_vars())
                 .filter_map(|sym| Some((sym, cells.get(sym.as_str())?)))
+                // The code that called an `EVAL` may assign its `&x` later, and
+                // the capture has the routine alone: that one is read by name.
+                .filter(|(sym, cell)| !sym.as_str().starts_with('&') || cell.is_container_ref())
                 .collect();
             let shadowed = |sym: &Symbol| code.locals_sym.contains(sym);
             if held.iter().any(|(sym, _)| shadowed(sym)) {
