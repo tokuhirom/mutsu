@@ -19,14 +19,15 @@ use crate::value::{PullOut, SubData};
 const KERNEL_ELEMENTS: usize = 16;
 
 /// Whether a loop that calls `data` once per element, because its signature
-/// needs the binder (`-> Int $x`, `-> ($a, $b)`, `|c`), may ask the light front
-/// first: nothing but the signature keeps the block off the loops' own body
-/// run. A `\a` is the element's container, which the front passes only to a body
-/// that takes its value.
-// Cost: O(s + p), s = the block's top-level statements, p = its parameters.
+/// needs the binder (`-> Int $x`, `-> ($a, $b)`, `|c`) or its value is the
+/// container of a variable around it (`{ $w }`), may ask the light front
+/// first: nothing else keeps the block off the loops' own body run. A `\a` is
+/// the element's container, or its bare value.
+// Cost: O(s + p + n), s = the block's top-level statements, p = its
+// parameters, n = the ops of a block whose parameters need no binder.
 pub(crate) fn signature_block_runs_light(data: &SubData) -> bool {
     use crate::runtime::resolution_map_grep as loops;
-    !data.param_defs.is_empty()
+    (!data.param_defs.is_empty() || crate::runtime::callback_containers::hands_out_capture(data))
         && !data.body.is_empty()
         && data.assumed_positional.is_empty()
         && data.assumed_named.is_empty()
@@ -34,7 +35,6 @@ pub(crate) fn signature_block_runs_light(data: &SubData) -> bool {
             .param_defs
             .iter()
             .all(|pd| !pd.named && (!pd.slurpy || pd.sigilless))
-        && super::vm_closure_light_item::sigilless_take_values(data)
         && data.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine)
         && !loops::sub_is_call_carrier(data)
         && !loops::sub_reads_block_var(data)

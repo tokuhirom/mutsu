@@ -1,5 +1,30 @@
 use super::*;
 
+/// What a routine called as a code object brings to its frame.
+#[derive(Clone, Copy)]
+pub(super) struct HeldRoutine<'a> {
+    /// The declaring activation, if the object captured it.
+    pub(super) capture: Option<&'a crate::env::Env>,
+    /// The id of the registration the object was made in, which names the
+    /// scope of the routine's `state` variables; only for one that has any.
+    pub(super) callable_id: Option<i64>,
+}
+
+impl<'a> HeldRoutine<'a> {
+    // Cost: O(1); one env probe for a routine with `state` variables.
+    pub(super) fn of(data: &'a crate::value::SubData, cf: &CompiledFunction) -> Self {
+        let id = || {
+            let key =
+                crate::runtime::runtime_var_meta::callable_id_key_for_syms(data.package, data.name);
+            data.env.get_sym(key).and_then(Value::as_int)
+        };
+        HeldRoutine {
+            capture: data.env.is_activation_capture().then_some(&data.env),
+            callable_id: (!cf.code.state_locals.is_empty()).then(id).flatten(),
+        }
+    }
+}
+
 impl Interpreter {
     pub(crate) fn call_compiled_function_named(
         &mut self,
@@ -21,18 +46,18 @@ impl Interpreter {
     }
 
     /// [`Self::call_compiled_function_named`] for a routine whose code object
-    /// captured its declaring activation (`activation`, an env marked by
+    /// captured its declaring activation (`HeldRoutine::capture`, marked by
     /// [`crate::env::Env::mark_activation_capture`]): the frame links to that
     /// capture first, as `call_compiled_closure_with_topic` links a code
     /// object's frame, so the routine's free variables resolve in the
     /// activation that declared it (ADR-12529 phase 2, #13049).
-    pub(crate) fn call_compiled_function_named_in(
+    pub(super) fn call_compiled_function_named_in(
         &mut self,
         cf: &Arc<CompiledFunction>,
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
         (fn_package, fn_name): (Symbol, Symbol),
-        activation: Option<&crate::env::Env>,
+        activation: Option<HeldRoutine<'_>>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         let cache_key: Vec<Value> = if cf.is_cached {

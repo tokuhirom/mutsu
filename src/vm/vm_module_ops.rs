@@ -121,7 +121,7 @@ impl Interpreter {
     /// The raw container, not a `VarRef`: the binding needs no source name,
     /// whose by-name resolution can reach a same-named lexical of a caller.
     /// A variable the module does not export after all binds a fresh `Any`.
-    // Cost: O(1): one exported-variable lookup.
+    // Cost: O(p): one exported-variable lookup, p = the noted names.
     pub(super) fn exec_get_imported_var_op(
         &mut self,
         code: &CompiledCode,
@@ -130,6 +130,12 @@ impl Interpreter {
     ) {
         let module = crate::vm::vm_value_helpers::const_str(code, module_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        // The import noted that the env holds the slot's new value. The
+        // declaration binds the slot now, and may take the env entry away: a
+        // later drain would put what is left there over the variable.
+        self.coherence
+            .pending_rw_writeback_sources
+            .retain(|source| source != name);
         let value = self
             .block_imported_var_value(module, name)
             // An exported type the module declared outside any package.

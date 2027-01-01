@@ -1054,18 +1054,21 @@ impl Interpreter {
                 let v = Self::itemize_value(stack.peek(0)?.clone());
                 stack.set_top(v)?;
             }
-            SOp::IndexRecv(_)
+            SOp::IndexRecv(_) | SOp::IndexCells
                 if crate::runtime::raw_invocant::any_raw_invocant_method_possible() =>
             {
                 return None;
             }
-            SOp::Index | SOp::IndexKey | SOp::IndexRecv(_) => {
+            SOp::Index | SOp::IndexKey | SOp::IndexRecv(_) | SOp::IndexCells => {
                 let [target, index] = stack.top(2)? else {
                     return None;
                 };
-                let positional = matches!(op, SOp::Index | SOp::IndexRecv(true));
+                let positional = matches!(op, SOp::Index | SOp::IndexRecv(true) | SOp::IndexCells);
                 let v = match self.spec_index(target, index, positional) {
                     Some(v) => v,
+                    None if matches!(op, SOp::IndexCells) => {
+                        self.spec_slice_cells(target, index)?
+                    }
                     None if positional => return None,
                     None => self.spec_index_cell_key(target, index, true)?,
                 };

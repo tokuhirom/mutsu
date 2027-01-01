@@ -416,8 +416,8 @@ impl Interpreter {
     ///   `u32::MAX`, has the by-name writeback below);
     /// * a topic the general binder aliases by name already;
     /// * a Proxy or a hash-entry token;
-    /// * a plain value while the live `$_` binding is a cell (the two would
-    ///   disagree about what the parameter aliases).
+    /// * a plain value that is not what the cell in the live `$_` binding
+    ///   holds (the two would disagree about what the parameter aliases).
     ///
     /// A cell is bound as that cell, as the general binder's shared-cell rule
     /// does. A plain value in a read-only `$_` binding is a read-only term; in
@@ -468,21 +468,32 @@ impl Interpreter {
         if value.is_container_ref() {
             return light_sigilless_cell_ok(value).then_some(LightSigillessBind::Relay);
         }
-        if light_sigilless_array_is_slice(value)
-            || self
-                .env()
-                .get_sym(topic)
-                .is_some_and(|live| live.is_container_ref())
-        {
+        if light_sigilless_array_is_slice(value) {
             return None;
+        }
+        if self
+            .env()
+            .get_sym(topic)
+            .is_some_and(|live| live.is_container_ref())
+        {
+            // The element of a `.map` that is a container already: the tag
+            // has its contents.
+            return self
+                .captured_light_cell(topic, value)
+                .is_some()
+                .then_some(LightSigillessBind::RelayCaptured);
         }
         Some(if self.name_is_readonly_binding_for("_", Some(topic)) {
             LightSigillessBind::Readonly
-        } else if caller_code.is_some_and(|code| self.topic_is_bound_element(code))
-            && callee.hands_on_containers()
+        } else if caller_code
+            .or_else(|| self.running_code())
+            .is_some_and(|code| self.topic_is_bound_element(code))
+            && (callee.hands_on_containers()
+                || (callee.stores_variables() && self.topic_element_is_constrained()))
         {
             // An array's element a `.map` bound by value: a body that may
-            // keep the parameter's container gets the element's own.
+            // keep the parameter's container gets the element's own, which
+            // also checks what is assigned to a typed one.
             LightSigillessBind::Promote
         } else {
             LightSigillessBind::TopicValue
@@ -525,6 +536,10 @@ impl Interpreter {
                     debug_assert!(false, "classified as captured without a cell");
                     return crate::runtime::types::unwrap_varref_value(arg);
                 };
+                // The topic's container is the element's, which has no name.
+                if name == crate::symbol::wk::topic() {
+                    return cell;
+                }
                 name_captured_cell(&cell, name);
                 // A variable declared without a type has nothing to register.
                 if self.varref_type_constraint_value(&arg, name).is_some() {
@@ -539,6 +554,11 @@ impl Interpreter {
                 };
                 let name = name.resolve();
                 let inner = (*value).clone();
+                // The site of a routine's first call has no code at hand, and
+                // the topic's element needs none.
+                if caller_code.is_none() && name == "_" {
+                    return self.capture_running_topic_element(inner);
+                }
                 let Some(caller_code) = caller_code else {
                     unreachable!("a promotion is only classified with the caller's code");
                 };
@@ -615,9 +635,17 @@ impl Interpreter {
             let bind = self.light_container_bind(pd, &self.stack[pos], caller_code, &cf.code);
             match bind {
                 Some(bind) => {
+                    // A body that hands the topic's container on gets one. It
+                    // is `$_` from here on, so what keeps it (`$kept := x`)
+                    // and the loop around the caller share it; a topic in a
+                    // slot takes the contents back at the exit.
+                    let boxes =
+                        bind == LightSigillessBind::TopicValue && cf.code.hands_on_containers();
                     if bind == LightSigillessBind::TopicValue {
                         topic_slot = self.stack[pos].varref_slot().filter(|s| *s != u32::MAX);
-                        topic |= 1 << param_idx;
+                        if !boxes || topic_slot.is_some() {
+                            topic |= 1 << param_idx;
+                        }
                     }
                     if !matches!(
                         bind,
@@ -626,6 +654,14 @@ impl Interpreter {
                         writable |= 1 << param_idx;
                     }
                     self.bind_light_sigilless_arg(pos, bind, caller_code);
+                    if boxes {
+                        let cell = std::mem::replace(&mut self.stack[pos], Value::NIL)
+                            .into_container_ref();
+                        if topic_slot.is_none() {
+                            self.set_env_with_main_alias("_", cell.clone());
+                        }
+                        self.stack[pos] = cell;
+                    }
                 }
                 None => {
                     return Err(RuntimeError::new(format!(
@@ -684,7 +720,12 @@ impl Interpreter {
                 // The same immediate or the same allocation is identical
                 // without the structural comparison `values_identical` falls
                 // back to for a value type (`Int`, `Str`, ...).
-                if orig.same_binding(&now) || crate::value::identity::values_identical(orig, &now) {
+                // (A body that got a container may have written it under
+                // another name: its contents always go back.)
+                if !orig.is_container_ref()
+                    && (orig.same_binding(&now)
+                        || crate::value::identity::values_identical(orig, &now))
+                {
                     continue;
                 }
                 out.push(now);

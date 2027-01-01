@@ -186,6 +186,7 @@ impl Interpreter {
             _ => None,
         };
         if is_positional && dims.len() > 1 {
+            self.read_rows_of_dims(&target, &dims)?;
             self.pull_seqs_of_dims(&target, &dims)?;
         }
         let mut result = if let Some(entries) = entries {
@@ -341,6 +342,7 @@ impl Interpreter {
         }
 
         if is_positional && dims.len() > 1 {
+            self.read_rows_of_dims(&target, &dims)?;
             self.pull_seqs_of_dims(&target, &dims)?;
         }
         if let Some(slot) = self.multi_dim_slot_ref(&target, &dims)? {
@@ -435,7 +437,7 @@ impl Interpreter {
                 // A missing terminal leaf stays deferred until a write through
                 // the bind. The normal token read and store paths supply its hole
                 // value and materialize the path when needed.
-                return cur.array_slot_ref(idx, true);
+                return leaf_slot(&cur, idx);
             }
             // A missing INTERMEDIATE level is deferred too: creating it here
             // would make the bind alone grow the array (`my @a;
@@ -583,7 +585,7 @@ impl Interpreter {
                 // Slice holders can carry deferred terminal tokens. Reads see
                 // their hole value and the first write replaces each token with
                 // its shared cell, so do not grow the source array here.
-                let slot = cur.array_slot_ref(i, true)?;
+                let slot = leaf_slot(cur, i)?;
                 out.push(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
                     slot.into_container_ref()
                 } else {
@@ -601,7 +603,7 @@ impl Interpreter {
                     && let Some(item) = items.get(i)
                     && self.is_leaf_of_zeros(item, rest)
                 {
-                    out.push(cur.array_slot_ref(i, true)?);
+                    out.push(leaf_slot(cur, i)?);
                     continue;
                 }
                 let child = cur.ensure_array_child(i)?;
@@ -678,9 +680,14 @@ impl Interpreter {
                         return Ok(None);
                     }
                     if !terminal && self.is_leaf_of_zeros(&items[idx], &dims[i + 1..]) {
-                        return Ok(cur.array_slot_ref(idx, true));
+                        return Ok(leaf_slot(&cur, idx));
                     }
-                    match cur.array_slot_ref(idx, terminal) {
+                    let slot = if terminal {
+                        leaf_slot(&cur, idx)
+                    } else {
+                        cur.array_slot_ref(idx, false)
+                    };
+                    match slot {
                         Some(v) => v,
                         None => return Ok(None),
                     }
@@ -1396,6 +1403,9 @@ impl Interpreter {
         let storage = self.storage_behind_subscript(&target_val, is_positional, protocol);
         let into_storage = storage.is_some();
         let target_val = storage.unwrap_or(target_val);
+        if is_positional {
+            self.read_rows_of_dims(&target_val, &dims)?;
+        }
         let resolved_dims = self.resolve_multidim_indices_for_assign(&target_val, &dims)?;
 
         // A slot a multi-index `BIND-POS` bound to a bare value holds a
@@ -1689,6 +1699,18 @@ impl Interpreter {
             .collect();
 
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        if prefix.iter().all(|(_, positional)| *positional) && is_positional {
+            let path: Vec<Value> = prefix
+                .iter()
+                .map(|(key, _)| key)
+                .chain(&dims)
+                .cloned()
+                .collect();
+            self.read_rows_of_dims(
+                &self.subscripted_variable(code, &var_name, target_slot),
+                &path,
+            )?;
+        }
         let assign_value = value.clone();
         let mut assigned_values = Vec::new();
         // A chain never targets a shaped array's dimensions directly, so the
@@ -1907,6 +1929,9 @@ impl Interpreter {
             self.stack.push(stored);
             return Ok(());
         }
+        if is_positional {
+            self.read_rows_of_dims(&target, &dims)?;
+        }
         let mut assigned_values = Vec::new();
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
         if is_shaped {
@@ -2002,7 +2027,7 @@ impl Interpreter {
         dims: Vec<Value>,
         is_positional: bool,
     ) -> Result<Vec<Value>, RuntimeError> {
-        expand_pipe_multidim_dims(dims)
+        self.read_lazy_dimensions(expand_pipe_multidim_dims(dims))?
             .into_iter()
             .map(|dim| {
                 let itemized = matches!(
@@ -2936,6 +2961,24 @@ fn dim_is_multi(dim: &Value) -> bool {
     matches!(
         normalize_multidim_dim(dim).view(),
         ValueView::Whatever | ValueView::Array(..) | ValueView::Sub(..)
+    )
+}
+
+/// The container of element `index` of the array `level`. An element of a List
+/// is what the List holds: a container of its own, or a bare value.
+// Cost: O(1) amortized.
+fn leaf_slot(level: &Value, index: usize) -> Option<Value> {
+    let ValueView::Array(items, kind) = level.view() else {
+        return None;
+    };
+    if kind.is_real_array() {
+        return level.array_slot_ref(index, true);
+    }
+    Some(
+        items
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| Value::package(crate::symbol::wk::any())),
     )
 }
 

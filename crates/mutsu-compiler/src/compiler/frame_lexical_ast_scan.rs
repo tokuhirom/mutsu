@@ -228,6 +228,39 @@ impl<'ast> Visit<'ast> for LocalTypes {
     }
 }
 
+/// Whether the routine that `stmt` declares keeps something from one call to
+/// the next: a `state` variable, an anonymous one (`$++`), a `once`.
+// Cost: O(n), n = size of `stmt`'s AST, up to the first one.
+pub(super) fn declares_stateful_routine(stmt: &Stmt) -> bool {
+    struct Find {
+        found: bool,
+    }
+    impl<'ast> Visit<'ast> for Find {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            self.found |= matches!(stmt, Stmt::VarDecl { is_state: true, .. });
+            if !self.found {
+                walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.found |= matches!(expr, Expr::Once { .. });
+            if !self.found {
+                walk_expr(self, expr);
+            }
+        }
+        fn visit_name(&mut self, s: &str, _: NameKind) {
+            self.found |= s
+                .trim_start_matches(['$', '@', '%', '&'])
+                .starts_with("__ANON_");
+        }
+    }
+    let mut find = Find { found: false };
+    if matches!(stmt, Stmt::SubDecl { .. }) {
+        find.visit_stmt(stmt);
+    }
+    find.found
+}
+
 /// Whether `stmt` names `sym` at all — as a call, a variable, a type, a
 /// method, by a qualified name or in source text compiled later. String
 /// literals do not count.
