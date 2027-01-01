@@ -1221,6 +1221,8 @@ pub(crate) struct NativeCtorPlan {
     /// The class is a grammar or inherits from `Match`: its objects are
     /// `Match`es.
     pub(crate) is_match_class: bool,
+    /// The class inherits from `Proc`: its objects carry a `Proc`'s streams.
+    pub(crate) is_proc_subclass: bool,
     /// What decides the `new` candidates of this class. The next memo is
     /// sound only for a set the argument type keys decide.
     pub(crate) new_candidates: std::sync::OnceLock<ctor_user_new::NewCandidates>,

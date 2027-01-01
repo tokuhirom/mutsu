@@ -390,6 +390,25 @@ impl Interpreter {
                 env.insert_sym(name, held);
             }
         }
+        // A variable of an inner block of this routine, whose name also means
+        // one around the routine: a closure inside the new one finds it by
+        // name.
+        if let Some(cc) = &compiled_code
+            && !code.needs_cell_unvouched_locals.is_empty()
+        {
+            for (i, &name) in cc.free_var_syms.iter().enumerate() {
+                let Some(Some(slot)) = cc.free_var_parent_slots.get(i) else {
+                    continue;
+                };
+                let Some(own) = self.inner_block_variable_cell(code, name, *slot) else {
+                    continue;
+                };
+                env.insert_sym(name, own);
+                if !own_cell_captures.contains(&name) {
+                    own_cell_captures.push(name);
+                }
+            }
+        }
         // The same in a module body, whose blocks record them per `our sub`.
         if let Some(cc) = &compiled_code
             && code.is_routine

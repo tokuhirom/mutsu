@@ -53,7 +53,7 @@ impl Interpreter {
         let cc = def.compiled_code.as_deref()?;
         if let Some(keys) = cc
             .param_type_cache
-            .get(self.types.registry_write_generation(), owner)
+            .get(self.types.registry_type_generation(), owner)
         {
             return Some(keys);
         }

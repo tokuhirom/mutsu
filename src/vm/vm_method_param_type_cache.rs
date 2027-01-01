@@ -25,7 +25,7 @@ impl Interpreter {
         if !cc.param_types_capture_free {
             return None;
         }
-        let generation = self.types.registry_write_generation();
+        let generation = self.types.registry_type_generation();
         if let Some(keys) = cc.param_type_cache.get(generation, owner_sym) {
             // A resolution rule the cache does not know about shows up here
             // in a debug build instead of silently diverging.
@@ -72,7 +72,7 @@ impl Interpreter {
             .collect();
         // Resolution or the keys' admission may have written the registry:
         // the entry is only good for the generation it was computed in.
-        if self.types.registry_write_generation() == generation {
+        if self.types.registry_type_generation() == generation {
             cc.param_type_cache
                 .set(generation, owner_sym, std::sync::Arc::clone(&keys));
         }

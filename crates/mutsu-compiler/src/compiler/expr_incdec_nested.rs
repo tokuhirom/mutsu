@@ -146,8 +146,21 @@ impl Compiler {
             && let Expr::Index { target, .. } = &mut chain
             && let mut body =
                 crate::rakuast::compound::expansion::hoist_inner_subscripts(target, index)
-            && !body.is_empty()
+            && (!body.is_empty() || calls_block_below(expr))
         {
+            if let Expr::Index {
+                target,
+                index,
+                is_positional: true,
+                ..
+            } = &mut chain
+                && crate::rakuast::compound::is_position_block(index)
+            {
+                let position = crate::rakuast::compound::block_position(target, index);
+                let (declaration, held) = crate::ast::call_result::bind_call_result(position);
+                body.push(declaration);
+                **index = held;
+            }
             body.push(Stmt::Expr(wrap(chain)));
             self.compile_expr(&Expr::desugar_block(body));
             return true;
@@ -406,4 +419,13 @@ impl Compiler {
         self.emit_read_by_name(tmp_result_idx);
         true
     }
+}
+
+/// Whether `element` is an element of an element whose position a block
+/// answers (`@a[1][{ f() }]`).
+// Cost: O(1).
+fn calls_block_below(element: &Expr) -> bool {
+    matches!(element, Expr::Index { target, index, is_positional: true, .. }
+        if matches!(target.peel_parens(), Expr::Index { .. })
+            && crate::rakuast::compound::is_position_block(index))
 }

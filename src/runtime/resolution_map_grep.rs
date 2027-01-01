@@ -1786,6 +1786,7 @@ impl Interpreter {
             // `eval_map_over_items`).
             vm.lexicals.state_scope_id.set(Some(vm.callable_state_scope(&data)));
             vm.topic_state.set_topic_source_var(None);
+            vm.frame_authoritative = plan.block_authoritative.clone();
             vm.topic_state.topic_owner = source.elements.and_then(|(a, _)| crate::vm::vm_map_grep_pull::array_topic_owner(a));
             let mut array_topic = crate::vm::vm_element_operand_name::ArrayTopic::default();
             let len = list_items.len();

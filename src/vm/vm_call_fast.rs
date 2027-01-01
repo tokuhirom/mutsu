@@ -168,6 +168,8 @@ impl Interpreter {
         // pairs must neither see the caller's nor outlive the call (they
         // accumulated once per call and made every later store scan them).
         let mut saved_local_bind_pairs = std::mem::take(&mut self.local_bind_pairs);
+        // So do the names a running closure holds: here they mean others.
+        let mut saved_frame_authoritative = std::mem::take(&mut self.frame_authoritative);
 
         // Raku: routines get their own $_ initialized to (Any). A body that
         // reads it (or holds a block that does) runs under a root that answers
@@ -465,6 +467,7 @@ impl Interpreter {
             .block_declared_vars
             .pop_frame(saved_block_declared_vars);
         self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
+        self.frame_authoritative = std::mem::take(&mut saved_frame_authoritative);
 
         // Restore env: if env was mutated, merge non-local changes back.
         // When has_locals is false, saved_env is None and no restore is needed
