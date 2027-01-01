@@ -40,6 +40,18 @@ fn takes_two(callback: &Value) -> bool {
         if data.param_defs.iter().filter(|pd| !pd.named).count() == 2)
 }
 
+/// What a key block of `.min`, `.max` or `.minmax` gets for the first value: as
+/// in rakudo, that one is only the start value, so a store leaves the element
+/// alone.
+// Cost: O(1).
+pub(crate) fn start_value(value: &Value) -> Value {
+    if value.is_container_ref() {
+        copied_container(value)
+    } else {
+        value.clone()
+    }
+}
+
 /// A container of its own for what `cell` holds, of the same type.
 // Cost: O(1).
 fn copied_container(cell: &Value) -> Value {
@@ -77,12 +89,10 @@ impl Interpreter {
         }
         let mut cells = Self::array_element_cells(target)?;
         // As in rakudo, `.sort` computes its keys on a copy of the Array, but a
-        // comparator of two parameters gets the elements. The first element is
-        // only the start value of an extremum.
+        // comparator of two parameters gets the elements.
         let copied = match name {
             "sort" if args.iter().any(takes_two) => 0,
             "sort" => cells.len(),
-            "min" | "max" | "minmax" => 1.min(cells.len()),
             _ => 0,
         };
         for cell in &mut cells[..copied] {
