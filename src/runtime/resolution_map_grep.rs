@@ -637,6 +637,10 @@ impl Interpreter {
                     .iter()
                     .filter_map(|&slot| origin.locals.get(slot as usize).cloned())
                     .collect();
+                // An `EVAL` in the block sees the variables around it. Those
+                // of the block itself are found when it is compiled.
+                let around = origin.eval_reachable_scopes().flat_map(|scope| &scope.names);
+                hidden.extend(around.filter(|name| !origin.locals.contains(name)).cloned());
                 hidden.sort_unstable();
                 hidden.dedup();
                 compiler.seed_outside_eval_names(&hidden);

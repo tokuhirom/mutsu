@@ -137,3 +137,16 @@ pub struct RoutineFrame {
     /// How a backtrace names the frame; read by nothing else.
     pub display: FrameDisplay,
 }
+
+impl RoutineFrame {
+    /// Whether this is the frame of a block that runs in place, as part of the
+    /// routine around it: a bare block, or the body of a `try`.
+    // Cost: O(1).
+    pub fn runs_in_place(&self) -> bool {
+        self.is_block
+            && (self.is_inlined_block
+                || (self.callable_id == 0
+                    && self.def_file.is_none()
+                    && !matches!(self.display, FrameDisplay::Thunk)))
+    }
+}
