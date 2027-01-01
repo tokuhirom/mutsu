@@ -4883,7 +4883,7 @@ impl Compiler {
                 let outlives_block = self.holds_block_routines
                     || (*scope == crate::ast::SubScope::Our || *is_export)
                         && self.our_sub_outlives_block();
-                let escapes_block = outlives_block || self.holds_hidden_lexsubs();
+                let escapes_block = outlives_block || self.holds_hidden_lexsubs(*name);
                 self.next_body_escapes_block = escapes_block;
                 if let Some(key) = self.compile_sub_body_with_deprecation(
                     &name_str,

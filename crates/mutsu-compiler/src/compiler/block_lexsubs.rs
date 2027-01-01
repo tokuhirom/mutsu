@@ -103,14 +103,17 @@ impl Compiler {
             && Self::plain_lexsub_name(stmt).is_some_and(|name| hidden.contains(&name))
     }
 
-    /// Whether a named sub declared in this block holds the routines around
+    /// Whether the sub `name` declared in this block holds the routines around
     /// it, as an `our sub` does: one of them is hidden by a scope further in,
-    /// from which the sub may be called (#26024).
+    /// from which the sub may be called (#26024). Not when `name` is hidden
+    /// too: what a sub holds is kept by its name and body, which a hiding sub
+    /// of the same text shares.
     // Cost: O(1) for a unit that hides no routine; else O(d * h), d = the
     // routines recorded, h = the names hidden in the unit.
-    pub(super) fn holds_hidden_lexsubs(&self) -> bool {
+    pub(super) fn holds_hidden_lexsubs(&self, name: Symbol) -> bool {
         let hidden = &self.unit_writes.hidden_routines;
         !hidden.is_empty()
+            && !hidden.contains(&name)
             && self
                 .block_lexsub_decls
                 .iter()
@@ -411,9 +414,9 @@ impl Compiler {
         names
     }
 
-    /// The routines an `EVAL` called here gets bindings of. An operator of the
-    /// mainline gets none: a binding left in the env is what its name means
-    /// from then on, also in the block that hides the operator.
+    /// The routines an `EVAL` called here gets bindings of. The mainline's own
+    /// get none: the binding stays in the env, where it would be taken for the
+    /// routine of a scope further in that hides the mainline's.
     // Cost: as `lexsubs_in_scope`, plus O(n * r), n = its names, r = the
     // routines recorded.
     pub(super) fn lexsubs_for_eval_site(&self) -> Vec<Symbol> {
@@ -422,12 +425,8 @@ impl Compiler {
             return names;
         };
         names.retain(|name| {
-            !name.with_str(|n| n.contains(":<"))
-                || self.enclosing_lexsubs.contains(name)
-                || self
-                    .block_lexsub_decls
-                    .iter()
-                    .any(|(at, n)| n == name && *at != level)
+            let mut decls = self.block_lexsub_decls.iter();
+            self.enclosing_lexsubs.contains(name) || decls.any(|(at, n)| n == name && *at != level)
         });
         names
     }
@@ -617,6 +616,7 @@ impl Compiler {
         !self.enclosing_lexsubs.is_empty()
             && self.enclosing_lexsubs.contains(&name)
             && !self.scope_routine_decls.iter().any(|(_, d)| *d == name)
+            && !self.scope_rule_decls.iter().any(|(_, d)| *d == name)
             && !self
                 .local_map
                 .contains_key(crate::symbol::amp_sym(name).as_str())
