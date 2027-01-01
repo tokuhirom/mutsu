@@ -38,8 +38,10 @@ impl Interpreter {
         // runs under no method (a `start`), as `self_attr_cell_target` has it.
         let invocant = self.frame_invocant()?;
         let object = invocant.as_instance()?;
-        let (owner, _) = self.attr_access_owner(None);
-        if owner.is_some_and(|owner| owner != object.class_name) {
+        // The class the code is written in decides whose `$!v` it is
+        // (`lexical_attr_owner`); only the object's own class is answered here.
+        let owner = self.lexical_attr_owner(Some(object.class_name));
+        if owner != Some(object.class_name) {
             return None;
         }
         if self
@@ -53,8 +55,8 @@ impl Interpreter {
         {
             return None;
         }
-        let declared = owner.map(|owner| crate::qualified::qualified_attr_key(owner, bare));
-        let keys = [declared.unwrap_or(bare), bare];
+        let declared = crate::qualified::qualified_attr_key(object.class_name, bare);
+        let keys = [declared, bare];
         let (answer, now) = match op {
             AtomicOp::Cas => {
                 let (seen, new) = (args[1].as_int()?, args[2].as_int()?);

@@ -1422,7 +1422,11 @@ impl Interpreter {
         // container, ADR-0036), and storing that cell would make every later
         // write to the source rewrite this element. Pinned by
         // `t/pairs-element-container.t`.
-        let val = if bind_mode { val } else { val.into_deref() };
+        let val = if bind_mode {
+            val
+        } else {
+            val.into_copied_element()
+        };
         // Assigning Nil to a container element resets it to its default:
         // ADR-0049 slice 4 -- routed through the same `assign_store_nil_default`
         // helper slice 3 uses for whole-container (list-)assignment, so an
@@ -2325,7 +2329,7 @@ impl Interpreter {
                 let vals = if bind_mode {
                     vals
                 } else {
-                    vals.into_iter().map(Value::into_deref).collect()
+                    vals.into_iter().map(Value::into_copied_element).collect()
                 };
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above
@@ -4614,7 +4618,7 @@ impl Interpreter {
         } else {
             // What a container holds is stored, not the container
             // (`%h<a><b> = @a.head`).
-            self.fetch_proxy_for_store(val.into_deref())?
+            self.fetch_proxy_for_store(val.into_copied_element())?
         };
 
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned()

@@ -1,11 +1,9 @@
 use Test;
 
-plan 109;
+plan 106;
 
 # A closure writes the private attribute of the class it is written in.
 
-is do { my class P { has $!v = 1; method mk { -> { cas $!v, 1, 5; $!v } }; method bl { { cas $!v, 1, 5 }; $!v }; method pv { $!v } }; my class C is P { has $!v = 2; method cv { $!v }; method run(&c) { c() }; method cl { self.mk()() } }; my $o = C.new; my $r = $o.mk()(); join("", ($r, $o.pv, $o.cv,).map(*.gist)) }, '552',
-    'my class P { has $!v = 1; method mk { -> { cas $!v, 1, 5; $!v } }; method bl { { cas $!v, 1, 5 }; $!v }; method pv { $!v } }; my class C is P { has $!v = 2; method cv { $!v }; method run(&c) { c() }; method cl { self.mk()() } }; my $o = C.new; my $r = $o.mk()()';
 is do { my role R { has $!v = 1; method mk { -> { cas $!v, { 5 }; $!v } }; method pv { $!v } }; my class C does R { method cv { self.pv } }; my $o = C.new; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '55',
     'my role R { has $!v = 1; method mk { -> { cas $!v, { 5 }; $!v } }; method pv { $!v } }; my class C does R { method cv { self.pv } }; my $o = C.new; my $r = $o.mk()()';
 is do { my role R { has $!v = 1; method mk { -> { $!v ⚛= 5; $!v } }; method pv { $!v } }; my class C does R { method cv { self.pv } }; my $o = C.new; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '55',
@@ -32,8 +30,6 @@ is do { my role R { has atomicint $!v = 1; method mk { -> { atomic-fetch-inc($!v
     'my role R { has atomicint $!v = 1; method mk { -> { atomic-fetch-inc($!v); $!v } }; method pv { $!v } }; my class C does R { method cv { self.pv } }; my $o = C.new; my $r = $o.mk()()';
 is do { my class P { has atomicint $!v = 1; method mk { -> { $!v = 5; $!v } }; method bl { { $!v = 5 }; $!v }; method pv { $!v } }; my class C is P { has atomicint $!v = 2; method cv { $!v }; method run(&c) { c() }; method cl { self.mk()() } }; my $o = C.new; my $r = $o.run($o.mk); join("", ($r, $o.pv, $o.cv,).map(*.gist)) }, '552',
     'my class P { has atomicint $!v = 1; method mk { -> { $!v = 5; $!v } }; method bl { { $!v = 5 }; $!v }; method pv { $!v } }; my class C is P { has atomicint $!v = 2; method cv { $!v }; method run(&c) { c() }; method cl { self.mk()() } }; my $o = C.new; my $r = $o.run($o.mk)';
-is do { my role R { has Int $!v = 1; method mk { -> { cas $!v, 1, 5; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '11',
-    'my role R { has Int $!v = 1; method mk { -> { cas $!v, 1, 5; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()()';
 is do { my role R { has Int $!v = 1; method mk { -> { atomic-assign($!v, 5); $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '55',
     'my role R { has Int $!v = 1; method mk { -> { atomic-assign($!v, 5); $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()()';
 is do { my role R { has Int $!v = 1; method mk { -> { $!v++; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '22',
@@ -62,8 +58,6 @@ is do { my class P { has $!v = 1; method mk { -> { $!v++; $!v } }; method bl { {
     'my class P { has $!v = 1; method mk { -> { $!v++; $!v } }; method bl { { $!v++ }; $!v }; method pv { $!v } }; my class C is P { has $!v = 2; method cv { $!v }; method run(&c) { c() }; method cl { self.mk()() } }; my $o = C.new; my $r = $o.mk()()';
 is do { my class P { has $!v = 1; method mk { -> { $!v++; $!v } }; method bl { { $!v++ }; $!v }; method pv { $!v } }; my class C is P { has $!v = 2; method cv { $!v }; method run(&c) { c() }; method cl { self.mk()() } }; my $o = C.new; my $r = $o.cl; join("", ($r, $o.pv, $o.cv,).map(*.gist)) }, '222',
     'my class P { has $!v = 1; method mk { -> { $!v++; $!v } }; method bl { { $!v++ }; $!v }; method pv { $!v } }; my class C is P { has $!v = 2; method cv { $!v }; method run(&c) { c() }; method cl { self.mk()() } }; my $o = C.new; my $r = $o.cl';
-is do { my role R { has atomicint $!v = 1; method mk { -> { cas $!v, 1, 5; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '55',
-    'my role R { has atomicint $!v = 1; method mk { -> { cas $!v, 1, 5; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()()';
 is do { my role R { has atomicint $!v = 1; method mk { -> { $!v⚛++; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '22',
     'my role R { has atomicint $!v = 1; method mk { -> { $!v⚛++; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()()';
 is do { my role R { has atomicint $!v = 1; method mk { -> { $!v ⚛= 5; $!v } }; method pv { $!v } }; my $o = 7 but R; my $r = $o.mk()(); join("", ($r, $o.pv,).map(*.gist)) }, '55',

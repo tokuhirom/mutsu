@@ -64,6 +64,43 @@ impl Interpreter {
         target: &Value,
         whole: bool,
     ) -> Result<Value, RuntimeError> {
+        self.lazy_index_until(index, target, whole, &mut None)
+    }
+
+    /// [`Self::lazy_index_within`] for a read of the elements, which a
+    /// dimension of `target` refuses behind its end: that index is among them.
+    // Cost: as `lazy_index_within`.
+    pub(super) fn lazy_index_to_read(
+        &mut self,
+        index: Value,
+        target: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let mut stopped_at = None;
+        let read = self.lazy_index_until(index, target, false, &mut stopped_at)?;
+        let target = target.deref_container();
+        let (Some(last), ValueView::Array(_, kind), Some(items)) =
+            (stopped_at, target.view(), read.as_list_items())
+        else {
+            return Ok(read);
+        };
+        let at = crate::vm::vm_var_multidim_helpers::index_to_usize(&last);
+        let len = crate::vm::vm_slice_index_tree::array_len(&target);
+        if !kind.is_shaped() || at < len {
+            return Ok(read);
+        }
+        Ok(index_list(items.iter().cloned().chain([last]).collect()))
+    }
+
+    /// [`Self::lazy_index_within`], which leaves the index that names no
+    /// element in `stopped_at`.
+    // Cost: as there.
+    fn lazy_index_until(
+        &mut self,
+        index: Value,
+        target: &Value,
+        whole: bool,
+        stopped_at: &mut Option<Value>,
+    ) -> Result<Value, RuntimeError> {
         let index = index.deref_container();
         let target = target.deref_container();
         let target = target.descalarize();
@@ -89,18 +126,58 @@ impl Interpreter {
         let mut read = Vec::new();
         while let Some(item) = self.unread_index_item(&index, read.len())? {
             let item = match item.view() {
-                ValueView::Sub(code) if !whole && matches!(target.view(), ValueView::Array(..)) => {
-                    let len = crate::vm::vm_slice_index_tree::array_len(target).unwrap_or(0);
-                    self.call_subscript_code_checked(&code, len as i64)?
+                ValueView::Sub(code) if !whole => {
+                    let len = match crate::vm::vm_slice_index_tree::array_len(target) {
+                        Some(len) => len as i64,
+                        None => self.elems_for_index_code(target)?,
+                    };
+                    self.call_subscript_code_checked(&code, len)?
                 }
                 _ => item,
             };
             if !whole && !self.index_names_element(target, &item)? {
+                *stopped_at = Some(item);
                 break;
             }
             read.push(item);
         }
         Ok(index_list(read))
+    }
+
+    /// The number of elements that a `*-1` of an unread subscript counts in
+    /// `target`, which is no Array. One that never ends refuses to count.
+    // Cost: the target's own `.elems`; O(n) to read a Seq, n = its elements.
+    fn elems_for_index_code(&mut self, target: &Value) -> Result<i64, RuntimeError> {
+        if let ValueView::Seq(_) = target.view() {
+            self.reify_map_grep_seq(target)?;
+            if let ValueView::Seq(body) = target.view() {
+                let body = std::sync::Arc::clone(&body);
+                self.reify_seq_body_prefix(&body, usize::MAX)?;
+                return Ok(body.len() as i64);
+            }
+        }
+        if let Some(elems) = self.try_sequence_role_delegate(target, crate::sym!("elems"), &[]) {
+            return Ok(crate::runtime::to_int(&elems?));
+        }
+        let elems = self.try_compiled_method_or_interpret(target.clone(), "elems", Vec::new())?;
+        crate::vm::vm_var_ops::throw_if_failure(&elems)?;
+        Ok(crate::runtime::to_int(&elems))
+    }
+
+    /// Reads `target`, whose elements the unread index on top of the stack is
+    /// about to bind, as far as that index reaches.
+    // Cost: O(1) for an array without a lazy tail; else as `lazy_index_within`
+    // and `reify_array_to`.
+    pub(crate) fn reify_for_lazy_bind(&mut self, target: &Value) -> Result<(), RuntimeError> {
+        let target = target.deref_container();
+        if !super::has_lazy_tail(&target) {
+            return Ok(());
+        }
+        let Some(index) = self.stack.last().cloned() else {
+            return Ok(());
+        };
+        let read = self.lazy_index_within(index, &target, true)?;
+        self.reify_array_for_index(&target, &read)
     }
 
     /// Item `at` of the unread subscript `index`, or `None` behind its end.
@@ -186,6 +263,9 @@ impl Interpreter {
         let target = target(self);
         let index = self.stack.pop().unwrap_or(Value::NIL);
         let index = self.lazy_index_within(index, &target, whole)?;
+        if whole {
+            self.reify_array_for_index(&target, &index)?;
+        }
         let nothing = names_nothing(&index);
         self.stack.push(index);
         Ok(nothing)

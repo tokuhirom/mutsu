@@ -865,6 +865,7 @@ impl Compiler {
             && cf.code.lexical_import_chains.is_empty()
         {
             let bareword_term = |name: &str| sub_compiler.trir_bareword_term(name);
+            let answers_value = |name| sub_compiler.routine_answers.answers_value(name);
             let mut chunk = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
@@ -878,6 +879,7 @@ impl Compiler {
                     captured_fatal_mode: cf.captured_fatal_mode,
                     closure_templates: Some((&cf.code, &whatever_sites)),
                     bareword_term: Some(&bareword_term),
+                    answers_value: Some(&answers_value),
                     outer_is_unit: cf.code.outer_is_unit,
                     // A return type TRIR checks through its own cache: one
                     // whose resolution needs no env, keyed by the routine's
@@ -1065,6 +1067,10 @@ impl Compiler {
                         || Self::assigns_to_container(expr)
                         || Self::is_element_method_call(expr)
                         || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
+                        // `{ (my $q = 3) }`.
+                        || matches!(expr, Expr::DoStmt(stmt)
+                            if matches!(stmt.as_ref(), Stmt::VarDecl { name, .. }
+                                if Self::is_plain_lexical_name(name)))
                         || Self::answers_through_statement(expr)
                         || self.is_container_choice(expr)
                         || self.sigilless_local_container_name(expr).is_some()
@@ -1171,7 +1177,8 @@ impl Compiler {
     /// two-op tail `return-rw my $x = 1` gets. A `:=` declaration
     /// (`my $p := Proxy.new(...)`) is excluded: the variable IS the bound
     /// object, so boxing it into a fresh cell would hide a `Proxy` (and its
-    /// `.VAR`) behind a plain Scalar.
+    /// `.VAR`) behind a plain Scalar. The source of a bind and the values a
+    /// loop collects do want the container it is bound to.
     pub(super) fn emit_tail_var_stmt_value(
         &mut self,
         stmt: &Stmt,
@@ -1230,11 +1237,13 @@ impl Compiler {
             let idx = self.code.add_constant(Value::str(attribute));
             self.code.emit(OpCode::AttrContainerRef(idx));
         } else if hands_out_container
-            && !is_bind_decl
+            && (!is_bind_decl || bind_source)
             && (Self::is_plain_lexical_name(name) || anonymous_scalar)
         {
             self.emit_wrap_var_ref(name);
             self.code.emit(OpCode::CaptureVarCell);
+        } else if hands_out_container && Self::is_dynamic_scalar(name) {
+            self.emit_dynamic_variable_cell(name);
         }
     }
 

@@ -743,30 +743,18 @@ impl Interpreter {
         // attributes the role brought.
         let invocant = self.frame_invocant()?;
         let bare = Symbol::intern(bare);
-        let (owner, owner_is_role) = self.attr_access_owner(None);
         let Some(attrs) = Self::self_instance_attrs(&invocant) else {
-            let owner = owner?.as_str();
+            let owner = self.lexical_attr_owner(None)?.as_str();
             let key = Self::role_attr_key(&invocant, owner, bare)?;
             return Some((self.method_attr_cell(&invocant, owner)?, key));
         };
-        let owner = self.private_attr_owner_in(
-            &invocant,
-            owner,
-            owner_is_role,
-            bare,
-            '$',
-            &attrs.as_map(),
-        );
-        let key = match owner {
-            Some(owner) => {
-                let qualified = crate::qualified::qualified_attr_key(owner, bare);
-                if attrs.as_map().contains_key(qualified) {
-                    qualified
-                } else {
-                    bare
-                }
-            }
-            None => bare,
+        let key = {
+            let owner = self.lexical_attr_owner(invocant.as_instance().map(|o| o.class_name));
+            let map = attrs.as_map();
+            owner
+                .map(|owner| crate::qualified::qualified_attr_key(owner, bare))
+                .filter(|qualified| map.contains_key(*qualified))
+                .unwrap_or(bare)
         };
         Some((attrs, key))
     }

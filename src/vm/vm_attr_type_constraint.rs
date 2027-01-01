@@ -38,7 +38,7 @@ impl Interpreter {
         let Some(bare) = attr_name.strip_prefix('!') else {
             return class;
         };
-        let (Some(owner), _) = self.attr_access_owner(None) else {
+        let Some(owner) = self.lexical_attr_owner(Some(class)) else {
             return class;
         };
         if owner != class
@@ -117,7 +117,7 @@ impl Interpreter {
     pub(super) fn attr_declaring_start(&self, self_val: &Value) -> Option<Symbol> {
         instance_class_of(self_val).or_else(|| {
             let mixed_in = self_val.with_deref(|v| matches!(v.view(), ValueView::Mixin(..)));
-            let owner = self.attr_access_owner(None).0.filter(|_| mixed_in)?;
+            let owner = mixed_in.then(|| self.lexical_attr_owner(None))??;
             self.types.is_role(owner.as_str()).then_some(owner)
         })
     }

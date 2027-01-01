@@ -131,14 +131,6 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        // An entry of a Map is a value, unless a container was put there.
-        if !vivified && is_map_value(&container, &key) {
-            return Err(RuntimeError::localizer_no_container(if is_temp {
-                "temp"
-            } else {
-                "let"
-            }));
-        }
         // The container of an element is what is saved, so that a store of
         // another one in its place (`@a = 5, 6`, `@a.shift`) is kept.
         if !vivified && let Some(cell) = existing_element_cell(&container, &key) {
@@ -272,17 +264,6 @@ fn existing_element_cell(container: &Value, key: &Value) -> Option<Value> {
         }
         _ => None,
     }
-}
-
-/// Whether `container[key]` is an entry of a Map that holds a bare value.
-// Cost: O(1) expected.
-fn is_map_value(container: &Value, key: &Value) -> bool {
-    container.is_immutable_map()
-        && matches!(container.view(), ValueView::Hash(map)
-            if map
-                .map
-                .get(&Interpreter::hash_store_key(&map, key).0)
-                .is_some_and(|held| !held.is_container_ref()))
 }
 
 /// Whether an element of `container` can be assigned to: not for a List.
