@@ -3,8 +3,9 @@
 //!
 //! The walk mutates the levels in place, so it holds the structure guard of the
 //! root, as the chained store `@a[3][1] = 1` does. Code of the user must not run
-//! under that guard: a subscript that is code, a level that is an object or a
-//! `Proxy`, and a type that a `where` may check are stored without it.
+//! under that guard: a subscript that is code (`@a[3;*-1]`) is asked for its
+//! index first, and a level that is an object or a `Proxy` and a type that a
+//! `where` may check are stored without the guard.
 
 use super::*;
 use crate::value::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
@@ -147,6 +148,58 @@ impl Interpreter {
         self.levels_are_plain(root, dims).then_some(guard)
     }
 
+    /// `dims` with the code among them (`*-1`) replaced by the indexes it
+    /// answers, so that the store itself runs no code. `before` leads from
+    /// `root` to the level of the first one. With `in_list` an index comes in a
+    /// list, since a dimension that is code makes the store a slice. Unchanged until a second VM
+    /// mutator thread exists, and from the first slice or unusual level on.
+    // Cost: O(1) until a second mutator thread exists; then O(d) per dimension
+    // that is code, d = levels above it, plus one call of it.
+    pub(super) fn settled_code_dims(
+        &mut self,
+        root: &Value,
+        before: &[Value],
+        mut dims: Vec<Value>,
+        in_list: bool,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let is_code = |dim: &Value| matches!(dim.view(), ValueView::Sub(_));
+        let holds_code = |dim: &Value| match dim.view() {
+            ValueView::Array(items, kind) => !kind.is_lazy() && items.iter().any(is_code),
+            _ => is_code(dim),
+        };
+        if !multi_mutator_threads_live() || !dims.iter().any(holds_code) {
+            return Ok(dims);
+        }
+        let mut path = before.to_vec();
+        for dim in &mut dims {
+            if holds_code(dim) {
+                let Some(len) = len_of_level(root, &path) else {
+                    break;
+                };
+                let asked = match dim.view() {
+                    ValueView::Array(items, _) => items.to_vec(),
+                    _ => vec![dim.clone()],
+                };
+                let mut indexes = Vec::with_capacity(asked.len());
+                for index in asked {
+                    indexes.push(match is_code(&index) {
+                        true => self.call_sub_value(index, vec![Value::int(len)])?,
+                        false => index,
+                    });
+                }
+                *dim = match indexes.as_slice() {
+                    [index] if !in_list => index.clone(),
+                    _ => Value::array(indexes),
+                };
+            }
+            path.push(match dim.view() {
+                ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
+                _ => dim.clone(),
+            });
+        }
+        Ok(dims)
+    }
+
     /// Whether a store at `dims` of `level` meets arrays, hashes and missing
     /// levels only, none with a type of the user's.
     // Cost: O(d) for single subscripts; O(E) for a slice of E elements.
@@ -186,6 +239,36 @@ impl Interpreter {
             }
             _ => false,
         }
+    }
+}
+
+/// The elements of the level that the single subscripts `path` lead to from
+/// `root`, 0 for a missing one; `None` for a level that is no array or hash.
+// Cost: O(d), d = `path`.
+fn len_of_level(root: &Value, path: &[Value]) -> Option<i64> {
+    let _structure = match root.descalarize().view() {
+        ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
+        _ => ContainerStructGuard::acquire_for(None, root),
+    };
+    let mut level = root.deref_container().into_descalarized();
+    for key in path {
+        let next = match (level.view(), key.view()) {
+            (ValueView::Nil | ValueView::Package(..), _) => return Some(0),
+            (ValueView::Array(items, kind), ValueView::Int(i)) if !kind.is_lazy() => {
+                items.get(usize::try_from(i).ok()?).cloned()
+            }
+            (ValueView::Hash(map), ValueView::Str(key)) => map.get(key.as_str()).cloned(),
+            _ => return None,
+        };
+        let Some(next) = next else {
+            return Some(0);
+        };
+        level = next.deref_container().into_descalarized();
+    }
+    match level.view() {
+        ValueView::Nil | ValueView::Package(..) => Some(0),
+        ValueView::Array(items, kind) if !kind.is_lazy() => i64::try_from(items.len()).ok(),
+        _ => None,
     }
 }
 

@@ -1376,6 +1376,7 @@ impl Interpreter {
         // descends (a flat pre-pass mis-resolves a deeper `*`/slice — it would
         // use the outermost length, not the inner container's).
         let target_val = self.subscripted_variable(code, &var_name, target_slot);
+        let dims = self.settled_code_dims(&target_val, &[], dims, true)?;
         let _structure = self.multi_dim_store_guard(&target_val, &dims);
         // The shape lives on the array itself (`ArrayData.shape`), so a
         // `:=`-bound shaped array carries it too (ADR-0097).
@@ -1600,13 +1601,12 @@ impl Interpreter {
             .collect();
 
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
-        let path: Vec<Value> = prefix
-            .iter()
-            .map(|(key, _)| key)
-            .chain(&dims)
-            .cloned()
-            .collect();
         let root = self.subscripted_variable(code, &var_name, target_slot);
+        let (keys, flags): (Vec<Value>, Vec<bool>) = prefix.into_iter().unzip();
+        let mut path = self.settled_code_dims(&root, &[], keys, false)?;
+        let prefix: Vec<(Value, bool)> = path.iter().cloned().zip(flags).collect();
+        let dims = self.settled_code_dims(&root, &path, dims, true)?;
+        path.extend_from_slice(&dims);
         let _structure = self.multi_dim_store_guard(&root, &path);
         if prefix.iter().all(|(_, positional)| *positional) && is_positional {
             self.read_rows_of_dims(
@@ -1826,6 +1826,7 @@ impl Interpreter {
         let one_element = slice_of_one_element(&dims, is_positional);
         let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
+        let dims = self.settled_code_dims(&target, &[], dims, true)?;
         let _structure = self.multi_dim_store_guard(&target, &dims);
         if let Some(stored) =
             self.multi_dim_store_by_own_method(&target, &dims, &value, is_positional)?
