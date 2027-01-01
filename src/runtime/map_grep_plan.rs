@@ -450,6 +450,18 @@ impl Interpreter {
                     !code.mentions_name(k) && !code.mentions_name(&subject)
                 }))
         };
+        // A routine of a scope around the block, which an `EVAL` in the body can
+        // name too, is the one the block holds.
+        let holds_routine = |k: &Symbol| {
+            data.compiled_code.as_ref().is_some_and(|cc| {
+                let mut held = cc.lexsub_refs.iter();
+                !cc.lexsub_refs.is_empty()
+                    && k.with_str(|k| {
+                        k.strip_prefix('&')
+                            .is_some_and(|k| held.any(|name| name.with_str(|name| name == k)))
+                    })
+            })
+        };
         let mut captures: Vec<CaptureKey> = Vec::new();
         let mut take = |k: Symbol, v: &Value| {
             if keep(&k) {
@@ -457,7 +469,7 @@ impl Interpreter {
                     name: k,
                     overwrites: super::resolution_map_grep::capture_wins_over_caller(
                         free_vars, &k, v,
-                    ),
+                    ) || holds_routine(&k),
                     is_temporary: temporaries.contains(&k),
                 });
             }

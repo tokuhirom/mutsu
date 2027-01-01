@@ -2301,6 +2301,10 @@ impl Interpreter {
             {
                 CodeVarBinding::Bound(sub)
             }
+            // The routine in scope hides the one the code holds.
+            CodeVarBinding::Local(OpCode::NO_CODE_SLOT) => self
+                .own_declared_routine(code, name_idx)
+                .map_or(CodeVarBinding::ByName, CodeVarBinding::Bound),
             other => other,
         };
         // A block's `multi` called through the closure's binding while its
