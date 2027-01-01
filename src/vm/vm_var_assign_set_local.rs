@@ -5096,20 +5096,24 @@ impl Interpreter {
         // this name as a per-iteration `owned_capture` (see Interpreter::loop_local_vars).
         if let Some(set) = self.topic_state.loop_local_vars.last_mut() {
             set.insert(name_sym);
-            // A trait of the declaration may still mark the name.
-            set.note_prior_mark(name_sym, None);
         }
         if in_condition && let Some(set) = self.topic_state.loop_local_vars.declaring_mut(true) {
             set.insert(name_sym);
         }
+        if let Some(set) = self.topic_state.loop_local_vars.declaring_mut(in_condition) {
+            // A trait of the declaration may still mark the name.
+            set.note_prior_mark(name_sym, None);
+        }
     }
 
     /// Record the readonly mark `name_sym` carries now, before a declaration of
-    /// the innermost loop body or branch touches it.
+    /// the innermost loop body or branch touches it. A declaration in a loop's
+    /// condition is of the scope around the loop.
     // Cost: O(m), m = names recorded in that scope.
     #[inline]
     pub(super) fn note_prior_mark(&mut self, name_sym: Symbol) {
-        if let Some(scope) = self.topic_state.loop_local_vars.last_mut() {
+        let in_condition = self.topic_state.loop_cond_active;
+        if let Some(scope) = self.topic_state.loop_local_vars.declaring_mut(in_condition) {
             scope.note_prior_mark(name_sym, self.lexicals.readonly_kind_sym(name_sym));
         }
     }
