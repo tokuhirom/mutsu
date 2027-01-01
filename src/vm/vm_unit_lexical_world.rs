@@ -97,6 +97,10 @@ impl Interpreter {
                 name.to_string(),
             ));
         }
+        // See `unit_lexical_slot`: a package inside the file has a nearer one.
+        if split.is_none() && self.package_body_has_nearer(name) {
+            return None;
+        }
         // Same as `unit_lexical_slot`: a package-less module file's own.
         if split.is_none()
             && let Some(unit) = self.compunit_lexical_bucket(name)
