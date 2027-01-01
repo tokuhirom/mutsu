@@ -1791,7 +1791,11 @@ impl Interpreter {
             index = crate::vm::vm_positional_index_key::positional_index_as_int(index);
         }
         if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
-            index = self.lazy_index_within(index, &target, !is_positional)?;
+            index = if is_positional {
+                self.lazy_index_to_read(index, &target)?
+            } else {
+                self.lazy_index_within(index, &target, true)?
+            };
         }
         // A not-yet-read `IO::Handle.lines`/`.words` Seq (ADR-0034's
         // `SeqSource::IoLines`, formerly the separate `LazyIoLines`) must be
