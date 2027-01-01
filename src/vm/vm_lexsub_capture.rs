@@ -344,20 +344,13 @@ impl Interpreter {
             && let Some(own) = amp.with_str(|n| self.lexsub_alias_slot_sym(n, Some(amp)))
         {
             let own = own.deref_container();
-            return matches!(own.view(), ValueView::Sub(_) | ValueView::Regex(_)).then_some(own);
+            return is_routine_binding(&own).then_some(own);
         }
         if self.lexsub_env_binding_is_callers(code, name) {
             return None;
         }
         let val = self.env().get_sym(amp)?.deref_container();
-        matches!(
-            val.view(),
-            ValueView::Sub(_)
-                | ValueView::Routine { .. }
-                | ValueView::Mixin(..)
-                | ValueView::Regex(_)
-        )
-        .then(|| val.clone())
+        is_routine_binding(&val).then(|| val.clone())
     }
 
     /// Whether the call at `code` of the enclosing scope's routine `name`
@@ -1011,4 +1004,13 @@ fn code_may_name_routine(code: &CompiledCode, name: Symbol) -> bool {
             .closure_compiled_codes
             .iter()
             .any(|cc| code_may_name_routine(cc, name))
+}
+
+/// Whether `value` is what a `&name` of a routine or a rule holds.
+// Cost: O(1).
+fn is_routine_binding(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::Mixin(..) | ValueView::Regex(_)
+    )
 }
