@@ -2078,8 +2078,15 @@ impl Interpreter {
                 }
                 // The captured source of the bind came as its cell
                 // (`hidden_bind_source`).
-                if is_rebind && bind_source.is_none() && val.is_container_ref() {
+                if is_rebind
+                    && (bind_source.is_none() && val.is_container_ref()
+                        // An `@`/`%` variable holds the aggregate itself.
+                        || name.starts_with(['@', '%']))
+                {
                     self.bind_our_var_of_method_class(name_sym, &val);
+                    if name.starts_with(['@', '%']) {
+                        self.bind_our_var_of_package(name_sym, &val);
+                    }
                 }
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
