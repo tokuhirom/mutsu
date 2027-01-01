@@ -415,11 +415,14 @@ impl Interpreter {
     pub(super) fn with_package_lexical_seeded<T>(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
+        (name_idx, slot): (u32, Option<u32>),
         store: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let sym = code.const_sym(name_idx);
+        if slot.is_some() && code.local_hides_outer(sym) {
+            return store(self);
+        }
         // The store resolves the name exactly as the read does
         // (`GetHashVar`/`GetArrayVar` ask `package_scope_lexical_in` before
         // the env): a frame whose env merely *sees* the name -- a closure's
@@ -428,8 +431,10 @@ impl Interpreter {
         // package store, so the write was lost.
         let seed = if name.starts_with(['@', '%'])
             && !self.lexicals.package_lexicals.read().is_empty()
-            // A forced capture's slot is a nested block's own `my` (#23556).
-            && (!self.local_in_scope(code, sym) || code.forced_free_var_syms.contains(&sym))
+            // A forced capture's slot is a nested block's own `my` (#23556), in
+            // sight only while that block is open.
+            && (!self.local_in_scope(code, sym)
+                || (code.forced_free_var_syms.contains(&sym) && !code.local_hides_outer(sym)))
             // A package-qualified name the read answers from `our_vars` first.
             && !((crate::qualified::is_package_hash(sym) || crate::qualified::is_package_array(sym))
                 && self.get_our_var(name).is_some())

@@ -107,6 +107,23 @@ impl Interpreter {
         })
     }
 
+    /// [`Self::our_package_container_key`] for a removal from `name` through the
+    /// running code's local `slot`: `None` when that slot holds a container
+    /// other than the package's (a block's own variable of the name).
+    // Cost: as `our_package_container_key`.
+    pub(super) fn our_container_key_at(&self, name: &str, slot: Option<u32>) -> Option<String> {
+        let key = self.our_package_container_key(name)?;
+        if let Some(local) = slot.and_then(|slot| self.locals.get(slot as usize))
+            && let Some(held) = self.get_our_var(&key)
+            && !local
+                .deref_container()
+                .same_binding(&held.deref_container())
+        {
+            return None;
+        }
+        Some(key)
+    }
+
     /// The container of the `our` variable `name`, an `@` or a `%`, that a
     /// routine `code` of the current package means, when the env shows another
     /// variable of the name as a cell: one of the routine's caller, which a
