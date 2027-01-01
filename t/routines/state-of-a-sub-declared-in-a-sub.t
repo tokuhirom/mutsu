@@ -3,7 +3,7 @@ use Test;
 # A `my sub` is a new closure in each call of the routine that declares it, and
 # so are its `state` variables, by whatever name it is called.
 
-plan 9;
+plan 12;
 
 sub own($x) { my sub h { state $n = 0; $n += $x }; h(); &h }
 {
@@ -54,4 +54,25 @@ sub pair { my $b = 0; my sub h { state @a; @a.push: ++$b; +@a }; (&h, &h) }
 {
     my (&f, &g) := pair();
     is (f(), g(), f()).join(' '), '1 2 3', 'two reads of one call are the same closure';
+}
+
+sub chain($x) { my sub h { state $n = 0; $n += $x }; h(); my sub i { h() }; sub { i() + h() } }
+{
+    my &f = chain(1);
+    my &g = chain(5);
+    is (f(), g(), f()).join(' '), '5 25 9', 'through another sub beside it';
+}
+
+sub anon($x) { my sub h { $++ + $x }; sub { h() } }
+{
+    my &f = anon(1);
+    my &g = anon(5);
+    is (f(), f(), g(), f()).join(' '), '1 2 5 3', 'an anonymous state variable';
+}
+
+sub evalled($x) { my sub h { state $n = 0; $n += $x }; sub { EVAL q[h()] } }
+{
+    my &f = evalled(1);
+    my &g = evalled(5);
+    is (f(), g(), f()).join(' '), '1 5 2', 'called in an EVAL in the closure';
 }
