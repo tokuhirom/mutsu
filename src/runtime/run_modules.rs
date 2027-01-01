@@ -1434,6 +1434,7 @@ impl Interpreter {
             {
                 self.finish_rule_plans(session);
             }
+            let constant_kinds = self.constant_kinds(&facts);
             self.lexicals.exit_readonly_frame(readonly_mark);
             self.module.import_target_package = saved_import_target;
             // The importer's tables come back, but the module's named docs are
@@ -1735,11 +1736,7 @@ impl Interpreter {
                 // unlike the `unit_lex_names` loop below.
                 for name in &package_scope_names {
                     if let Some(value) = module_scope_names.get(name) {
-                        let cell = if value.is_container_ref() {
-                            value.clone()
-                        } else {
-                            value.clone().into_container_ref()
-                        };
+                        let cell = Self::unit_constant_cell(&constant_kinds, name, value.clone());
                         self.lexicals.unit_lexicals_write(|t| {
                             t.entry(unit.to_string())
                                 .or_default()
@@ -1767,6 +1764,9 @@ impl Interpreter {
                     self.env
                         .remove(&crate::runtime::enum_bare_names::enum_bare_key(name));
                 }
+            }
+            if unit_name.is_none() {
+                self.keep_file_constants_read_only(&constant_kinds, &facts.my_constant_names);
             }
             for name in &facts.my_constant_names {
                 self.env.remove(name);
@@ -1810,11 +1810,7 @@ impl Interpreter {
                 && let Some(unit) = lexical_bucket.as_deref()
             {
                 for (name, value) in file_scope_constants {
-                    let cell = if value.is_container_ref() {
-                        value
-                    } else {
-                        value.into_container_ref()
-                    };
+                    let cell = Self::unit_constant_cell(&constant_kinds, &name, value);
                     self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(name, cell);
                     });
