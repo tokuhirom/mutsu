@@ -1066,6 +1066,7 @@ mod vm_spec_quiet_run;
 mod vm_spec_reduce;
 mod vm_spec_ref_operand;
 mod vm_spec_run;
+mod vm_spec_scan_ops;
 mod vm_spec_slice;
 mod vm_spec_slip_call;
 mod vm_spec_stack;
