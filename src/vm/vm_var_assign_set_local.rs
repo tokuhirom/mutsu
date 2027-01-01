@@ -3482,9 +3482,13 @@ impl Interpreter {
                     // reverting to a stale value (same as the scalar path below).
                     // See `propagate_bind_to_ancestor_frames`'s doc comment for
                     // what actually carries the binding across the call chain.
+                    // The variable of the routine's own package or file is no
+                    // calling frame's.
+                    let source_is_no_callers = effective_source_is_own_lexical
+                        || self.names_own_container(&effective_source, &source_container);
                     self.propagate_bind_to_ancestor_frames(
                         &effective_source,
-                        effective_source_is_own_lexical,
+                        source_is_no_callers,
                         &source_container,
                     );
                 }
