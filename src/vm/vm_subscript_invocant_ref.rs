@@ -43,7 +43,7 @@ use super::*;
 /// the positions past it (`@a[0..99]`). `None` for anything that is not an
 /// endless Range of integers from 0 up.
 // Cost: O(1).
-fn endless_range_in_reach(index: &Value, len: usize) -> Option<std::ops::Range<i64>> {
+pub(super) fn endless_range_in_reach(index: &Value, len: usize) -> Option<std::ops::Range<i64>> {
     let from = match index.view() {
         ValueView::Range(from, i64::MAX) | ValueView::RangeExcl(from, i64::MAX) => from,
         ValueView::RangeExclStart(from, i64::MAX) | ValueView::RangeExclBoth(from, i64::MAX) => {

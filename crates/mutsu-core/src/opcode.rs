@@ -4942,6 +4942,9 @@ pub enum OpCode {
         positional_flags_idx: u32,
         /// As [`Self::IndexAssignExprNested::target_slot`].
         target_slot: Option<u32>,
+        /// Whether the levels are the dimensions of one subscript (`@a[0;1]`),
+        /// which refuses a bind to a slice.
+        one_subscript: bool,
     },
     /// Generic index assignment on a stack-computed target.
     /// Stack: `[target, index, value]` → assigns value to `target[index]`.

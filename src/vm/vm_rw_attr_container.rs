@@ -612,7 +612,12 @@ impl Interpreter {
     /// MRO. Unlike `rw_accessor_type_constraint` this does not require a public
     /// `is rw` accessor: an `is rw` *method* may expose a private-only
     /// attribute, and its constraint must still travel with the container.
-    fn attr_container_type_constraint(&mut self, class_name: &str, attr: &str) -> Option<String> {
+    // Cost: O(m), m = classes in the MRO.
+    pub(crate) fn attr_container_type_constraint(
+        &mut self,
+        class_name: &str,
+        attr: &str,
+    ) -> Option<String> {
         for cn in self.types.class_mro(class_name).iter() {
             if let Some(tc) = self.get_attr_type_constraint(cn.as_str(), attr) {
                 return Some(tc);
