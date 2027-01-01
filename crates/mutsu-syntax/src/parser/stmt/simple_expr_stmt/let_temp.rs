@@ -223,7 +223,10 @@ fn general_element_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>>
     let (after, operand) = crate::parser::expr::precedence::power_operand(input).ok()?;
     let target = match &operand {
         Expr::Index { target, .. } => target,
-        Expr::MultiDimIndex { .. } => return Some(operand_stmt(input, is_temp)),
+        // `temp $code(1) = v`: the container that the call answers.
+        Expr::MultiDimIndex { .. } | Expr::CallOn { .. } => {
+            return Some(operand_stmt(input, is_temp));
+        }
         _ => return None,
     };
     let written = &input[..input.len() - after.len()];
@@ -354,7 +357,10 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
         .chars()
         .next()
         .ok_or_else(|| PError::expected("variable after let"))?;
-    if sigil != '$' && sigil != '@' && sigil != '%' || rest[1..].starts_with("::") {
+    if sigil != '$' && sigil != '@' && sigil != '%'
+        || rest[1..].starts_with("::")
+        || rest.starts_with("$(")
+    {
         return operand_stmt(rest, false);
     }
     if let Some(parsed) = general_element_stmt(rest, false) {
@@ -425,6 +431,7 @@ fn is_compound_elem_container(target: &Expr) -> bool {
         Expr::Index { .. }
             | Expr::Grouped(_)
             | Expr::MethodCall { .. }
+            | Expr::CallOn { .. }
             | Expr::Contextualizer { .. }
     )
 }
@@ -595,7 +602,10 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
         .chars()
         .next()
         .ok_or_else(|| PError::expected("variable after temp"))?;
-    if sigil != '$' && sigil != '@' && sigil != '%' || rest[1..].starts_with("::") {
+    if sigil != '$' && sigil != '@' && sigil != '%'
+        || rest[1..].starts_with("::")
+        || rest.starts_with("$(")
+    {
         return operand_stmt(rest, true);
     }
     if let Some(parsed) = general_element_stmt(rest, true) {

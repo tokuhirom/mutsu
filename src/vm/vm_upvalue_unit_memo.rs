@@ -317,6 +317,12 @@ impl Interpreter {
         self.lexsub_call_cell(name)
             .or_else(|| self.lexsub_alias_slot_sym(name.as_str(), Some(name)))
             .cloned()
+            // The declaration in a block that was compiled again when it ran
+            // (`.map`) makes no alias, and leaves the variables with the sub.
+            .or_else(|| {
+                let reached = || self.escaping_our_read(name.as_str());
+                code.is_routine.then(reached)?.filter(|held| !held.is_nil())
+            })
     }
 
     /// The container of the package variable (`our $z`) that the running sub

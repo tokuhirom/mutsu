@@ -345,6 +345,19 @@ fn call_arg_item(input: &str) -> PResult<'_, Expr> {
         }
     }
 
+    // `f $x [+]= 3`.
+    let mode = ExprMode::NoSequenceNoFeed;
+    if let Some((r2, compound)) =
+        super::assign::bracketed_assignment(&expr, r, mode, |s, _| call_arg_ternary_expr(s))?
+    {
+        return Ok((r2, crate::parser::expr::wrap_finished_expr(compound)));
+    }
+    if let Some((r2, compound)) =
+        super::assign::routine_assignment(&expr, r, call_arg_ternary_expr)?
+    {
+        return Ok((r2, crate::parser::expr::wrap_finished_expr(compound)));
+    }
+
     // `say $c ⚛+= 1`: the atomic update is an item assignment too (#23182).
     if let Some((after_op, negate)) = crate::parser::stmt::assign::strip_atomic_compound_assign(r) {
         let (after_ws, _) = ws(after_op)?;

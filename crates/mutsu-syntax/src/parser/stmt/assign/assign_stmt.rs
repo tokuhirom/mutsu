@@ -161,6 +161,11 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
     // Meta-op assignment: @a [X+]= @b → @a = @a X+ @b
     // Also handles reduction assignment: $x [+]= 6 → $x += 6
     if let Some((after_eq, meta, op)) = parse_bracket_meta_assign_op(rest) {
+        // An item assignment (`$x [+]= 1, 2` is `($x [+]= 1), 2`) is the
+        // expression grammar's, save for an operator named by a routine.
+        if !matches!(meta.as_str(), "X" | "Z") && super::bracket::infix_callable(&op).is_none() {
+            return Err(PError::expected("assignment"));
+        }
         let bracket_depth = rest.chars().take_while(|ch| *ch == '[').count();
         let (after_eq, _) = ws(after_eq)?;
         let (rest, rhs) = parse_assign_expr_or_comma(after_eq)?;
@@ -291,19 +296,9 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, stmt);
     }
 
-    // Set operator compound assignment: $s (|)= 5 → $s = $s (|) 5
-    if let Some((stripped, spelling)) = parse_set_compound_assign_op(rest) {
-        let (rest, _) = ws(stripped)?;
-        let (rest, rhs) = parse_assign_expr_or_comma(rest).map_err(|err| PError {
-            messages: merge_expected_messages(
-                "expected right-hand expression after set compound assignment",
-                &err.messages,
-            ),
-            remaining_len: err.remaining_len.or(Some(rest.len())),
-            exception: err.exception,
-        })?;
-        let stmt = Stmt::Expr(super::written_set_assignment(var_expr, spelling, rhs));
-        return parse_statement_modifier(rest, stmt);
+    // `$s (|)= 5`, `$n mod= 5`: item assignments of the expression grammar.
+    if parse_set_compound_assign_op(rest).is_some() {
+        return Err(PError::expected("assignment"));
     }
 
     if let Some((stripped, op)) = parse_compound_assign_op(rest) {
@@ -361,23 +356,8 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(rest, assign)?;
         return parse_statement_modifier(rest, Stmt::Expr(expr));
     }
-    if let Some((stripped, op_name)) = parse_custom_compound_assign_op(rest) {
-        let (rest, _) = ws(stripped)?;
-        let (rest, rhs) =
-            parse_assign_expr_or_comma_no_word_logical(rest).map_err(|err| PError {
-                messages: merge_expected_messages(
-                    "expected right-hand expression after compound assignment",
-                    &err.messages,
-                ),
-                remaining_len: err.remaining_len.or(Some(rest.len())),
-                exception: err.exception,
-            })?;
-        let (rest, expr) =
-            crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(
-                rest,
-                super::written_routine_compound_assignment(var_expr, op_name, rhs)?,
-            )?;
-        return parse_statement_modifier(rest, Stmt::Expr(expr));
+    if parse_custom_compound_assign_op(rest).is_some() {
+        return Err(PError::expected("assignment"));
     }
 
     // Mutating method call: $x.=method or $x .= method(args)

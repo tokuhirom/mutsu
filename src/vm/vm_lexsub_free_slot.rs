@@ -227,13 +227,15 @@ impl Interpreter {
         name_idx: u32,
         kind: LexFreeKind,
     ) -> bool {
-        if !self.lexicals.escaping_our_lexical_names.is_empty()
-            || (matches!(kind, LexFreeKind::Array | LexFreeKind::Hash)
-                && crate::runtime::shared_store::atomic_lane_entries_exist())
+        if matches!(kind, LexFreeKind::Array | LexFreeKind::Hash)
+            && crate::runtime::shared_store::atomic_lane_entries_exist()
         {
             return false;
         }
-        if !self.lexicals.atomic_var_seen() && !self.topic_state.any_loop_param_active() {
+        if !self.lexicals.atomic_var_seen()
+            && !self.topic_state.any_loop_param_active()
+            && self.lexicals.escaping_our_lexical_names.is_empty()
+        {
             return true;
         }
         self.lex_free_guards_hold(crate::vm::vm_value_helpers::const_str(code, name_idx), kind)
