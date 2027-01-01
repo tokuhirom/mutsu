@@ -8020,7 +8020,7 @@ impl ClassBodyNames {
         if !does_parents.is_empty()
             || crate::ast::scope_members(body).any(|stmt| matches!(stmt, Stmt::DoesDecl { .. }))
         {
-            names.note_named(body);
+            names.named = Self::named_in(body);
         }
         names
     }
@@ -8054,9 +8054,9 @@ impl ClassBodyNames {
         names
     }
 
-    /// Record the variables that `body` names ([`Self::named`]).
+    /// The variables that `body` names ([`Self::named`]).
     // Cost: O(n), n = size of `body`.
-    fn note_named(&mut self, body: &[Stmt]) {
+    fn named_in(body: &[Stmt]) -> Vec<Symbol> {
         #[derive(Default)]
         struct Named {
             seen: std::collections::HashSet<Symbol>,
@@ -8083,7 +8083,7 @@ impl ClassBodyNames {
         }
         let mut scan = Named::default();
         crate::ast_visit::Visit::visit_stmts(&mut scan, body);
-        self.named = scan.names;
+        scan.names
     }
 }
 
@@ -8762,6 +8762,9 @@ pub struct CompiledRoleDeclPlan {
     /// declaration in the body (ADR-0019 D3-7). See
     /// `CompiledClassDeclPlan::method_decls`.
     pub method_decls: Vec<CompiledMethodDecl>,
+    /// The variables the body's code names, its methods' included: one that
+    /// a composing class declares is not the role's.
+    pub named: Vec<Symbol>,
     /// Whether the role body is a stub declaration (ADR-0019 D7-1/D9-1),
     /// precomputed at plan lowering instead of `register_role_decl`
     /// re-walking the body every registration.
@@ -18861,6 +18864,7 @@ impl CompiledCode {
             method_outer_lexical_slots,
             method_name_chunks,
             method_decls,
+            named: ClassBodyNames::named_in(body),
             is_stub,
             our_scope_violation,
             parent_ops,

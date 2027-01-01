@@ -32,6 +32,7 @@ impl Interpreter {
             cx.class_body_names,
             role_param_values.iter(),
         );
+        self.scope_role_names_beside(cx.name, base_role_name, cx.class_body_names);
         let compose_key = format!("class:{}:{resolved_parent_name}", cx.name);
         if self
             .types.registry_mut()
