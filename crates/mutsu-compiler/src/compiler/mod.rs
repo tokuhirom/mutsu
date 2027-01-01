@@ -1195,6 +1195,7 @@ mod pending_dynamics;
 mod phaser_state;
 pub mod readonly_return_params;
 mod redeclared_variable;
+mod routine_answers;
 mod routine_block_return;
 mod scalar_source_callback;
 mod scope_phasers;
@@ -1416,6 +1417,9 @@ pub struct Compiler {
     /// compile can resolve the callee without a name. Populated by the single
     /// site that attaches a chunk (`helpers_sub_body.rs`).
     trir_routines: HashMap<(String, usize), (crate::symbol::Symbol, u64)>,
+    /// What a call of each routine declared around here answers
+    /// (`routine_answers.rs`).
+    routine_answers: routine_answers::RoutineAnswers,
     /// ADR-19656: the current scope's routine declarations and the forward
     /// `CallGen` sites waiting for them (`trir_forward.rs`).
     trir_forward: trir_forward::TrirForwardScope,
@@ -2980,6 +2984,7 @@ impl Compiler {
             unit_active_sets: HashSet::new(),
             variables_pragma: None,
             trir_routines: HashMap::new(),
+            routine_answers: routine_answers::RoutineAnswers::default(),
             trir_forward: Default::default(),
             // Frame 0 = compilation-unit / routine top level; never popped.
             local_scopes: vec![std::rc::Rc::new(lex_scope::ScopeFrame::new())],
@@ -4444,6 +4449,7 @@ impl Compiler {
         }
         sub.enclosing_scopes = self.full_scope_chain();
         sub.declaring_scopes = self.declaring_scopes.clone();
+        sub.routine_answers = self.routine_answers.clone();
         self.inherit_my_over_our(sub);
         self.add_homes_declared_below(sub);
         sub.enclosing_unit_root = self.unit_root_index();

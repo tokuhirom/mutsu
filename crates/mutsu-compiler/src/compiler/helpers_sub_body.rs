@@ -865,6 +865,7 @@ impl Compiler {
             && cf.code.lexical_import_chains.is_empty()
         {
             let bareword_term = |name: &str| sub_compiler.trir_bareword_term(name);
+            let answers_value = |name| sub_compiler.routine_answers.answers_value(name);
             let mut chunk = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
@@ -878,6 +879,7 @@ impl Compiler {
                     captured_fatal_mode: cf.captured_fatal_mode,
                     closure_templates: Some((&cf.code, &whatever_sites)),
                     bareword_term: Some(&bareword_term),
+                    answers_value: Some(&answers_value),
                     outer_is_unit: cf.code.outer_is_unit,
                     // A return type TRIR checks through its own cache: one
                     // whose resolution needs no env, keyed by the routine's
