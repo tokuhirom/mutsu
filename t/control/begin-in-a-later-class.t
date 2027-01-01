@@ -12,7 +12,7 @@ sub shows(Str $program, *@expected) {
     is-deeply @got.splice.List, @expected.List, $program;
 }
 
-plan 69;
+plan 74;
 
 class B1 { my $w = 4; { my $z1; BEGIN { $z1 = 3; $w = 5 };
 out $z1;
@@ -533,3 +533,48 @@ class B78 { constant k = $z78.defined; { method y { t70 + $z78 } } };
 out B78.y;
 shows Q«my \t = 5; my $z = 2; class B { constant k = $z.defined; { method y { t + $z } } }; say B.y»,
     '7';
+
+# A cell that holds the variable's own cell is not followed twice at once: each
+# of these stopped for good.
+
+my Int $z81 = 200;
+class A81 { BEGIN { $z81 }; method m { (1, 2).grep({ $z81.chars }).join } };
+my $c81 = { $z81.chars };
+out $c81();
+out A81.m;
+shows Q«my Int $z = 200; class A { BEGIN { $z }; method m { (1, 2).grep({ $z.chars }).join } }; my $c = { $z.chars }; say $c(); say A.m»,
+    '3', '12';
+
+my Str $z82 = "ab";
+class A82 { constant K = $z82.defined; method m { (1, 2).map({ $z82.chars }).join } };
+my $c82 = { $z82.chars };
+out $c82();
+out A82.m;
+shows Q«my Str $z = "ab"; class A { constant K = $z.defined; method m { (1, 2).map({ $z.chars }).join } }; my $c = { $z.chars }; say $c(); say A.m»,
+    '2', '22';
+
+my Int $z83 = 200;
+class A83 { method m { (1, 2).map({ $z83.chars }).join } };
+class B83 { BEGIN { $z83 } };
+my $c83 = { $z83.chars };
+out $c83();
+out A83.m;
+shows Q«my Int $z = 200; class A { method m { (1, 2).map({ $z.chars }).join } }; class B { BEGIN { $z } }; my $c = { $z.chars }; say $c(); say A.m»,
+    '3', '33';
+
+my Int $z84 = 200;
+BEGIN { $z84 };
+class A84 { method m { (1, 2).map({ $z84.chars }).join } };
+my $c84 = { $z84.chars };
+out $c84();
+out A84.m;
+shows Q«my Int $z = 200; BEGIN { $z }; class A { method m { (1, 2).map({ $z.chars }).join } }; my $c = { $z.chars }; say $c(); say A.m»,
+    '3', '33';
+
+my Int $z85 = 200;
+class A85 { has $.q = BEGIN $z85.defined; method m { (1, 2).map({ $z85.chars }).join } };
+my $c85 = { $z85.chars };
+out $c85();
+out A85.m;
+shows Q«my Int $z = 200; class A { has $.q = BEGIN $z.defined; method m { (1, 2).map({ $z.chars }).join } }; my $c = { $z.chars }; say $c(); say A.m»,
+    '3', '33';

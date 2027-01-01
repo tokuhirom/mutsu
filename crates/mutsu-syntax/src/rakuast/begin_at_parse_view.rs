@@ -45,7 +45,7 @@ pub(super) fn converting<T>(convert: impl FnOnce() -> T) -> T {
 
 /// The view of the `BEGIN` body `body` that left `replay`.
 // Cost: O(n), n = size of `body` and `replay`.
-pub(super) fn view(
+fn view(
     names: &NameScope,
     body: &[Stmt],
     replay: Option<&[Stmt]>,
@@ -62,13 +62,17 @@ pub(super) fn view(
     Ok(statement)
 }
 
-/// The view of `stmts` when they are all a program's `BEGIN` that ran at parse
-/// time left of itself: one statement, whose written body is empty.
-// Cost: O(s), s = statements of `stmts`; O(1) for other code.
+/// The view of `stmts` when they are the body of a `BEGIN` that ran at parse
+/// time, as one statement: a module's, or all that a program's left of itself,
+/// whose written body is empty.
+// Cost: O(1) for other code; else O(n), n = size of `stmts`.
 pub(super) fn view_replay(
     names: &NameScope,
     stmts: &[Stmt],
 ) -> Option<Result<RakuAstNode, ParseFailure>> {
+    if let [Stmt::BeginRanAtParse { body, replay }] = stmts {
+        return Some(view(names, body, replay.as_deref()));
+    }
     let converting = REPLAYING.get() && Stmt::is_begin_bind_replay(stmts.get(..1)?);
     let value = matches!(stmts.last(), Some(Stmt::Expr(_)));
     let binds = &stmts[..stmts.len() - usize::from(value)];

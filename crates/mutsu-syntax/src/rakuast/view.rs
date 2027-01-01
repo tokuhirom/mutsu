@@ -1235,9 +1235,6 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             node.fields = fields;
             Ok(Some(node))
         }
-        Stmt::BeginRanAtParse { body, replay } => {
-            super::begin_at_parse_view::view(names, body, replay.as_deref()).map(Some)
-        }
         other => Err(unsupported(&format!("{other:?}"))),
     }
 }
