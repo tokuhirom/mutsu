@@ -22,6 +22,7 @@
 //! (#22600): a named argument keys by its name and its value's type.
 
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 
 impl Interpreter {
     /// Whether a named argument carries an Array or Hash the light named bind
@@ -52,12 +53,14 @@ impl Interpreter {
     // p = the winner's parameters (the light bind's admissions), plus the call.
     pub(super) fn try_multi_light_call(
         &mut self,
-        (code, framed): (&CompiledCode, bool),
+        (code, framed): (Option<&CompiledCode>, bool),
         name_sym: Symbol,
         arity: u32,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<bool, RuntimeError> {
+        // The caller's code when its frame is open.
+        let frame = code.filter(|_| framed);
         let call_has_named = site.arg_kinds.named;
         // The empty test first: a program that never took a multi's light
         // path pays one load per call here, not the multi-name probe.
@@ -149,7 +152,15 @@ impl Interpreter {
         // A registry-resolved winner carries its own body (and nested-sub
         // table); it runs light only from a unit the light binds enter, as
         // `compile_and_call_function_def_named`'s light branch requires.
-        let owned = hit.body.as_ref();
+        // A caller without a table of its own (a code value's call) has the
+        // body of the winner's declaration.
+        let owned = match &hit.body {
+            None if compiled_fns.is_empty() => hit
+                .def
+                .compiled_fn()
+                .filter(|cf| cf.fingerprint == hit.fingerprint),
+            body => body.as_ref(),
+        };
         let caller_fns = compiled_fns;
         let Some(cf) = (match owned {
             Some(body) => (hit.caller_unit == self.current_unit
@@ -188,13 +199,13 @@ impl Interpreter {
                 name,
                 Self::positional_light_argc(&args),
                 &args,
-                framed.then_some(code),
+                frame,
                 trust,
             )
         {
             // Named parameters with fast types and constant defaults bind
             // through the named light bind, as an `only` sub's do.
-            let named_light = self.multi_named_light_bind_admits(cf, name, &args, Some(code));
+            let named_light = self.multi_named_light_bind_admits(cf, name, &args, code);
             // A registry-resolved winner the light binds do not take (a
             // default, `is copy`) still skips the resolution: it enters
             // through the by-definition call the generic path would make
@@ -222,7 +233,7 @@ impl Interpreter {
                 );
                 self.dispatch.push_samewith_context(name, None, None);
                 let mut args = args;
-                self.bind_named_term_args(cf, &mut args, None, Some(code));
+                self.bind_named_term_args(cf, &mut args, None, code);
                 let result = self.call_compiled_function_light(
                     cf,
                     &args,
@@ -238,14 +249,14 @@ impl Interpreter {
                 let result = match result {
                     Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
                     Err(e) => {
-                        if framed {
+                        if let Some(code) = frame {
                             self.apply_pending_rw_writeback(code);
                         }
                         return Err(e);
                     }
                 };
                 self.stack.push(result);
-                if framed {
+                if let Some(code) = frame {
                     self.drain_and_reconcile_after_cached_call(code);
                 }
                 return Ok(true);
@@ -264,14 +275,14 @@ impl Interpreter {
             let result = match result {
                 Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, fetches_proxy))?,
                 Err(e) => {
-                    if framed {
+                    if let Some(code) = frame {
                         self.apply_pending_rw_writeback(code);
                     }
                     return Err(e);
                 }
             };
             self.stack.push(result);
-            if framed {
+            if let Some(code) = frame {
                 self.drain_and_reconcile_after_cached_call(code);
             }
             return Ok(true);
@@ -281,7 +292,7 @@ impl Interpreter {
         // (`vm_multi_trir_call`).
         if cl.is_none()
             && let Some(result) = self.try_multi_winner_trir(
-                framed.then_some(code),
+                frame,
                 cf,
                 compiled_fns,
                 (name, name_sym),
@@ -292,14 +303,14 @@ impl Interpreter {
             let result = match result {
                 Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
                 Err(e) => {
-                    if framed {
+                    if let Some(code) = frame {
                         self.apply_pending_rw_writeback(code);
                     }
                     return Err(e);
                 }
             };
             self.stack.push(result);
-            if framed {
+            if let Some(code) = frame {
                 self.drain_and_reconcile_after_cached_call(code);
             }
             return Ok(true);
@@ -317,7 +328,7 @@ impl Interpreter {
                 &args,
                 compiled_fns,
                 (name, name_sym),
-                framed.then_some(code),
+                frame,
                 site,
             )
         } else {
@@ -326,7 +337,7 @@ impl Interpreter {
                 &args,
                 compiled_fns,
                 (name, name_sym),
-                framed.then_some(code),
+                frame,
                 site,
             )
         };
@@ -339,14 +350,14 @@ impl Interpreter {
             Err(e) => {
                 // The callee's UNDO/LEAVE writes reach the caller's slots on
                 // an exceptional exit too, as on the generic path.
-                if framed {
+                if let Some(code) = frame {
                     self.apply_pending_rw_writeback(code);
                 }
                 return Err(e);
             }
         };
         self.stack.push(result);
-        if framed {
+        if let Some(code) = frame {
             self.drain_and_reconcile_after_cached_call(code);
         }
         Ok(true)

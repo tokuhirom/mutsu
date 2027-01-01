@@ -349,6 +349,7 @@ mod vm_ctor_early_lane;
 mod vm_ctor_lane;
 mod vm_ctor_site_front;
 mod vm_eqv_instances;
+mod vm_family_value_call;
 mod vm_frame_row;
 mod vm_instance_method_front;
 mod vm_istype_branch;

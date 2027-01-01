@@ -386,8 +386,13 @@ impl Interpreter {
                 *slot = Value::pair_str_key(key, value);
             }
         }
-        let called =
-            self.try_multi_light_call((run.body, false), name, u32::try_from(n).ok()?, fns, &site);
+        let called = self.try_multi_light_call(
+            (Some(run.body), false),
+            name,
+            u32::try_from(n).ok()?,
+            fns,
+            &site,
+        );
         let done = match called {
             Ok(false) => {
                 self.stack.truncate(base);
