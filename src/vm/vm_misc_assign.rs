@@ -430,7 +430,7 @@ impl Interpreter {
         }
         // `(@GLOBAL::u = 1, 2)` on a slot no `our` declared is an item
         // assignment, as `SetGlobal` decides (#24462).
-        if self.package_container_item_assign(code, code.const_sym(name_idx)) {
+        if self.package_container_item_assign(code, code.const_sym(name_idx))? {
             let key = self.package_container_store_name(code.const_sym(name_idx));
             let stored = self.get_our_var(&key).unwrap_or(Value::NIL);
             self.stack.push(stored);
