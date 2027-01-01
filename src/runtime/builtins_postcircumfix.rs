@@ -358,7 +358,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         // The built-in candidates take no other adverb.
         let unknown = |arg: &Value| match arg.view() {
-            ValueView::Pair(key, _) => !is_builtin_subscript_adverb(&key),
+            ValueView::Pair(key, _) => !is_builtin_subscript_adverb(key),
             _ => false,
         };
         if args.iter().any(unknown) {
