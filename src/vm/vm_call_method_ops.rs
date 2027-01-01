@@ -1562,7 +1562,7 @@ pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
 /// the cell a closure's captured `$v` hands back: the node it holds is the
 /// receiver (#21224).
 // Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
-fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
+pub(super) fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
     crate::runtime::Interpreter::aggregate_current_view(receiver).or_else(|| {
         match receiver.view() {
             ValueView::ContainerRef(_) | ValueView::Scalar(_) => {

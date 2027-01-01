@@ -267,6 +267,17 @@ impl Interpreter {
             .is_some_and(|code| code.body_block_free.contains(&name))
     }
 
+    /// The class of the running method, `None` while a block or a sub runs that
+    /// the method called: that is no code of the class, its own package answers
+    /// for its names.
+    // Cost: O(1).
+    pub(super) fn running_method_class(&self) -> Option<Symbol> {
+        let other = |f: &crate::runtime::RoutineFrame| !f.is_method && f.def_file.is_some();
+        self.types
+            .method_class_stack_top_sym()
+            .filter(|_| !self.routine_stack().last().is_some_and(other))
+    }
+
     /// Sigil-agnostic core of [`Self::our_package_container_key`]: try the
     /// package-qualified `our_vars` keys of a bare name as seen from the
     /// running routine, innermost package first, and answer what `probe` finds
@@ -329,7 +340,7 @@ impl Interpreter {
         let candidates = [
             nested_class,
             frame.and_then(|f| f.lexical_package),
-            self.types.method_class_stack_top_sym(),
+            self.running_method_class(),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -817,21 +828,7 @@ impl Interpreter {
         // and `builtins_dispatch_next`.
         let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
         if code.locals.iter().any(|n| n == name) {
-            // Only an inner block declares it, and that one is not running: the
-            // name means what it does around the routine
-            // (`sub f { { my $x = 7 }; $x }`).
-            return !code
-                .forced_free_var_syms
-                .iter()
-                .any(|sym| sym.with_str(|n| n == name))
-                || {
-                    let sym = Symbol::intern(name);
-                    self.topic_state
-                        .loop_local_vars
-                        .iter()
-                        .any(|scope| scope.contains(&sym))
-                }
-                || self.topic_state.name_bound_by_loop_param(name);
+            return self.local_in_scope(code, Symbol::intern(name));
         }
         // A closure body does not list the enclosing lexicals it captures in
         // its own `locals`, but `compute_upvalues` — run ONLY for

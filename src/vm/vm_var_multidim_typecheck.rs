@@ -134,17 +134,13 @@ impl Interpreter {
                 // checks the value it puts in.
                 _ if crate::value::shaped_array::jagged_array_shape(&level).is_some() => {}
                 _ => {
-                    // The level autovivifies here; the fresh container is
-                    // untyped, so nothing below it is checked.
-                    if let Some(ty) = &ty {
-                        let probe = if is_positional {
-                            Value::real_array(Vec::new())
-                        } else {
-                            Value::hash(crate::value::ValueMap::default())
-                        };
-                        if !self.declared_type_accepts(ty, &probe)? {
-                            return Err(self.type_check_element_failure(&path, ty, &probe));
-                        }
+                    // The level autovivifies here. Below a container of the
+                    // declared type the check goes on; a plain one takes
+                    // anything.
+                    if let Some(ty) = &ty
+                        && let Some(made) = self.fresh_level_of_type(ty, is_positional, &path)?
+                    {
+                        self.multi_dim_store_type_check(&made, &path, rest, value, is_positional)?;
                     }
                 }
             }

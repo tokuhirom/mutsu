@@ -1064,6 +1064,9 @@ impl Interpreter {
         let making_frame = shape
             .makes_closures
             .then(|| self.enter_closure_making_frame(data, cc));
+        // The names a closure around this call holds mean other variables here.
+        let caller_names = (making_frame.is_none() && !self.frame_authoritative.is_empty())
+            .then(|| std::mem::take(&mut self.frame_authoritative));
         if shape.makes_closures {
             self.install_closure_capture(data, cc);
             // The closures the body makes record it as the code around them,
@@ -1183,6 +1186,8 @@ impl Interpreter {
                 self.unwind_call_frames_to(entry_call_depth);
                 if let Some(caller) = making_frame {
                     self.leave_closure_making_frame(*caller);
+                } else if let Some(names) = caller_names {
+                    self.frame_authoritative = names;
                 }
                 self.finish_closure_light_env(cc, caller_env);
                 self.pop_light_call_caller_frame(pushed_caller_frame);
@@ -1203,6 +1208,8 @@ impl Interpreter {
         }
         if let Some(caller) = making_frame {
             self.leave_closure_making_frame(*caller);
+        } else if let Some(names) = caller_names {
+            self.frame_authoritative = names;
         }
         self.finish_closure_light_env(cc, caller_env);
         self.pop_light_call_caller_frame(pushed_caller_frame);

@@ -132,7 +132,8 @@ impl Interpreter {
     ) -> Option<RuntimeError> {
         // Scalar numeric/string values do neither protocol, nor does an object
         // whose class has no subscript method.
-        let object = !is_bare_scalar(target) && self.object_without_subscripts(target);
+        let object =
+            !is_bare_scalar(target) && self.object_without_subscripts(target, is_positional);
         let view = target.view();
         let bare_scalar = object || is_bare_scalar(target);
         if is_positional {
@@ -996,7 +997,7 @@ impl Interpreter {
                 self.stack.push(assigned);
                 return Ok(());
             }
-            let unsubscripted = self.object_without_subscripts(&target);
+            let unsubscripted = self.object_without_subscripts(&target, is_positional);
             if self.stack.last().is_some_and(Self::is_bind_index_value)
                 && (unsubscripted || self.types.instance_is_plain_user_object(&cls))
             {
@@ -4469,7 +4470,7 @@ impl Interpreter {
                     | ValueView::Slip(_)
                     | ValueView::Seq(_)
             )
-            || self.object_without_subscripts(root)
+            || self.object_without_subscripts(root, false)
         {
             return Err(Self::no_associative_indexing(root));
         }
@@ -5479,7 +5480,7 @@ impl Interpreter {
                 return Ok(());
             }
             let object = object.deref_container().descalarize().clone();
-            if self.object_without_subscripts(&object) {
+            if self.object_without_subscripts(&object, outer_positional) {
                 if !outer_positional {
                     return Err(Self::no_associative_indexing(&object));
                 }

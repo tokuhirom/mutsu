@@ -249,6 +249,7 @@ impl Encode for CompiledCode {
             shared_inline_plans: _,
             shape_inline_plans: _,
             named_edits: _,
+            hiding_locals,
             light_closure_shape: _,
             topic_param_code: _,
             topic_element_code: _,
@@ -476,6 +477,7 @@ impl Encode for CompiledCode {
         native_divisions.encode(encoder)?;
         interp_part_names.encode(encoder)?;
         free_var_rebinds.encode(encoder)?;
+        hiding_locals.encode(encoder)?;
         // The descriptor chain, innermost first (ADR-21159); its ids are kept,
         // so a decoded chunk keeps its identity.
         static_info
@@ -713,6 +715,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             native_divisions: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
+            hiding_locals: Decode::decode(decoder)?,
             static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<
                 crate::static_code_info::StaticCodeLink,
             > as Decode<

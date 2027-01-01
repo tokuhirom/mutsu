@@ -4197,6 +4197,8 @@ pub enum OpCode {
         /// `GetCodeVarLocal` resolves `&name` as a value. The callee is that
         /// slot's binding, read by index instead of through the by-name env
         /// walk; an unset slot falls back to the by-name resolution.
+        /// [`Self::NO_CODE_SLOT`] asks for that resolution: the routine hides
+        /// one of the name that the code holds.
         local_slot: Option<u32>,
         /// What a call written as `name(...)` knows of its arguments, as
         /// `CallFunc`'s: the name is a declared routine the call reaches
@@ -10615,6 +10617,9 @@ pub struct CompiledCode {
     pub shape_inline_plans: crate::map_grep_plan_data::ShapeInlinePlans,
     /// The free variables edited in place by name (`opcode/named_edits.rs`).
     pub named_edits: std::sync::OnceLock<Box<[Symbol]>>,
+    /// The locals that only blocks of this body declare, where a scope around
+    /// the body declares the name too: see `local_hides_outer`.
+    pub hiding_locals: Vec<Symbol>,
     /// Whether the light closure call can run this body, and what it needs
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
@@ -11933,6 +11938,7 @@ impl CompiledCode {
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             named_edits: std::sync::OnceLock::new(),
+            hiding_locals: Vec::new(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
@@ -13130,7 +13136,8 @@ impl CompiledCode {
     // Cost: O(1).
     #[inline]
     pub fn binds_slot_in_routine(&self, idx: usize) -> bool {
-        (self.is_routine || self.declared_in_routine) && self.declares_slot(idx)
+        (self.is_routine || self.declared_in_routine || self.lexically_in_routine)
+            && self.declares_slot(idx)
     }
 
     /// Whether a frame entry leaves slot `idx` alone instead of seeding it
@@ -15482,9 +15489,15 @@ impl CompiledCode {
         // A `my $x` of the body itself, beside the block's: from there on the
         // name is that one's.
         let end = self.ops.len() as u32;
+        let mut own: Vec<Symbol> = Vec::new();
+        let mut hiding: Vec<Symbol> = Vec::new();
         for (pos, op) in self.ops.iter().enumerate() {
             let pos = pos as u32;
-            if let OpCode::SetVarDynamic { name_idx, .. } = op
+            if let OpCode::SetVarDynamic {
+                name_idx,
+                shadows_by_name,
+                ..
+            } = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*name_idx as usize).map(Value::view)
             {
@@ -15493,10 +15506,15 @@ impl CompiledCode {
                 if blocks.peek().is_some()
                     && !blocks.any(|&(_, start, end)| (start..end).contains(&pos))
                 {
+                    own.push(sym);
                     ranges.push((sym, pos, end));
+                } else if *shadows_by_name && !hiding.contains(&sym) {
+                    hiding.push(sym);
                 }
             }
         }
+        hiding.retain(|sym| !own.contains(sym));
+        self.hiding_locals = hiding;
         let mut reads: Vec<Symbol> = Vec::new();
         let mut writes: Vec<Symbol> = Vec::new();
         for (pos, op) in self.ops.iter().enumerate() {
@@ -16315,6 +16333,8 @@ impl CompiledCode {
         // produce `needs_cell_unvouched_locals` — see that field's doc comment.
         let mut escaping_captured_own: rustc_hash::FxHashSet<Symbol> =
             rustc_hash::FxHashSet::default();
+        // Every own local a child closure captures, escaping or not.
+        let mut captured_own: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         for (i, nested) in self.closure_compiled_codes.iter().enumerate() {
             let escapes = self.closure_escapes.get(i).copied().unwrap_or(false);
             for (fv_i, sym) in nested.free_var_syms.iter().enumerate() {
@@ -16356,6 +16376,9 @@ impl CompiledCode {
                         .free_var_parent_slots
                         .get(fv_i)
                         .is_none_or(Option::is_some);
+                if is_own && declared_at_emit {
+                    captured_own.insert(*sym);
+                }
                 // A non-escaping closure (a `xx` thunk, a call-argument block)
                 // that holds an escaping closure capturing the name hands the
                 // capture on: the escape happens one level down, but the owner
@@ -16742,6 +16765,14 @@ impl CompiledCode {
             }
         }
         vouched.extend(type_capture_syms);
+        // A name that is both a variable of a block here and, outside that
+        // block, one of an enclosing scope (`{ my $n = 5; { $n }() }; $n`): a
+        // capture by name finds the enclosing one, so the block's takes a cell.
+        for sym in &self.free_var_syms {
+            if captured_own.contains(sym) && vouched.remove(sym) {
+                escaping_captured_own.insert(*sym);
+            }
+        }
         // ADR-0055 §7.3 / ADR-0025 slice 2: the dichotomy "an escaping-captured
         // plain scalar is either authoritative or a shared cell" is only
         // exhaustive if the complement of the vouch also gets a cell. Compute it
@@ -17086,7 +17117,12 @@ impl CompiledCode {
                 }
             }
             if !eligible_code.is_empty()
-                && let OpCode::CallOnCodeVar { name_idx, .. } = op
+                && let OpCode::CallOnCodeVar {
+                    name_idx,
+                    local_slot,
+                    ..
+                } = op
+                && *local_slot != Some(OpCode::NO_CODE_SLOT)
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*name_idx as usize).map(Value::view)
             {

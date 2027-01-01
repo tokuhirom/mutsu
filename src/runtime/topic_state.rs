@@ -26,6 +26,9 @@ pub(crate) struct LoopLocals {
     /// to. The name's other slots are further enclosing variables.
     /// [`Self::NO_SLOT`]: the hidden variable is an enclosing routine's.
     pub(crate) shadowed_slots: Vec<(Symbol, u32)>,
+    /// The declared names that hide a variable of no scope of this frame: at
+    /// the scope's exit its env shows that one again.
+    pub(crate) uncovers: Vec<Symbol>,
     /// Whether the scope opened inside a loop's condition
     /// (`while (do { for @a { my $x } })`): its own declarations are not the
     /// condition's, what follows it is.
@@ -58,6 +61,21 @@ impl std::ops::DerefMut for LoopLocals {
         &mut self.names
     }
 }
+
+/// An open block in value position and what its declarations hide. It opens no
+/// scope of `block_declared_vars`: see `CompiledCode::hiding_locals`.
+pub(crate) struct ValueBlock {
+    /// The address of the code the block stands in.
+    pub(crate) code: usize,
+    /// The depth of the routine stack at the block.
+    pub(crate) depth: usize,
+    /// The declared names that hide a variable of a scope around the code.
+    pub(crate) hiding: Vec<Symbol>,
+    /// Those of them that a statement block around this one lists as its own
+    /// until this one ends.
+    pub(crate) lent: Vec<Symbol>,
+}
+
 
 #[derive(Default)]
 pub(crate) struct TopicState {
@@ -248,6 +266,9 @@ pub(crate) struct TopicState {
     pub(crate) loop_local_saved_env:
         ScopeStack<rustc_hash::FxHashMap<crate::symbol::Symbol, Option<Value>>>,
     pub(crate) loop_cond_active: bool,
+    /// The blocks in value position (`do { }`) that are open, in every running
+    /// call, of code with a local that hides an outer variable.
+    pub(crate) value_blocks: Vec<ValueBlock>,
 }
 
 impl TopicState {

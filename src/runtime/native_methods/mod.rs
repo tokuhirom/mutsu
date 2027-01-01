@@ -63,7 +63,7 @@ pub(crate) use state::{
     split_supply_chunks_into_lines, supply_channel_is_exclusive, take_supply_channel, whenever_closed_seq,
 };
 pub(crate) use state_lock::{acquire_lock, lock_runtime_by_id, release_lock};
-pub(crate) use proc::{PROC_OPTIONS, ProcStream, finalize_live_proc, proc_unsuccessful_sink_error, reap_live_proc};
+pub(crate) use proc::{PROC_OPTIONS, ProcStream, finalize_live_proc, is_proc_object, note_derived_proc, proc_unsuccessful_sink_error, reap_live_proc};
 
 mod descriptor_forward;
 pub(in crate::runtime) use act_loop::{ActLoop, ActLoopCompletion};

@@ -89,40 +89,54 @@ impl Interpreter {
             ));
         }
         self.require_named_encoding(&args)?;
-        let given = |name: &str| {
-            args.iter().rev().find_map(|arg| match arg.view() {
-                ValueView::Pair(key, value) if key == name => Some(value.deref_container()),
-                _ => None,
-            })
-        };
-        let mut attrs = AttrMap::new();
-        for stream in ["in", "out", "err"] {
-            let is_new_pipe = given(stream).is_some_and(|value| {
-                !matches!(value.view(), ValueView::Instance { .. }) && value.truthy()
-            }) || (stream == "out" && given("out").is_none()
-                && given("merge").is_some_and(|merge| merge.truthy()));
-            attrs.insert(stream, if is_new_pipe {
-                crate::runtime::builtins_system_proc::make_io_pipe_bin(Vec::new(), false)
-            } else {
-                Value::package(crate::sym!("IO::Pipe"))
-            });
-        }
+        let given = |name: &str| given_named(&args, name);
+        let mut attrs = proc_streams(&args);
         attrs.insert("os-error", Value::package(crate::sym!("Str")));
         attrs.insert("exitcode", given("exitcode").unwrap_or(Value::NIL));
         attrs.insert("signal", Value::package(crate::sym!("Any")));
         attrs.insert("pid", Value::NIL);
         let command = given("command").map(|command| crate::runtime::utils::value_to_list(&command));
         attrs.insert("command", Value::real_array(command.unwrap_or_default()));
-        let options = args
-            .iter()
-            .filter(|arg| {
-                matches!(arg.view(), ValueView::Pair(key, _)
-                    if matches!(key.as_str(), "in" | "out" | "err" | "bin" | "chomp" | "merge" | "enc" | "nl"))
-            })
-            .cloned()
-            .collect();
-        attrs.insert(PROC_OPTIONS, Value::array(options));
         Ok(Value::make_instance(c.class_name, attrs))
+    }
+
+    /// Take the stream options (`:out`, `:merge`, `:enc`, ...) out of the
+    /// arguments that construct an object of a class derived from `Proc`, and
+    /// answer the attributes they make. `None` for any other class, and for one
+    /// whose own `new` gets the arguments (`skip_user_new` says it does not).
+    // Cost: O(1) for another class, else O(k), k = arguments.
+    pub(in crate::runtime) fn take_proc_stream_options(
+        &mut self,
+        target: &Value,
+        args: &mut Vec<Value>,
+        skip_user_new: bool,
+    ) -> Result<Option<AttrMap>, RuntimeError> {
+        let class = match target.view() {
+            ValueView::Package(name) => name,
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return Ok(None),
+        };
+        if !self.types.has_class(class.as_str())
+            || !self.native_ctor_plan(class).is_proc_subclass
+            || (!skip_user_new && self.has_user_method(class.as_str(), "new"))
+        {
+            return Ok(None);
+        }
+        self.require_named_encoding(args)?;
+        crate::runtime::native_methods::note_derived_proc();
+        let streams = proc_streams(args);
+        args.retain(|arg| !is_proc_stream_option(arg));
+        Ok(Some(streams))
+    }
+
+    /// Give `instance`, an object of a class derived from `Proc`, its streams.
+    // Cost: O(1), at most four attributes.
+    pub(in crate::runtime) fn complete_proc_instance(instance: &Value, streams: Option<AttrMap>) {
+        if let Some(streams) = streams
+            && let ValueView::Instance { attributes, .. } = instance.view()
+        {
+            attributes.write_keys(streams.iter().map(|(key, value)| (*key, Some(value.clone()))).collect());
+        }
     }
 
     /// `Proc::Async`.
@@ -139,4 +153,45 @@ impl Interpreter {
             self.require_named_encoding(&args)?;
             crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(*class_name, &args)
     }
+}
+
+/// The last named argument `name` of `args`.
+// Cost: O(k), k = arguments.
+fn given_named(args: &[Value], name: &str) -> Option<Value> {
+    args.iter().rev().find_map(|arg| match arg.view() {
+        ValueView::Pair(key, value) if key == name => Some(value.deref_container()),
+        _ => None,
+    })
+}
+
+/// Whether `arg` is a named argument that says how a `Proc` runs its child.
+// Cost: O(1).
+fn is_proc_stream_option(arg: &Value) -> bool {
+    matches!(arg.view(), ValueView::Pair(key, _)
+        if matches!(key.as_str(), "in" | "out" | "err" | "bin" | "chomp" | "merge" | "enc" | "nl"))
+}
+
+/// The attributes the stream options among `args` make: `in`, `out` and `err`,
+/// with a new pipe for each one asked for, and the options themselves.
+// Cost: O(k), k = arguments.
+fn proc_streams(args: &[Value]) -> AttrMap {
+    let mut attrs = AttrMap::new();
+    for stream in ["in", "out", "err"] {
+        let is_new_pipe = given_named(args, stream).is_some_and(|value| {
+            !matches!(value.view(), ValueView::Instance { .. }) && value.truthy()
+        }) || (stream == "out" && given_named(args, "out").is_none()
+            && given_named(args, "merge").is_some_and(|merge| merge.truthy()));
+        attrs.insert(stream, if is_new_pipe {
+            crate::runtime::builtins_system_proc::make_io_pipe_bin(Vec::new(), false)
+        } else {
+            Value::package(crate::sym!("IO::Pipe"))
+        });
+    }
+    let options = args
+        .iter()
+        .filter(|arg| is_proc_stream_option(arg))
+        .cloned()
+        .collect();
+    attrs.insert(PROC_OPTIONS, Value::array(options));
+    attrs
 }

@@ -365,6 +365,10 @@ impl Interpreter {
             })
             .or_else(|| self.escaping_our_write_cell(code, name))
             .or(shadowing_val)
+            .or_else(|| match slot {
+                None => self.frame_held_cell(name_sym),
+                Some(_) => None,
+            })
             .or_else(|| self.package_scope_lexical_in(code, name))
             .or(slot_val)
             // A variable that a routine bound to another container (`sub g(\x)

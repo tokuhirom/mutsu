@@ -730,6 +730,14 @@ impl Interpreter {
     /// env is not asked.
     // Cost: as `resolve_code_var`.
     pub(crate) fn resolve_declared_family(&self, name: &str) -> Value {
+        // An imported plain sub of the name is hidden by the family. (With a
+        // `proto` the look-up below answers that one.)
+        if !name.contains(':') && !self.has_proto(name) {
+            let candidates = self.resolve_all_multi_candidates(name);
+            if !candidates.is_empty() {
+                return self.sub_value_from_multi_candidates(name, candidates);
+            }
+        }
         self.resolve_code_var_scoped(name, CodeVarEnv::Nothing)
     }
 
@@ -797,6 +805,11 @@ impl Interpreter {
             // (Through a parse-time `BEGIN`'s copy of a scope's one, a
             // Scalar cell.)
             if let Some(val) = self.env.get_sym(var_key).map(Value::deref_container) {
+                // A closure holds the operators around it there. One that an
+                // inner block of the closure declares is nearer.
+                if let Some(own) = self.own_active_operator(&normalized_name) {
+                    return own;
+                }
                 match val.view() {
                     ValueView::WeakSub(weak) => {
                         return match weak.upgrade() {

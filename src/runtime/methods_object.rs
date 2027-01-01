@@ -682,6 +682,14 @@ impl Interpreter {
             |package| self.attr_default_own_class(Symbol::intern(cn_resolved), package.as_str()),
             has_build_overrides,
         );
+        let is_proc_subclass = cn_resolved != "Proc"
+            && self
+                .types
+                .class_mro(cn_resolved)
+                .contains(&crate::sym!("Proc"));
+        // The streams are made beside the default constructor.
+        let eligible = eligible && !is_proc_subclass;
+        let eligible_when_user_new_declines = eligible_when_user_new_declines && !is_proc_subclass;
         let is_match_class = self.class_is_grammar(cn_resolved)
             || cn_resolved != "Match"
                 && self
@@ -698,6 +706,7 @@ impl Interpreter {
             eligible_when_user_new_declines,
             noarg_user_new_declines: std::sync::OnceLock::new(),
             is_match_class,
+            is_proc_subclass,
             new_candidates: std::sync::OnceLock::new(),
             named_user_new_declines: Default::default(),
             smiley_rules: std::sync::OnceLock::new(),
