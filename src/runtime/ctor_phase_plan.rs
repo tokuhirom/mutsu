@@ -140,7 +140,6 @@ impl Interpreter {
                     method_def.role_origin = Some(role_base.to_string());
                 }
                 steps.push(ConstructionPhaseStep::Role {
-                    role_name,
                     def: Box::new(method_def),
                     owner: Symbol::intern(mro_class),
                 });
@@ -297,19 +296,13 @@ impl Interpreter {
             }
             let probe: &AttrMap = &plan.probe_skeleton;
             let outcome = match step {
-                ConstructionPhaseStep::Role { role_name, def, .. } => {
-                    // A role's submethod closes over the role body's run for
-                    // this class (`my %lookup = ::?CLASS.^attributes` in the
-                    // body), whose `my` statics are recorded under the class,
-                    // as for the role's methods composed into it.
-                    let role_sym = if self.lexicals.class_has_package_lexicals(cn) {
-                        class_name
-                    } else {
-                        Symbol::intern(role_name)
-                    };
+                ConstructionPhaseStep::Role { def, owner } => {
+                    // It runs as the role's methods composed into the class do:
+                    // the class owns the private attributes (#26002) and the
+                    // `my` statics of the role body's run for it.
                     self.run_resolved_method_celled(
                         cn,
-                        role_sym,
+                        *owner,
                         method_sym,
                         def,
                         probe,
