@@ -396,6 +396,42 @@ impl Compiler {
                 .any(|frame| frame.declares(name))
     }
 
+    /// The variables of the routines around the type being compiled, as its
+    /// methods and attribute defaults see them: without those that the body of
+    /// the type declares, and those that mean an `our` variable here.
+    // Cost: O(n), n = the routines' names.
+    pub(super) fn hand_down_routine_scoped_names(&self, sub: &mut Compiler) {
+        sub.routine_scoped_names.extend(
+            self.routine_scoped_names_here()
+                .filter(|name| !self.our_over_my.contains(*name))
+                .filter(|name| {
+                    !self
+                        .type_body_scope
+                        .as_ref()
+                        .is_some_and(|body| body.contains_key(name.as_str()))
+                })
+                .cloned(),
+        );
+    }
+
+    /// The free variables of `code` that a routine around it declares, by the
+    /// `names` handed down to its compiler.
+    // Cost: O(f), f = free variables of `code`.
+    pub(super) fn note_routine_scoped_free(
+        code: &mut crate::opcode::CompiledCode,
+        names: &std::collections::HashSet<String>,
+    ) {
+        if names.is_empty() {
+            return;
+        }
+        code.routine_scoped_free = code
+            .free_var_syms
+            .iter()
+            .filter(|sym| sym.with_str(|name| names.contains(name)))
+            .copied()
+            .collect();
+    }
+
     /// The slots of the variables around the package body being compiled, and
     /// around the packages it stands in, that the sub with the bodies `keys`
     /// can name: freely, in its signature, or by string (`EVAL`). Empty for a
