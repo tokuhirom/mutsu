@@ -22,3 +22,6 @@ sub:
 multi q() { "outer" }
 { if 1 { sub q { "inner" }; q() }; my $c = { q() }; say $c() }   # outer; was inner
 ```
+
+In the body of a closure, `&q` in an inner block that declares its own `q` is
+that one, also where the closure reads the outer `q` elsewhere.

@@ -214,8 +214,11 @@ impl Interpreter {
             return Ok(());
         }
         // A block-declared routine this closure captured from the activation
-        // that created it (ADR-12529 phase 2, `block_lexsubs.rs`).
-        if !code.code_var_upvalue_reads.is_empty()
+        // that created it (ADR-12529 phase 2, `block_lexsubs.rs`), unless the
+        // read means a routine of an inner block that hides it.
+        let hides_held = slot == Some(OpCode::NO_CODE_SLOT as usize);
+        if !hides_held
+            && !code.code_var_upvalue_reads.is_empty()
             && let Some(&(_, index)) = code
                 .code_var_upvalue_reads
                 .iter()
@@ -225,7 +228,9 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
-        if let Some(val) = self.enclosing_lexsub_binding(code, code.const_sym(name_idx)) {
+        if !hides_held
+            && let Some(val) = self.enclosing_lexsub_binding(code, code.const_sym(name_idx))
+        {
             self.stack.push(val);
             return Ok(());
         }

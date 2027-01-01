@@ -744,6 +744,22 @@ impl Compiler {
                 .contains_key(crate::symbol::amp_sym(name).as_str())
     }
 
+    /// Whether `&name` read here means a routine of this body that hides one
+    /// of a block around the body. Another read of the body can mean the hidden
+    /// one, whose binding the body holds under the same name.
+    // Cost: as `reads_enclosing_lexsub`.
+    pub(super) fn hides_enclosing_lexsub(&self, name: &str) -> bool {
+        if self.enclosing_lexsubs.is_empty() {
+            return false;
+        }
+        let name = Symbol::intern(name);
+        let mut own = self
+            .scope_routine_decls
+            .iter()
+            .chain(&self.scope_rule_decls);
+        self.enclosing_lexsubs.contains(&name) && own.any(|(_, decl)| *decl == name)
+    }
+
     /// Note that this chunk reads the enclosing block's routine `name`
     /// through its binding (`CompiledCode::lexsub_refs`).
     pub(super) fn note_lexsub_ref(&mut self, name: Symbol) {

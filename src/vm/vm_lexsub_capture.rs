@@ -504,6 +504,19 @@ impl Interpreter {
             .is_some_and(|def| def.body_fingerprint() == plan.routine_metadata.body_fingerprint)
     }
 
+    /// The plain operator sub `name` that an open block of the running code
+    /// declares.
+    // Cost: O(p), p = the code's declarations of `name`, plus its code object.
+    pub(crate) fn own_active_operator(&self, name: &str) -> Option<Value> {
+        let code = self.running_code()?;
+        let plan = code
+            .sub_decl_plans_named(Symbol::lookup(name)?)
+            .find(|plan| !plan.multi && self.is_registered_routine_of(plan))?;
+        let key = crate::qualified::qualified(self.current_package_sym(), plan.name);
+        let def = self.types.routines().functions.get(&key)?.clone();
+        Some(self.sub_value_from_function_def((*def).clone()))
+    }
+
     /// The slot of `code` that holds the free variable `var` of `routine`, a
     /// routine `name` it declares (`CompiledSubDeclPlan::free_var_decl_slots`).
     /// Where the declarations of that name in `code` see different ones, the
