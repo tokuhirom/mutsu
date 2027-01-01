@@ -46,10 +46,14 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::AttrStep { .. }
         | SOp::AttrMeta(..)
         | SOp::LitMatch(..)
+        | SOp::MatchCapture(..)
+        | SOp::MatchNamed(..)
         | SOp::LocalMeta(..) => (0, 1),
         SOp::TypeCheck { .. }
         | SOp::TypeMatch { .. }
         | SOp::MatchNums { .. }
+        | SOp::MatchTruth { .. }
+        | SOp::MatchKeep { .. }
         | SOp::NumMethod(_)
         | SOp::Itemize
         | SOp::Fatalize { .. }
@@ -93,6 +97,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::DecontResult
         | SOp::Not
         | SOp::Negate
+        | SOp::StrOf
+        | SOp::NumOf
         | SOp::Truthy
         | SOp::Reduce { .. }
         | SOp::HyperScalar(_)

@@ -1,6 +1,6 @@
 //! Whether matching a regex tree can run user code.
 
-use super::{QuantifierKind, RegexNode, RegexTree};
+use super::{CharClassElement, QuantifierKind, RegexNode, RegexTree};
 
 impl RegexTree {
     /// Whether matching this tree can never run user code: it is built only
@@ -34,8 +34,11 @@ fn node_runs_no_user_code(node: &RegexNode) -> bool {
         | RegexNode::AssertionPass
         | RegexNode::AssertionFail
         | RegexNode::CharClass(_)
-        | RegexNode::CharClassAssertion(_)
         | RegexNode::InternalModifier { .. } => true,
+        // `<+name>` may name a user regex, as a subrule does.
+        RegexNode::CharClassAssertion(elements) => elements
+            .iter()
+            .all(|e| !matches!(e, CharClassElement::Rule { .. })),
         RegexNode::Sequence(nodes)
         | RegexNode::Alternation(nodes)
         | RegexNode::SequentialAlternation(nodes) => nodes.iter().all(node_runs_no_user_code),
@@ -75,6 +78,7 @@ mod tests {
         assert!(!runs_none(" a { say 1 } "));
         assert!(!runs_none(" a <?{ True }> "));
         assert!(!runs_none(" <ident> "));
+        assert!(!runs_none(" <[a..z] + ident> "));
         assert!(!runs_none(" $x "));
         assert!(!runs_none(" <$rx> "));
         assert!(!runs_none(" a ** { 2 } "));

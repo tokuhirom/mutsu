@@ -738,6 +738,7 @@ impl Interpreter {
                     ValueView::Array(_, kind) if kind.is_itemized() => v,
                     ValueView::Sub(_) => v,
                     _ if v.is_inert_scalar_store_payload() => v,
+                    _ if v.is_unforced_plain_match() => v,
                     // One of an Iterable class is one item in a `$`.
                     _ if v.plain_instance_class().is_some() => v.with_instance_itemized(true),
                     // Any other aggregate is the frame's to itemize.
@@ -846,6 +847,14 @@ impl Interpreter {
             SOp::Negate => {
                 let r = super::vm_spec_exec_arith::negate(stack.peek(0)?)?;
                 stack.set_top(r)?;
+            }
+            SOp::StrOf => {
+                let v = self.spec_str_of(stack.peek(0)?)?;
+                stack.set_top(v)?;
+            }
+            SOp::NumOf => {
+                let v = self.spec_num_of(stack.peek(0)?)?;
+                stack.set_top(v)?;
             }
             SOp::NumCmp(cmp) => {
                 let (a, b) = (stack.peek(1)?, stack.peek(0)?);
@@ -1103,6 +1112,10 @@ impl Interpreter {
             SOp::TypeCheck { .. }
             | SOp::TypeMatch { .. }
             | SOp::MatchNums { .. }
+            | SOp::MatchTruth { .. }
+            | SOp::MatchKeep { .. }
+            | SOp::MatchCapture(..)
+            | SOp::MatchNamed(..)
             | SOp::LitMatch(..)
             | SOp::AttrElems(_)
             | SOp::NumMethod(_)
