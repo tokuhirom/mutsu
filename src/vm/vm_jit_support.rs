@@ -242,7 +242,8 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::BindsWithoutScalar(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
-            | OpCode::EvalSite(_)
+            // Not `EvalSite`: it runs the call after it too, and the step
+            // shims would run that call a second time.
             // List / hash construction, indexing and coercion
             | OpCode::MakeArray(_)
             | OpCode::MakeArrayOfRefs(_)
