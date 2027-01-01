@@ -1,5 +1,5 @@
-//! Calls of small closure bodies that write captured scalars, without a frame
-//! ([`crate::opcode::cell_leaf`]): `{ $n++ }`, `{ $sum += $_ }`.
+//! Calls of small closure bodies over captured scalars, without a frame
+//! ([`crate::opcode::cell_leaf`]): `{ $n++ }`, `{ $sum += $_ }`, `{ $_ + $k }`.
 //!
 //! The light closure call gives such a body an env tier, because it stores by
 //! name: some 9,000 instructions around an addition. Here the variables are
@@ -28,7 +28,7 @@ const DEPTH: usize = 6;
 /// A variable of the running body.
 #[derive(Default)]
 struct Var {
-    /// Its cell; `None` for one captured by value.
+    /// Its cell; `None` for one captured by value or declared by the body.
     cell: Option<Cell>,
     /// What it held when the body first read it.
     seen: Option<Value>,
@@ -218,6 +218,19 @@ fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> 
                 }
                 stack.push(Value::container_ref(var.cell.clone()?))?;
             }
+            CellLeafOp::AnswerOwn { cell, name_idx } => {
+                let value = vars.get_mut(usize::from(cell))?.read()?;
+                if !value.is_inert_scalar_store_payload() {
+                    return None;
+                }
+                let held = value.into_container_ref();
+                if let ValueView::ContainerRef(cell) = held.view() {
+                    cell.mark_declared_untyped();
+                }
+                let name = crate::vm::vm_value_helpers::const_str(cc, name_idx);
+                crate::value::name_container_cell(&held, name);
+                stack.push(held)?;
+            }
             CellLeafOp::AnswerTopic => stack.push(args.first()?.clone())?,
         }
     }
@@ -254,6 +267,24 @@ impl Interpreter {
                 CellLeaf::of(cc, |slot| shape.arg_of_slot(slot)).map(Box::new)
             })
             .as_deref()?;
+        if !leaf.is_live() {
+            return None;
+        }
+        let value = self.run_cell_leaf(leaf, data, cc, shape, (args, in_loop));
+        leaf.note_run(value.is_some());
+        value
+    }
+
+    /// Run `leaf` as [`Self::try_cell_leaf`] says.
+    // Cost: O(a + n + v), as there.
+    fn run_cell_leaf(
+        &self,
+        leaf: &CellLeaf,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+        shape: &LightClosureShape,
+        (args, in_loop): (&[Value], bool),
+    ) -> Option<Value> {
         if (leaf.answers_topic && !in_loop)
             || args.len() != shape.params as usize
             || (shape.bare && !data.is_bare_block)
@@ -293,7 +324,7 @@ impl Interpreter {
         }
         let mut vars: [Var; MAX_CELL_LEAF_CELLS] = Default::default();
         for (var, of) in vars.iter_mut().zip(&leaf.vars) {
-            *var = self.cell_leaf_var(data, cc, of)?;
+            *var = self.cell_leaf_var(data, cc, shape, of)?;
         }
         if leaf.vars.iter().any(|of| of.written) && !are_apart(&vars[..leaf.vars.len()]) {
             return None;
@@ -341,6 +372,7 @@ impl Interpreter {
         &self,
         data: &crate::value::SubData,
         cc: &CompiledCode,
+        shape: &LightClosureShape,
         of: &CellLeafVar,
     ) -> Option<Var> {
         let held = data.env.get_sym(of.sym)?;
@@ -351,9 +383,19 @@ impl Interpreter {
         // The body reads the variable from the upvalue array: it must be the
         // same one (a module's `my $z` beside the main file's).
         if let Some(index) = of.upvalue {
-            let captured = data.upvalues.get(index as usize)?.as_ref()?;
-            if !captured.same_binding(held) {
-                return None;
+            match data.upvalues.get(index as usize)? {
+                Some(captured) if captured.same_binding(held) => {}
+                // One nothing seems to write is captured by value.
+                None if !of.written && !cc.declared_in_routine => {
+                    return self
+                        .unrecorded_capture(data, cc, shape, of.sym)
+                        .filter(is_inert_cell_payload)
+                        .map(|value| Var {
+                            seen: Some(value),
+                            ..Var::default()
+                        });
+                }
+                _ => return None,
             }
         }
         let ValueView::ContainerRef(cell) = held.view() else {

@@ -1,8 +1,9 @@
-//! The frameless form of a small closure body that writes captured scalars:
-//! `{ $n++ }`, `{ $sum += $_ }`, `{ $last = $_ if $_ > $last }`.
+//! The frameless form of a small closure body over captured scalars:
+//! `{ $n++ }`, `{ $sum += $_ }`, `{ $last = $_ if $_ > $last }`, `{ $_ + $k }`.
 //!
-//! Such a body computes on its arguments, constants and captured variables and
-//! stores the results into captured variables. [`CellLeaf::of`] translates it
+//! Such a body computes on its arguments, constants, captured variables and
+//! scalars of its own (`{ my $y = $_ + 1; $y * 2 }`) and stores the results
+//! into captured variables. [`CellLeaf::of`] translates it
 //! into a list of ops the closure call runs without a frame
 //! (`vm/vm_cell_leaf.rs`). The run keeps what the body assigns aside and writes
 //! the variables at its end, so until then it can give up with nothing changed
@@ -11,13 +12,14 @@
 //! The list is kept in the chunk's JIT state and compiled once per chunk.
 
 use super::int_leaf::IntLeafOp;
-use super::{CompiledCode, CompoundBaseOp, OpCode};
+use super::{CompiledCode, CompoundBaseOp, DeclReset, OpCode};
 use crate::symbol::Symbol;
 use crate::value::Value;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The most ops a cell leaf may have.
 pub const MAX_CELL_LEAF_OPS: usize = 32;
-/// The most captured variables it may name.
+/// The most variables it may name, captured ones and its own together.
 pub const MAX_CELL_LEAF_CELLS: usize = 4;
 
 /// A numeric comparison of two operands.
@@ -71,6 +73,12 @@ pub enum CellLeafOp {
     Jump(u32),
     /// End the body with the container of variable `n`.
     AnswerCell(u8),
+    /// Push a container of its own holding the value of variable `cell`, one
+    /// the body declares; constant `name_idx` of the chunk names it.
+    AnswerOwn {
+        cell: u8,
+        name_idx: u32,
+    },
     /// End the body with the container of the topic, a loop's element.
     AnswerTopic,
 }
@@ -90,16 +98,29 @@ pub struct CellLeafVar {
 #[derive(Debug)]
 pub struct CellLeaf {
     pub ops: Box<[CellLeafOp]>,
+    /// The captured variables. The numbers behind them are the body's own.
     pub vars: Box<[CellLeafVar]>,
     /// The body ends in the container of its topic ([`CellLeafOp::AnswerTopic`]).
     pub answers_topic: bool,
+    /// How many runs in a row gave up.
+    misses: AtomicU8,
 }
+
+/// After this many runs in a row that gave up, a leaf is not tried again: its
+/// body works on values it does not compute with.
+const MAX_MISSES: u8 = 32;
 
 /// The variables found so far.
 struct Vars<'c> {
     cc: &'c CompiledCode,
     list: Vec<CellLeafVar>,
+    /// The slots of the scalars the body declares.
+    own: Vec<u32>,
 }
+
+/// The number of the first variable of the body's own while the captured ones
+/// are still being counted.
+const OWN: u8 = 128;
 
 impl Vars<'_> {
     /// The number of the variable constant `name_idx` names.
@@ -128,6 +149,54 @@ impl Vars<'_> {
     }
 }
 
+impl Vars<'_> {
+    /// Note the declaration of slot `slot`, a plain `$` variable.
+    // Cost: O(o), o = the body's own variables.
+    fn declare(&mut self, slot: u32) -> Option<()> {
+        if !self
+            .cc
+            .local_sym(slot as usize)?
+            .with_str(crate::light_closure_shape::plain_scalar_name)
+        {
+            return None;
+        }
+        if !self.own.contains(&slot) {
+            self.own.push(slot);
+        }
+        Some(())
+    }
+
+    /// The number of the variable the body has declared in slot `slot`.
+    // Cost: O(o), o = the body's own variables.
+    fn own(&self, slot: u32) -> Option<u8> {
+        let at = self.own.iter().position(|s| *s == slot)?;
+        u8::try_from(at).ok()?.checked_add(OWN)
+    }
+
+    /// Whether constant `name_idx` names a variable the body has declared.
+    // Cost: O(o), o = the body's own variables.
+    fn names_own(&self, name_idx: u32) -> bool {
+        let sym = self.cc.const_sym(name_idx);
+        self.own
+            .iter()
+            .any(|slot| self.cc.local_sym(*slot as usize) == Some(sym))
+    }
+}
+
+impl CellLeafOp {
+    /// The variable number the op carries.
+    // Cost: O(1).
+    fn cell_mut(&mut self) -> Option<&mut u8> {
+        match self {
+            CellLeafOp::Cell(n) | CellLeafOp::Store(n) | CellLeafOp::AnswerCell(n) => Some(n),
+            CellLeafOp::Step { cell, .. }
+            | CellLeafOp::Update { cell, .. }
+            | CellLeafOp::AnswerOwn { cell, .. } => Some(cell),
+            _ => None,
+        }
+    }
+}
+
 /// The arithmetic operator of `$x op= ...` this leaf has.
 // Cost: O(1).
 fn update_op(op: CompoundBaseOp) -> Option<IntLeafOp> {
@@ -141,8 +210,8 @@ fn update_op(op: CompoundBaseOp) -> Option<IntLeafOp> {
 
 impl CellLeaf {
     /// The leaf of chunk `cc`, whose slot `s` holds parameter `param_of(s)`.
-    /// `None` for a body with any other op, and for one that neither writes a
-    /// captured variable nor hands one out (`{ $k }`).
+    /// `None` for a body with any other op, and for one that names no
+    /// variable.
     // Cost: O(n * u), n = ops of the chunk, u = its upvalues.
     pub fn of(cc: &CompiledCode, param_of: impl Fn(u32) -> Option<usize>) -> Option<Self> {
         if cc.ops.len() > MAX_CELL_LEAF_OPS {
@@ -152,6 +221,7 @@ impl CellLeaf {
         let mut vars = Vars {
             cc,
             list: Vec::new(),
+            own: Vec::new(),
         };
         let mut ops = Vec::with_capacity(cc.ops.len());
         let mut answers_topic = false;
@@ -160,6 +230,30 @@ impl CellLeaf {
         let mut ip = 0usize;
         while let Some(op) = cc.ops.get(ip) {
             let next = cc.ops.get(ip + 1);
+            // A variable of the body's own as its value, or a branch's.
+            if let (
+                OpCode::GetLocal(slot),
+                Some(OpCode::WrapVarRef {
+                    name_idx,
+                    slot: wrapped,
+                    ..
+                }),
+                Some(OpCode::CaptureVarCell),
+            ) = (op, next, cc.ops.get(ip + 2))
+                && slot == wrapped
+                && let Some(cell) = vars.own(*slot)
+            {
+                if cc.local_sym(*slot as usize) != Some(cc.const_sym(*name_idx))
+                    || (reach > ip && reach < ip + 3)
+                {
+                    return None;
+                }
+                let name_idx = *name_idx;
+                ops.push(CellLeafOp::AnswerOwn { cell, name_idx });
+                ops.extend([CellLeafOp::Nop, CellLeafOp::Nop]);
+                ip += 3;
+                continue;
+            }
             // A body ends in the container of a variable it has just read.
             if matches!(next, Some(OpCode::WrapVarRef { .. })) {
                 if !matches!(cc.ops.get(ip + 2), Some(OpCode::CaptureVarCell))
@@ -190,6 +284,36 @@ impl CellLeaf {
                 reach = reach.max(forward(*target, ip)? as usize);
             }
             ops.push(match op {
+                OpCode::SetVarDynamic {
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    reset: DeclReset::Fresh | DeclReset::SeedIfUnbound,
+                    type_follows: false,
+                    bind_declaration: false,
+                    shadows_by_name: false,
+                    ..
+                } if param(*slot).is_none() => {
+                    vars.declare(*slot)?;
+                    CellLeafOp::Nop
+                }
+                OpCode::SetLocalDecl {
+                    slot,
+                    typechecked: false,
+                    ..
+                }
+                | OpCode::SetLocal(slot) => CellLeafOp::Store(vars.own(*slot)?),
+                OpCode::GetLocal(slot) | OpCode::GetLocalMetaAssign { slot, .. }
+                    if vars.own(*slot).is_some() =>
+                {
+                    CellLeafOp::Cell(vars.own(*slot)?)
+                }
+                OpCode::PostIncrement(_, Some(slot)) => step(vars.own(*slot)?, true, false),
+                OpCode::PostDecrement(_, Some(slot)) => step(vars.own(*slot)?, false, false),
+                OpCode::PreIncrement(_, Some(slot)) => step(vars.own(*slot)?, true, true),
+                OpCode::PreDecrement(_, Some(slot)) => step(vars.own(*slot)?, false, true),
+                OpCode::CheckReadOnly(n) | OpCode::CheckReadOnlyModify(n) if vars.names_own(*n) => {
+                    CellLeafOp::Nop
+                }
                 OpCode::GetLocal(slot) | OpCode::ReadonlyParamLocal(slot) => {
                     CellLeafOp::Param(param(*slot)?)
                 }
@@ -247,15 +371,42 @@ impl CellLeaf {
             });
             ip += 1;
         }
-        let answers_cell = ops.iter().any(|op| matches!(op, CellLeafOp::AnswerCell(_)));
-        if !(answers_cell || vars.list.iter().any(|v| v.written)) {
+        let (captured, own) = (vars.list.len(), vars.own.len());
+        if captured + own == 0 || captured + own > MAX_CELL_LEAF_CELLS {
             return None;
+        }
+        // The body's own variables come behind the captured ones.
+        for n in ops.iter_mut().filter_map(CellLeafOp::cell_mut) {
+            if *n >= OWN {
+                *n = u8::try_from(captured).ok()? + (*n - OWN);
+            }
         }
         Some(CellLeaf {
             ops: ops.into_boxed_slice(),
             vars: vars.list.into_boxed_slice(),
             answers_topic,
+            misses: AtomicU8::new(0),
         })
+    }
+
+    /// Whether a run is worth trying.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_live(&self) -> bool {
+        self.misses.load(Ordering::Relaxed) < MAX_MISSES
+    }
+
+    /// Note whether a run answered the call.
+    // Cost: O(1).
+    #[inline]
+    pub fn note_run(&self, answered: bool) {
+        let misses = self.misses.load(Ordering::Relaxed);
+        if !answered {
+            self.misses
+                .store(misses.saturating_add(1), Ordering::Relaxed);
+        } else if misses != 0 {
+            self.misses.store(0, Ordering::Relaxed);
+        }
     }
 }
 
