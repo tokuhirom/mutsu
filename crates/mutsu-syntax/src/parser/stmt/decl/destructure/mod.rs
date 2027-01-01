@@ -790,8 +790,19 @@ fn written_group<'a>(
             } else {
                 full_name.clone()
             };
-            let (r2, (param_trait, container_default, complaint)) =
+            let (r2, (param_trait, container_default, complaint, of_type)) =
                 parse_element_traits(r2, r, &display_name)?;
+            // `$a of Int`; the type before a variable or the list wins no
+            // second one.
+            if let Some(of) = of_type {
+                if let Some(outer) = per_var_type_constraint
+                    .as_ref()
+                    .or(type_constraint.as_ref())
+                {
+                    return Err(conflicting_type(outer, &of, r2));
+                }
+                per_var_type_constraint = Some(of);
+            }
 
             // Parse optional where constraint: $a where 2
             let (r2, where_constraint) = if let Some(r3) = keyword("where", r2) {

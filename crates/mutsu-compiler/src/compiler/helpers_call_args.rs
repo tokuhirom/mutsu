@@ -608,16 +608,22 @@ impl Compiler {
     /// compiles to a `CallMethod`, not a `Var` read — see `compile_expr_var` —
     /// so it is already covered by the accessor-call producer instead).
     pub(super) fn maybe_promote_attr_arg_read(&mut self, arg: &Expr) {
-        let Expr::Var(name) = arg.peel_parens() else {
-            return;
+        let (sigil, name) = match arg.peel_parens() {
+            Expr::Var(name) => ("", name),
+            // `&!cb`, whose name carries no sigil here.
+            Expr::CodeVar(name) => ("&", name),
+            _ => return,
         };
         let Some((bare, _)) = crate::value::attr_twigil_base(name) else {
             return;
         };
-        if !matches!(self.code.ops.last(), Some(OpCode::GetLocal(_))) {
+        if !matches!(
+            self.code.ops.last(),
+            Some(OpCode::GetLocal(_) | OpCode::GetCodeVar(_))
+        ) {
             return;
         }
-        let name_idx = self.code.add_constant(Value::str(bare.to_string()));
+        let name_idx = self.code.add_constant(Value::str(format!("{sigil}{bare}")));
         self.code.emit(OpCode::ResolveAttrRwCandidate(name_idx));
     }
 
@@ -1783,7 +1789,8 @@ impl Compiler {
                 ..
             } if args.is_empty()
                 || args.len() == 2 && Self::is_element_method_call(arg)
-        ) || matches!(arg.peel_parens(), Expr::Var(name) if crate::value::attr_twigil_base(name).is_some())
+        ) || matches!(arg.peel_parens(), Expr::Var(name) | Expr::CodeVar(name)
+            if crate::value::attr_twigil_base(name).is_some())
     }
 
     /// Whether `expr` calls one of the methods that answer the container of an

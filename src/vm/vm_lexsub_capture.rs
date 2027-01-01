@@ -869,6 +869,9 @@ impl Interpreter {
             return None;
         }
         let boxed = self.cell_of_captured_local(Some(code), slot, name, cur.into_container_ref());
+        if name.starts_with('&') {
+            self.register_container_cell_constraint_for_name(&boxed, name);
+        }
         self.locals[slot] = boxed.clone();
         if shadowed {
             // A plain `my` is writable; a parameter's mark cannot be told here.
