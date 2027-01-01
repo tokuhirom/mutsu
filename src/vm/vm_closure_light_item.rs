@@ -268,11 +268,13 @@ impl Interpreter {
         // ends a branch (`$c ?? @a[$_] !! 0`); this code reads its value.
         let mut branches = false;
         let mut subscripts = false;
-        // The kernel takes no body that answers the container of a variable.
-        let mut hands_out = false;
+        // The kernel takes no body that answers the container of a variable,
+        // and the loops over an array hand it none that declares one.
+        let mut no_kernel = false;
         for op in &cc.ops {
             match op {
-                OpCode::WrapVarRef { .. } => hands_out = true,
+                OpCode::WrapVarRef { .. } => no_kernel = true,
+                OpCode::SetLocalDecl { .. } => no_kernel |= Self::may_be_cell_leaf(cc),
                 OpCode::Jump(_) | OpCode::JumpIfFalse(_) | OpCode::JumpIfTrue(_) => branches = true,
                 OpCode::Index { .. }
                 | OpCode::IndexUpvalue { .. }
@@ -309,7 +311,7 @@ impl Interpreter {
         }
         let leaf_only = shape.needs_names && !shape.lists_topic;
         let kernel_first =
-            one_topic && shape.upvalues.is_empty() && !shape.lists_topic && !hands_out;
+            one_topic && shape.upvalues.is_empty() && !shape.lists_topic && !no_kernel;
         let block = LightItemBlock {
             data: data.clone(),
             cc: cc.clone(),
