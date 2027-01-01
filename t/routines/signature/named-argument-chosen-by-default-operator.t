@@ -1,6 +1,6 @@
 use Test;
 
-plan 60;
+plan 64;
 
 # `k => %h<a> // 3` hands on the element that the operator chooses.
 
@@ -120,3 +120,11 @@ for 1..2 -> $round {
     is f(k => %d<a> // 3), 3, "an object's own .defined is asked";
     is f(k => %d<a> || 3), 3, 'and its own .Bool';
 }
+
+# A Failure in the element is handled by the test, as one that is a value.
+for ('//', { f-of(k => $_[0] // 3) }), ('||', { f-of(k => $_[0] || 3) }) -> ($op, &call) {
+    my @a = Failure.new('x'), 2;
+    is call(@a), 3, "`$op` of an element with a Failure";
+    ok @a[0].handled, 'handles it';
+}
+sub f-of(:$k) { $k }

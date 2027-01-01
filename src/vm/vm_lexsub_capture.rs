@@ -98,6 +98,10 @@ impl Interpreter {
             } else if let Some(val) = self.declared_lexsub_binding(code, name) {
                 *entry = Some(val);
             }
+            // An `our sub` of a block holds the block's routines itself.
+            if entry.is_none() && code.is_routine {
+                *entry = self.enclosing_lexsub_binding(code, name);
+            }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
             // in the env its closure carries.
@@ -118,7 +122,11 @@ impl Interpreter {
     /// declares itself, closing over this activation; `None` when it declares
     /// none, or none that resolves here.
     // Cost: O(p + capture), p = `code`'s routine declarations.
-    fn declared_lexsub_binding(&mut self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+    pub(super) fn declared_lexsub_binding(
+        &mut self,
+        code: &CompiledCode,
+        name: Symbol,
+    ) -> Option<Value> {
         // The unit's own routine can still be deferred here (a cache-served
         // module's `token` that mentions it is declared first).
         if code.sub_decl_plans_named(name).next().is_some() {
@@ -168,7 +176,13 @@ impl Interpreter {
             .iter()
             .position(|s| *s == amp)
             .and_then(|i| self.upvalues.get(i).cloned().flatten());
+        let held = || {
+            code.is_routine
+                .then(|| self.enclosing_lexsub_binding(code, name))
+                .flatten()
+        };
         upvalue
+            .or_else(held)
             .or_else(|| self.env().get_sym(amp).cloned())
             .map(|val| val.deref_container())
             .filter(|val| !val.is_nil())
@@ -275,6 +289,12 @@ impl Interpreter {
         };
         for &name in &scope.routines {
             let Some(plan) = code.sub_decl_plans_named(name).next() else {
+                // An `our sub` of a block holds the block's routines.
+                if code.is_routine
+                    && let Some(val) = self.enclosing_lexsub_binding(code, name)
+                {
+                    self.env_mut().insert(format!("&{name}"), val);
+                }
                 continue;
             };
             let val = self.resolve_code_var_unshadowed(name.as_str());
@@ -318,18 +338,19 @@ impl Interpreter {
             return None;
         }
         let amp = crate::runtime::dispatch_key::amp_sym(name);
+        // An `our sub` of a block holds the block's routines as it holds its
+        // variables (`lexsub_alias_cell`).
+        if code.is_routine
+            && let Some(own) = amp.with_str(|n| self.lexsub_alias_slot_sym(n, Some(amp)))
+        {
+            let own = own.deref_container();
+            return is_routine_binding(&own).then_some(own);
+        }
         if self.lexsub_env_binding_is_callers(code, name) {
             return None;
         }
         let val = self.env().get_sym(amp)?.deref_container();
-        matches!(
-            val.view(),
-            ValueView::Sub(_)
-                | ValueView::Routine { .. }
-                | ValueView::Mixin(..)
-                | ValueView::Regex(_)
-        )
-        .then(|| val.clone())
+        is_routine_binding(&val).then(|| val.clone())
     }
 
     /// Whether the call at `code` of the enclosing scope's routine `name`
@@ -983,4 +1004,13 @@ fn code_may_name_routine(code: &CompiledCode, name: Symbol) -> bool {
             .closure_compiled_codes
             .iter()
             .any(|cc| code_may_name_routine(cc, name))
+}
+
+/// Whether `value` is what a `&name` of a routine or a rule holds.
+// Cost: O(1).
+fn is_routine_binding(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::Mixin(..) | ValueView::Regex(_)
+    )
 }
