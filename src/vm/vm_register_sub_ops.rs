@@ -289,8 +289,37 @@ impl Interpreter {
             return self.exec_declare_block_operator(code, idx, set, compiled_fns);
         }
         self.exec_register_sub_op_in_registry(code, idx, compiled_fns)?;
+        self.keep_our_routine_value(code, idx);
         self.start_from_site_prototype(code, idx, false)?;
         self.declared_monkey_see_no_eval(code, idx)
+    }
+
+    /// Keep the code object of the `our sub` that plan `idx` just declared as
+    /// the package's `&name`, where a `my sub` of the name hides it after the
+    /// block: made here, it is bound to the block's routines and to itself.
+    // Cost: O(1) for another plan, or a name that no `my sub` has; else as
+    // `own_routine_reference` and `capture_lexsub_activation`.
+    fn keep_our_routine_value(&mut self, code: &CompiledCode, idx: u32) {
+        let Some(plan) = code.sub_decl_plans.get(idx as usize) else {
+            return;
+        };
+        if plan.scope != crate::ast::SubScope::Our
+            || plan.multi
+            || plan.pass.hoisted
+            || plan.name_chunk.is_some()
+        {
+            return;
+        }
+        let name = plan.name;
+        let key = crate::qualified::qualified(self.current_package_sym(), name);
+        if self.our_routine_behind_lexical(key).is_none() {
+            return;
+        }
+        let routine = self.own_routine_reference(code, name.as_str(), name);
+        if matches!(routine.view(), ValueView::Sub(..)) {
+            let routine = self.capture_lexsub_activation(code, routine);
+            self.set_our_var(Self::our_code_variable_name(key), routine);
+        }
     }
 
     /// The routine plan `idx` just declared starts from its site's static

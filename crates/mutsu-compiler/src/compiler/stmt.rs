@@ -4971,17 +4971,25 @@ impl Compiler {
                     {
                         self.code.set_sub_decl_hoisted_twin(idx, hoisted_idx);
                     }
-                    env_sync_plans.push(hoisted_idx);
-                    self.code.set_sub_decl_compiled_routine_keys(
-                        hoisted_idx,
-                        compiled_routine_keys.clone(),
-                    );
-                    self.code
-                        .set_sub_decl_free_var_decl_slots(hoisted_idx, free_var_decl_slots.clone());
-                    let seeds = self.own_scope_decl_slots(&free_var_decl_slots, false);
-                    self.code.set_sub_decl_hoist_seed_slots(hoisted_idx, seeds);
-                    self.code
-                        .set_sub_decl_lexsub_free_aliases(hoisted_idx, lexsub_free_aliases.clone());
+                    // Both take the code compiled here.
+                    let is_entry = |plan: &(Symbol, u64, u32, bool)| {
+                        plan.3 && plan.0 == *name && plan.1 == key
+                    };
+                    let at_block = self.hoisted_sub_plans.iter().find(|plan| is_entry(plan));
+                    let at_block = at_block.map(|plan| plan.2).filter(|_| !at_entry);
+                    for plan in std::iter::once(hoisted_idx).chain(at_block) {
+                        env_sync_plans.push(plan);
+                        self.code.set_sub_decl_compiled_routine_keys(
+                            plan,
+                            compiled_routine_keys.clone(),
+                        );
+                        self.code
+                            .set_sub_decl_free_var_decl_slots(plan, free_var_decl_slots.clone());
+                        let seeds = self.own_scope_decl_slots(&free_var_decl_slots, false);
+                        self.code.set_sub_decl_hoist_seed_slots(plan, seeds);
+                        self.code
+                            .set_sub_decl_lexsub_free_aliases(plan, lexsub_free_aliases.clone());
+                    }
                 }
                 if name_expr.is_none() {
                     self.note_sub_decl_env_sync(

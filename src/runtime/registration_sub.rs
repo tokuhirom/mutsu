@@ -289,6 +289,30 @@ impl Interpreter {
         (same_decl, refines_aliases)
     }
 
+    /// Record the `our sub` `routine` as the package's symbol `key`: in the
+    /// table that outlives the block, and in the package stash every thread
+    /// shares (ADR-17216 slice 4b).
+    // Cost: O(1); O(o) when the table is shared with a snapshot, o = `our`
+    // subs registered.
+    fn install_our_scoped(&mut self, key: Symbol, routine: std::sync::Arc<FunctionDef>) {
+        self.lexicals.publish_our_routine(key, routine.clone());
+        std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
+            .insert(key, routine);
+    }
+
+    /// The name under which the `our` store keeps the code variable of the
+    /// routine `key`: a member of `GLOBAL` stands there without its package.
+    // Cost: O(s), s = segments of `key` (memoized).
+    pub(crate) fn our_code_variable_name(key: Symbol) -> String {
+        let global = crate::qualified::package_parent(key)
+            .is_some_and(crate::qualified::is_global_package);
+        if global {
+            format!("&{}", crate::qualified::last_segment(key).as_str())
+        } else {
+            format!("&{}", key.as_str())
+        }
+    }
+
     /// Re-register the routine at `fq_sym` as a new clone when a run-time
     /// wrap is on the current one, or a `&name` value of it was handed out ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
@@ -1807,6 +1831,11 @@ impl Interpreter {
                 self.settle_ahead_registration(single_key_sym, compiled);
             }
             if same && !has_user_custom_traits {
+                // The package's table holds the same routine, its code included.
+                let installed = self.types.routines().functions.get(&single_key_sym).cloned();
+                if is_our_scoped && let Some(installed) = installed {
+                    self.install_our_scoped(single_key_sym, installed);
+                }
                 if imported_routine_alias {
                     self.module.remove_imported_routine_alias(&package, name);
                     self.env.remove(&format!("&{name}"));
@@ -1853,6 +1882,34 @@ impl Interpreter {
             .functions
             .get(&single_key_sym)
             .is_some_and(|existing| existing.is_stub);
+        // A `my sub` and an `our sub` of a block below it are two symbols: one
+        // is lexical, the other the package's. Two of one scope are refused at
+        // compile time.
+        let existing_is_our = has_single && {
+            let routines = self.types.routines();
+            let installed = routines.functions.get(&single_key_sym);
+            let of_package = routines.our_scoped_functions.get(&single_key_sym);
+            matches!((installed, of_package), (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b))
+        };
+        let other_symbol = !is_method_value_decl
+            && if is_our_scoped {
+                !multi && !existing_is_our && (has_single || has_multi && !has_proto)
+            } else {
+                existing_is_our
+            };
+        // Registered ahead of its block, the package's leaves the name to the
+        // lexical one.
+        let over_eval_caller = is_in_eval && is_outer_routine_key(single_key_sym);
+        if other_symbol
+            && is_our_scoped
+            && !allow_lexical_shadow
+            && (pass.hoisted || !over_eval_caller)
+        {
+            let routine = std::sync::Arc::new(new_def);
+            self.install_our_scoped(single_key_sym, routine);
+            self.note_declared_callable_id(&self.current_package(), name, pass);
+            return Ok(SubRegisterOutcome::Unchanged);
+        }
         // These REGISTRY checks need the EVAL shadow exemption too, and the
         // `&name` snapshot cannot supply it: the two records of a declaration
         // do not always agree about what exists. A `my sub` declared inside a
@@ -1879,6 +1936,7 @@ impl Interpreter {
                 && !imported_routine_alias
                 && !shadows_outer_eval_single
                 && !has_user_custom_traits
+                && !other_symbol
             {
                 return Err(RuntimeError::redeclaration_routine(name));
             }
@@ -1887,6 +1945,7 @@ impl Interpreter {
             && !imported_routine_alias
             && !has_user_custom_traits
             && !redeclares_hoisted_twin
+            && !other_symbol
         {
             if has_multi && !has_proto && !shadows_outer_eval_multi {
                 return Err(RuntimeError::redeclaration_routine(name));
@@ -1931,7 +1990,10 @@ impl Interpreter {
             .iter()
             .any(|(t, _)| t == "hidden-from-USAGE")
             .then(|| def.body_fingerprint());
-        if !multi && (allow_lexical_shadow || imported_routine_alias) && !is_our_scoped {
+        if !multi
+            && (allow_lexical_shadow || imported_routine_alias)
+            && (!is_our_scoped || other_symbol)
+        {
             let lexical_single = self.current_package_qualified(name).to_string();
             // Candidates private to another compunit are not the ones shadowed.
             let this_unit =
@@ -1965,7 +2027,7 @@ impl Interpreter {
         // of this multi's own group are keyed with a `/` suffix and are left
         // alone.
         if multi
-            && (allow_lexical_shadow || imported_routine_alias)
+            && (allow_lexical_shadow || imported_routine_alias || other_symbol)
             && !is_our_scoped
             && has_single
             && !has_proto
@@ -2207,11 +2269,7 @@ impl Interpreter {
             // same lock would deadlock, so clone the handle out first).
             let f = self.types.routines().functions.get(&Symbol::intern(&fq)).cloned();
             if let Some(f) = f {
-                // Also published to the package stash every thread shares
-                // (ADR-17216 slice 4b).
-                self.lexicals.publish_our_routine(Symbol::intern(&fq), f.clone());
-                std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
-                    .insert(Symbol::intern(&fq), f);
+                self.install_our_scoped(Symbol::intern(&fq), f);
             }
         }
         // If this is NOT our-scoped, mark it as my-scoped so it doesn't appear
