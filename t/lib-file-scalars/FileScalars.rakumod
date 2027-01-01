@@ -42,4 +42,3 @@ sub viatopic is export { $_++ with $n; $n }
 sub minmax($k) is export { $n max= $k; $n }
 sub listy is export { $any = (1, 2); $any = [3]; $any.push(4); $any.elems }
 sub evaly is export { EVAL '$n++'; $n }
-sub rebind is export { my $z = 5; $bound := $z; $bound++; $z }

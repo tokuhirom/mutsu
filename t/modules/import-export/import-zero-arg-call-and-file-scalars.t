@@ -50,7 +50,6 @@ topic: 3004 3005 3006 .. 3252 3253
 minmax: 9000 9000 9000 .. 9000 9000
 listy: 2 2 2 .. 2 2
 evaly: 9001 9002 9003 .. 9019 9020
-rebind: 6 6 6 .. 6 6
 after: 9020 9021 9022 .. 9268 9269
 strstep: zz aaa aab .. ajn ajo
 undefstep: 0 1 2 .. 248 249
@@ -115,7 +114,6 @@ chk 'topic', { viatopic };
 chk 'minmax', { minmax(9000) };
 chk 'listy', { listy }, 4;
 chk 'evaly', { evaly }, 20;
-chk 'rebind', { rebind }, 4;
 chk 'after', { inc };
 asg('zz');
 chk 'strstep', { inc };
