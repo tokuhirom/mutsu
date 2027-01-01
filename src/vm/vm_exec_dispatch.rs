@@ -2416,6 +2416,8 @@ impl Interpreter {
                             self.topic_state.topic_owner = None;
                             self.topic_state.topic_element = None;
                             self.topic_state.topic_container_source = None;
+                        } else if is_rebind && name == "_" {
+                            self.topic_state.note_topic_rebound();
                         }
                         *ip += 1;
                         return Ok(());
@@ -3082,7 +3084,7 @@ impl Interpreter {
                     self.writeback_package_scope_var(&name, &val);
                 }
                 // Track topic mutations for map rw writeback
-                if name == "_" {
+                if name == "_" && !is_rebind {
                     self.note_rw_map_topic(&val);
                 }
                 // Sync to shared_vars for cross-thread visibility.
@@ -3181,10 +3183,7 @@ impl Interpreter {
                     } else if is_rebind {
                         // The topic of a `for` that names its source: the
                         // rebound `$_` is no longer that container.
-                        self.topic_state.topic_source_var = None;
-                        self.topic_state.topic_owner = None;
-                        self.topic_state.topic_element = None;
-                        self.topic_state.topic_container_source = None;
+                        self.topic_state.note_topic_rebound();
                     } else {
                         self.write_topic_to_source_var(code, &val);
                     }
@@ -7300,6 +7299,13 @@ impl Interpreter {
                     })
                     || self.package_body_accepts_attributes()
                 {
+                    // A lexical or nested class is stored under a name of
+                    // its own, which its running code knows.
+                    let running = self.lexical_closure_package_sym();
+                    self.bind_nested_attribute_default(
+                        &[running.as_str(), &spec.enclosing_class],
+                        spec,
+                    );
                     *ip += 1;
                 } else {
                     let val = spec.error.clone();

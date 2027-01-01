@@ -1072,12 +1072,15 @@ impl Interpreter {
     /// cell is captured: the compiler boxes each such lexical at its
     /// declaration (`Compiler::bubble_attr_decl_captures`), and a name it
     /// could not box keeps resolving by name at construction. A constant the
-    /// default reads by its bare name is captured by value (#20613).
+    /// default reads by its bare name is captured by value (#20613), and so
+    /// are `routines`, the running scope's that the default names.
     // Cost: O((f + o + e) * d), f = free variables of the default's chunk, o =
-    // its ops, e = the names its `EVAL`s may use, d = env tiers.
+    // its ops, e = the names its `EVAL`s may use, d = env tiers; plus a
+    // `resolve_code_var` for each of `routines`.
     pub(crate) fn capture_attr_decl_lexicals(
         &self,
         default: Option<&DeclTraitArg>,
+        routines: &[Symbol],
     ) -> Option<crate::env_capture_view::CapturedScope> {
         let Some(DeclTraitArg::Compiled(chunk)) = default else {
             return None;
@@ -1106,6 +1109,12 @@ impl Interpreter {
             let amp = super::dispatch_key::amp_sym(*name);
             if let Some(value) = self.env.get_sym(amp) {
                 cells.insert(amp, value.clone());
+            }
+        }
+        for name in routines {
+            let value = name.with_str(|name| self.resolve_code_var(name));
+            if !value.is_nil() {
+                cells.insert(super::dispatch_key::amp_sym(*name), value);
             }
         }
         // A constant is bound once: its value is captured as it is now.

@@ -52,9 +52,47 @@ impl Interpreter {
         if !self.topic_is_bound_element(code) {
             return None;
         }
-        let cell = self.promote_topic_element(current.clone())?;
+        let cell = self.promote_topic_element(self.shared_topic(current))?;
         self.set_env_with_main_alias("_", cell.clone());
         Some(cell)
+    }
+
+    /// The container the element `(array, index)` became while it was the
+    /// topic by value. A body that then bound `$_` to something else has left
+    /// it in the array all the same.
+    // Cost: O(1).
+    pub(crate) fn captured_topic_cell(&self, element: Option<(&Value, usize)>) -> Option<Value> {
+        let (array, index) = element?;
+        if self.topic_state.topic_element.is_some() {
+            return None;
+        }
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+        let ValueView::Array(items, _) = array.view() else {
+            return None;
+        };
+        items
+            .get(index)
+            .filter(|held| held.is_container_ref())
+            .cloned()
+    }
+
+    /// Record that `$_` of the `.map` or `.grep` body `code` is `element` by
+    /// value, for the call to come.
+    // Cost: O(1).
+    pub(crate) fn seat_topic_element(
+        &mut self,
+        element: Option<(&Value, usize)>,
+        code: &CompiledCode,
+    ) {
+        if self.topic_state.element_rebound {
+            // The last call's `$_ := $x` is over.
+            self.env_mut().remove_sym(
+                crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
+                    crate::symbol::wk::topic(),
+                ),
+            );
+        }
+        self.topic_state.set_topic_element(element, code);
     }
 
     /// [`Self::capture_topic_element`] once the running body is known to have
@@ -62,7 +100,7 @@ impl Interpreter {
     /// element.
     // Cost: O(1).
     pub(super) fn capture_running_topic_element(&mut self, current: Value) -> Value {
-        let Some(cell) = self.promote_topic_element(current.clone()) else {
+        let Some(cell) = self.promote_topic_element(self.shared_topic(&current)) else {
             return current;
         };
         self.set_env_with_main_alias("_", cell.clone());
@@ -129,18 +167,33 @@ impl Interpreter {
         .then(|| cell.clone())
     }
 
+    /// `current`, what `$_` reads, or the cell that the running body shares its
+    /// `$_` through with a block it made.
+    // Cost: O(1).
+    fn shared_topic(&self, current: &Value) -> Value {
+        self.env()
+            .get_sym(crate::symbol::wk::topic())
+            .filter(|held| held.is_container_ref())
+            .unwrap_or(current)
+            .clone()
+    }
+
     /// Turn the element behind the topic into a container holding `current`,
     /// what the block has assigned to `$_` so far.
     // Cost: O(1).
     pub(super) fn promote_topic_element(&mut self, current: Value) -> Option<Value> {
-        if current.is_container_ref() {
-            return None;
-        }
+        // A block the body made shares `$_` with it through a cell
+        // (`share_topic_with_closure`): that one becomes the element's.
+        let shared = match current.view() {
+            ValueView::ContainerRef(cell) => Some(cell.clone()),
+            _ => None,
+        };
+        let current = current.deref_container();
         let element = self.topic_state.topic_element.take()?;
         if element.index >= Self::promotable_array_len(&element.array)? {
             return None;
         }
-        let cell = element.array.array_slot_ref(element.index, true)?;
+        let cell = element.array.array_slot_cell(element.index, true, shared)?;
         let ValueView::ContainerRef(slot) = cell.view() else {
             return None;
         };
