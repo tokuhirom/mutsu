@@ -5938,6 +5938,9 @@ impl Compiler {
             Expr::CodeVar(name) if self.code_name_is_routine(&format!("&{name}")) => None,
             // A constant is its value.
             Expr::BareWord(name) if self.names_term_constant(name) => None,
+            // A type of the program, an enum value, a call without arguments:
+            // a value no `is rw` parameter takes.
+            Expr::BareWord(name) if !self.bareword_denotes_variable(name) => None,
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
             Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }

@@ -472,6 +472,11 @@ impl MultiRank {
             if by_type {
                 key[2] = 0;
             }
+            // A sub-signature (`[$x, $y]`) is a check by binding; it does not
+            // make up for a slurpy the other candidate does without.
+            if self.non_slurpy != other.non_slurpy {
+                key[1] = 0;
+            }
             key
         };
         let ord = key(other).cmp(&key(self));
