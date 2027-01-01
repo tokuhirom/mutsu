@@ -338,6 +338,7 @@ impl Compiler {
         } else {
             self.inherit_lexical_rules(&mut sub_compiler);
         }
+        sub_compiler.is_routine = true;
         self.inherit_enclosing_scopes(&mut sub_compiler);
         Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);
