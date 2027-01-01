@@ -1307,7 +1307,7 @@ impl Interpreter {
             _ => idx,
         };
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
-        let (val, bind_mode, mut bind_sources) =
+        let (mut val, mut bind_mode, mut bind_sources) =
             match crate::vm::vm_var_assign_ops::split_bind_index_marker(raw_val) {
                 Ok((value, sources)) => (value, true, sources),
                 Err(raw_val) => (raw_val, false, Vec::new()),
@@ -1335,10 +1335,17 @@ impl Interpreter {
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
                 .or_else(|| self.place_env_get_sym(place, var_sym))
-            && let Some(refusal) =
-                crate::vm::vm_element_reference::element_bind_refusal(target, is_positional)
         {
-            return Err(refusal);
+            let refusal =
+                crate::vm::vm_element_reference::element_bind_refusal(target, is_positional);
+            if element_share && (refusal.is_some() || target.with_deref(holds_fixed_elements)) {
+                // `@t[0] = @a` over a List stores into the container it holds.
+                bind_mode = false;
+                bind_sources.clear();
+                val = val.into_deref();
+            } else if let Some(refusal) = refusal {
+                return Err(refusal);
+            }
         }
         // `$a[i] := v` on a `$` holding a type object: `Any.BIND-POS` wants a
         // defined invocant, so rakudo dies instead of vivifying an Array
@@ -1938,88 +1945,79 @@ impl Interpreter {
         if let Some(target_val) = self
             .place_env_get_sym(place, var_sym)
             .map(Value::deref_container)
+            && holds_fixed_elements(&target_val)
         {
-            let is_immutable = matches!(
-                target_val.view(),
-                ValueView::Array(_, crate::value::ArrayKind::List)
-                    | ValueView::Array(_, crate::value::ArrayKind::ItemList)
-                    | ValueView::Range(..)
-                    | ValueView::RangeExcl(..)
-                    | ValueView::RangeExclStart(..)
-                    | ValueView::RangeExclBoth(..)
-                    | ValueView::GenericRange { .. }
-            );
-            if is_immutable {
-                if bind_mode {
-                    // rakudo's List/Range have no BIND-POS slot, so the bind
-                    // dies with a target-less X::Bind ("Cannot use bind
-                    // operator with this left-hand side").
-                    return Err(RuntimeError::typed("X::Bind", ValueMap::default()));
-                }
-                // A List is immutable as a *container* — its element slots cannot
-                // be replaced — but an element that IS a container is writable
-                // through that container, which is exactly what makes `my $a = 1;
-                // my $l = ($a, $b); $l[0] = 9` write `$a` in Raku. Two spellings
-                // reach here: an itemized `Scalar` element (`List.new: 1, 2, my $
-                // = 3`) and a shared `ContainerRef` cell (a List literal's
-                // variable element, or a `return-rw $a, $b` result).
-                let list_container_hit = if let ValueView::Array(items, kind) = target_val.view()
-                    && (kind == crate::value::ArrayKind::List
-                        || kind == crate::value::ArrayKind::ItemList)
-                    && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
-                    && matches!(
-                        items.get(i).map(Value::view),
-                        Some(
-                            ValueView::Scalar(_)
-                                | ValueView::ContainerRef(_)
-                                | ValueView::HashEntryRef { .. }
-                        )
-                    ) {
-                    Some((items.clone(), i, kind))
-                } else {
-                    None
-                };
-                if let Some((items, i, kind)) = list_container_hit {
-                    // The deferred token of a missing element (`my \x = @a[1, 2];
-                    // x[0] = 5`), bare or in a cell: the write creates it.
-                    let token = items.get(i).and_then(|slot| match slot.view() {
-                        ValueView::HashEntryRef { .. } => Some(slot.clone()),
-                        ValueView::ContainerRef(cell) => Some(cell.load())
-                            .filter(|held| matches!(held.view(), ValueView::HashEntryRef { .. })),
-                        _ => None,
-                    });
-                    if let Some(token) = token {
-                        let cell = self.store_into_missing_element(&token, val)?;
-                        self.stack.push(cell.load());
-                        return Ok(());
-                    }
-                    // Write through the element's container in place.
-                    // SAFETY: aliased in-place mutation of a shared list backing;
-                    // see `gc_contents_mut`. No borrow into the items is live
-                    // across the write. (The old code cast the `ArrayData` pointer
-                    // straight to `*mut Vec<Value>`, assuming `items` sits at
-                    // offset 0; this types it properly as `&mut ArrayData`.)
-                    let data = unsafe { crate::value::gc_contents_mut(&items) };
-                    if let Some(ValueView::ContainerRef(cell)) = data.get(i).map(Value::view) {
-                        // A shared cell keeps its identity: every other alias of
-                        // the same variable observes the write.
-                        cell.store(val.clone());
-                    } else {
-                        // A fresh `Scalar` is neither `Nil` nor a type object,
-                        // so the store primitive neither decays nor refuses it.
-                        let _ = data.store_elem(i, Value::scalar(val.clone()), kind, |t| {
-                            self.nominal_element_type_object(t)
-                        });
-                    }
-                    self.stack.push(val);
-                    return Ok(());
-                }
-                if let Some(stored) = self.store_list_slice(&target_val, &idx, &val)? {
-                    self.stack.push(stored);
-                    return Ok(());
-                }
-                return Err(self.refuse_list_store(&target_val, &idx).storing(val));
+            if bind_mode {
+                // rakudo's List/Range have no BIND-POS slot, so the bind
+                // dies with a target-less X::Bind ("Cannot use bind
+                // operator with this left-hand side").
+                return Err(RuntimeError::typed("X::Bind", ValueMap::default()));
             }
+            // A List is immutable as a *container* — its element slots cannot
+            // be replaced — but an element that IS a container is writable
+            // through that container, which is exactly what makes `my $a = 1;
+            // my $l = ($a, $b); $l[0] = 9` write `$a` in Raku. Two spellings
+            // reach here: an itemized `Scalar` element (`List.new: 1, 2, my $
+            // = 3`) and a shared `ContainerRef` cell (a List literal's
+            // variable element, or a `return-rw $a, $b` result).
+            let list_container_hit = if let ValueView::Array(items, kind) = target_val.view()
+                && (kind == crate::value::ArrayKind::List
+                    || kind == crate::value::ArrayKind::ItemList)
+                && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
+                && matches!(
+                    items.get(i).map(Value::view),
+                    Some(
+                        ValueView::Scalar(_)
+                            | ValueView::ContainerRef(_)
+                            | ValueView::HashEntryRef { .. }
+                    )
+                ) {
+                Some((items.clone(), i, kind))
+            } else {
+                None
+            };
+            if let Some((items, i, kind)) = list_container_hit {
+                // The deferred token of a missing element (`my \x = @a[1, 2];
+                // x[0] = 5`), bare or in a cell: the write creates it.
+                let token = items.get(i).and_then(|slot| match slot.view() {
+                    ValueView::HashEntryRef { .. } => Some(slot.clone()),
+                    ValueView::ContainerRef(cell) => Some(cell.load())
+                        .filter(|held| matches!(held.view(), ValueView::HashEntryRef { .. })),
+                    _ => None,
+                });
+                if let Some(token) = token {
+                    let cell = self.store_into_missing_element(&token, val)?;
+                    self.stack.push(cell.load());
+                    return Ok(());
+                }
+                // A Scalar holds a list as an item.
+                let val = val.itemize_for_element_store();
+                // Write through the element's container in place.
+                // SAFETY: aliased in-place mutation of a shared list backing;
+                // see `gc_contents_mut`. No borrow into the items is live
+                // across the write. (The old code cast the `ArrayData` pointer
+                // straight to `*mut Vec<Value>`, assuming `items` sits at
+                // offset 0; this types it properly as `&mut ArrayData`.)
+                let data = unsafe { crate::value::gc_contents_mut(&items) };
+                if let Some(ValueView::ContainerRef(cell)) = data.get(i).map(Value::view) {
+                    // A shared cell keeps its identity: every other alias of
+                    // the same variable observes the write.
+                    cell.store(val.clone());
+                } else {
+                    // A fresh `Scalar` is neither `Nil` nor a type object,
+                    // so the store primitive neither decays nor refuses it.
+                    let _ = data.store_elem(i, Value::scalar(val.clone()), kind, |t| {
+                        self.nominal_element_type_object(t)
+                    });
+                }
+                self.stack.push(val);
+                return Ok(());
+            }
+            if let Some(stored) = self.store_list_slice(&target_val, &idx, &val)? {
+                self.stack.push(stored);
+                return Ok(());
+            }
+            return Err(self.refuse_list_store(&target_val, &idx).storing(val));
         }
         // Buf/Blob element and slice assignment (`$b[i] = v` / `$b[i,j] = v,w`):
         // mutate the element storage in place through the instance's
@@ -9682,4 +9680,17 @@ fn row_without_containers(row: &Value) -> Option<Value> {
             _ => false,
         };
     refuses.then_some(row)
+}
+
+/// Whether `target` is a List or a Range: its elements cannot be replaced, only
+/// stored into where they are containers.
+// Cost: O(1).
+fn holds_fixed_elements(target: &Value) -> bool {
+    matches!(
+        target.view(),
+        ValueView::Array(
+            _,
+            crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+        )
+    ) || target.is_range()
 }
