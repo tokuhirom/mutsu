@@ -557,7 +557,15 @@ impl Interpreter {
         // The worries of the parse are reported with an error of the checks.
         let warnings = crate::parser::take_parse_warnings();
         let ran = self.run_eval_hook_uses(stmts).and_then(|stmts| {
-            let checked = self.check_eval_unit(&stmts, imports_unseen, source);
+            let mut checked = self.check_eval_unit(&stmts, imports_unseen, source);
+            // What a `BEGIN` declares by evaluating more source is unknown
+            // until it runs, too.
+            if checked.is_err()
+                && !imports_unseen
+                && super::undeclared_names::begin_compiles_more(&stmts)
+            {
+                checked = self.check_eval_unit(&stmts, true, source);
+            }
             if let Err(err) = checked {
                 return Err(super::unit_worries::join(err, warnings));
             }
