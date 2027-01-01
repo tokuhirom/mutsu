@@ -1,13 +1,14 @@
-//! A captured dispatcher's declared `proto` refuses a call of the wrong arity
-//! before any candidate is tried (#20221).
+//! A declared `proto` refuses a call of the wrong arity, or with a named
+//! argument it does not declare, before any candidate is tried (#20221,
+//! #26019).
 //!
 //! Rakudo binds a call against the proto's signature first, so
 //! `&cas($x)` (`proto cas(Mu $, Mu $, Mu $?, *%)`) dies with the proto's
 //! "Too few positionals passed; expected 2 or 3 arguments but got 1", not
-//! with "Cannot resolve caller". A `{*}`-only proto is never run, so mutsu
-//! checks its arity only when no candidate accepted the call. Its answer is
-//! the same there: a call the proto refuses has no candidate either, since
-//! each candidate's signature lies within the proto's.
+//! with "Cannot resolve caller", and `proto f($) {*}` refuses `f(1, :k)` with
+//! "Unexpected named argument 'k' passed" whatever the candidates take. The
+//! types of a `{*}`-only proto are not checked: a call that differs in them
+//! only goes to the candidates.
 
 use super::*;
 
@@ -43,10 +44,11 @@ impl Interpreter {
 
 }
 
-/// The "Too few/many positionals" error a proto with parameters `params`
-/// gives `args`, or `None` when its positional arity accepts them.
-// Cost: O(p + a), p = proto parameters, a = arguments.
-fn proto_params_arity_refusal(
+/// The error a proto with parameters `params` gives `args` for the number of
+/// positionals ("Too few/many positionals") or a named argument it does not
+/// declare, or `None` when it accepts them.
+// Cost: O(p + a * p) at most, p = proto parameters, a = arguments.
+pub(crate) fn proto_params_arity_refusal(
     params: &[crate::ast::ParamDef],
     args: &[Value],
 ) -> Option<RuntimeError> {
@@ -84,7 +86,19 @@ fn proto_params_arity_refusal(
     {
         super::types::arity_message::too_many_positionals(required, max, got)
     } else {
-        return None;
+        let takes_any_named = || {
+            params
+                .iter()
+                .any(|p| p.slurpy && p.name.starts_with('%'))
+        };
+        let unexpected = args.iter().find_map(|arg| match arg.view() {
+            ValueView::Pair(key, _) if !Interpreter::named_arg_consumed(params, key) => Some(key),
+            _ => None,
+        });
+        match unexpected {
+            Some(key) if !takes_any_named() => format!("Unexpected named argument '{key}' passed"),
+            _ => return None,
+        }
     };
     Some(RuntimeError::new(message))
 }
