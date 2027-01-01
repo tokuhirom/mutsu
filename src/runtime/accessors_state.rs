@@ -340,6 +340,13 @@ impl Interpreter {
             if !name.is_empty() && !name.starts_with('<') {
                 return None;
             }
+            // A called block or `sub { }` written in the mainline of a unit,
+            // handed to the sub: it lies outside the sub.
+            if frame.unit_scoped
+                || (frame.is_block && frame.callable_id != 0 && frame.outer_id == 0)
+            {
+                return None;
+            }
         }
         None
     }

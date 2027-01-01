@@ -995,6 +995,8 @@ impl Compiler {
             esc.extend(cf.code.free_var_container_writes.iter().copied());
             esc.extend(cf.code.needs_cell_named_sub_free.iter().copied());
             esc.extend(cf.code.needs_cell_escaping_our_sub_free.iter().copied());
+            // An `EVAL` in a closure of the sub can name any variable around it.
+            esc.extend(cf.code.eval_reachable_syms());
             // Only genuine `my` lexicals are captured this way. Exclude dynamic
             // (`$*X`), attribute (`$!x`/`$.x`), special (`$/`, `$0`, `$_`, `$!`) and
             // other twigled names: those resolve through their own stores (dynamic

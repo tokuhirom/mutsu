@@ -201,4 +201,48 @@ impl Interpreter {
         }
         keep
     }
+
+    /// Keep the `our proto`s of `GLOBAL` that a scope declared, before a
+    /// restore to `protos` drops them, as the package's `&name`:
+    /// `&OUR::name` and `GLOBAL::<&name>` find them there, and the code around
+    /// the scope does not see the bare name.
+    // Cost: O(1) when the scope declared no proto; else O(p + c), p = the
+    // protos registered, c = the candidates of those kept.
+    pub(crate) fn keep_global_our_protos(
+        &mut self,
+        protos: &rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>,
+    ) {
+        let kept: Vec<Symbol> = {
+            let routines = self.types.routines();
+            if routines.proto_functions.len() <= protos.len() {
+                return;
+            }
+            let fresh = routines.proto_functions.keys().copied();
+            fresh.filter(|key| !protos.contains_key(key)).collect()
+        };
+        for key in kept {
+            let global = crate::qualified::package_parent(key)
+                .is_some_and(crate::qualified::is_global_package);
+            if !global || !self.types.our_scoped_routines.contains(key.as_str()) {
+                continue;
+            }
+            let name = crate::qualified::last_segment(key);
+            let dispatcher = match self.proto_answering_alone(key) {
+                Some(proto) => self.sub_value_from_function_def((*proto).clone()),
+                None => self.resolve_code_var(name.as_str()),
+            };
+            if matches!(dispatcher.view(), crate::value::ValueView::Sub(..)) {
+                self.set_our_var(format!("&{}", name.as_str()), dispatcher);
+            }
+        }
+    }
+
+    /// The proto `key` when it has no candidates and a body of its own.
+    // Cost: O(c), c = the candidates of the name.
+    fn proto_answering_alone(&self, key: Symbol) -> Option<Arc<FunctionDef>> {
+        let proto = self.types.routines().proto_functions.get(&key).cloned()?;
+        (!crate::runtime::lexical_imports::proto_body_only_dispatches(&proto.body)
+            && self.resolve_all_multi_candidates(key.as_str()).is_empty())
+        .then_some(proto)
+    }
 }

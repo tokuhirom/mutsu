@@ -1130,6 +1130,8 @@ impl Compiler {
             else {
                 continue;
             };
+            // An `EVAL` in the method sees what the blocks around it declare.
+            self.next_method_eval_names = nested_capture_names.as_slice().into();
             self.next_method_block_names = nested_capture_names
                 .iter()
                 .filter(|name| body_names.contains(name.as_str()))
@@ -1158,6 +1160,7 @@ impl Compiler {
                 ),
                 _ => None,
             };
+            self.next_method_eval_names = std::rc::Rc::from([]);
             if key.is_none() && !is_hoisted_shell {
                 self.record_type_body_captures_uncompiled(params, param_defs, body);
             }
