@@ -410,6 +410,13 @@ impl Compiler {
                 // variable topic is writable; anything else is read-only, and
                 // a bare `$_` argument in the body is passed as a value.
                 let topic_readonly = !choice_topic && !matches!(topic, Expr::Var(_));
+                if !*is_statement_modifier
+                    && !has_element_source
+                    && scoped_body.is_none()
+                    && self.compile_value_given_ladder(topic, body, topic_readonly, tagged_source)
+                {
+                    return;
+                }
                 let topic_slot = if restore_outer_topic || has_element_source {
                     None
                 } else {
