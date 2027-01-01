@@ -2342,6 +2342,8 @@ pub struct Compiler {
     pending_immutable_topic_block: bool,
     /// See [`crate::opcode::CompiledCode::topic_site_decided`].
     pending_topic_site_block: bool,
+    /// See [`crate::opcode::CompiledCode::topic_by_item`].
+    pending_topic_by_item_block: bool,
     /// One-shot: the declarator documentation of the anonymous sub or block
     /// about to be compiled. `compile_expr_anon_sub(_params)` takes it at
     /// entry and stores it on the closure's `CompiledCode`, so a block nested
@@ -3223,6 +3225,7 @@ impl Compiler {
             mint_named_pair: false,
             pending_immutable_topic_block: false,
             pending_topic_site_block: false,
+            pending_topic_by_item_block: false,
             pending_declarator_doc: Default::default(),
             decl_in_flight: None,
             lexical_stash_key_filter: None,

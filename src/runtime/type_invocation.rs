@@ -356,7 +356,17 @@ impl Interpreter {
         if self.type_matches_value(name, value) {
             return Ok(value.clone());
         }
-        let own_method = match value.descalarize().view() {
+        // An object of a class derived from `Str` or a number is read as that.
+        let held = value.descalarize();
+        if let Some(text) = super::str_subclass_payload(held) {
+            return self.coerce_to_moment(name, &text);
+        }
+        if let Some(number) = crate::value::numeric_payload::numeric_subclass_payload(held) {
+            return self
+                .coerce_to_moment(name, &number)
+                .map_err(|_| self.no_coercion(name, value));
+        }
+        let own_method = match held.view() {
             ValueView::Str(_) => true,
             ValueView::Instance { class_name, .. } => {
                 crate::sym_in!(class_name, "Date" | "DateTime" | "Instant")
@@ -368,7 +378,11 @@ impl Interpreter {
         }
         let is_core_instance = matches!(value.view(), ValueView::Instance { class_name, .. }
             if crate::core_type_names::contains(class_name.as_str()));
-        if name == "Date" && (is_core_instance || !value.is_instance_value()) {
+        if name == "Date"
+            && (is_core_instance
+                || !value.is_instance_value()
+                || self.type_matches_value("Cool", value))
+        {
             Self::unhandled_failure_error(value)?;
             return Err(self.no_coercion(name, value));
         }
@@ -457,6 +471,17 @@ impl Interpreter {
         name: &str,
         coercee: &Value,
     ) -> Result<Option<(String, Value)>, RuntimeError> {
+        // A path is made of the text of a `Cool`, and of no other object.
+        let text;
+        let coercee = if name == "IO::Path" && coercee.is_instance_value() {
+            if !self.type_matches_value("Cool", coercee) {
+                return Ok(None);
+            }
+            text = self.call_reader(coercee, "Str")?;
+            &text
+        } else {
+            coercee
+        };
         let is_role = self.types.has_role(name);
         for method in ["COERCE", "new"] {
             let declared = if is_role {

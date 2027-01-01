@@ -2898,7 +2898,23 @@ impl Compiler {
                                 expr,
                                 Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
                             );
+                        let source_start = self.code.ops.len();
                         self.compile_bind_source(expr);
+                        // (No source spells a literal container:
+                        // `Stmt::is_begin_bind_replay`.)
+                        if matches!(expr, Expr::Literal(_) | Expr::Host(_))
+                            && self.code.ops[source_start..].iter().any(|op| {
+                                matches!(op, OpCode::LoadConst(source)
+                                    if self.code.constants[*source as usize].is_container_ref())
+                            })
+                            && !effective_name.starts_with(['@', '%', '&'])
+                            && !crate::qualified::is_qualified_str(effective_name)
+                        {
+                            let name_idx = self
+                                .code
+                                .add_constant(Value::str(effective_name.to_string()));
+                            self.code.emit(OpCode::PublishReplayedOur(name_idx));
+                        }
                     }
                     // The markers are consumed by the store below, so they are
                     // emitted AFTER the source: a declaration inside it

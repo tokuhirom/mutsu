@@ -172,6 +172,10 @@ pub struct MapGrepPlanSlot {
     /// (`dispatch_map_method`) and turned into
     /// `InlineLoopPlan::topic_per_element`.
     pub immutable_source: bool,
+    /// The source is an `Array`: each of its elements is a container, also
+    /// where the spelling of the receiver promises a new list (`@a>>.Int`, a
+    /// method of the program's own named `kv`).
+    pub array_source: bool,
     /// The source is one plain value (`$x.map({ $_++ })` with an `Int` in
     /// `$x`): a method gets the value, not its container, so `$_` is
     /// read-only however the call spells the receiver.
