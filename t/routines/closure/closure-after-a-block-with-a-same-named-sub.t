@@ -115,7 +115,7 @@ says ｢sub bb { "T" }; sub w { { sub bb { "in" }; say "x" }; say EVAL 'bb()' };
     'x T x T';
 says ｢sub bb { "T" }; sub w { { { sub bb(*@) { "in" }; say "x" }; say (&bb)(); my &cc = { &bb() }; say cc(); my &dd = { bb() }; say dd(); say (1,).map({ bb() }) } }; w; w｣,
     'x T T T (T) x T T T (T)';
-says ｢sub bb { "T" }; { { sub bb { "in" }; 1 }; my &cc = { bb() }; say cc() }｣,
+says ｢sub bb { "T" }; { { sub bb { "in" }; bb() }; my &cc = { bb() }; say cc() }｣,
     'T';
 says ｢sub bb { "T" }; sub w { { { sub bb(*@) { "in" }; say "x" }; my &dd = { bb() }; say dd() } }; w; w｣,
     'x T x T';
