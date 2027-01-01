@@ -1640,6 +1640,7 @@ impl Interpreter {
             // free variables through, overriding whatever the (possibly
             // shadowed) env/slot capture above just wrote.
             self.inject_mainline_lexical_captures(cc, &mut flat);
+            self.inject_file_variables(code, cc, &mut flat);
             // `$OUTER::x` inside this closure reads the *enclosing* binding of `x`,
             // which is captured into `flat` right now. But when the closure runs,
             // its own frame may overwrite that name in the live env (most commonly
@@ -1788,6 +1789,7 @@ impl Interpreter {
         }
         // ADR-0024 §4: see the identical override in the reflective path above.
         self.inject_mainline_lexical_captures(cc, env);
+        self.inject_file_variables(code, cc, env);
         // A bare call records only its sigilless callee in bytecode, so it is
         // not normally part of `free_var_syms`. Preserve an existing lexical
         // code binding for each callee the closure (or a nested closure it may
@@ -2043,6 +2045,7 @@ impl Interpreter {
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
                                 .or_else(|| self.package_routine_our(code, *sym))
                                 .or_else(|| self.our_scalar_of_routine(code, *sym))
+                                .or_else(|| self.file_variable_of_routine(*sym))
                         })
                         .flatten()
                 };
