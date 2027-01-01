@@ -7,4 +7,6 @@ It now takes the path a routine of the same file takes.
 `$x++`, `--$x`, `$x = ...` and `$x += ...` on a `my` of the file looked the
 variable up by name for each of their steps: the readonly check, the read, the
 declared type and the write. They now find it once and work on its container.
-No behaviour changes.
+
+`UNIT::name` in a module's sub with parameters now finds the module's own
+`my class name`; it answered an undefined type object of that name before.
