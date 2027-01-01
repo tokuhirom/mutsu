@@ -270,11 +270,20 @@ impl Interpreter {
             return None;
         }
         let routine = self.running_escaped_our_sub()?;
+        let ahead = self.lexicals.unreached_block_variables.get(&routine);
+        if let Some(block) = ahead
+            && !block.reached.load(std::sync::atomic::Ordering::Acquire)
+            && let Some(empty) = block.cells.get(name)
+        {
+            return Some(empty.clone());
+        }
         match self.lexicals.escaped_our_lexical_cells.get(&routine) {
             Some(cells) => {
                 let held = cells.get(name)?;
                 Some(self.own_package_our(name).unwrap_or_else(|| held.clone()))
             }
+            // Reached by another thread: the sub has the variables itself.
+            None if ahead.is_some() => None,
             // Not reached yet. A same-named sub of another package, which
             // lost no variable, never will be: it reads its own scope.
             None => self

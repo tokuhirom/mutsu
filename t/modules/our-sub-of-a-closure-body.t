@@ -3,7 +3,7 @@ use Test;
 # An `our sub` outlives the block that declares it, whatever runs the block,
 # and keeps the variables and the routines beside it.
 
-plan 40;
+plan 63;
 
 module ByBlock {
     { my $z = 14; my sub h { $z }; our sub in-map { h() ~ $z } }
@@ -102,3 +102,42 @@ prints 'module P { my @x = 1, 2; eager (1..2).hyper.map({ my @x = 3, 4; our sub 
     '8 9', 'in the block of a hyper';
 prints 'module P { my @x = 1, 2; our sub g { @x }; await start { my @x = 3, 4; our sub f { @x = 8, 9; g() ~ "|" ~ @x } } }; print P::f()',
     '1 2|8 9', 'beside a sub that means the array of the module';
+
+# The block of a map, with a closure in the sub that writes.
+my $in-map = 'my $x = "T"; my $k = { $x }; package P { my $x; (^1).map: { { my $x = "B"; our sub f { ';
+prints $in-map ~ '{ $x = "c" }(); $x } } }; }; print P::f(), P::f(), $x', 'ccT', 'an assignment';
+prints $in-map ~ '{ $x ~= "c" }(); $x } } }; }; print P::f(), P::f(), $x', 'cccT', 'an append';
+prints $in-map ~ '(1,).map({ $x = "c" }).eager; $x } } }; }; print P::f(), P::f(), $x', 'ccT', 'in a map in the sub';
+
+# A block that never ran: its variables are there, empty.
+sub unreached($block, $calls, $expected, $name) {
+    prints 'my $x = "T"; package P { my $x = "P"; my $c = ' ~ $block ~ ' }; ' ~ $calls ~ '; print $x', $expected, $name;
+}
+unreached '{ my $x = "B"; our sub f { $x } }', 'print P::f().raku', 'AnyT', 'a read';
+unreached '{ my $x = "B"; our sub f { { $x }() } }', 'print P::f().raku', 'AnyT', 'a read in a closure';
+unreached '{ my $x = "B"; our sub f { $x = "c"; $x } }; our sub g { $x }', 'print P::f(), P::g()', 'cPT', 'a write';
+unreached '{ my $x = "B"; our sub f { { $x ~= "c" }(); $x } }', 'print P::f(), P::f()', 'cccT', 'which stays';
+unreached '{ my $x = "B"; our sub f { { $x = "c" }(); $x ~= "d" } }; our sub r { $c() }',
+    'print P::f(); P::r(); print P::f()', 'cdcdT', 'and a call of the block later';
+unreached '{ my $x = "B"; our sub f { $x } }; our sub r { $c() }',
+    'print P::f().raku; P::r(); print P::f()', 'AnyBT', 'a read before and after it runs';
+unreached '{ my $x = 1; our sub f { $x++; g() }; our sub g { $x } }', 'print P::f(), P::g()', '11T',
+    'two subs of the block';
+unreached '{ my Int $x = 1; our sub f { $x } }', 'print P::f().raku', 'IntT', 'a typed variable';
+unreached '{ my $x = 1; our sub f { $x := 5; $x } }', 'print P::f(), P::f()', '55T', 'bound in the sub';
+unreached '{ my $x = 1; our sub f { EVAL q[$x] } }', 'print P::f().raku', 'AnyT', 'read by an EVAL';
+unreached '{ my $x = 1; our sub f { my $x = 5; $x } }', 'print P::f()', '5T', "the sub's own";
+unreached '{ our sub f { $x }; my $x = 1 }', 'print P::f().raku', 'AnyT', 'declared after the sub';
+unreached '-> $x { our sub f { $x } }; our sub r { $c(5) }', 'print P::f().raku; P::r(); print P::f()', 'Any5T',
+    'a parameter';
+unreached '{ my @x = 3; our sub f { @x.push: 4; +@x } }', 'print P::f(), P::f()', '12T', 'an array';
+unreached '{ my %x = a => 1; our sub f { %x<d> = 4; +%x } }', 'print P::f()', '1T', 'a hash';
+prints 'my $x = "T"; package P { my $x = "P"; for ^0 -> $x { our sub f { $x } } }; print P::f().raku, $x', 'AnyT',
+    'a loop without a turn';
+prints 'my $x = "T"; package P { my $x = "P"; sub n { my $x = "B"; our sub f { $x = 7; $x } } }; print P::f(), $x',
+    '7T', 'a sub that is not called';
+prints 'module P { my $x = "P"; my $c = { my $x = "B"; sub f is export { $x = 2; $x } }; sub g is export { $x } }; import P; print f(), g()',
+    '2P', 'an exported sub';
+unreached '{ my $x = 1; our sub f { $x } }; our sub r { await start $c() }',
+    'print P::f().raku; P::r(); print P::f()', 'Any1T', 'a block that a thread runs later';
+unreached '{ my $x = 1; our sub f { $x = 2; $x } }; await start $c()', 'print P::f()', '2T', 'a block that a thread runs';

@@ -990,6 +990,9 @@ impl Interpreter {
                 .get("__mutsu_in_eval")
                 .is_some_and(|v| v.truthy())
                 && self.current_package_sym() != crate::symbol::wk::global_package();
+            if *scope == crate::ast::SubScope::Our {
+                self.reach_block_variables(Symbol::intern(&resolved_name));
+            }
             if *scope == crate::ast::SubScope::Our
                 && !(in_eval_package_body && code.needs_cell_escaping_our_sub.is_empty())
                 && !self.lexicals.escaping_our_lexical_names.is_empty()
