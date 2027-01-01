@@ -111,7 +111,11 @@ impl Interpreter {
     ) -> Option<(Symbol, Value)> {
         let package = self.current_package_sym();
         if crate::qualified::is_global_package(package) {
-            return self.root_variable_out_of_sight(name, sym);
+            let root = self.root_variable_out_of_sight(name, sym);
+            // A method of a file without a package runs in no package either.
+            if root.is_some() || self.running_method_class().is_none() {
+                return root;
+            }
         }
         if crate::qualified::is_routine_scoped_package(package)
             || crate::qualified::is_qualified(sym)

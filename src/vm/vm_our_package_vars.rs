@@ -281,10 +281,11 @@ impl Interpreter {
         if let Some(ours) = self.package_routine_our(code, name) {
             return Some(ours);
         }
-        if code.is_routine
-            || !self.lexicals.our_var_unqualified_exists_sym(name)
-            || crate::qualified::is_global_package(self.current_package_sym())
+        if !self.lexicals.our_var_unqualified_exists_sym(name)
+            || (code.is_routine && self.running_method_class().is_none())
             || code.is_routine_scoped_free(name)
+            || code.means_block_in_package_body(name)
+            || self.topic_state.name_bound_by_loop_param(name.as_str())
         {
             return None;
         }
