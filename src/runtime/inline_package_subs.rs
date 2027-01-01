@@ -485,8 +485,11 @@ impl Interpreter {
         if cells.is_empty() {
             return;
         }
-        let names = crate::runtime::cow_table_mut(&mut self.lexicals.escaping_our_lexical_names);
-        names.extend(cells.keys().map(|var| var.to_string()));
+        // Readers ask `escaping_our_read` while this set is not empty. The
+        // variables themselves are not listed: a closure that is made when the
+        // block runs reads its own.
+        crate::runtime::cow_table_mut(&mut self.lexicals.escaping_our_lexical_names)
+            .insert(String::new());
         let owner = (package, self.current_source_file().map(|file| Symbol::intern(&file)));
         let subs = crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
             .entry(name.resolve())

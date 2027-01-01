@@ -254,9 +254,12 @@ impl Interpreter {
     pub(crate) fn escaping_our_read(&self, name: &str) -> Option<Value> {
         if self.lexicals.escaping_our_lexical_names.is_empty()
             || self.routine_stack.is_empty()
-            || !self.lexicals.escaping_our_lexical_names.contains(name)
             || crate::qualified::is_qualified_str(name)
         {
+            return None;
+        }
+        let listed = self.lexicals.escaping_our_lexical_names.contains(name);
+        if !listed && self.lexicals.unreached_block_variables.is_empty() {
             return None;
         }
         // The unit of an `EVAL` in the sub means the sub's own variable, where
@@ -276,6 +279,9 @@ impl Interpreter {
             && let Some(empty) = block.cells.get(name)
         {
             return Some(empty.clone());
+        }
+        if !listed {
+            return None;
         }
         match self.lexicals.escaped_our_lexical_cells.get(&routine) {
             Some(cells) => {
