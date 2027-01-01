@@ -489,7 +489,10 @@ impl Interpreter {
         sym: Option<Symbol>,
         val: &Value,
     ) -> bool {
-        let Some((key, cell)) = self.our_package_scalar_cell_for(name, sym) else {
+        let Some((key, cell)) = self
+            .our_package_scalar_cell_for(name, sym)
+            .or_else(|| self.root_scalar_out_of_sight(name, sym))
+        else {
             return self.package_alias_scalar_write(name, val);
         };
         crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
@@ -498,6 +501,51 @@ impl Interpreter {
             val,
         );
         true
+    }
+
+    /// The cell of the `our` scalar `name` of a file without a package, when a
+    /// routine of the file runs and the env shows no variable of the name: a
+    /// block or a routine that imported the file's variable has it in a slot
+    /// only. A by-name store would leave a plain value in the `our` store, and
+    /// the importer with the old container (#25995).
+    // Cost: O(1).
+    fn root_scalar_out_of_sight(
+        &self,
+        name: &str,
+        sym: Option<Symbol>,
+    ) -> Option<(Symbol, crate::gc::Gc<crate::value::ContainerCell>)> {
+        if self.lexicals.our_vars_is_empty()
+            || !crate::qualified::is_global_package(self.current_package_sym())
+        {
+            return None;
+        }
+        let sym = sym.unwrap_or_else(|| Symbol::intern(name));
+        if self.env().get_sym(sym).is_some() || self.running_frame_declares_local(name) {
+            return None;
+        }
+        match self.get_our_var_sym(sym)?.view() {
+            ValueView::ContainerRef(cell) => Some((sym, cell.clone())),
+            _ => None,
+        }
+    }
+
+    /// Fill the array or hash `name` of a file without a package with `val` in
+    /// place, when a routine of the file assigns it and the env shows none:
+    /// see [`Self::root_scalar_out_of_sight`].
+    // Cost: O(1) when the env shows one or the code is of a package; else as
+    // `refill_our_container`.
+    pub(super) fn root_container_out_of_sight_write(
+        &mut self,
+        name: &str,
+        sym: Symbol,
+        val: &Value,
+    ) -> bool {
+        name.starts_with(['@', '%'])
+            && !self.lexicals.our_vars_is_empty()
+            && crate::qualified::is_global_package(self.current_package_sym())
+            && self.env().get_sym(sym).is_none()
+            && !self.running_frame_declares_local(name)
+            && self.refill_our_container(sym, name, val)
     }
 
     /// A scalar write through a `constant` alias of the variable's package
