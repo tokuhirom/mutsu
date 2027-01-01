@@ -3671,6 +3671,12 @@ impl Interpreter {
         if !trivial {
             return None;
         }
+        // The interpreter path raises what the proto refuses.
+        if crate::runtime::proto_arity_refusal::proto_params_arity_refusal(&proto.param_defs, args)
+            .is_some()
+        {
+            return None;
+        }
         // A bodyless proto normally gates dispatch with its own signature, but
         // Rakudo permits a definedness-constrained proto to dispatch to a
         // candidate whose type is different (e.g. `proto f(Int:D) {*}` with a

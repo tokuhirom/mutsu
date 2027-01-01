@@ -66,6 +66,7 @@ impl Interpreter {
                             | ValueView::LazyList(_)
                             | ValueView::Array(..)
                     ) || item.is_range()
+                        || crate::runtime::utils::holds_code(item)
                 };
                 if !items.iter().any(counted) {
                     return Ok(index.clone());
@@ -74,6 +75,8 @@ impl Interpreter {
                 for item in items.iter().cloned() {
                     let part = if matches!(item.view(), ValueView::Whatever) {
                         Value::array((0..len as i64).map(Value::int).collect())
+                    } else if crate::runtime::utils::holds_code(&item) {
+                        self.resolved_slice_index(item.into_deref(), target)?
                     } else {
                         self.resolved_slice_index(item, target)?
                     };

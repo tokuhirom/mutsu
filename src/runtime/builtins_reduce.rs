@@ -581,8 +581,10 @@ impl Interpreter {
 
 
     fn dethunk(&mut self, val: Value) -> Result<Value, RuntimeError> {
-        match val.view() {
-            ValueView::Sub(_) | ValueView::WeakSub(_) => self.call_sub_value(val, vec![]),
+        // The item can be the container of a `&` variable.
+        let code = val.deref_clone();
+        match code.view() {
+            ValueView::Sub(_) | ValueView::WeakSub(_) => self.call_sub_value(code, vec![]),
             _ => Ok(val),
         }
     }

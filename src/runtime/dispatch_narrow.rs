@@ -237,6 +237,53 @@ impl Interpreter {
 
 
 
+    /// Whether an argument is not of the nominal type of its parameter, for a
+    /// candidate whose `where` clauses could run first. Rakudo compares the
+    /// types of all positionals before it binds any, so the `where` of `$a`
+    /// does not run for a call whose second argument does not fit:
+    /// `multi f(Int $a where { die }, Str $b)` beside `multi f($a, $b)`,
+    /// called `f(1, 1)`.
+    // Cost: one type check per positional; O(1) without a `where` ahead of the last one.
+    pub(in crate::runtime) fn nominal_types_refuse_before_where(
+        &mut self,
+        params: &[&ParamDef],
+        args: &[Value],
+        positional_indices: &[usize],
+    ) -> bool {
+        let fixed = params
+            .iter()
+            .take_while(|pd| !param_is_variadic_slot(pd))
+            .zip(positional_indices)
+            .collect::<Vec<_>>();
+        let Some(((_, _), ahead)) = fixed.split_last() else {
+            return false;
+        };
+        // A later parameter can name the type an earlier `::T` captured.
+        if !ahead.iter().any(|(pd, _)| self.param_check_runs_user_code(pd))
+            || params.iter().any(|pd| pd.type_capture.is_some())
+        {
+            return false;
+        }
+        fixed.iter().any(|&(pd, &idx)| {
+            let arg = unwrap_varref_value(args[idx].clone()).deref_container();
+            let base = match pd.name.as_bytes().first() {
+                Some(b'@') => {
+                    return !matches!(arg.view(), ValueView::Array(..) | ValueView::Slip(..))
+                        && !self.binds_to_positional_param(&arg);
+                }
+                Some(b'%') => "Associative".to_string(),
+                Some(b'&') => "Callable".to_string(),
+                _ => match self.types.param_nominal_base(pd) {
+                    // The core's own subset.
+                    Some(base) if base == "UInt" => "Int".to_string(),
+                    Some(base) => base,
+                    None => return false,
+                },
+            };
+            !self.type_matches_value(&base, &arg)
+        })
+    }
+
     /// Whether checking `pd` against an argument can run user code — a `where`
     /// clause, a subset predicate, a coercion, a sub-/code-signature match, or
     /// the evaluation of a default for an unsupplied optional.

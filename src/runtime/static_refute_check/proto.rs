@@ -108,7 +108,7 @@ impl<'ast> Survey<'ast> {
     }
 
     /// Whether the scope `scope` holds every routine of the name `name` the
-    /// unit declares, all `sub`s, and neither the core's candidates nor a
+    /// unit declares, `sub`s and at most one `proto`, and neither the core's candidates nor a
     /// `&name` reference can add to them.
     // Cost: O(r), r = routines of the unit.
     pub(super) fn whole_family(&self, name: &str, scope: u32) -> bool {
@@ -121,7 +121,20 @@ impl<'ast> Survey<'ast> {
                 .routines
                 .iter()
                 .filter(|r| r.name == name)
-                .all(|r| r.scope == scope && matches!(r.stmt, Stmt::SubDecl { .. }))
+                .all(|r| r.scope == scope && !self.is_extended_proto(r.stmt))
+            && self
+                .routines
+                .iter()
+                .filter(|r| r.name == name && matches!(r.stmt, Stmt::ProtoDecl { .. }))
+                .count()
+                <= 1
+    }
+
+    /// Whether `stmt` is a `proto` a parse-time `BEGIN` added candidates to.
+    // Cost: O(1) expected.
+    fn is_extended_proto(&self, stmt: &Stmt) -> bool {
+        matches!(stmt, Stmt::ProtoDecl { spans: Some(spans), .. }
+            if self.extended_protos.contains(&spans.site.0))
     }
 
     /// Whether every routine of the name `name` the unit declares is a `multi`

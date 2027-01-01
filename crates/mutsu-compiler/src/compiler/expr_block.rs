@@ -510,15 +510,18 @@ impl Compiler {
             } if custom_traits.is_empty() && crate::with_desugar::is_tmp_name(name) => {
                 let slot = self.declare_local(name);
                 self.note_hidden_arg(name, expr);
-                if Self::with_condition_is_value(expr) {
+                // `with &c { $_ = { 5 } }`: the topic is the variable `&c`.
+                let code_source = self.code_variable_key(expr);
+                if code_source.is_none() && Self::with_condition_is_value(expr) {
                     self.with_value_temps.insert(name.clone());
                 }
                 // `with obj { ... }` over a sigilless binding: the topicalizing
                 // `given` reads this temp but tags `obj` as its source, so the
                 // topic aliases `obj`'s container when it is bound to one
                 // (#20155).
-                if let Some(source) =
-                    self.sigilless_local_container_name(super::topic_choice::peel_grouped(expr))
+                if let Some(source) = self
+                    .sigilless_local_container_name(super::topic_choice::peel_grouped(expr))
+                    .or(code_source)
                 {
                     self.with_tmp_sources.insert(name.clone(), source);
                 }

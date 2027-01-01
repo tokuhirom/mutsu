@@ -91,7 +91,7 @@ impl LexSubLatestCells {
 
     /// Bind `cell` as the latest one of `owner`'s sub.
     // Cost: O(o), as `get`.
-    fn bind(&mut self, key: (Symbol, Symbol), owner: LexSubOwner, cell: Value) {
+    pub(crate) fn bind(&mut self, key: (Symbol, Symbol), owner: LexSubOwner, cell: Value) {
         let own = self.entries.entry(key).or_default();
         own.retain(|entry| entry.owner != owner);
         own.push(LexSubLatestCell { owner, cell });
@@ -259,6 +259,9 @@ impl Interpreter {
             }
             self.env_mut().insert_sym(a.alias, cell.clone());
             if let Some(owner) = owner {
+                if plan.scope == crate::ast::SubScope::Our {
+                    self.share_our_sub_cell(sub, a, owner, &cell);
+                }
                 crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells).bind(
                     (sub, a.var),
                     owner,
@@ -437,11 +440,21 @@ impl Interpreter {
         if let Some(cell) = self.enclosing_package_cell(code, a.var, &name) {
             return Some(cell);
         }
+        // A closure captured the variable of a routine around it, unless the
+        // block declares an `our` of the name itself.
+        let captured_of_routine = !code.is_routine
+            && code.is_routine_scoped_free(a.var)
+            && !code.our_over_my.contains(&a.var)
+            && !code
+                .our_locals
+                .iter()
+                .any(|(slot, _)| code.locals.get(*slot).is_some_and(|n| *n == name));
         // A module's own file-scope scalar: the env may hold the same-named
         // variable of the program that called the module. One without a cell
         // yet stays on the by-name resolution.
         if a.var.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL != 0
             && self.lexsub_alias_slot(&name).is_none()
+            && !captured_of_routine
             && let Some(own) = self.unit_scope_lexical(&name, Some(a.var))
         {
             return Some(own).filter(Value::is_container_ref);
@@ -460,8 +473,30 @@ impl Interpreter {
         // too (`sub a($p) { my sub t() { my sub u() { $p }; ... } }`).
         // Without it the nested sub resolved `$p` by name, in whatever env
         // its caller had (#18248 shape D).
-        self.lexsub_alias_is_readonly_snapshot(a.var, found)
-            .then(|| found.clone())
+        // So does the value a closure captured: a variable that is assigned
+        // after the capture is in a cell.
+        (self.lexsub_alias_is_readonly_snapshot(a.var, found)
+            || captured_of_routine && !found.is_nil())
+        .then(|| found.clone())
+    }
+
+    /// What the running nested sub `code` holds for the variable `name` of a
+    /// routine around it, for a closure the sub makes: the env can show the
+    /// class's variable of the name (`class C { my $x; method m($x) { my sub h
+    /// { { $x }() } } }`).
+    // Cost: O(1) for other code; else O(f) + the alias lookup, f = the code's
+    // `routine_scoped_free`.
+    pub(super) fn nested_sub_binding(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        if !code.declared_in_routine
+            || !code.is_routine_scoped_free(name)
+            || code.our_over_my.contains(&name)
+            || !code.local_slots_of(name).is_empty()
+            || !self.lexsub_alias_frame_active()
+        {
+            return None;
+        }
+        self.lexsub_alias_slot_sym(name.as_str(), Some(name))
+            .cloned()
     }
 
     /// The cell of the free variable `var` (its text `name`) of the running
@@ -679,8 +714,9 @@ impl Interpreter {
         // A program-scope routine of the same name, package and file (a
         // `sub sv { $s }` beside a routine's nested `sub sv { $s }`) runs a
         // body of its own with its own captured cells: the nested sub's
-        // latest activation is not its outer (#13900).
-        if self.active_unit_lexical_bucket().is_some() {
+        // latest activation is not its outer (#13900). A bucket holds no
+        // routine: those of the block are here.
+        if !name.starts_with('&') && self.active_unit_lexical_bucket().is_some() {
             return None;
         }
         (entry.owner == running
@@ -889,7 +925,12 @@ impl crate::runtime::topic_state::TopicState {
 impl crate::runtime::lexical_state::LexicalState {
     /// Record in `lexsub_free_aliases` that `sub` reads `a.var` through
     /// `a.alias`, once.
-    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias, owner: Option<LexSubOwner>) {
+    pub(crate) fn note_lexsub_alias(
+        &mut self,
+        sub: Symbol,
+        a: &LexSubFreeAlias,
+        owner: Option<LexSubOwner>,
+    ) {
         let known = self
             .lexsub_free_aliases
             .get(&sub)
