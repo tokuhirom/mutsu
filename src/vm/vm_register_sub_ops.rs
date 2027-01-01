@@ -1543,6 +1543,11 @@ impl Interpreter {
                     } else {
                         let boxed = cur.into_container_ref();
                         let boxed = self.cell_of_captured_local(Some(code), slot_idx, &name, boxed);
+                        // A `Nil` stored through another name of a `&` variable
+                        // asks the cell for the default.
+                        if name.starts_with('&') {
+                            self.register_container_cell_constraint_for_name(&boxed, &name);
+                        }
                         // The sub asks the cell whether it may be written to.
                         if own_constant
                             && !name.starts_with(['@', '%', '&'])

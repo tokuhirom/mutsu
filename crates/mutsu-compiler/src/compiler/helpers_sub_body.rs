@@ -413,6 +413,7 @@ impl Compiler {
                 .clone()
                 .unwrap_or_else(|| self.current_package.clone()),
         );
+        let declaration = multi.then(|| single_clone_id(&state_scope, body));
         sub_compiler.set_current_package(state_scope);
         sub_compiler.seed_native_rw_params(param_defs);
         sub_compiler.seed_native_int_param_types(param_defs);
@@ -688,6 +689,7 @@ impl Compiler {
         // call_compiled_closure catches CX::Return at the right boundary.
         sub_compiler.code.is_routine = true;
         sub_compiler.code.mark_once_sites(|| candidate);
+        sub_compiler.code.single_clone = declaration.unwrap_or(0);
         // The routine's declaration line, i.e. the line the `sub`/`method`
         // keyword sits on: this is the ENCLOSING compiler's `last_source_line`
         // (the last `Stmt::SetLine` seen before the declaration statement), not
@@ -2407,6 +2409,25 @@ pub fn block_value_param_names(
 /// What tells a candidate of a multi from the others of its name: its whole
 /// signature, the same in every compilation of one declaration.
 // Cost: O(n) in the size of the parameter ASTs.
+/// What [`CompiledCode::single_clone`] holds for the `multi` candidate whose
+/// `state` scope is `scope`: the same for every compile of the declaration,
+/// and another for a declaration of the same signature elsewhere. The parts of
+/// it that a `state` variable's key has are taken from there.
+// Cost: O(n), n = size of `body`'s AST.
+fn single_clone_id(scope: &str, body: &[Stmt]) -> u64 {
+    let unit = mutsu_syntax::compile_session::state_key(
+        scope,
+        "",
+        0,
+        crate::ast::var_marks::DeclSite {
+            at: 0,
+            worries: false,
+        },
+    );
+    unit.with_str(|unit| crate::ast::stable_hash::stable_hash(&(unit, body)))
+        .max(1)
+}
+
 fn signature_identity(param_defs: &[crate::ast::ParamDef]) -> u64 {
     crate::ast::stable_hash::stable_hash(param_defs)
 }

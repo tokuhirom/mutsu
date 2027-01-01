@@ -1370,7 +1370,7 @@ impl Interpreter {
         [
             self.candidate_scope_lexical_package()
                 .or_else(|| frame.and_then(|f| f.lexical_package)),
-            self.types.method_class_stack_top_sym(),
+            self.running_method_class(),
             frame.map(|f| f.package),
             Some(cur),
         ]
@@ -1987,6 +1987,9 @@ impl Interpreter {
             // Under `no strict` an undeclared name is the package variable,
             // which outlives the block whose write auto-declared it (#10622).
             .or_else(|| self.no_strict_package_var(name, sym))
+            // An `our` variable of a file without a package, in a routine of
+            // the file that a block imported (#25995).
+            .or_else(|| Some(self.root_variable_out_of_sight(name, sym)?.1))
             // A module's top-level qualified `constant` is a package symbol,
             // never a frame-env entry (ADR-12529 phase 1). Miss path only: an
             // env binding of the same name shadows it.
@@ -2832,7 +2835,9 @@ impl Interpreter {
             if self.begin_value_slot_is_behind(i, name) {
                 continue;
             }
-            if self.slot_is_undeclared(i, name) {
+            if self.slot_is_undeclared(i, name)
+                || self.slot_of_closed_block(code, code.local_sym(i))
+            {
                 continue;
             }
             if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {
@@ -2970,7 +2975,7 @@ impl Interpreter {
         if is_bare_param_name(name, sym.unwrap_or_else(|| Symbol::intern(name))) {
             crate::vm::vm_stats::record_env_flush(1);
             let value = self.locals[idx].clone();
-            if code.hiding_block_slots.contains(&(idx as u32)) {
+            if code.hiding_block_slots.contains(&(idx as u32)) || code.binds_slot_in_routine(idx) {
                 // Never the variable of an enclosing scope that it hides.
                 self.set_env_routine_own_for(name, sym, value);
             } else {
@@ -3713,9 +3718,10 @@ impl Interpreter {
     }
 
     pub(super) fn find_local_slot(&self, code: &CompiledCode, name: &str) -> Option<usize> {
-        code.local_slots_named(name)
-            .first()
-            .map(|&slot| slot as usize)
+        let slot = *code.local_slots_named(name).first()?;
+        code.local_sym(slot as usize)
+            .is_none_or(|sym| self.local_in_scope(code, sym))
+            .then_some(slot as usize)
     }
 
     /// The slot a value written to the env as `name` belongs to. Of two
@@ -3734,7 +3740,7 @@ impl Interpreter {
         {
             return Some(shown as usize);
         }
-        slots.first().map(|&slot| slot as usize)
+        self.find_local_slot(code, name)
     }
 
     pub(crate) fn update_local_if_exists(&mut self, code: &CompiledCode, name: &str, val: &Value) {
@@ -4002,11 +4008,14 @@ impl Interpreter {
         // its caller's env (no frame root of its own) would otherwise find
         // the caller's same-named variable here.
         self.running_code()
-            .is_some_and(|code| code.is_routine && code.locals.iter().any(|local| local == name))
-            && self
-                .env()
-                .get_sym_in_frame(name_sym.unwrap_or_else(|| Symbol::intern(name)))
-                .is_some()
+            .filter(|code| {
+                (code.is_routine || code.lexically_in_routine)
+                    && code.locals.iter().any(|local| local == name)
+            })
+            .is_some_and(|code| {
+                let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+                self.env().get_sym_in_frame(sym).is_some() && self.local_in_scope(code, sym)
+            })
     }
 
     pub(crate) fn locals_get_by_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {

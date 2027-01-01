@@ -158,11 +158,22 @@ impl Interpreter {
         sym: Symbol,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
     ) {
+        // A closure run without a frame of its own: the by-name readers answer
+        // for the code around it.
+        let Some(code) = self
+            .running_code()
+            .filter(|code| code.upvalue_syms.contains(&sym))
+        else {
+            return;
+        };
         let binding = match self.unit_lexical_slot(name, Some(sym)) {
             Some(v) => Some(v.clone()),
             None => match self.our_package_scalar_cell(name) {
                 Some((_, c)) => Some(Value::container_ref(c)),
-                None => self.env().get_sym(sym).cloned(),
+                None => self
+                    .package_scope_lexical_in(code, name)
+                    .filter(Value::is_container_ref)
+                    .or_else(|| self.env().get_sym(sym).cloned()),
             },
         };
         let same = binding.as_ref().is_some_and(

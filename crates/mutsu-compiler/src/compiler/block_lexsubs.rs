@@ -237,7 +237,9 @@ impl Compiler {
     /// Record all routines of a block in a package body at the block's entry
     /// when it declares an `our` or exported sub: that one holds the bindings
     /// of its siblings, those declared after it too. So does every sub of a
-    /// block with a routine that a scope further in hides.
+    /// block with a routine that a scope further in hides, or that hides one
+    /// around the block itself: a closure before the declaration would hold
+    /// the hidden one.
     // Cost: O(n) as `note_block_lexsubs`, and one pass over `stmts`.
     pub(super) fn note_lexsubs_of_escaping_subs(&mut self, stmts: &[Stmt]) {
         let escapes = |stmt: &Stmt| {
@@ -246,10 +248,28 @@ impl Compiler {
         };
         if (self.decl_scope_depth > 0 || self.is_closure_block)
             && (self.our_sub_outlives_block() && stmts.iter().any(escapes)
-                || !self.hidden_routines_of(stmts).is_empty())
+                || !self.hidden_routines_of(stmts).is_empty()
+                || self.hides_held_lexsub(stmts))
         {
             self.note_block_lexsubs(stmts);
         }
+    }
+
+    /// Whether `stmts`, the statements of a block, declare a routine of a name
+    /// that closures here hold for a scope around the block.
+    // Cost: O(1) when they hold none; else O(n * r), n = `stmts`, r = those held.
+    fn hides_held_lexsub(&self, stmts: &[Stmt]) -> bool {
+        if self.enclosing_lexsubs.is_empty() && self.block_lexsub_decls.is_empty() {
+            return false;
+        }
+        let held = |name: &Symbol| {
+            self.enclosing_lexsubs.contains(name)
+                || self.block_lexsub_decls.iter().any(|(_, decl)| decl == name)
+        };
+        stmts
+            .iter()
+            .filter_map(Self::hideable_name)
+            .any(|name| held(&name))
     }
 
     /// Record the routines the routine body `body` declares that the
@@ -742,6 +762,22 @@ impl Compiler {
             && !self
                 .local_map
                 .contains_key(crate::symbol::amp_sym(name).as_str())
+    }
+
+    /// Whether `&name` read here means a routine of this body that hides one
+    /// of a block around the body. Another read of the body can mean the hidden
+    /// one, whose binding the body holds under the same name.
+    // Cost: as `reads_enclosing_lexsub`.
+    pub(super) fn hides_enclosing_lexsub(&self, name: &str) -> bool {
+        if self.enclosing_lexsubs.is_empty() {
+            return false;
+        }
+        let name = Symbol::intern(name);
+        let mut own = self
+            .scope_routine_decls
+            .iter()
+            .chain(&self.scope_rule_decls);
+        self.enclosing_lexsubs.contains(&name) && own.any(|(_, decl)| *decl == name)
     }
 
     /// Note that this chunk reads the enclosing block's routine `name`

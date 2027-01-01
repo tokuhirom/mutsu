@@ -451,7 +451,7 @@ mod vm_data_push_ops;
 mod vm_dispatch_helpers;
 pub(crate) mod vm_do_block;
 mod vm_dynamic_stash;
-mod vm_element_callbacks;
+pub(crate) mod vm_element_callbacks;
 pub(crate) mod vm_element_producers;
 pub(crate) mod vm_element_reference;
 mod vm_empty_collection_lane;

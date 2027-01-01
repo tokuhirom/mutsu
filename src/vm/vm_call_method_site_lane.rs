@@ -195,13 +195,13 @@ fn callback_seq_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value) -
 
 /// Whether the zero-argument call of the method at `name_idx` on `receiver`
 /// may ask the shapeless lane (`vm_shapeless_site_lane`): a type object, a
-/// class instance or a code object, and one of the `Mu` methods that lane answers. The lane
-/// itself applies the rest of its guard.
+/// class instance, a code object or `Nil`, and one of the `Mu` methods that
+/// lane answers. The lane itself applies the rest of its guard.
 // Cost: O(1), a tag probe and a short name scan.
 fn shapeless_receiver_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value) -> bool {
     matches!(
         receiver.view(),
-        ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Sub(_)
+        ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Sub(_) | ValueView::Nil
     ) && super::vm_shapeless_site_lane::SHAPELESS_LANE_METHODS
         .contains(&crate::vm::vm_value_helpers::const_str(code, name_idx))
 }

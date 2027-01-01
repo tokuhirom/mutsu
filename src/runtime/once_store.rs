@@ -48,6 +48,8 @@ pub(crate) enum OnceKey {
     Block { scope: StateScopeId, op: usize },
     /// A `once` in a sub or closure, by the id of its clone.
     Callable { id: i64, op: usize, candidate: u64 },
+    /// A `once` in a candidate of a `multi sub`, by its declaration.
+    Candidate { declaration: u64, op: usize },
     /// A `once` outside any of them, by the innermost bare block.
     Bare { scope: u64, op: usize },
     /// The `FIRST` flag of a block's clone.
