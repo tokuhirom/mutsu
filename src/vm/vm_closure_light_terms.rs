@@ -2,7 +2,7 @@
 //!
 //! A `\x` is the argument itself: the container of a variable, or a value with
 //! none behind it. For a body that only computes with it the value is enough
-//! ([`mutsu_core::param_capture_shape::ValueParams`]). Any other body (`-> \x { x }`,
+//! (`ValueParams` in mutsu-core). Any other body (`-> \x { x }`,
 //! `-> \x { f(x) }`) gets what a light routine call gives its own
 //! (`vm_call_light_sigilless.rs`): the slot holds the shared cell of the
 //! variable, or the value as a read-only term, and the frame records which.
