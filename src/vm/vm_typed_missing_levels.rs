@@ -30,7 +30,7 @@ impl Interpreter {
         if of_type {
             return Ok(Some(made));
         }
-        if loan_env!(self, declared_type_matches(ty, &made)) {
+        if self.declared_type_accepts(ty, &made)? {
             return Ok(None);
         }
         Err(self.type_check_element_failure(slot, ty, &made))
