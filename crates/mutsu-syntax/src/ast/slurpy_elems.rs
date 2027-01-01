@@ -149,20 +149,30 @@ fn fills_with_bare_values(pd: &ParamDef) -> bool {
 // such a parameter.
 pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
     super::element_writes::mark_written_elements(params, body);
-    if !params.iter().any(fills_with_bare_values) {
+    if !params.iter().any(holds_bare_slurpy) {
         return;
     }
     let mut exposed = Exposed::default();
     for stmt in body {
         exposed.visit_stmt(stmt);
     }
-    for pd in params.iter_mut().filter(|pd| fills_with_bare_values(pd)) {
-        // A name in another position (an assignment target, a
-        // `for` source name) is a `String` field the expression walk does not
-        // reach, but such a write replaces the whole array.
-        pd.elems_exposed = exposed.names.contains(&pd.name);
-        pd.elems_slipped = exposed.slipped.contains(&pd.name);
+    let mut pending: Vec<&mut ParamDef> = params.iter_mut().collect();
+    while let Some(pd) = pending.pop() {
+        if fills_with_bare_values(pd) {
+            // A name in another position (an assignment target, a
+            // `for` source name) is a `String` field the expression walk does not
+            // reach, but such a write replaces the whole array.
+            pd.elems_exposed = exposed.names.contains(&pd.name);
+            pd.elems_slipped = exposed.slipped.contains(&pd.name);
+        }
+        pending.extend(pd.sub_signature.iter_mut().flatten());
     }
+}
+
+/// [`fills_with_bare_values`] for `pd` or a parameter of its sub-signature.
+// Cost: O(p), p = the parameters of nested sub-signatures.
+fn holds_bare_slurpy(pd: &ParamDef) -> bool {
+    fills_with_bare_values(pd) || pd.sub_signature.iter().flatten().any(holds_bare_slurpy)
 }
 
 /// Whether `body`, a method's, may write or hand out an element of `%_`.

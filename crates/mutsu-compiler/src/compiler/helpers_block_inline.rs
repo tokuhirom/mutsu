@@ -471,7 +471,7 @@ impl Compiler {
                     }
                     Stmt::Expr(expr) => {
                         self.with_stmt_root(|c| c.compile_expr(expr));
-                        self.keep_returned_slice(expr);
+                        self.keep_block_slice(expr);
                         // Don't emit Pop — leave value on stack as block's return value
                         self.pop_dynamic_scope_lexical(saved);
                         return;

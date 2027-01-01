@@ -89,7 +89,8 @@ impl Interpreter {
             } else {
                 crate::value::MapGrepMode::MapRw(target.clone())
             },
-            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(list),
+            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(list)
+                .over(target),
         }))
     }
 }

@@ -98,6 +98,7 @@ impl MapGrepPlanSlotSourceExt for MapGrepPlanSlot {
             one_value_source: crate::vm::vm_multidim_level_read::is_core_scalar(
                 source.descalarize(),
             ),
+            array_source: holds_element_containers(source),
             ..self
         }
     }
@@ -108,6 +109,12 @@ impl MapGrepPlanSlotSourceExt for MapGrepPlanSlot {
     fn item_decides_topic(&self, site_decided: bool) -> bool {
         self.one_value_source || self.immutable_source && !site_decided
     }
+}
+
+/// Whether `source` is an `Array`, whose elements are containers.
+// Cost: O(1).
+pub(crate) fn holds_element_containers(source: &Value) -> bool {
+    matches!(source.view(), ValueView::Array(_, kind) if !kind.is_immutable_list())
 }
 
 /// The address a plan is keyed by.
@@ -243,6 +250,11 @@ impl Interpreter {
             .compiled_code
             .as_ref()
             .is_some_and(|cc| cc.topic_site_decided);
+        if !slot.array_source
+            && data.compiled_code.as_ref().is_some_and(|cc| cc.topic_by_item)
+        {
+            slot.immutable_source = true;
+        }
         // Every closure of a capture-free body has the same plan (#22833).
         if let Some(plan) =
             self.shared_inline_loop_plan(data, kind, slot, lexically_in_routine, site_decided)
