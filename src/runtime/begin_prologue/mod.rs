@@ -42,6 +42,7 @@ pub(crate) use nested::{
 mod nested_exports;
 mod package_body;
 mod package_phasers;
+mod package_replays;
 mod parameterizations;
 pub(in crate::runtime) use parameterizations::mentions_bound;
 mod trait_begins;
@@ -106,6 +107,9 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         package_phasers::move_package_phasers(stmt, &mut moved);
         moved_slots.append(&mut moved.slots);
         let before = lifted.effects.len();
+        lifted
+            .effects
+            .extend(package_replays::take_bindings(stmt, &unit_names));
         nested::lift_in_stmt(stmt, &unit_names, unit, &mut lifted);
         // The phasers nested code gave up because they read a lexical of it
         // (#10562) follow the ones moved out of a declaration.
