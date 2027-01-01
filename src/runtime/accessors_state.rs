@@ -1289,6 +1289,11 @@ impl Interpreter {
         // inherit the method's class).
         for f in self.routine_stack.iter().rev() {
             if f.is_block {
+                // A block that was called has its own package, which is not
+                // that of a method calling it.
+                if f.callable_id != 0 {
+                    return f.package;
+                }
                 continue;
             }
             // A ROLE method's closure belongs to the role, not to the class the

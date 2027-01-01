@@ -10566,9 +10566,9 @@ pub struct CompiledCode {
     pub shape_inline_plans: crate::map_grep_plan_data::ShapeInlinePlans,
     /// The free variables edited in place by name (`opcode/named_edits.rs`).
     pub named_edits: std::sync::OnceLock<Box<[Symbol]>>,
-    /// The locals that hide an outer variable the body also uses
-    /// (`opcode/named_edits.rs`).
-    pub hiding_locals: std::sync::OnceLock<Box<[Symbol]>>,
+    /// The locals that only blocks of this body declare, where a scope around
+    /// the body declares the name too: see `local_hides_outer`.
+    pub hiding_locals: Vec<Symbol>,
     /// Whether the light closure call can run this body, and what it needs
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
@@ -11882,7 +11882,7 @@ impl CompiledCode {
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             named_edits: std::sync::OnceLock::new(),
-            hiding_locals: std::sync::OnceLock::new(),
+            hiding_locals: Vec::new(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
@@ -15432,9 +15432,15 @@ impl CompiledCode {
         // A `my $x` of the body itself, beside the block's: from there on the
         // name is that one's.
         let end = self.ops.len() as u32;
+        let mut own: Vec<Symbol> = Vec::new();
+        let mut hiding: Vec<Symbol> = Vec::new();
         for (pos, op) in self.ops.iter().enumerate() {
             let pos = pos as u32;
-            if let OpCode::SetVarDynamic { name_idx, .. } = op
+            if let OpCode::SetVarDynamic {
+                name_idx,
+                shadows_by_name,
+                ..
+            } = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*name_idx as usize).map(Value::view)
             {
@@ -15443,10 +15449,15 @@ impl CompiledCode {
                 if blocks.peek().is_some()
                     && !blocks.any(|&(_, start, end)| (start..end).contains(&pos))
                 {
+                    own.push(sym);
                     ranges.push((sym, pos, end));
+                } else if *shadows_by_name && !hiding.contains(&sym) {
+                    hiding.push(sym);
                 }
             }
         }
+        hiding.retain(|sym| !own.contains(sym));
+        self.hiding_locals = hiding;
         let mut reads: Vec<Symbol> = Vec::new();
         let mut writes: Vec<Symbol> = Vec::new();
         for (pos, op) in self.ops.iter().enumerate() {
