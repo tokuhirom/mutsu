@@ -2317,8 +2317,11 @@ impl Interpreter {
                         // A `my` of a class body or a package block has its
                         // store: the routine gives it the container there, with
                         // the decision that it is writable now.
+                        // So has a file-scope variable: writing through its cell
+                        // would reach what it was bound to before (#26029).
                         let in_package_store = is_rebind
-                            && self.package_scope_lexical_rebind(&name, &container, source_kind);
+                            && (self.package_scope_lexical_rebind(&name, &container, source_kind)
+                                || self.unit_scope_lexical_rebind(&name, &container, source_kind));
                         if !in_package_store {
                             if is_rebind {
                                 self.bind_our_var_of_package(name_sym, &container);

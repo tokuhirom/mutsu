@@ -1853,6 +1853,9 @@ impl Interpreter {
             .env()
             .get_sym(name)
             .cloned()
+            // A file-scope variable of a module has no env entry, only its
+            // container in the compunit's store.
+            .or_else(|| self.captured_scalar_container(&source_name))
             .unwrap_or_else(|| inner.clone());
         // Already a location: a shared cell, or the deferred entry token a
         // `:=` to a not-yet-existent key left in the variable
