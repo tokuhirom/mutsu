@@ -110,8 +110,10 @@ impl Interpreter {
     /// The container of the `our` variable `name`, an `@` or a `%`, that a
     /// routine `code` of the current package means, when the env shows another
     /// variable of the name as a cell: one of the routine's caller, which a
-    /// closure there captured (#26062). A plain value there is passed by in
-    /// favour of the package's everywhere.
+    /// closure there captured (#26062), or none of the frame's own: what a
+    /// block that imports the variable shows is out of the routine's sight
+    /// once it runs, and a store would replace the container (#25995). A plain
+    /// value there is passed by in favour of the package's everywhere.
     // Cost: O(1) for a name that the env shows no cell of; else O(d) probes,
     // d = depth of the package.
     pub(super) fn our_container_behind_env_cell(
@@ -119,8 +121,9 @@ impl Interpreter {
         code: &CompiledCode,
         name: Symbol,
     ) -> Option<Value> {
-        let shown = self.env().get_sym(name)?;
-        if !shown.is_container_ref()
+        let shown = self.env().get_sym(name);
+        let in_frame = self.env().overlay_get_sym(name).is_some();
+        if (in_frame && shown.is_some_and(|shown| !shown.is_container_ref()))
             || !name.as_str().starts_with(['@', '%'])
             || code.my_over_our.contains(&name)
             || !self.lexicals.our_var_unqualified_exists_sym(name)
@@ -133,7 +136,14 @@ impl Interpreter {
             })
             .find_map(|key| self.get_our_var_sym(key))?
             .into_deref();
-        (!crate::vm::vm_method_dispatch::cheaply_unchanged(&held, &shown.clone().into_deref()))
+        shown
+            .filter(|_| in_frame)
+            .is_none_or(|shown| {
+                !crate::vm::vm_method_dispatch::cheaply_unchanged(
+                    &held,
+                    &shown.clone().into_deref(),
+                )
+            })
             .then_some(held)
     }
 
