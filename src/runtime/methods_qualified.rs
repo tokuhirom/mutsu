@@ -671,6 +671,13 @@ impl Interpreter {
                 }
             }
         }
+        // The wrapper of a dispatcher runs before a candidate is looked for.
+        if in_mro
+            && let Some(result) =
+                self.run_qualified_dispatcher_wrap_chain(qualifier, actual_method, &args, target)
+        {
+            return Some(result);
+        }
         // Try running the actual method on the qualifier class
         // A runtime `does` on an instance reblesses it into a synthesized
         // class, while a qualified call resolves against the role named in
@@ -769,7 +776,7 @@ impl Interpreter {
             // owner's candidate as the chain's winner, as ordinary dispatch
             // enters it (`class_dispatch.rs`).
             let wrapped = self.enter_method_wrap_chain(
-                &inst_cn_str,
+                if in_mro { qualifier } else { &inst_cn_str },
                 actual_method,
                 owner,
                 crate::runtime::MethodDefRef::Borrowed(&method_def),
@@ -1448,6 +1455,12 @@ impl Interpreter {
                     target.clone(),
                     &pkg_name,
                 )));
+            }
+            if in_mro
+                && let Some(result) =
+                    self.run_qualified_dispatcher_wrap_chain(qualifier, actual_method, &args, target)
+            {
+                return Some(result);
             }
             let qualifier_has_user_new = {
                 let registry = self.types.registry();

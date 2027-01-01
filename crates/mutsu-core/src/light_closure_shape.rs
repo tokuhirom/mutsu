@@ -1093,7 +1093,7 @@ fn joins_values(op: &str) -> bool {
 /// The storage name of an ordinary `$` variable: no sigil, twigil, package or
 /// internal mark, and not the topic.
 // Cost: O(|name|).
-fn plain_scalar_name(name: &str) -> bool {
+pub(crate) fn plain_scalar_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_alphabetic())
         && name
             .chars()
