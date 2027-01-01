@@ -1762,7 +1762,7 @@ impl Interpreter {
                         || !self.core_read_candidate_outranks(def, &index)
                 })
             {
-                let result = self.call_routine_def(&def, args)?;
+                let result = self.call_user_subscript(&def, args)?;
                 self.stack.push(result);
                 return Ok(());
             }
@@ -3625,7 +3625,7 @@ impl Interpreter {
                         .ok()
                         .flatten()
                     {
-                        self.call_routine_def(&def, args)?
+                        self.call_user_subscript(&def, args)?
                     } else {
                         self.try_compiled_method_or_interpret(
                             target.clone(),
