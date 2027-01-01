@@ -256,7 +256,8 @@ pub fn inject_separator_ws(pattern: &str) -> String {
         }
         // Look for `%` (or `%%`) followed by a separator expression
         if c == '%' {
-            let ws_before_separator = out.ends_with(char::is_whitespace);
+            let aliased = super::rule_ws_quantified::is_aliased_repetition(&out);
+            let ws_before_separator = !aliased && out.ends_with(char::is_whitespace);
             out.push('%');
             i += 1;
             // `%%` (trailing-separator-allowed) is a single operator: emit its
@@ -289,6 +290,7 @@ pub fn inject_separator_ws(pattern: &str) -> String {
                 &chars,
                 &mut i,
                 ws_before_separator,
+                aliased,
             );
             continue;
         }
@@ -308,6 +310,7 @@ fn emit_rule_separator(
     chars: &[char],
     i: &mut usize,
     ws_before_separator: bool,
+    aliased: bool,
 ) {
     const WS: &str = "<.ws>";
     let mut j = *i;
@@ -318,12 +321,11 @@ fn emit_rule_separator(
         && chars.get(j + WS.len()) != Some(&'?');
     if ws_after_separator {
         *i = j + WS.len();
-        // Nothing follows inside the rule (`<x>+ % ',' }`): there is no later
-        // term to give an item back to, and the rule itself returns ratcheted,
-        // as `mark_backtracking_before_ws` does for a plain term. Un-ratcheting
-        // here let a caller backtrack into the separated list
-        // (CSS::Grammar's `expr` re-ran its actions for each shorter list).
-        if chars[*i..].iter().any(|c| !c.is_whitespace()) {
+        // The list can give items back when that `<.ws>` or a later term
+        // fails, as `mark_backtracking_before_ws` lets a plain term. The rule
+        // itself still hands its caller one match (`declared_ratchet`).
+        // An aliased list is ratcheted on its own.
+        if !aliased {
             super::rule_ws_quantified::mark_separated_quantifier_backtracking(out);
         }
     }

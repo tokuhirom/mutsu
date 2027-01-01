@@ -1094,12 +1094,18 @@ impl Interpreter {
         if let Some(default) = held.as_ref().and_then(|held| self.container_default(held)) {
             return default;
         }
-        match (self.decl_type_constraint(decl, var_name), held) {
+        // The type of a `$` variable is that of the container, not of its elements.
+        let constraint = var_name
+            .starts_with(['@', '%'])
+            .then(|| self.decl_type_constraint(decl, var_name))
+            .flatten();
+        match (constraint, held) {
             (Some(constraint), _) => self.typed_scalar_nil_seed_value(var_name, &constraint),
-            (None, Some(held)) => self
+            // An undefined value gives way to a new container without a type.
+            (None, Some(held)) if runtime::types::value_is_defined(&held) => self
                 .assign_store_nil_default(decl, var_name, &held)
                 .unwrap_or_else(|native| native.zero()),
-            (None, None) => Value::package(crate::symbol::wk::any()),
+            (None, _) => Value::package(crate::symbol::wk::any()),
         }
     }
 

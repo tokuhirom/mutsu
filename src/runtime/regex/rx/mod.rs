@@ -43,7 +43,7 @@ mod rx_scope;
 mod rx_temporize;
 mod rx_vm;
 
-pub(super) use rx_entry::ignoremark_strips_subject;
+pub(super) use rx_entry::{EndsWanted, ignoremark_strips_subject};
 pub(super) use rx_compile::pattern_contains_code;
 use crate::runtime::regex_types::{RegexAtom, RegexToken};
 

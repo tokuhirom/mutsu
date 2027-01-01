@@ -73,8 +73,9 @@ impl TrirCompiler<'_> {
     }
 
     /// Whether `expr` calls a routine that may answer the container of a
-    /// scalar of this frame it is handed: `substr-rw($s, 0, 1)`, or a user's
-    /// `is rw` / `is raw` sub. The other core routines answer values.
+    /// scalar of this frame it is handed: `substr-rw($s, 0, 1)`, a user's
+    /// `is rw` / `is raw` sub, or a sub no scope here declares. The other core
+    /// routines answer values, and so does a plain sub.
     // Cost: O(n), n = size of the arguments.
     pub(super) fn call_may_answer_its_argument(&self, expr: &Expr) -> bool {
         let expr = expr.peel_parens();
@@ -85,7 +86,11 @@ impl TrirCompiler<'_> {
         let name = name.as_str();
         let answers_values = name.starts_with("nqp::")
             || (mutsu_syntax::core_routine_names::is_core_routine(name)
-                && !answers_argument_container(name));
+                && !answers_argument_container(name))
+            || (self.binding_of(&format!("&{name}")).is_none()
+                && self
+                    .answers_value
+                    .is_some_and(|known| known(crate::symbol::Symbol::intern(name))));
         !answers_values && args.iter().any(|arg| self.may_answer_a_variable(arg))
     }
 

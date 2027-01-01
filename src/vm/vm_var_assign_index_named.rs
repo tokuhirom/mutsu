@@ -1088,7 +1088,7 @@ impl Interpreter {
         // one (`my $q := $n; $q<a b> = 5, 6`) take its new Hash through it.
         let names_places = match idx.view() {
             ValueView::Array(_, kind) => is_positional || !kind.is_itemized(),
-            ValueView::Whatever => is_positional,
+            ValueView::Whatever | ValueView::LazyList(_) => is_positional,
             _ => is_positional && idx.is_range(),
         };
         if names_places
@@ -1099,6 +1099,21 @@ impl Interpreter {
                     && held.deref_container().descalarize().is_any_type_object()
             })
             && let Some(places) = match idx.view() {
+                // `$n[0..*] = 5, 6`: a lazy index names only elements that
+                // exist, and the undefined value has none. `$n[0..*-1]` names
+                // none either.
+                ValueView::Array(places, _) if places.is_empty() => {
+                    self.stack.pop();
+                    self.stack.push(Value::array(Vec::new()));
+                    return Ok(());
+                }
+                _ if idx.is_lazy_list_value()
+                    || idx.is_range() && crate::builtins::is_infinite_range(&idx) =>
+                {
+                    self.stack.pop();
+                    self.stack.push(Value::array(Vec::new()));
+                    return Ok(());
+                }
                 ValueView::Whatever => Some(Value::array(vec![Value::int(0)])),
                 ValueView::Array(..) => Some(idx.clone()),
                 _ => finite_int_range_as_list(&idx),
@@ -1421,7 +1436,11 @@ impl Interpreter {
         // container, ADR-0036), and storing that cell would make every later
         // write to the source rewrite this element. Pinned by
         // `t/pairs-element-container.t`.
-        let val = if bind_mode { val } else { val.into_deref() };
+        let val = if bind_mode {
+            val
+        } else {
+            val.into_copied_element()
+        };
         // Assigning Nil to a container element resets it to its default:
         // ADR-0049 slice 4 -- routed through the same `assign_store_nil_default`
         // helper slice 3 uses for whole-container (list-)assignment, so an
@@ -2324,7 +2343,7 @@ impl Interpreter {
                 let vals = if bind_mode {
                     vals
                 } else {
-                    vals.into_iter().map(Value::into_deref).collect()
+                    vals.into_iter().map(Value::into_copied_element).collect()
                 };
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above
@@ -2831,7 +2850,7 @@ impl Interpreter {
                     && !crate::runtime::types::value_is_defined(&cell.load())
                 {
                     let fresh =
-                        self.element_store_through_cell(cell, Value::hash(ValueMap::default()))?;
+                        self.element_store_through_cell(cell, Self::fresh_hash_for(&var_name))?;
                     Value::store_through_cell(cell, &fresh);
                 }
                 let celled_hash = held_cell
@@ -2842,7 +2861,7 @@ impl Interpreter {
                         Some(ValueView::Hash(_))
                     )
                 {
-                    self.place_env_insert(place, &var_name, Value::hash(ValueMap::default()));
+                    self.place_env_insert(place, &var_name, Self::fresh_hash_for(&var_name));
                 }
                 let mut celled_inner = celled_hash
                     .as_ref()
@@ -4613,7 +4632,7 @@ impl Interpreter {
         } else {
             // What a container holds is stored, not the container
             // (`%h<a><b> = @a.head`).
-            self.fetch_proxy_for_store(val.into_deref())?
+            self.fetch_proxy_for_store(val.into_copied_element())?
         };
 
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned()
@@ -6136,6 +6155,18 @@ impl Interpreter {
     pub(super) fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
         ty.and_then(|ty| Self::fresh_typed_element(ty, positional))
             .unwrap_or_else(|| Self::fresh_autoviv_container(positional))
+    }
+
+    /// The Hash a slice store puts into the undefined variable `name`: what a
+    /// `$` variable holds is one item (`$r<a b> = 1, 2; $r.raku` is `${...}`).
+    // Cost: O(1).
+    fn fresh_hash_for(name: &str) -> Value {
+        let fresh = Value::hash(ValueMap::default());
+        if name.starts_with('%') {
+            fresh
+        } else {
+            fresh.itemize_for_element_store()
+        }
     }
 
     pub(crate) fn fresh_autoviv_container(positional: bool) -> Value {

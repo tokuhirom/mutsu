@@ -2209,8 +2209,7 @@ impl Compiler {
                     continue;
                 }
                 // `f($buf.list[0])` hands over the element's container.
-                let cells =
-                    self.core_list_cells(arg, super::list_item_cells::element_of_containers);
+                let cells = self.core_list_cells(arg, super::list_item_cells::argument_source);
                 let arg = Self::peel_variable_parens(cells.as_ref().unwrap_or(arg));
                 // The parser's callsite-line marker (`c()`) is a constant
                 // named Pair: load it whole instead of building it with
@@ -2344,8 +2343,7 @@ impl Compiler {
                     continue;
                 }
                 // `f($buf.list[0])` hands over the element's container.
-                let cells =
-                    self.core_list_cells(arg, super::list_item_cells::element_of_containers);
+                let cells = self.core_list_cells(arg, super::list_item_cells::argument_source);
                 let arg = cells.as_ref().unwrap_or(arg);
                 if matches!(arg, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                 {

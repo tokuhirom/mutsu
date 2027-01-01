@@ -278,7 +278,7 @@ impl Interpreter {
                     if is_real_array {
                         // An Array holds copies of the slipped elements.
                         for item in &mut elems[spliced_at..] {
-                            *item = std::mem::replace(item, Value::NIL).into_deref();
+                            *item = std::mem::replace(item, Value::NIL).into_copied_element();
                         }
                     }
                 }
@@ -380,7 +380,7 @@ impl Interpreter {
                         elems.extend(
                             crate::value::quanthash_weights::value_to_plain_list(&val)
                                 .into_iter()
-                                .map(Value::into_deref),
+                                .map(Value::into_copied_element),
                         );
                     }
                 }

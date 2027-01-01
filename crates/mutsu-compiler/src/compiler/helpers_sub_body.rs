@@ -306,6 +306,7 @@ impl Compiler {
         deprecated_info: Option<(String, String, String, String)>,
     ) -> Option<crate::symbol::Symbol> {
         let outer_args = std::mem::take(&mut self.next_body_outer_args);
+        let escapes_block = std::mem::take(&mut self.next_body_escapes_block);
         let candidate = match state_group {
             Some(group) => crate::ast::stable_hash::stable_hash(group),
             None => signature_identity(param_defs),
@@ -331,7 +332,12 @@ impl Compiler {
         sub_compiler.enter_fatal_scope(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
-        self.inherit_lexical_rules(&mut sub_compiler);
+        sub_compiler.holds_block_routines = escapes_block;
+        if escapes_block {
+            self.inherit_block_lexsubs(&mut sub_compiler);
+        } else {
+            self.inherit_lexical_rules(&mut sub_compiler);
+        }
         self.inherit_enclosing_scopes(&mut sub_compiler);
         Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);
@@ -713,6 +719,10 @@ impl Compiler {
         // Before `compute_needs_env_sync`, which finalizes the chunk.
         sub_compiler.resolve_frame_lexical_routines(body);
         sub_compiler.resolve_closures_naming_inner_routines();
+        if escapes_block {
+            Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
+            sub_compiler.code.inherit_child_lexsub_refs();
+        }
         sub_compiler.bake_static_views_closing(0);
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();
@@ -865,6 +875,7 @@ impl Compiler {
             && cf.code.lexical_import_chains.is_empty()
         {
             let bareword_term = |name: &str| sub_compiler.trir_bareword_term(name);
+            let answers_value = |name| sub_compiler.routine_answers.answers_value(name);
             let mut chunk = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
@@ -878,6 +889,7 @@ impl Compiler {
                     captured_fatal_mode: cf.captured_fatal_mode,
                     closure_templates: Some((&cf.code, &whatever_sites)),
                     bareword_term: Some(&bareword_term),
+                    answers_value: Some(&answers_value),
                     outer_is_unit: cf.code.outer_is_unit,
                     // A return type TRIR checks through its own cache: one
                     // whose resolution needs no env, keyed by the routine's
@@ -1065,6 +1077,10 @@ impl Compiler {
                         || Self::assigns_to_container(expr)
                         || Self::is_element_method_call(expr)
                         || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
+                        // `{ (my $q = 3) }`.
+                        || matches!(expr, Expr::DoStmt(stmt)
+                            if matches!(stmt.as_ref(), Stmt::VarDecl { name, .. }
+                                if Self::is_plain_lexical_name(name)))
                         || Self::answers_through_statement(expr)
                         || self.is_container_choice(expr)
                         || self.sigilless_local_container_name(expr).is_some()
@@ -1171,7 +1187,8 @@ impl Compiler {
     /// two-op tail `return-rw my $x = 1` gets. A `:=` declaration
     /// (`my $p := Proxy.new(...)`) is excluded: the variable IS the bound
     /// object, so boxing it into a fresh cell would hide a `Proxy` (and its
-    /// `.VAR`) behind a plain Scalar.
+    /// `.VAR`) behind a plain Scalar. The source of a bind and the values a
+    /// loop collects do want the container it is bound to.
     pub(super) fn emit_tail_var_stmt_value(
         &mut self,
         stmt: &Stmt,
@@ -1230,11 +1247,13 @@ impl Compiler {
             let idx = self.code.add_constant(Value::str(attribute));
             self.code.emit(OpCode::AttrContainerRef(idx));
         } else if hands_out_container
-            && !is_bind_decl
+            && (!is_bind_decl || bind_source)
             && (Self::is_plain_lexical_name(name) || anonymous_scalar)
         {
             self.emit_wrap_var_ref(name);
             self.code.emit(OpCode::CaptureVarCell);
+        } else if hands_out_container && Self::is_dynamic_scalar(name) {
+            self.emit_dynamic_variable_cell(name);
         }
     }
 

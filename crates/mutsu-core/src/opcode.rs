@@ -1679,6 +1679,14 @@ pub enum OpCode {
     /// takes a plain `clone()` of the slot when none of those cases can apply
     /// (#8332).
     GetLocal(u32),
+    /// The variable of a `do for` body that the pass answers (`my $q = $_ + 1;
+    /// $q`): in place of the `GetLocal` before a `WrapVarRef` and a
+    /// `CaptureVarCell` that end the body. The pass is over then and nothing
+    /// else holds the variable, so its value goes into a container of its own
+    /// and the two are skipped. For a slot that holds a container, an aggregate
+    /// or an object this is `GetLocal`, and the two run. `name_idx` is the
+    /// variable's name with its sigil, for `.VAR.name`.
+    GetLocalAsPassValue { slot: u32, name_idx: u32 },
     /// Fused `GetLocal(slot); MetaAssignIdentity(identity)` (emit-time peephole,
     /// same shape as `SetLocalDecl`). `$i += 1` on a local is the single most
     /// common compound assignment, so the metaop's identity seed must not cost
@@ -17126,7 +17134,7 @@ impl CompiledCode {
     /// through its upvalue array.
     // Cost: O(o + c * r * p), o = this body's ops, c = nested closures and
     // regex literals, r = their refs, p = this body's routine declarations.
-    fn inherit_child_lexsub_refs(&mut self) {
+    pub fn inherit_child_lexsub_refs(&mut self) {
         let mut inherited: Vec<Symbol> = Vec::new();
         for child in &self.closure_compiled_codes {
             for name in &child.lexsub_refs {

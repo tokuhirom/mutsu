@@ -3702,7 +3702,7 @@ impl Interpreter {
                         self.topic_state.container_ref_var = Some((
                             code.const_sym(*tag_idx),
                             *slot,
-                            crate::vm::vm_run_loop::resume_code_fp(code),
+                            self.container_tag_frame(code),
                         ));
                     }
                     self.stack.push(held);
@@ -6284,7 +6284,7 @@ impl Interpreter {
             OpCode::TagContainerRef(name_idx, slot) => {
                 let name = code.const_sym(*name_idx);
                 self.topic_state.container_ref_var =
-                    Some((name, *slot, crate::vm::vm_run_loop::resume_code_fp(code)));
+                    Some((name, *slot, self.container_tag_frame(code)));
                 self.topic_state.container_ref_reversed = false;
                 *ip += 1;
             }
@@ -6297,7 +6297,7 @@ impl Interpreter {
             OpCode::TagContainerRefReversed(name_idx, slot) => {
                 let name = code.const_sym(*name_idx);
                 self.topic_state.container_ref_var =
-                    Some((name, *slot, crate::vm::vm_run_loop::resume_code_fp(code)));
+                    Some((name, *slot, self.container_tag_frame(code)));
                 self.topic_state.container_ref_reversed = true;
                 *ip += 1;
             }

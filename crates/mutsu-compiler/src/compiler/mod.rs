@@ -1195,6 +1195,7 @@ mod pending_dynamics;
 mod phaser_state;
 pub mod readonly_return_params;
 mod redeclared_variable;
+mod routine_answers;
 mod routine_block_return;
 mod scalar_source_callback;
 mod scope_phasers;
@@ -1416,6 +1417,9 @@ pub struct Compiler {
     /// compile can resolve the callee without a name. Populated by the single
     /// site that attaches a chunk (`helpers_sub_body.rs`).
     trir_routines: HashMap<(String, usize), (crate::symbol::Symbol, u64)>,
+    /// What a call of each routine declared around here answers
+    /// (`routine_answers.rs`).
+    routine_answers: routine_answers::RoutineAnswers,
     /// ADR-19656: the current scope's routine declarations and the forward
     /// `CallGen` sites waiting for them (`trir_forward.rs`).
     trir_forward: trir_forward::TrirForwardScope,
@@ -1869,6 +1873,10 @@ pub struct Compiler {
     /// that a container it may be is not seen (`Compiler::note_value_only`);
     /// 0 when there is none. Compared, never dereferenced.
     value_only_expr: usize,
+    /// Address of the first statement of the loop whose values the running
+    /// statement copies (`my @a = do for ... { ... }`), 0 for none
+    /// ([`Self::copied_loop`]). Compared, never dereferenced.
+    copied_loop_body: usize,
     /// The address of the arguments of the `flat` call in `$x = flat($x, 4)`,
     /// 0 for none: it reads the value of each ([`Self::note_copied_list`]).
     flat_into_own_argument: usize,
@@ -2642,6 +2650,12 @@ pub struct Compiler {
     /// `RoutineSpans::outer_args` of the declaration whose body is compiled
     /// next.
     next_body_outer_args: crate::ast::parsed::OuterArgs,
+    /// The next sub body compiled is that of an `our` or exported sub in a
+    /// block of a package body: it runs after the block, where the block's own
+    /// routines are no longer registered, so it holds their bindings.
+    next_body_escapes_block: bool,
+    /// This is the body of such a sub: the subs in it take the bindings on.
+    holds_block_routines: bool,
     /// [`Self::implicit_underscore`] of the nearest enclosing code that
     /// declares `@_`: a nested block's own `@_` read is then not that code's
     /// (#13990).
@@ -2980,6 +2994,7 @@ impl Compiler {
             unit_active_sets: HashSet::new(),
             variables_pragma: None,
             trir_routines: HashMap::new(),
+            routine_answers: routine_answers::RoutineAnswers::default(),
             trir_forward: Default::default(),
             // Frame 0 = compilation-unit / routine top level; never popped.
             local_scopes: vec![std::rc::Rc::new(lex_scope::ScopeFrame::new())],
@@ -3081,6 +3096,7 @@ impl Compiler {
             next_scope_decl_transparent: false,
             in_protect_fallback: false,
             value_only_expr: 0,
+            copied_loop_body: 0,
             flat_into_own_argument: 0,
             next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
@@ -3247,6 +3263,8 @@ impl Compiler {
             enclosing_args_past_routine: false,
             outer_named_args: false,
             next_body_outer_args: Default::default(),
+            next_body_escapes_block: false,
+            holds_block_routines: false,
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,
             for_param_names: Vec::new(),
@@ -4444,6 +4462,7 @@ impl Compiler {
         }
         sub.enclosing_scopes = self.full_scope_chain();
         sub.declaring_scopes = self.declaring_scopes.clone();
+        sub.routine_answers = self.routine_answers.clone();
         self.inherit_my_over_our(sub);
         self.add_homes_declared_below(sub);
         sub.enclosing_unit_root = self.unit_root_index();

@@ -1,6 +1,6 @@
 use Test;
 
-plan 50;
+plan 64;
 
 # `k => %h<a> // 3` hands on the element that the operator chooses.
 
@@ -70,9 +70,10 @@ for 1..2 -> $round {
     my $n = Map.new((k => $x));
     { temp $n<k> = 4; is $x, 4, 'an entry of a Map that is a container' }
     is $x, 3, 'is put back';
-    my $l = Map.new('k', $x);
-    { temp $l<k> = 4; is $l<k>, 4, 'an entry of a Map made of a list' }
-    is $l<k>, 3, 'is put back too';
+    my %m := Map.new('k', 5);
+    throws-like { let %m<k> = 7; False }, X::Localizer::NoContainer, 'but not let of a value in one';
+    throws-like { temp %m<k> = 7 }, X::Localizer::NoContainer, 'nor temp';
+    is %m<k>, 5, 'which keeps it';
     my %h; %h<k> := 5;
     throws-like { temp %h<k> = 2 }, X::Localizer::NoContainer, 'an entry bound to a value';
 }
@@ -99,3 +100,31 @@ for 1..2 -> $round {
     only-let(k => $x);
     is $x, 5, '`let` puts the variable back';
 }
+
+# The test of an element that is not there asks for its default.
+{
+    my sub f(:$k) { $k }
+    my sub w(:$k is raw) { $k = 9 }
+    my %h is default(7);
+    my @a is default(4);
+    is f(k => %h<a> // 3), 7, 'the default of a hash is defined';
+    is f(k => @a[2] // 3), 4, 'that of an array';
+    is f(k => %h<a> || 3), 7, 'and true';
+    is f(k => %h<a> && 3), 3, 'also for &&';
+    is-deeply (%h<a> // 3, 2), (7, 2), 'in a list';
+    is %h.elems + @a.elems, 0, 'the test makes no element';
+    w(k => %h<a> // 3);
+    is %h<a>, 9, 'a write makes it';
+    my class D { method defined { False }; method Bool { False } }
+    my %d = a => D.new;
+    is f(k => %d<a> // 3), 3, "an object's own .defined is asked";
+    is f(k => %d<a> || 3), 3, 'and its own .Bool';
+}
+
+# A Failure in the element is handled by the test, as one that is a value.
+for ('//', { f-of(k => $_[0] // 3) }), ('||', { f-of(k => $_[0] || 3) }) -> ($op, &call) {
+    my @a = Failure.new('x'), 2;
+    is call(@a), 3, "`$op` of an element with a Failure";
+    ok @a[0].handled, 'handles it';
+}
+sub f-of(:$k) { $k }

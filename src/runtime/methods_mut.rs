@@ -559,7 +559,7 @@ fn normalize_push_unshift_arg(arg: Value) -> Value {
     // that carries an element container (ADR-0036) — and storing that cell
     // would make every later write to the source rewrite the pushed
     // element. Pinned by `t/pairs-element-container.t`.
-    arg.into_deref().itemize_for_element_store()
+    arg.into_copied_element().itemize_for_element_store()
 }
 
 fn update_mixin_in_sub(

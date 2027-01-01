@@ -411,7 +411,9 @@ pub(super) fn while_test(
                 | SOp::AccessorElemStore { .. }
                 | SOp::HashStore(_)
                 | SOp::OwnElemStep { .. }
+                | SOp::OwnDelete(_)
                 | SOp::AttrElemStep { .. }
+                | SOp::AttrDelete(_)
                 | SOp::OwnPush { .. }
                 | SOp::OwnElemStore(_)
                 | SOp::CArrayStore(_)

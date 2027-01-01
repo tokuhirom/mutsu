@@ -9,6 +9,31 @@ use super::regex_parser::RegexParser;
 use super::*;
 
 impl RegexParser<'_> {
+    /// Whether the adverbs at the start of `source` leave it ratcheted, as the
+    /// `:ratchet` of a `token` or `rule` does unless its body begins with
+    /// `:!ratchet`. Such a pattern hands out one match.
+    // Cost: O(a), a = length of the adverbs (and the parameter block).
+    pub fn is_ratcheted(source: &str) -> bool {
+        let mut rest = match crate::regex_syntax::rule_params::split_rule_params(source) {
+            Some((_, body)) => body,
+            None => source,
+        }
+        .trim_start();
+        let (mut ratchet, mut case, mut mark, mut sigspace) = (false, false, false, false);
+        while let Some(after_colon) = rest.strip_prefix(':')
+            && let Some(behind) = Self::try_parse_inline_modifier(
+                after_colon,
+                &mut ratchet,
+                &mut case,
+                &mut mark,
+                &mut sigspace,
+            )
+        {
+            rest = behind.trim_start();
+        }
+        ratchet
+    }
+
     /// Try to parse an inline scope modifier from the remaining source after ':'.
     /// Returns `Some(remaining)` if a modifier was recognized (and flags updated),
     /// or `None` if no modifier matched.

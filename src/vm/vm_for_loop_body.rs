@@ -1743,7 +1743,10 @@ impl Interpreter {
                                 let deferred_ref = self.take_container_ref_for(code);
                                 let coll_start_len = coll.len();
                                 crate::vm::vm_control_ops::collect_loop_value(coll, val);
+                                // The topic is another item on the next pass:
+                                // what the body left is that item already.
                                 if let Some((name, slot)) = deferred_ref
+                                    && name != "_"
                                     && coll.len() == coll_start_len + 1
                                     && let Some(container) =
                                         self.collect_container_ref(code, &name, slot)

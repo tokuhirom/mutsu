@@ -22,16 +22,12 @@ pub(super) fn is_quantifier_start(next: Option<char>) -> bool {
 /// itself, as rakudo does.
 // Cost: O(n), n = length of `out` (one backward scan for the atom start).
 pub(super) fn mark_backtracking_before_ws(out: &mut String, next: Option<char>, escaped: bool) {
-    // Nothing follows inside this rule (`… <x>? }`): there is nothing to give
-    // an element back to, and the rule itself returns ratcheted. The one
-    // exception is the inner term of `A ~ GOAL TERM`, which the goal follows.
+    // The last term of the rule is marked too: the `<.ws>` behind it can fail
+    // (`rule { a? }` on "ab" gives the `a` back and matches nothing).
     if escaped || next == Some('%') {
         return;
     }
     let trimmed_len = out.trim_end().len();
-    if next.is_none() && !ends_goal_inner_term(&out[..trimmed_len]) {
-        return;
-    }
     let Some(atom_end) = backtrackable_term_atom_end(&out[..trimmed_len]) else {
         return;
     };
@@ -42,32 +38,6 @@ pub(super) fn mark_backtracking_before_ws(out: &mut String, next: Option<char>, 
     }
     out.truncate(trimmed_len);
     out.push_str(":!");
-}
-
-/// Whether the term that ends `text` is the inner term of a `A ~ GOAL TERM`
-/// construct: the text before it is `~`, the goal atom and the `<.ws>` the rule
-/// injected between them. Rakudo compiles that to `A TERM GOAL`, so the goal
-/// follows the term and the term may give its match back.
-// Cost: O(n), n = length of `text` (a few backward atom scans).
-fn ends_goal_inner_term(text: &str) -> bool {
-    let Some(term_start) = last_atom_start(text) else {
-        return false;
-    };
-    let before_goal = strip_injected_ws(&text[..term_start]);
-    let Some(goal_start) = last_atom_start(before_goal) else {
-        return false;
-    };
-    strip_injected_ws(&before_goal[..goal_start]).ends_with('~')
-}
-
-/// `text` without trailing blanks and the `<.ws>` tokens a rule injected.
-// Cost: O(w), w = length of the stripped suffix.
-fn strip_injected_ws(text: &str) -> &str {
-    let mut text = text.trim_end();
-    while let Some(rest) = text.strip_suffix("<.ws>") {
-        text = rest.trim_end();
-    }
-    text
 }
 
 /// If `text` ends with a term that can backtrack, the byte offset where the
@@ -133,6 +103,21 @@ pub(super) fn mark_separated_quantifier_backtracking(out: &mut String) {
     if backtrackable_term_atom_end(before).is_some_and(|atom_end| atom_end < quant_end) {
         out.insert_str(quant_end, ":!");
     }
+}
+
+/// Whether `out` ends in a quantified atom with a sigil alias (`$<x>=(a)+`)
+/// and a blank, as in front of the `%` of its separator. Rakudo parses such a
+/// term in one piece, separator included: the blank in front of the `%` does
+/// not count.
+// Cost: O(n), n = length of `out` (one backward scan for the atom's start).
+pub(super) fn is_aliased_repetition(out: &str) -> bool {
+    let term = out.trim_end();
+    term.len() < out.len()
+        && backtrackable_term_atom_end(term)
+            .filter(|atom_end| *atom_end < term.len())
+            .map(|atom_end| term[..atom_end].trim_end())
+            .and_then(|atom| last_atom_start(atom).map(|start| &atom[..start]))
+            .is_some_and(is_sigil_alias_target)
 }
 
 /// Whether the body of a `<…>` assertion is a call that can backtrack: a

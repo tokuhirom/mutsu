@@ -237,6 +237,11 @@ impl Interpreter {
         }
         let mut failure = None;
         for phaser in lasts {
+            // A `done` ended what the phaser is written in: it does not see
+            // the end of the source.
+            if self.reader_of_callback_ended(phaser) || self.block_reader_is_done(sid) {
+                break;
+            }
             match self.call_react_callback(phaser, Vec::new()) {
                 Ok(_) => {}
                 Err(e) if e.is_react_done() => {
@@ -317,10 +322,12 @@ impl Interpreter {
     }
 
     /// Did the `whenever` that reads the block `callback` is written in end
-    /// itself with `last`? The block is closed then, and runs no more phasers.
+    /// itself with `last`, or did a `done` end the block? The block is closed then, and runs no more phasers.
     // Cost: O(c), c = streaming consumers.
     pub(super) fn reader_of_callback_ended(&self, callback: &Value) -> bool {
-        Self::block_of_callback(callback).is_some_and(|sid| self.block_reader_ended(sid))
+        Self::block_of_callback(callback).is_some_and(|sid| {
+            crate::runtime::whenever_end::block_is_over(sid) || self.block_reader_ended(sid)
+        })
     }
 
     /// The supply block the `whenever` with the body `callback` is written in.

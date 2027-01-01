@@ -491,6 +491,10 @@ impl Interpreter {
 // Cost: O(n), n = the characters compared.
 fn backref_end(idx: usize, caps: &RegexCaptures, chars: &[char], pos: usize) -> Option<usize> {
     let slot = caps.backref_positional(idx)?;
+    // A group that did not match has no text, not an empty one.
+    if slot.nil || slot.quantified.as_ref().is_some_and(Vec::is_empty) {
+        return None;
+    }
     let origin = StrippedOrigin::of(chars);
     let mut cursor = pos;
     let mut compare_span = |a: usize, b: usize| -> bool {
