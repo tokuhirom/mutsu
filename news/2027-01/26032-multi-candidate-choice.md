@@ -6,4 +6,4 @@
 - The `where` clause of one parameter does not run when a later argument does not fit its type.
 - `Str()` refuses a `Mu` in a dispatch, decodes an encoded string, and dies with `X::Buf::AsStr` for other buffers.
 - A `proto` refuses names and counts of arguments that its own signature does not take.
-- A call is refused at compile time only when no candidate is narrower than another; otherwise the dispatch refuses it at run time.
+- A call is refused at compile time when no candidate takes its number of arguments. When one does, only a family without a narrower candidate is refused there; otherwise the dispatch refuses the call at run time.

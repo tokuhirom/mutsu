@@ -131,7 +131,7 @@ fn compile_sub(cf: &CompiledFunction) -> Option<IntLeaf> {
 /// Whether the parameters of closure `data` (code `cc`) only give plain `Int`
 /// arguments their names, by any of the light call's ways to bind them.
 // Cost: O(p), p = parameters.
-fn names_ints(data: &crate::value::SubData, cc: &CompiledCode) -> bool {
+pub(super) fn names_ints(data: &crate::value::SubData, cc: &CompiledCode) -> bool {
     use crate::value::LightCallLegacy;
     let syms = data.param_name_syms();
     if syms.light_bindable {
@@ -173,7 +173,7 @@ fn int_args(leaf: &IntLeaf, args: &[Value]) -> Option<[i64; MAX_INT_LEAF_PARAMS]
 /// could be a user's.
 // Cost: O(1).
 #[inline]
-fn leaves_enabled() -> bool {
+pub(super) fn leaves_enabled() -> bool {
     super::vm_spec_tier::spec_tier_enabled() && !super::vm_jit::user_infix_declared()
 }
 

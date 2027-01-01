@@ -790,7 +790,7 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         } => {
             !custom_traits.is_empty()
                 || crate::ast::scope_members(body).any(|member| {
-                    is_computed_enum(member) || matches!(
+                    is_computed_enum(member) || is_uncomputed_constant(member) || matches!(
                         member,
                         Stmt::HasDecl {
                             type_constraint: Some(_),
@@ -803,8 +803,15 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         Stmt::Package {
             custom_traits, body, ..
         } => {
-            !custom_traits.is_empty() || crate::ast::scope_members(body).any(is_computed_enum)
+            !custom_traits.is_empty()
+                || crate::ast::scope_members(body)
+                    .any(|member| is_computed_enum(member) || is_uncomputed_constant(member))
         }
+        // An exported type is its declaration plus a marker.
+        crate::ast::sequence!(inner) => inner.iter().any(|stmt| {
+            matches!(stmt, Stmt::ClassDecl { body, .. } | Stmt::Package { body, .. }
+                if crate::ast::scope_members(body).any(is_uncomputed_constant))
+        }),
         Stmt::SubsetDecl { custom_traits, .. } => !custom_traits.is_empty(),
         // A role body's `my constant` is initialised when the role is
         // compiled (#16255), so its initializer sees the unit's lexicals in
@@ -827,6 +834,21 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether `stmt` declares a constant whose value the parse left to the unit: a
+/// module's that is loaded from the cache computes it in the prologue again
+/// (ADR-21056 A2).
+// Cost: O(1).
+fn is_uncomputed_constant(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::VarDecl {
+            constant: Some(_),
+            expr: Expr::PhaserExpr { kind: PhaserKind::Begin, body },
+            ..
+        } if !matches!(body.last(), Some(Stmt::Expr(Expr::Literal(_) | Expr::Host(_))))
+    )
 }
 
 /// Whether `stmt` declares an enum by a name, with a value that is no literal.
