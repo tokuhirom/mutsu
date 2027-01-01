@@ -99,11 +99,19 @@ impl Compiler {
             return;
         }
         let frame_lexical = self.frame_lexical_names(body).0;
+        // `registers_its_activation` leaves a routine with `state` or `once`
+        // to the registry.
+        let keeps_state = |name: &Symbol| {
+            body.iter().any(|stmt| {
+                matches!(stmt, Stmt::SubDecl { name: own, body, multi: false, .. }
+                    if own == name && super::body_scans::routine_keeps_state(body))
+            })
+        };
         let mut names: Vec<Symbol> = body
             .iter()
             .filter(|stmt| declares(stmt))
             .filter_map(Self::plain_lexsub_name)
-            .filter(|name| !frame_lexical.contains(name))
+            .filter(|name| !frame_lexical.contains(name) || keeps_state(name))
             .collect();
         if names.is_empty() {
             return;

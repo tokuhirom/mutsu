@@ -679,7 +679,19 @@ impl Interpreter {
         {
             siblings.clear();
         }
-        if cells.is_empty() && siblings.is_empty() {
+        // Its `state` and `once` live in the scope of the declaration that ran
+        // here, which a call from elsewhere finds in the capture only (#25991).
+        let own_scope = (!cf.code.state_locals.is_empty() || cf.code.has_once)
+            .then(|| {
+                let key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+                    data.package,
+                    data.name,
+                );
+                self.registration_callable_id(key).map(|id| (key, id))
+            })
+            .flatten()
+            .filter(|_| !routine_is_program_scoped(&val));
+        if cells.is_empty() && siblings.is_empty() && own_scope.is_none() {
             if let Some(cell) = back_edge {
                 cell.assign_into_container(val.clone());
             }
@@ -696,6 +708,9 @@ impl Interpreter {
         }
         for (name, sibling) in siblings {
             new_data.env.insert(format!("&{name}"), sibling);
+        }
+        if let Some((key, id)) = own_scope {
+            new_data.env.insert_sym_noting(key, Value::int(id));
         }
         new_data.env.mark_activation_capture();
         // The routine closes over the declaring method's `self` and `?CLASS`

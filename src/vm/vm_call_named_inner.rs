@@ -172,7 +172,15 @@ impl Interpreter {
                 fn_package_sym,
                 fn_name_sym,
             );
-            let resolved_callable_id = self.frame_callable_id(cf, callable_key);
+            // The registration a code object was captured under is its own, even
+            // where the calling frame sees another one of the name (#25991).
+            let captured_id = activation
+                .and_then(|capture| capture.get_sym(callable_key))
+                .and_then(Value::as_int);
+            let resolved_callable_id = match captured_id {
+                Some(id) => id,
+                None => self.frame_callable_id(cf, callable_key),
+            };
             callable_id = (resolved_callable_id != 0).then_some(resolved_callable_id as u64);
             // Only bound when non-zero; readers handle the missing case.
             if resolved_callable_id != 0 {

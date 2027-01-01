@@ -185,6 +185,44 @@ pub(super) fn stmts_declare_state(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// Finds a `state`, a `once` or a flip-flop anywhere in a routine's body, its
+/// blocks and closures included, but not in a routine declared there.
+#[derive(Default)]
+struct KeptStateScan {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for KeptStateScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            _ if self.found => {}
+            Stmt::VarDecl { is_state: true, .. } => self.found = true,
+            s if is_scope_declaration(s) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if self.found {
+            return;
+        }
+        if matches!(expr, Expr::Once { .. }) || crate::ast::flip_flop::is_flip_flop(expr) {
+            self.found = true;
+            return;
+        }
+        walk_expr(self, expr);
+    }
+}
+
+/// Whether a routine with the body `stmts` keeps something from one call to
+/// the next. See [`KeptStateScan`].
+// Cost: O(n), n = size of `stmts`.
+pub(super) fn routine_keeps_state(stmts: &[Stmt]) -> bool {
+    let mut scan = KeptStateScan::default();
+    walk_stmts(&mut scan, stmts);
+    scan.found
+}
+
 /// Whether `expr` declares a `state` variable at its own block level.
 // Cost: O(n), n = size of the part of `expr` in the block's own scope.
 pub(super) fn expr_declares_state(expr: &Expr) -> bool {
