@@ -3,7 +3,7 @@ use Test;
 # In the body of a closure, `&q` in an inner block that declares `q` is the
 # block's routine, and the outer one again past the block (#26024).
 
-plan 17;
+plan 24;
 
 # Each case is a program of its own: the routines are the unit's.
 sub prints($code, $expected, $name) {
@@ -47,3 +47,22 @@ prints $import ~ '{ ' ~ $ended ~ 'my sub w { q(2) }; print w() }', 'a0B2', 'a su
 prints $import ~ '-> { ' ~ $ended ~ 'my &w = { q(2) }; print w() }()', 'a0B2', 'a closure in a closure';
 prints $import ~ 'sub z { ' ~ $ended ~ 'my sub w { q(2) }; print w() }; z', 'a0B2', 'a sub in a sub';
 prints $import ~ '-> { my multi sub q($x = 0) { "B$x" }; my &w = { q(2) }; print w() }()', 'B2', 'without an ended block';
+
+# A call through `&q`, and reads ahead of the block's declaration.
+my $block = 'my sub q($x = 0) { "C$x" }; ';
+prints $import ~ 'if 1 { ' ~ $block ~ '(^2).map({ print q(1); { ' ~ $inner ~ 'print &q(8) } }).eager }',
+    'C1B8C1B8', 'a call through &q, in a map';
+prints $import ~ 'if 1 { ' ~ $block ~ '-> { print q(1); given 1 { our sub q($x = 0) { "E$x" }; print &q(8) } }() }',
+    'C1E8', 'a call through &q of an our sub';
+prints $outer ~ '-> { { await start { my &f = &q; print f(5) }; ' ~ $inner ~ '}; print q(3) }()',
+    'B5T3', 'a thread that starts before the declaration';
+prints $outer ~ '-> { { my &c = { my &f = &q; f(5) }; ' ~ $inner ~ 'print c() }; print q(3) }()',
+    'B5T3', 'a closure made before the declaration';
+
+# An `EVAL` in the block around binds that block's routine for the call only.
+prints '{ EVAL("1"); ' ~ $block ~ '{ ' ~ $inner ~ 'my sub z { my &f = &q; print f(1) }; z() }; print q }',
+    'B1C0', 'a sub beside the hiding one, with an EVAL in the block around';
+prints $outer ~ '{ print EVAL("q(7)"); ' ~ $block ~ 'for ^2 { my sub z { print (1, 2)>>.&q.join }; z(); ' ~ $inner ~ '}; print q }',
+    'C7B1B2B1B2C0', 'a hyper method call there, in a loop';
+prints '{ ' ~ $block ~ 'my &c = EVAL("-> { q(7) }"); my &d = EVAL("-> { my &f = &q; f(8) }"); { ' ~ $inner ~ 'print c(), d() } }',
+    'C7C8', 'closures of the EVAL keep the routines around it';

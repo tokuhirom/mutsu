@@ -25,3 +25,5 @@ multi q() { "outer" }
 
 In the body of a closure, `&q` in an inner block that declares its own `q` is
 that one, also where the closure reads the outer `q` elsewhere.
+The same for a call `&q(1)`, for a closure written before the block's `sub q`,
+and for a sub of the inner block when the block around it runs an `EVAL`.

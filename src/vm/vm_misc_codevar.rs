@@ -166,6 +166,30 @@ impl Interpreter {
         None
     }
 
+    /// The code object of the `my sub` the constant `name_idx` names, when
+    /// `code` itself declares one. It is what the chunk's own `&name` means,
+    /// whatever an enclosing caller bound under that name in env: a method that
+    /// declares `my sub process` and passes `&process` to a callback
+    /// `-> &process {...}`, re-entered from inside such a callback (another
+    /// invocant), saw the outer invocation's `&process` instead of its own.
+    // Cost: O(p), p = the chunk's `sub` plans; plus `own_routine_reference` and
+    // the capture of this activation when there is one.
+    pub(super) fn own_declared_routine(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
+        let sym = code.const_sym(name_idx);
+        if crate::qualified::is_qualified(sym) {
+            return None;
+        }
+        code.sub_decl_plans_named(sym).next()?;
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let own = self.own_routine_reference(code, name, sym);
+        // The code object closes over this activation (#12692).
+        (!own.is_nil()).then(|| self.capture_lexsub_activation(code, own))
+    }
+
     // Cost: O(1) for a `&`-sigil local (one hashed `find_local_slot` probe);
     // O(s + f) for a registered routine, s = visible env names that are not
     // plain user lexicals, f = the routine's free vars: its code object carries
@@ -234,20 +258,7 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
-        // A `my sub name` declared in this very chunk is what its own `&name`
-        // reads, whatever an enclosing caller bound under that name in env: a
-        // method that declares `my sub process` and passes `&process` to a
-        // callback `-> &process {...}`, re-entered from inside such a callback
-        // (another invocant), saw the outer invocation's `&process` instead of
-        // its own.
-        if !name_is_qualified
-            && Symbol::lookup(name)
-                .is_some_and(|sym| code.sub_decl_plans_named(sym).next().is_some())
-            && let own = self.own_routine_reference(code, name, code.const_sym(name_idx))
-            && !own.is_nil()
-        {
-            // The code object closes over this activation (#12692).
-            let own = self.capture_lexsub_activation(code, own);
+        if let Some(own) = self.own_declared_routine(code, name_idx) {
             let own = self.keep_composition_scope(own);
             self.stack.push(own);
             return Ok(());
