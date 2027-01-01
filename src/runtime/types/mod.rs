@@ -472,7 +472,12 @@ impl Interpreter {
         }
         // A light-bound sigilless parameter of the executing frame keeps its
         // verdict in the frame's record, not in an env marker (#19455).
-        if let Some(verdict) = name_sym.and_then(|sym| {
+        let term_sym = name_sym.or_else(|| {
+            name.starts_with('\\')
+                .then(|| Symbol::lookup(name))
+                .flatten()
+        });
+        if let Some(verdict) = term_sym.and_then(|sym| {
             self.running_code()
                 .and_then(|code| self.light_sigilless_sym_mark(code, sym))
         }) {

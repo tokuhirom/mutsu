@@ -87,37 +87,17 @@ impl LightItemBlock {
     }
 }
 
-/// Whether every plain `\a` parameter of the block is one its body only
-/// computes with, so that its value serves for the element's container.
-// Cost: O(p), p = the block's parameters; once per code object also O(n), n =
-// the body's ops.
-pub(super) fn sigilless_take_values(data: &SubData) -> bool {
-    if !data.param_defs.iter().any(|pd| pd.sigilless && !pd.slurpy) {
-        return true;
-    }
-    data.compiled_code.as_ref().is_some_and(|cc| {
-        cc.light_closure_shape
-            .get_or_init(|| LightClosureShape::of(cc))
-            .as_ref()
-            .is_some_and(|shape| {
-                (0..data.param_defs.len())
-                    .filter(|&i| data.param_defs[i].sigilless && !data.param_defs[i].slurpy)
-                    .all(|i| i < 64 && shape.value_params.slots & (1u64 << i) != 0)
-            })
-    })
-}
-
-/// The argument the element `item` is to the block `data`: its value when the
+/// The argument the element `item` is to the parameter `at` of the block `data`: its value when the
 /// element is a cell and every parameter takes the value alone. An aggregate
 /// in a cell keeps it, which itemizes it, unless the parameter takes it apart.
 // Cost: O(p), p = the block's parameters and their traits.
-fn element_value(data: &SubData, item: &Value) -> Value {
+fn element_value(data: &SubData, at: usize, item: &Value) -> Value {
     if !item.is_container_ref()
         || data
             .param_defs
             .iter()
             .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
-        || !sigilless_take_values(data)
+        || super::vm_closure_light_terms::is_container_term(data, at)
     {
         return item.clone();
     }
@@ -181,10 +161,9 @@ impl Interpreter {
         let fns = data.compiled_fns.clone().unwrap_or_default();
         let start = self.stack.len();
         // A Pair is an element here, no named argument.
-        self.stack.extend(
-            args.iter()
-                .map(|arg| crate::runtime::utils::pair_as_positional(&element_value(&data, arg))),
-        );
+        self.stack.extend(args.iter().enumerate().map(|(at, arg)| {
+            crate::runtime::utils::pair_as_positional(&element_value(&data, at, arg))
+        }));
         let code = cc.clone();
         let out = self.call_closure_light_at(&code, data, cc, (start, start), None, &fns);
         if out.is_none() {
@@ -373,15 +352,21 @@ impl Interpreter {
         }
         let mut values = Vec::new();
         let items = if items.iter().any(Value::is_container_ref) {
-            values.extend(items.iter().map(|item| element_value(&block.data, item)));
+            values.extend(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(at, item)| element_value(&block.data, at, item)),
+            );
             values.as_slice()
         } else {
             items
         };
         // A destructured element is taken apart, whatever container holds it.
         let taken_apart = block.data.param_name_syms().light_parts_params.is_some();
-        let out = if items.iter().any(|v| {
+        let out = if items.iter().enumerate().any(|(at, v)| {
             v.is_container_ref()
+                && !super::vm_closure_light_terms::is_container_term(&block.data, at)
                 || block.cc.is_whatever_code && v.is_package_value()
                 || !taken_apart && v.needs_element_itemization()
         }) {
