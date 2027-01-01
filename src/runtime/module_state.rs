@@ -296,6 +296,10 @@ pub(crate) struct ModuleWorld {
     /// type to the correct compunit while nested modules are loading.
     pub(crate) module_owned_types:
         WorldTable<HashMap<String, runtime_module::ModuleOwnedTypes>>,
+    /// The imported families each module added a `multi` to, by module
+    /// (`runtime::joined_families`).
+    pub(crate) joined_families:
+        WorldTable<HashMap<String, Vec<crate::runtime::joined_families::JoinedFamily>>>,
 }
 
 
@@ -340,6 +344,7 @@ impl ModuleWorld {
             module_export_hooks: self.module_export_hooks.share(),
             module_owned_exports: self.module_owned_exports.share(),
             module_owned_types: self.module_owned_types.share(),
+            joined_families: self.joined_families.share(),
             unit_private_routines: self.unit_private_routines.share(),
             unit_private_names: self.unit_private_names.share(),
             class_declaring_units: self.class_declaring_units.share(),
@@ -684,10 +689,9 @@ pub(crate) struct ModuleState {
     /// compunit, so it is never a member of that package's stash: Rakudo's
     /// `Foo::.keys` lists only what `Foo` declares.
     pub(crate) module_body_import_aliases: std::sync::Arc<HashSet<Symbol>>,
-    /// Export tags inherited by a local multi that extends an imported
-    /// exported proto. Rakudo exports the whole family, including the local
-    /// candidate, under those tags.
-    pub(crate) imported_exported_proto_tags: std::sync::Arc<HashMap<Symbol, HashSet<String>>>,
+    /// The exported `proto`s the running unit imported, by the key it calls
+    /// them under (`runtime::joined_families`).
+    pub(crate) imported_protos: crate::runtime::joined_families::ImportedProtos,
     /// Environment keys installed by imports, with the units that imported
     /// each and its pseudo-stash spelling (`runtime::unit_env_imports`).
     pub(crate) unit_env_imports: crate::runtime::unit_env_imports::UnitEnvImports,
@@ -1063,7 +1067,7 @@ impl ModuleState {
             use_attach_depth: None,
             imported_routine_aliases: Default::default(),
             module_body_import_aliases: Default::default(),
-            imported_exported_proto_tags: Default::default(),
+            imported_protos: Default::default(),
             unit_env_imports: Default::default(),
             lexical_imports: Default::default(),
             unit_hook_routines: HashMap::new(),
@@ -1176,7 +1180,7 @@ impl ModuleState {
             use_attach_depth: None,
             imported_routine_aliases: self.imported_routine_aliases.clone(),
             module_body_import_aliases: self.module_body_import_aliases.clone(),
-            imported_exported_proto_tags: self.imported_exported_proto_tags.clone(),
+            imported_protos: self.imported_protos.clone(),
             unit_env_imports: self.unit_env_imports.clone(),
             lexical_imports: self.lexical_imports.share(),
             unit_hook_routines: self.unit_hook_routines.clone(),

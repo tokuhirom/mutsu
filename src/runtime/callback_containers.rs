@@ -24,12 +24,51 @@ pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
         .param_defs
         .iter()
         .any(|pd| pd.traits.iter().any(|t| t == "copy"));
+    if closure_writes_topic(data) {
+        return true;
+    }
     data.param_defs.iter().any(|pd| {
         let writable = pd.traits.iter().any(|t| t == "rw" || t == "raw");
         !pd.named
             && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
             && (real_call || uses_container(&data.body, &pd.name, pd.sigilless, lone))
     })
+}
+
+/// Whether the block `data` takes its element as `$_` and makes a block that
+/// writes the topic (`@a.map: { start { $_++ } }`). That block may run after
+/// the callback has returned, when no value is written back any more.
+// Cost: O(c * n), c = blocks made in the body, n = instructions of each that
+// names the topic.
+pub(crate) fn closure_writes_topic(data: &SubData) -> bool {
+    super::resolution_map_grep::implicit_topic_block(data)
+        && data.compiled_code.as_ref().is_some_and(|code| {
+            !code.is_routine
+                && code
+                    .closure_compiled_codes
+                    .iter()
+                    .any(|made| writes_outer_topic(made))
+        })
+}
+
+/// Whether a block of code `code`, or one made in it, writes or binds the `$_`
+/// around it.
+// Cost: O(c * n), as [`closure_writes_topic`].
+fn writes_outer_topic(code: &crate::opcode::CompiledCode) -> bool {
+    use crate::opcode::OpCode;
+    let topic = crate::symbol::wk::topic();
+    if code.is_routine || code.locals_sym.contains(&topic) || !code.reads_topic {
+        return false;
+    }
+    code.writes_topic
+        || code.ops.windows(2).any(|ops| {
+            matches!(ops, [OpCode::WrapVarRef { name_idx, .. }, OpCode::MarkBindContext]
+                if code.const_sym(*name_idx) == topic)
+        })
+        || code
+            .closure_compiled_codes
+            .iter()
+            .any(|made| writes_outer_topic(made))
 }
 
 /// Whether `func`, the callback of a `.map` or `.grep` over the Array
@@ -84,7 +123,7 @@ pub(crate) fn hyper_callback_takes_containers(func: &Value) -> bool {
         return first.sigilless || first.traits.iter().any(|t| t == "rw" || t == "raw");
     }
     match &data.compiled_code {
-        Some(code) => code.writes_topic || passes_topic(code),
+        Some(code) => code.writes_topic || passes_topic(code) || closure_writes_topic(&data),
         None => crate::compiler::body_scans::writes_topic(&data.body),
     }
 }

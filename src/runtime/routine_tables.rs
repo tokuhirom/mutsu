@@ -353,13 +353,14 @@ impl RoutineTables {
         // are all of them.
         let full_scan = || self.functions.keys_materialized().any(|k| matches(k.as_str()));
         let Some(base_keys) = base_keys else {
-            debug_assert!(
-                !self.functions.has_pending_base(Symbol::intern(
-                    crate::runtime::dispatch_resolve::function_key_base_name(name)
-                )),
-                "a `&self` candidate probe of {name:?} while its registration is deferred"
-            );
-            return full_scan();
+            // A `&self` caller cannot register what is deferred: the family
+            // it will install answers for it (ADR-21203).
+            let pending = self.functions.has_pending()
+                && packages.iter().any(|package| {
+                    dispatch_key::qualified_lookup(package.as_str(), name)
+                        .is_some_and(|family| self.functions.has_pending_multi_family(family))
+                });
+            return pending || full_scan();
         };
         let narrowed = base_keys.iter().any(|k| matches(k.as_str()));
         #[cfg(debug_assertions)]

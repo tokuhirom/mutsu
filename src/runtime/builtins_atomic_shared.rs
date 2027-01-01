@@ -823,7 +823,7 @@ impl Interpreter {
         // General CAS retry loop over the element cell, with typed-constraint
         // enforcement (shared with the array code form — see
         // `builtins_atomic_cas_code.rs`).
-        self.cas_cell_code_loop(&hash_name, &cell, &code, Some(&args[1]))
+        self.cas_cell_code_loop(&hash_name, None, &cell, &code, Some(&args[1]))
     }
 }
 

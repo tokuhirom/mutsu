@@ -27,6 +27,12 @@ impl Interpreter {
         // primitive and every alias shares the cell, so the swap is visible to
         // all frames and threads without the legacy shared_vars side channel.
         let attr_cell = self.self_attr_cell_target(&name);
+        let what = if args.len() == 3 {
+            "atomic compare and swap"
+        } else {
+            "an atomic load"
+        };
+        self.refuse_native_element(&name, slot, what)?;
         // A plain lexical that a closure boxed into a shared `ContainerRef`
         // (`box_captured_lexicals`) is the same shape as the attribute cell
         // above: the cell IS the atomic primitive and every alias — including a
@@ -58,7 +64,7 @@ impl Interpreter {
             let expected = &args[1];
             let new_val = args[2].clone();
             let coerced = match &scalar_cell {
-                Some(cell) => self.atomic_cell_store_value(&name, cell, new_val)?,
+                Some(cell) => self.atomic_target_store_value(&name, slot, cell, new_val)?,
                 None => self.atomic_assign_coerced_value(&name, new_val)?,
             };
             if let Some((attrs, key)) = attr_cell {
@@ -122,7 +128,7 @@ impl Interpreter {
             // `atomic_add_var` fast paths below: those resolve the variable by
             // name through `shared_vars` and would bypass the cell.
             if let Some(cell) = scalar_cell {
-                return self.cas_cell_code_loop(&name, &cell, &code, None);
+                return self.cas_cell_code_loop(&name, slot, &cell, &code, None);
             }
             if let Some((attrs, key)) = &attr_cell {
                 return self.cas_attr_code_loop(&name, attrs, *key, &code);
