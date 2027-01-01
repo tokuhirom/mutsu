@@ -594,6 +594,7 @@ impl Interpreter {
         &mut self,
         data: &SubData,
         copied_pairs: bool,
+        appends_value: bool,
     ) -> (
         std::sync::Arc<crate::opcode::CompiledCode>,
         std::sync::Arc<crate::opcode::CompiledFns>,
@@ -609,6 +610,7 @@ impl Interpreter {
             origin: cc.clone(),
             lexically_in_routine,
             copied_pairs,
+            appends_value,
         });
         if let Some(key) = &key
             && let Some((code, fns)) = self.caches.map_grep_compile_cache.get(key)
@@ -768,6 +770,9 @@ impl Interpreter {
         }
         let (mut code, mut fns) = compiler.compile(&normalized_body);
         code.lexically_in_routine = lexically_in_routine;
+        if appends_value {
+            code.note_tail_items();
+        }
         if let Some(origin) = data.compiled_code.as_deref() {
             crate::compiler::frame_lexical_inherit::inherit_frame_lexical_routines(
                 &mut code, &mut fns, origin,

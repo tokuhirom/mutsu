@@ -130,6 +130,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::CodeArgPlain(_)
         | SOp::HashStore(_)
         | SOp::OwnElemStep { .. }
+        | SOp::OwnDelete(_)
             | SOp::TopicCell(_)
         | SOp::CArrayNew { .. }
         | SOp::PlainList
@@ -140,6 +141,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::WhichJoin(_)
         | SOp::SlipList
         | SOp::Concat
+        | SOp::ElemOf
         | SOp::ListRepeat { .. }
         | SOp::OwnPush { .. }
         | SOp::OwnElemStore(_)
@@ -182,6 +184,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::AttrElemStore(_)
         | SOp::AttrHashStore(_)
         | SOp::AttrElemStep { .. }
+        | SOp::AttrDelete(_)
         | SOp::CArrayStore(_)
         | SOp::AggAccessor(..)
         // A leaf body runs where no frame continues it mid-loop.
@@ -302,6 +305,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::CodeArgPlain(_)
             | SOp::HashStore(_)
             | SOp::OwnElemStep { .. }
+            | SOp::OwnDelete(_)
             | SOp::TopicCell(_)
             | SOp::CArrayNew { .. }
             | SOp::CArrayStore(_)
@@ -316,6 +320,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::WhichJoin(_)
             | SOp::SlipList
             | SOp::Concat
+            | SOp::ElemOf
             | SOp::AttrStep { .. }
             | SOp::AttrMeta(..)
             | SOp::ConcatLocal { .. }
@@ -329,6 +334,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::AttrElemStore(_)
             | SOp::AttrHashStore(_)
             | SOp::AttrElemStep { .. }
+            | SOp::AttrDelete(_)
             | SOp::ListElem
             | SOp::SpanSlip { .. }
             | SOp::BeginValue(_)
