@@ -1288,38 +1288,6 @@ impl Interpreter {
                 };
                 let is_filled = shaped.is_some();
                 let value = shaped.unwrap_or(value);
-                // Element-level type check for @ attributes (e.g. `has @.a of int`)
-                if attr_sigil == '@'
-                    && !is_filled
-                    && let Some(type_constraint) =
-                        self.get_attr_type_constraint(declaring, method)
-                    && let ValueView::Array(items, ..) = value.view()
-                {
-                    for item in items.iter() {
-                        if !self.declared_type_accepts(&type_constraint, item)? {
-                            let native_name = match type_constraint.as_str() {
-                                "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8"
-                                | "uint16" | "uint32" | "uint64" => "a native integer",
-                                "num" | "num32" | "num64" => "a native number",
-                                // A boxed element type is an element type check,
-                                // as for `my Int @a = 1, Any`: "Type check failed
-                                // for an element of @!d; expected Int but got Any".
-                                _ => {
-                                    return Err(self.type_check_element_failure(
-                                        &format!("@!{method}"),
-                                        &type_constraint,
-                                        item,
-                                    ));
-                                }
-                            };
-                            return Err(RuntimeError::new(format!(
-                                "This type cannot unbox to {}: P6opaque, {}",
-                                native_name,
-                                crate::value::type_name::unbox_debug_name(item),
-                            )));
-                        }
-                    }
-                }
                 let attr_key = if attributes.contains_key(method) {
                     method.to_string()
                 } else if attributes.contains_key(format!("@{}", method)) {
@@ -1352,9 +1320,42 @@ impl Interpreter {
                     preserve_hash_entries,
                     attr_sigil,
                 );
+                // Element-level type check for @ attributes (e.g. `has @.a of int`), of
+                // the elements the assignment makes: `$p.x = "a"` stores one (#26033).
+                if attr_sigil == '@'
+                    && !is_filled
+                    && let Some(type_constraint) =
+                        self.get_attr_type_constraint(declaring, method)
+                    && let ValueView::Array(items, ..) = assigned_value.view()
+                {
+                    for item in items.iter() {
+                        if !self.declared_type_accepts(&type_constraint, item)? {
+                            let native_name = match type_constraint.as_str() {
+                                "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8"
+                                | "uint16" | "uint32" | "uint64" => "a native integer",
+                                "num" | "num32" | "num64" => "a native number",
+                                // A boxed element type is an element type check,
+                                // as for `my Int @a = 1, Any`: "Type check failed
+                                // for an element of @!d; expected Int but got Any".
+                                _ => {
+                                    return Err(self.type_check_element_failure(
+                                        &format!("@!{method}"),
+                                        &type_constraint,
+                                        item,
+                                    ));
+                                }
+                            };
+                            return Err(RuntimeError::new(format!(
+                                "This type cannot unbox to {}: P6opaque, {}",
+                                native_name,
+                                crate::value::type_name::unbox_debug_name(item),
+                            )));
+                        }
+                    }
+                }
                 // The elements a typed `@`/`%` attribute stores: each of the
                 // declared type (`has Int %.h is rw`; the elements of an `@` were
-                // checked above), converted by a coercion type (`has Int() @.a`).
+                // checked just above), converted by a coercion type (`has Int() @.a`).
                 if matches!(attr_sigil, '@' | '%')
                     && let Some(type_constraint) =
                         self.get_attr_type_constraint(declaring, method)

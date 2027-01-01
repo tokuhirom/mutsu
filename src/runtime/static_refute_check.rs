@@ -122,6 +122,9 @@ struct Survey<'ast> {
     /// candidates to a `multi` (`BEGIN &p.add_dispatchee(&other)`,
     /// `constant &q = &p; multi sub q ...`), which is not judged.
     adds_dispatchees: bool,
+    /// The sites of the `proto`s a parse-time `BEGIN` added candidates to: the
+    /// unit's tree does not show that `BEGIN` any more (#20895).
+    extended_protos: HashSet<u64>,
     /// Whether the unit imports names from a module (`use`, `need`,
     /// `import`), whose `multi` candidates it cannot see. `Test` exports only
     /// its own functions, which are never judged.
@@ -424,16 +427,16 @@ impl Interpreter {
         if survey.sites.is_empty() {
             return Ok(Vec::new());
         }
-        let callees = {
-            let wraps = self.dispatch.wraps.read();
-            callees(stmts, &survey, &|site| {
-                site != 0
-                    && wraps
-                        .site_prototypes
-                        .get(&site)
-                        .is_some_and(|prototype| !prototype.dispatchees.is_empty())
-            })
-        };
+        survey.extended_protos = self
+            .dispatch
+            .wraps
+            .read()
+            .site_prototypes
+            .iter()
+            .filter(|(site, prototype)| **site != 0 && !prototype.dispatchees.is_empty())
+            .map(|(site, _)| *site)
+            .collect();
+        let callees = callees(stmts, &survey);
         let typed_vars = typed_vars(&survey);
         let unit_types = survey.judged_types();
         let mut errors: Vec<RuntimeError> = Vec::new();

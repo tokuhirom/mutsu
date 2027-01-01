@@ -14,14 +14,16 @@ impl Interpreter {
     /// `.raku` for the profile and degrades to the bare type on failure).
     pub(crate) fn format_call_arg_profile(&mut self, args: &[Value]) -> String {
         let mut parts = Vec::new();
-        for a in args {
+        // The positional arguments come first, a pair in a variable among them.
+        let is_named = |arg: &&Value| matches!(arg.view(), ValueView::Pair(..));
+        for a in args
+            .iter()
+            .filter(|arg| !is_named(arg))
+            .chain(args.iter().filter(is_named))
+        {
             match a.view() {
                 ValueView::Pair(k, v) => {
                     parts.push(self.format_named_arg_profile(k, v));
-                }
-                ValueView::ValuePair(k, v) => {
-                    let key = k.to_string_value();
-                    parts.push(self.format_named_arg_profile(&key, v));
                 }
                 // A positional argument's type in the profile carries its
                 // `:D`/`:U` definedness smiley (`Array:D`, `Array:U` for the
@@ -33,7 +35,7 @@ impl Interpreter {
                 _ => {
                     let smiley = if matches!(
                         a.view(),
-                        ValueView::Package(_) | ValueView::ParametricRole { .. }
+                        ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Nil
                     ) {
                         ":U"
                     } else {

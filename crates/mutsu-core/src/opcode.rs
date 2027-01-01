@@ -9129,6 +9129,11 @@ pub struct CompiledCode {
     /// `is rw` writeback). See the `own_call_arg_sources` exception in
     /// `compute_free_vars`.
     pub scalar_bind_locals: Vec<Symbol>,
+    /// The slots of the scalars declared without `:=`, once per declaration.
+    /// A name of `scalar_bind_locals` that a sibling block declares again with
+    /// a plain `=` is among them: a call that is handed that variable can write
+    /// it. Compile-time only: `compute_free_vars` reads and empties it.
+    pub assigned_decl_slots: Vec<u32>,
     /// Compiler-authoritative positional-parameter → local-slot mapping, in the
     /// order `precompute_param_local_slots` expects (positional `param_defs`, or
     /// `params` when `param_defs` is empty). Baked at emit time from the
@@ -11670,6 +11675,7 @@ impl CompiledCode {
             our_locals: Vec::new(),
             param_bind_names: Vec::new(),
             scalar_bind_locals: Vec::new(),
+            assigned_decl_slots: Vec::new(),
             param_local_slots: Vec::new(),
             param_locals: rustc_hash::FxHashSet::default(),
             readonly_code_params: rustc_hash::FxHashSet::default(),
@@ -14898,7 +14904,7 @@ impl CompiledCode {
             // container back to `$b` by name (`vm_for_loop_body`), so a
             // closure that loops over a captured `$b` writes it
             // (ADR-12529 §3, slice 30). A `@`/`%` source is written in place.
-            OpCode::TagContainerRef(idx, _) | OpCode::TagContainerRefReversed(idx, _) if matches!(self.constants.get(*idx as usize).map(Value::view), Some(ValueView::Str(name)) if !name.starts_with(['@', '%', '&'])) => {
+            OpCode::TagContainerRef(idx, _) | OpCode::TagContainerRefReversed(idx, _) if matches!(self.constants.get(*idx as usize).map(Value::view), Some(ValueView::Str(name)) if !name.starts_with(['@', '%'])) => {
                 Some(*idx)
             }
             // `$obj<key> = value` may copy-on-write a user-class instance,
@@ -15692,19 +15698,12 @@ impl CompiledCode {
             {
                 for item in items.iter() {
                     let name = arg_descriptor::arg_source_variable(item);
-                    // `&`-sigiled arguments are exempt from the rw-arg-sink rule:
-                    // Raku rejects `is rw` on a non-scalar parameter ("Can only
-                    // use 'is rw' on a scalar ('$' sigil) parameter"), so a code
-                    // variable handed to a call cannot be rebound through one.
-                    // Without the exemption, a routine that both captures its
-                    // `&`-params in a closure and forwards them to calls (the
-                    // man-or-boy `A`) could never vouch for them. A direct
-                    // `&f = ...` rebind is a name-write and is still caught; an
-                    // `is raw` param rebinding a passed `&`-arg remains a known
-                    // gap of this analysis.
-                    if let Some(name) = name
-                        && !name.starts_with('&')
-                    {
+                    // A parameter `\x` or `$x is raw` takes the container of a
+                    // `&` variable as it takes that of a `$` one. A readonly
+                    // parameter is no source: the compiler leaves it out, so a
+                    // routine that captures its `&` parameters and hands them
+                    // to calls (the man-or-boy `A`) needs no cell for them.
+                    if let Some(name) = name {
                         if own.contains(name.as_str()) {
                             own_call_arg_sources.insert(Symbol::intern(&name));
                         } else if crate::env::is_plain_user_lexical(&name)
@@ -15719,12 +15718,49 @@ impl CompiledCode {
             }
             // `my $w := $x` hands the container of a captured scalar to another
             // name, whose stores no name-write op of `$x` shows (#25641).
+            // A variable of this frame counts as one a call was handed: a
+            // closure made before the bind sees what the other name stores.
             if let Some(name) = self.bind_source_name(pos, op)
-                && !own.contains(name)
                 && crate::env::is_plain_user_lexical(name)
-                && !name.starts_with(['@', '%', '&'])
+                && !name.starts_with(['@', '%'])
             {
-                free_call_arg_syms.insert(Symbol::intern(name));
+                if own.contains(name) {
+                    own_call_arg_sources.insert(Symbol::intern(name));
+                } else {
+                    free_call_arg_syms.insert(Symbol::intern(name));
+                }
+            }
+            // A list, a pair or the source of a loop that takes the container of
+            // a variable of this frame (`($x, 1)`, `k => $x`, `for $x`) hands it
+            // out too. What a routine only returns has no later store here.
+            if let OpCode::WrapVarRef { name_idx, slot, .. } = op
+                && *slot != u32::MAX
+                && let Some(ValueView::Str(name)) =
+                    self.constants.get(*name_idx as usize).map(Value::view)
+                && own.contains(name.as_str())
+                && crate::env::is_plain_user_lexical(name.as_str())
+                && !name.starts_with(['@', '%'])
+                && !self.ends_body_at(pos + 1)
+            {
+                own_call_arg_sources.insert(Symbol::intern(name.as_str()));
+            }
+            // `$x.subst-mutate(...)` and `$x.substr-rw(...) = ...` store into the
+            // variable they are called on.
+            if let OpCode::CallMethodMut {
+                name_idx,
+                target_name_idx,
+                ..
+            } = op
+                && let Some(ValueView::Str(method)) =
+                    self.constants.get(*name_idx as usize).map(Value::view)
+                && matches!(method.as_str(), "subst-mutate" | "substr-rw")
+                && let Some(ValueView::Str(name)) = self
+                    .constants
+                    .get(*target_name_idx as usize)
+                    .map(Value::view)
+                && own.contains(name.as_str())
+            {
+                own_call_arg_sources.insert(Symbol::intern(name.as_str()));
             }
             // A method called on a captured plain scalar (`$x.m`) may write
             // straight into the variable's container (`method m(\\SELF:) {
@@ -16586,6 +16622,7 @@ impl CompiledCode {
             .filter(|bare| !bare.is_empty())
             .map(Symbol::intern)
             .collect();
+        let assigned_decl_slots = std::mem::take(&mut self.assigned_decl_slots);
         let mut vouched: rustc_hash::FxHashSet<Symbol> = self
             .locals
             .iter()
@@ -16609,7 +16646,10 @@ impl CompiledCode {
                     // its own lexical binding (the misresolution otherwise picks up
                     // the callee's `$path`). See `scalar_bind_locals`.
                     && (!own_call_arg_sources.contains(sym)
-                        || self.scalar_bind_locals.contains(sym))
+                        || (self.scalar_bind_locals.contains(sym)
+                            && !assigned_decl_slots
+                                .iter()
+                                .any(|&slot| self.locals_sym.get(slot as usize) == Some(sym))))
             })
             .collect();
         // A `hyper for` / `race for` runs its inline body bytecode on worker

@@ -219,6 +219,9 @@ pub(super) fn build_sigilless_bind_stmt(
         // container of its tail, exactly as the parenthesized spelling does
         // (`my \d = (Proxy.new(...))`), so it binds through the block (#16965).
         Expr::DoBlock { .. } | Expr::Try { .. } => true,
+        // `my \r = &c`: the variable `&c`. The name of a routine has no
+        // container, and the compiler reads it as a value.
+        Expr::CodeVar(_) => true,
         Expr::DoStmt(stmt) => !matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
         // `my \s = $k // 3`: the operand it answers, container and all.
         Expr::Binary { op, .. } if op.is_short_circuit_choice() => {

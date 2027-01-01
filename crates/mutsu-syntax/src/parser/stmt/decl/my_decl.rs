@@ -1011,7 +1011,13 @@ fn parse_variable_traits<'a>(
             }
             let (r, _) = ws(r)?;
             super::refused_variable::refuse_native_hash(declared, Some(&tc))?;
-            if let Some(outer) = type_constraint.as_ref() {
+            if let Some(outer) = type_constraint.as_deref() {
+                let outer = match outer.strip_prefix("Callable[") {
+                    Some(returned) if name.starts_with('&') => {
+                        returned.strip_suffix(']').unwrap_or(outer)
+                    }
+                    _ => outer,
+                };
                 let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                 attrs.insert(
                     "outer",
@@ -1043,6 +1049,10 @@ fn parse_variable_traits<'a>(
             // `Trait::Of`, not the declaration's `type`.
             if type_constraint.is_none() && custom_traits.is_empty() && !has_export_trait {
                 marks.type_from_of = true;
+            }
+            // `my &f of Int` is `my Int &f`: the code returns `Int`.
+            if name.starts_with('&') && !tc.starts_with("::") {
+                tc = format!("Callable[{tc}]");
             }
             *type_constraint = Some(tc);
             rest = r;

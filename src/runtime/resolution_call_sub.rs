@@ -381,6 +381,14 @@ impl Interpreter {
         picked: Option<(Value, super::MultiRemaining, bool)>,
     ) -> Result<Value, RuntimeError> {
         if let Some((candidate, remaining, key_decided)) = picked {
+            // A named argument the proto does not declare is refused, though
+            // the candidate takes it. Positionals are not counted again: the
+            // proto is looked up only for the rarer call that has names.
+            if call_args.iter().any(|arg| matches!(arg.view(), ValueView::Pair(..)))
+                && let Some(refusal) = self.proto_arity_refusal(func, &call_args)
+            {
+                return Err(refusal);
+            }
             self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
             // An imported increment candidate joins the native increment's
             // core candidates and takes the call only when it out-ranks them,

@@ -3681,6 +3681,13 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         marks.dynamic_trait_pos = u16::try_from(dynamic_pos).ok();
     }
     let sigil = leaf_str(node, "sigil")?;
+    // As the parser does: `my Int &f` holds a `Callable[Int]`.
+    let type_constraint = match type_constraint {
+        Some(returned) if sigil == "&" && !returned.starts_with("::") => {
+            Some(format!("Callable[{returned}]"))
+        }
+        other => other,
+    };
     let mut type_constraint =
         super::keyed_hash::lower(names, node, &sigil, type_constraint, &mut marks)?;
     marks.imply_element_type(

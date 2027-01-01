@@ -2399,7 +2399,7 @@ pub struct Compiler {
     /// The types in [`Self::rebindable_typed_params`] of the chunks around this
     /// one: `my Int $x := 3; my &c = { $x := V }` checks `V`.
     enclosing_rebindable_types: std::collections::HashMap<String, String>,
-    /// READONLY `$` parameters of the routine being compiled (no `is rw` /
+    /// READONLY `$` and `&` parameters of the routine being compiled (no `is rw` /
     /// `is raw` / `is copy`, not sigilless): a `return-rw`/`is rw` tail
     /// naming one hands back a value, not a container (#11108), and a call
     /// argument naming one is passed as a value, not tagged as a container
@@ -5961,6 +5961,9 @@ impl Compiler {
             Expr::CodeVar(name) if self.code_name_is_routine(&format!("&{name}")) => None,
             // A constant is its value.
             Expr::BareWord(name) if self.names_term_constant(name) => None,
+            // A type of the program, an enum value, a call without arguments:
+            // a value no `is rw` parameter takes.
+            Expr::BareWord(name) if !self.bareword_denotes_variable(name) => None,
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
             Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }
@@ -6263,6 +6266,7 @@ impl Compiler {
     pub(super) fn is_readonly_param_operand(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Var(name) => self.is_readonly_scalar_param(name),
+            Expr::CodeVar(name) => self.is_readonly_scalar_param(&format!("&{name}")),
             Expr::Binary {
                 op: crate::token_kind::TokenKind::FatArrow,
                 right,
@@ -7483,7 +7487,7 @@ impl Compiler {
                 && !pd.slurpy
                 && !pd.double_slurpy
                 && !pd.is_invocant
-                && !pd.name.starts_with(['@', '%', '&'])
+                && !pd.name.starts_with(['@', '%'])
                 && !pd
                     .traits
                     .iter()
@@ -7535,6 +7539,10 @@ impl Compiler {
                     if self.scalar_var_is_item_container(name)) =>
             {
                 Expr::ArrayLiteral(vec![(**inner).clone()])
+            }
+            // `for &c`: the one item is the variable `&c`.
+            _ if self.code_variable_key(iterable).is_some() => {
+                Expr::ArrayLiteral(vec![iterable.peel_parens().clone()])
             }
             _ => iterable.clone(),
         }

@@ -86,7 +86,8 @@ impl Interpreter {
         if source.is_empty()
             || (source == "_" && source_slot.is_none_or(|slot| slot == u32::MAX))
             || source.starts_with("__")
-            || source.starts_with(['@', '%', '&', '!', '.', '*', '?', '^', '='])
+            || source.starts_with(['@', '%', '!', '.', '*', '?', '^', '='])
+            || source.starts_with("&!")
         {
             return None;
         }

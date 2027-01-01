@@ -1415,6 +1415,16 @@ impl Interpreter {
             return;
         }
         let sym = code.const_sym(name_idx);
+        // `my (&plan) = do { use Test; (&plan,) }`: the `&plan` of the block is
+        // the routine it imports or declares, not the variable around it.
+        if slot != u32::MAX
+            && sym.as_str().starts_with('&')
+            && let (Some(read), Some(held)) = (self.stack.last(), self.locals.get(slot as usize))
+            && read.is_sub_value()
+            && read.deref_container().nanbox_bits() != held.deref_container().nanbox_bits()
+        {
+            return;
+        }
         // A term of an enclosing scope is the container that scope bound. What
         // takes the argument would find a same-named term of the calling frame
         // by name.
@@ -1853,6 +1863,9 @@ impl Interpreter {
             .env()
             .get_sym(name)
             .cloned()
+            // A file-scope variable of a module has no env entry, only its
+            // container in the compunit's store.
+            .or_else(|| self.captured_scalar_container(&source_name))
             .unwrap_or_else(|| inner.clone());
         // Already a location: a shared cell, or the deferred entry token a
         // `:=` to a not-yet-existent key left in the variable
@@ -1879,7 +1892,7 @@ impl Interpreter {
     ) {
         if let ValueView::ContainerRef(cell) = cell.view()
             && crate::value::lookup_container_constraint(&cell).is_none()
-            && !name.starts_with(['@', '%', '&'])
+            && !name.starts_with(['@', '%'])
         {
             let ty = self.bind_source_scalar_type(code, slot_hint, name);
             self.seed_container_cell_constraint(&cell, name, ty);
