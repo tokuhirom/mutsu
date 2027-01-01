@@ -7003,6 +7003,22 @@ impl Interpreter {
         } else {
             val.itemize_for_element_store()
         };
+        if is_bind_value && positional_flags.iter().all(|positional| *positional) {
+            let target = self.subscripted_variable(code, &var_name, target_slot);
+            self.read_rows_of_dims(&target, &indices_val)?;
+        }
+        // `@a[0, 1][0] := 9`: the slice is no container to bind into.
+        if is_bind_value
+            && indices_val[..depth - 1].iter().any(|index| {
+                !matches!(index.view(), ValueView::Sub(_))
+                    && super::vm_multidim_lazy_rows::names_several(index)
+            })
+        {
+            let message = "Cannot use bind operator with this left-hand side";
+            let mut attrs = ValueMap::default();
+            attrs.insert("message".to_string(), Value::str(message.to_string()));
+            return Err(RuntimeError::typed("X::Bind", attrs));
+        }
         if is_bind_value
             && self.bind_shaped_multidim_leaf(
                 code,
