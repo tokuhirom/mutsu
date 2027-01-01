@@ -2099,10 +2099,11 @@ impl Interpreter {
             if assoc {
                 refuse_immutable_map(target, &key, rest.is_empty())?;
                 ensure_hash(target);
+                let made = self.missing_level_of_type(target, &key, rest, is_positional)?;
                 target
                     .with_hash_mut(|map| {
                         let map = crate::value::gc_data_mut(map);
-                        let entry = assoc_entry(map, &key, rest.is_empty());
+                        let entry = assoc_entry(map, &key, rest.is_empty(), made);
                         let r = self.multi_dim_assign_slice(
                             entry,
                             rest,
@@ -2121,11 +2122,16 @@ impl Interpreter {
                 refuse_immutable_row(target, i, rest.is_empty(), true)?;
                 ensure_array_size(target, i + 1);
                 let rest_is_leaf = rest.is_empty();
+                let made = self.missing_level_of_type(target, &key, rest, is_positional)?;
                 target
                     .with_array_mut(|items, kind| {
                         let items = crate::value::gc_data_mut(items);
+                        let slot = items.elem_slot_raw(i).expect("element index in range");
+                        if let Some(made) = made {
+                            Value::assign_element_slot(slot, made);
+                        }
                         let r = self.multi_dim_assign_slice(
-                            items.elem_slot_raw(i).expect("element index in range"),
+                            slot,
                             rest,
                             values,
                             vi,
@@ -2229,10 +2235,11 @@ impl Interpreter {
             refuse_immutable_map(target, &key, rest.is_empty())?;
             ensure_hash(target);
             let value = self.leaf_or_deeper(target, &key, rest, value, stored)?;
+            let made = self.missing_level_of_type(target, &key, rest, is_positional)?;
             target
                 .with_hash_mut(|map| {
                     let map = crate::value::gc_data_mut(map);
-                    let entry = assoc_entry(map, &key, rest.is_empty());
+                    let entry = assoc_entry(map, &key, rest.is_empty(), made);
                     let r = self.multi_dim_assign_scalar(entry, rest, value, is_positional, stored);
                     itemize_assoc_leaf(entry, rest.is_empty());
                     r
@@ -2245,16 +2252,15 @@ impl Interpreter {
             ensure_array_size(target, i + 1);
             let rest_is_leaf = rest.is_empty();
             let value = self.leaf_or_deeper(target, &key, rest, value, stored)?;
+            let made = self.missing_level_of_type(target, &key, rest, is_positional)?;
             target
                 .with_array_mut(|items, kind| {
                     let items = crate::value::gc_data_mut(items);
-                    let r = self.multi_dim_assign_scalar(
-                        items.elem_slot_raw(i).expect("element index in range"),
-                        rest,
-                        value,
-                        is_positional,
-                        stored,
-                    );
+                    let slot = items.elem_slot_raw(i).expect("element index in range");
+                    if let Some(made) = made {
+                        Value::assign_element_slot(slot, made);
+                    }
+                    let r = self.multi_dim_assign_scalar(slot, rest, value, is_positional, stored);
                     // Record the write in the embedded `initialized` set
                     // (ADR-0049 §1.6/§4 slice 5) exactly when this array is
                     // the *immediate* parent of the just-written leaf, so
@@ -3074,6 +3080,7 @@ fn assoc_entry<'a>(
     map: &'a mut crate::value::HashData,
     key: &Value,
     is_leaf: bool,
+    made: Option<Value>,
 ) -> &'a mut Value {
     // An object hash (`%h{Str:D; ...}`) files its first-dimension entries
     // by `.WHICH` and remembers the key object, as a one-dimension
@@ -3094,7 +3101,7 @@ fn assoc_entry<'a>(
         .entry(k)
         .or_insert_with(|| Value::package(crate::symbol::wk::any()));
     if !is_leaf && matches!(entry.view(), ValueView::Nil | ValueView::Package(..)) {
-        *entry = fresh_assoc_level();
+        *entry = made.unwrap_or_else(fresh_assoc_level);
     }
     entry
 }
