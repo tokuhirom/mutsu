@@ -171,9 +171,9 @@ impl Interpreter {
     /// what the block has assigned to `$_` so far.
     // Cost: O(1).
     pub(super) fn promote_topic_element(&mut self, current: Value) -> Option<Value> {
-        if current.is_container_ref() {
-            return None;
-        }
+        // The `.map` or `.grep` called inside the body can have left `$_` in a
+        // cell of its own.
+        let current = current.deref_container();
         let element = self.topic_state.topic_element.take()?;
         if element.index >= Self::promotable_array_len(&element.array)? {
             return None;

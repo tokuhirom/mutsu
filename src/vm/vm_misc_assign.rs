@@ -1622,7 +1622,9 @@ impl Interpreter {
                     // A callee does not find the container of a topic by the
                     // name `$_`: neither the one of `$x` after `$_ := $x`, nor
                     // the element that `capture_topic_element` boxed.
-                    || slot == u32::MAX)))
+                    // An element still bound by value is not in a container
+                    // of its own yet.
+                    || slot == u32::MAX && !self.topic_is_bound_element(code))))
             && let Some(captured) = self.env().get_sym(sym)
             && captured.is_container_ref()
         {

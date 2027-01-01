@@ -108,7 +108,9 @@ impl Interpreter {
     /// topic aliases, as an assignment to `$_` in the running body does.
     // Cost: O(1) env/slot writes.
     pub(super) fn publish_topic_write(&mut self, val: &Value) {
-        if self.topic_state.given_topic_depth > 0 {
+        // An element bound by value may have an assignment noted already, which
+        // this one replaces.
+        if self.topic_state.given_topic_depth > 0 || self.topic_state.topic_element.is_some() {
             self.note_rw_map_topic(val);
         }
         let code = self.current_code as *const crate::opcode::CompiledCode;

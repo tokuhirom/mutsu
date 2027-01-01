@@ -475,13 +475,18 @@ impl Interpreter {
         if light_sigilless_array_is_slice(value) {
             return None;
         }
-        if self
-            .env()
-            .get_sym(topic)
-            .is_some_and(|live| live.is_container_ref())
+        let bound_element = caller_code
+            .or_else(|| self.running_code())
+            .is_some_and(|code| self.topic_is_bound_element(code));
+        if !bound_element
+            && self
+                .env()
+                .get_sym(topic)
+                .is_some_and(|live| live.is_container_ref())
         {
             // The element of a `.map` that is a container already: the tag
-            // has its contents.
+            // has its contents. One that is bound by value has none: a cell in
+            // `$_` is the one that the blocks of the body share.
             return self
                 .captured_light_cell(topic, value)
                 .is_some()
@@ -489,9 +494,7 @@ impl Interpreter {
         }
         Some(if self.name_is_readonly_binding_for("_", Some(topic)) {
             LightSigillessBind::Readonly
-        } else if caller_code
-            .or_else(|| self.running_code())
-            .is_some_and(|code| self.topic_is_bound_element(code))
+        } else if bound_element
             && (callee.hands_on_containers()
                 || (callee.stores_variables() && self.topic_element_is_constrained()))
         {
