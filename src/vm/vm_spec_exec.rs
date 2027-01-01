@@ -605,6 +605,15 @@ impl Interpreter {
                         self.note_accessor_lane(stack.peek(0)?, name);
                         stack.set_top(v)?;
                     }
+                    // `.clone` copies the attributes and runs no code.
+                    AccessorRead::NotHeld
+                        if stores.len == 0
+                            && !run.held_back
+                            && let Some(Ok(v)) =
+                                self.spec_clone_object(name, stack.peek(0)?, &[]) =>
+                    {
+                        stack.set_top(v)?;
+                    }
                     AccessorRead::NotHeld if run.spec.calls() && !run.spec.is_leaf() => {
                         return self.spec_call(run, (at, 0, name), stack, stores, effected);
                     }
