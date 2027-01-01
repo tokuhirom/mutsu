@@ -12,7 +12,7 @@
 //! Both show at the call for such a callback, as they did before #24307.
 
 use super::*;
-use crate::opcode::CompiledCode;
+use crate::opcode::{CompiledCode, EXISTS_THEN_DELETE};
 use crate::symbol::Symbol;
 use crate::value::SeqBody;
 
@@ -134,6 +134,7 @@ fn silent_op(op: &OpCode) -> bool {
             | OpCode::Not
             | OpCode::IsSlip
             | OpCode::BoolCoerce
+            | OpCode::CallDefined
             | OpCode::NumCoerce
             | OpCode::StrCoerce
             | OpCode::Concat
@@ -174,7 +175,7 @@ fn silent_op(op: &OpCode) -> bool {
             | OpCode::Index { .. }
             | OpCode::IndexTailElem { .. }
             | OpCode::IndexAutovivifyLazyTerminal { .. }
-    )
+    ) || matches!(op, OpCode::ExistsIndexAdv(flags) if flags & EXISTS_THEN_DELETE == 0)
 }
 
 /// The name of the method `op` calls, when it is a plain `.name(...)` call.
@@ -417,6 +418,27 @@ impl Interpreter {
     // Cost: O(b + n), b = bytecode of the callbacks, n = the implied names.
     pub(super) fn map_grep_is_silent(&self, body: &SeqBody) -> bool {
         self.callbacks_are_silent(&|silent| body.map_grep_callbacks_all(silent))
+    }
+
+    /// Whether nothing can tell the callback `downstream` and those of `chain`
+    /// it reads from taking turns per element from each of them running over
+    /// the whole list: none has an effect, so none sees one either. (A Regex
+    /// has one on the others: it sets the `$/` they may read.)
+    // Cost: O(b + n + e), b = bytecode of the callbacks, n = the implied
+    // names, e = elements of the list below the chain.
+    pub(super) fn chain_is_silent(
+        &self,
+        chain: &crate::value::MapGrepChain,
+        downstream: Option<&Value>,
+    ) -> bool {
+        downstream.is_some_and(|downstream| {
+            self.callbacks_are_silent(&|silent| {
+                let silent = |callback: &Value| {
+                    !matches!(callback.view(), ValueView::Regex(_)) && silent(callback)
+                };
+                silent(downstream) && chain.upstream_callbacks_all(&silent)
+            })
+        })
     }
 
     /// [`Self::map_grep_is_silent`] for the matcher of a `.grep`.
