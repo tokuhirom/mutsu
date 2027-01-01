@@ -275,7 +275,7 @@ impl SpecBody {
                         && let Some(given) = given_shape(body, i, depth)
                         && !at_target.iter().any(|(t, _)| *t > i && *t < given.end) =>
                 {
-                    i = given.at + 1;
+                    i = given.first;
                     givens.push(given);
                     in_given = true;
                     continue;

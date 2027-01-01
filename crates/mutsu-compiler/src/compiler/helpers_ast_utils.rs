@@ -897,6 +897,54 @@ impl Compiler {
         (self.current_package, self.in_unit_package) = outer;
     }
 
+    /// The variables of a block in a package body that an `EVAL` here means:
+    /// those that no scope of this code hides.
+    // Cost: O(n * s), n = the names of such blocks, s = open scopes.
+    pub(super) fn block_names_for_eval(&self) -> Vec<String> {
+        self.body_block_names
+            .iter()
+            .chain(self.hoisted_from_names.iter())
+            .filter(|name| !self.local_scopes.iter().any(|frame| frame.declares(name)))
+            .cloned()
+            .collect()
+    }
+
+    /// The names that an `EVAL` in `code`, a routine body declared here, or in
+    /// a closure of it can mean around the routine: not those that a scope of
+    /// the routine around the call declares.
+    // Cost: O(e * n log s), e = those calls, n = the names each can use, s =
+    // the names a scope declares; O(1) without any.
+    pub(super) fn evalled_around(&self, code: &CompiledCode) -> Vec<Symbol> {
+        if !code.static_name_lookup {
+            return Vec::new();
+        }
+        let around = self.full_scope_chain().len();
+        let of_routine = |scope: &crate::opcode::EvalScope, name: &String| {
+            scope.scopes.iter().skip(around).any(|frame| {
+                let at = frame.names.binary_search_by(|(known, _)| known.cmp(name));
+                at.is_ok()
+            })
+        };
+        code.eval_reachable_scopes()
+            .flat_map(|scope| {
+                let names = scope.names.iter();
+                names.filter(move |name| !of_routine(scope, name))
+            })
+            .map(|name| Symbol::intern(name))
+            .collect()
+    }
+
+    /// `hoisted_from_names` for code nested in this one.
+    // Cost: O(n * s), n = those names, s = open scopes; O(1) without any.
+    pub(super) fn evalled_names_of_hoisting_blocks(&self) -> std::rc::Rc<[String]> {
+        let names = &self.hoisted_from_names;
+        let hidden = |name: &String| self.local_scopes.iter().any(|frame| frame.declares(name));
+        if !names.iter().any(hidden) {
+            return std::rc::Rc::clone(names);
+        }
+        names.iter().filter(|name| !hidden(name)).cloned().collect()
+    }
+
     /// Record, for this chunk's `EVAL` undeclared-variable check, every
     /// lexical the static scopes around this call site declare -- including
     /// those declared later in the source (`CompiledCode::eval_scopes`).
@@ -915,6 +963,7 @@ impl Compiler {
             .chain(self.package_body_lexicals.iter())
             // The code of an `EVAL` sees what the scopes around that declare.
             .chain(self.outside_eval_names.iter())
+            .chain(self.hoisted_from_names.iter())
             .cloned()
             // In an `EVAL`'d unit, a `\x` of the code that called it.
             .chain(
@@ -972,6 +1021,7 @@ impl Compiler {
         let mut fresh: Vec<&String> = self
             .routine_scoped_names_here()
             .chain(&self.body_block_names)
+            .chain(self.hoisted_from_names.iter())
             .filter(|name| !self.nearest_is_our(name))
             .collect();
         fresh.sort_unstable();
@@ -983,12 +1033,7 @@ impl Compiler {
         self.code.eval_routine_scoped_names.extend(fresh);
         // Of a block in the package's body, those that nothing in this code
         // hides at the site.
-        let of_block: Vec<String> = self
-            .body_block_names
-            .iter()
-            .filter(|name| !self.local_scopes.iter().any(|frame| frame.declares(name)))
-            .cloned()
-            .collect();
+        let of_block = self.block_names_for_eval();
         self.evalled_block_names.extend(of_block);
         self.note_eval_site_chain();
         scope as u32

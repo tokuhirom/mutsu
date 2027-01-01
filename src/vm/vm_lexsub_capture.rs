@@ -680,7 +680,7 @@ impl Interpreter {
             siblings.clear();
         }
         // The activation's `state` scope goes with the routine.
-        let state_scope = (!cf.code.state_locals.is_empty())
+        let state_scope = (!cf.code.state_locals.is_empty() || cf.code.has_once)
             .then(|| {
                 crate::runtime::runtime_var_meta::callable_id_key_for_syms(data.package, data.name)
             })

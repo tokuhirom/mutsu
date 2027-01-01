@@ -4619,14 +4619,16 @@ impl Interpreter {
             // Another thread may resize the row that is measured here.
             let _structure = crate::value::container_lock::ContainerRowGuard::acquire(
                 || crate::vm::vm_var_deferred_token::chain_read_guard(root),
-                || {
-                    root.with_deref(|held| {
-                        crate::vm::vm_var_deferred_token::row_guard_key(
-                            held,
-                            &inner_idx.to_string_value(),
-                            inner_positional,
-                        )
-                    })
+                |level| {
+                    (level == 0).then(|| {
+                        root.with_deref(|held| {
+                            crate::vm::vm_var_deferred_token::row_guard_keys(
+                                held,
+                                &inner_idx.to_string_value(),
+                                inner_positional,
+                            )
+                        })
+                    })?
                 },
             );
             super::vm_shaped_bounds::refuse_store_past_list(
@@ -5088,7 +5090,12 @@ impl Interpreter {
                 )
                 .unwrap_or(root)
             });
-            let structure = self.chained_root_guard(place, &var_name);
+            let structure = self.chained_path_guard(
+                place,
+                &var_name,
+                std::slice::from_ref(&inner_key),
+                std::slice::from_ref(&inner_positional),
+            );
             let inner_container: Option<Value> = match root.as_ref().map(Value::view) {
                 Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),
                 Some(ValueView::Array(arr, ..)) => inner_key
@@ -5156,7 +5163,12 @@ impl Interpreter {
         // element is not a `Scalar`, so its `STORE` takes the raw `Nil`. A
         // `:=` bind replaces the element container rather than storing into
         // it, so `Nil` stays `Nil` there too.
-        let row_structure = self.chained_root_guard(place, &var_name);
+        let row_structure = self.chained_path_guard(
+            place,
+            &var_name,
+            std::slice::from_ref(&inner_key),
+            std::slice::from_ref(&inner_positional),
+        );
         let row = self.place_env_get_sym(place, var_sym).and_then(|root| {
             crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                 root,
@@ -5295,7 +5307,12 @@ impl Interpreter {
             // Pair and would clobber it with a fresh container.
             if !outer_positional
                 && let Some(step) = {
-                    let _structure = self.chained_root_guard(place, &var_name);
+                    let _structure = self.chained_path_guard(
+                        place,
+                        &var_name,
+                        std::slice::from_ref(&inner_key),
+                        std::slice::from_ref(&inner_positional),
+                    );
                     crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                         &root,
                         &inner_key,
@@ -5333,7 +5350,12 @@ impl Interpreter {
             val
         } else {
             let inner = {
-                let _structure = self.chained_root_guard(place, &var_name);
+                let _structure = self.chained_path_guard(
+                    place,
+                    &var_name,
+                    std::slice::from_ref(&inner_key),
+                    std::slice::from_ref(&inner_positional),
+                );
                 self.place_env_get(place, &var_name).and_then(|root| {
                     crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                         root,
@@ -5410,7 +5432,12 @@ impl Interpreter {
         let element = if is_bind_value {
             None
         } else {
-            let _structure = self.chained_root_guard(place, &var_name);
+            let _structure = self.chained_path_guard(
+                place,
+                &var_name,
+                std::slice::from_ref(&inner_key),
+                std::slice::from_ref(&inner_positional),
+            );
             self.place_env_get_sym(place, var_sym).and_then(|root| {
                 crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                     root,
@@ -5489,7 +5516,12 @@ impl Interpreter {
         // an aliased node, see ADR-0068 §7).
         if !is_bind_value
             && let Some(mut slot) = {
-                let _structure = self.chained_root_guard(place, &var_name);
+                let _structure = self.chained_path_guard(
+                    place,
+                    &var_name,
+                    std::slice::from_ref(&inner_key),
+                    std::slice::from_ref(&inner_positional),
+                );
                 self.place_env_get_sym(place, var_sym).and_then(|root| {
                     crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                         root,
@@ -5524,12 +5556,14 @@ impl Interpreter {
                             container,
                         )
                     },
-                    || {
-                        crate::vm::vm_var_deferred_token::row_guard_key(
-                            container,
-                            &inner_key,
-                            inner_positional,
-                        )
+                    |level| {
+                        (level == 0).then(|| {
+                            crate::vm::vm_var_deferred_token::row_guard_keys(
+                                container,
+                                &inner_key,
+                                inner_positional,
+                            )
+                        })?
                     },
                 );
                 container.with_array_mut(|outer_arr, _| -> Result<bool, RuntimeError> {
@@ -5734,7 +5768,12 @@ impl Interpreter {
         self.place_release_slot_copy(place, code, &var_name, |_| true);
         if !is_bind_value
             && let Some(mut slot) = {
-                let _structure = self.chained_root_guard(place, &var_name);
+                let _structure = self.chained_path_guard(
+                    place,
+                    &var_name,
+                    std::slice::from_ref(&inner_key),
+                    std::slice::from_ref(&inner_positional),
+                );
                 self.place_env_get_sym(place, var_sym).and_then(|root| {
                     crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                         root,
@@ -5769,12 +5808,14 @@ impl Interpreter {
                             container,
                         )
                     },
-                    || {
-                        crate::vm::vm_var_deferred_token::row_guard_key(
-                            container,
-                            &inner_key,
-                            inner_positional,
-                        )
+                    |level| {
+                        (level == 0).then(|| {
+                            crate::vm::vm_var_deferred_token::row_guard_keys(
+                                container,
+                                &inner_key,
+                                inner_positional,
+                            )
+                        })?
                     },
                 );
                 container.with_hash_mut(|outer_hash| -> Result<(), RuntimeError> {
@@ -6564,6 +6605,41 @@ impl Interpreter {
         crate::vm::vm_var_deferred_token::chain_read_guard(self.place_env_get(place, var_name)?)
     }
 
+    /// [`Self::chained_root_guard`], and the stripes of the rows that the
+    /// subscripts `keys` reach below the root: what a look into the last of
+    /// them, or a change of it, must hold. A method on a row
+    /// (`%h<k>.shift`) holds the row's stripe alone (#25996).
+    // Cost: O(1) until a second mutator thread exists; then O(k^2), k = `keys`.
+    fn chained_path_guard(
+        &self,
+        place: StorePlace,
+        var_name: &str,
+        keys: &[String],
+        positional: &[bool],
+    ) -> Option<crate::value::container_lock::ContainerRowGuard> {
+        use crate::vm::vm_var_deferred_token::{chain_read_guard, row_guard_keys};
+        if !crate::value::container_lock::multi_mutator_threads_live() {
+            return None;
+        }
+        let root = self.place_env_get(place, var_name)?;
+        crate::value::container_lock::ContainerRowGuard::acquire(
+            || chain_read_guard(root),
+            |level| {
+                let key = keys.get(level)?;
+                let mut container = root.clone().into_deref();
+                for (key, positional) in keys.iter().zip(positional).take(level) {
+                    container = crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        &container,
+                        key,
+                        *positional,
+                    )?
+                    .into_deref();
+                }
+                row_guard_keys(&container, key, *positional.get(level)?)
+            },
+        )
+    }
+
     /// The `Proxy` a chained subscript store would land ON, if any -- for a
     /// chain of any depth, so both chained-store ops share one probe.
     ///
@@ -6588,7 +6664,7 @@ impl Interpreter {
         leaf_idx: &Value,
         leaf_positional: bool,
     ) -> Option<Value> {
-        let _structure = self.chained_root_guard(place, var_name);
+        let _structure = self.chained_path_guard(place, var_name, path_keys, path_positional);
         let mut current = self.place_env_get(place, var_name)?.clone();
         for (key, is_positional) in path_keys.iter().zip(path_positional) {
             current = crate::vm::vm_var_assign_bind_path::subscript_peek_step(
@@ -6719,7 +6795,21 @@ impl Interpreter {
 
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
             let indices: Vec<&Value> = indices_val.iter().collect();
-            super::vm_shaped_bounds::refuse_store_past_list(&root, &indices, &flags_for_token)?;
+            {
+                // Another thread may resize a row that is measured here.
+                let keys: Vec<String> =
+                    if crate::value::container_lock::multi_mutator_threads_live() {
+                        indices_val
+                            .iter()
+                            .take(depth - 1)
+                            .map(Value::to_string_value)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                let _structure = self.chained_path_guard(place, &var_name, &keys, &flags_for_token);
+                super::vm_shaped_bounds::refuse_store_past_list(&root, &indices, &flags_for_token)?;
+            }
             if let Some(list) =
                 super::vm_shaped_bounds::list_stepped_by_key(&root, &indices, &flags_for_token)
             {
@@ -7091,7 +7181,12 @@ impl Interpreter {
         // step the `*-1` resolution above takes) and decay against that. A
         // level that does not exist yet stops the walk, and `None` then means
         // the row is about to be walk-created untyped.
-        let row_structure = self.chained_root_guard(place, &var_name);
+        let row_structure = self.chained_path_guard(
+            place,
+            &var_name,
+            &indices[..depth - 1],
+            &positional_flags[..depth - 1],
+        );
         let mut row = self.place_env_get_sym(place, var_sym).cloned();
         for level in 0..depth - 1 {
             let Some(current) = row.as_ref() else { break };
@@ -7283,7 +7378,7 @@ impl Interpreter {
                     let cur = &mut *current;
                     if let Some(next) =
                         cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
-                            let _structure = self.chained_root_guard(place, &var_name);
+                            let _structure = self.chained_path_guard(place, &var_name, &indices[..depth - 1], &positional_flags[..depth - 1]);
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, if level == 0 { &native_fill } else { &row_fill }))?;
@@ -7365,7 +7460,7 @@ arr.store_element(
                     {
                         current = next?;
                     } else if let Some(next) = cur.with_hash_mut(|hash_arc| {
-                        let _structure = self.chained_root_guard(place, &var_name);
+                        let _structure = self.chained_path_guard(place, &var_name, &indices[..depth - 1], &positional_flags[..depth - 1]);
                         let hash = crate::value::gc_data_mut(hash_arc);
                         if !hash.contains_key(key.as_str()) {
                             binding_creates_path = true;
@@ -7588,7 +7683,12 @@ hash.insert(
                     // of a `List`/`ItemList`'s bare elements is safe here too.
                     if let Some(r) =
                         cur.with_array_mut(|arr_arc, kind| -> Result<(), RuntimeError> {
-                            let _structure = self.chained_root_guard(place, &var_name);
+                            let _structure = self.chained_path_guard(
+                                place,
+                                &var_name,
+                                &indices[..depth - 1],
+                                &positional_flags[..depth - 1],
+                            );
                             if let Ok(i) = key.parse::<usize>() {
                                 if bind_cell.is_none()
                                     && matches!(
@@ -7640,7 +7740,12 @@ hash.insert(
                         })?;
                     } else if cur
                         .with_hash_mut(|hash_arc| {
-                            let _structure = self.chained_root_guard(place, &var_name);
+                            let _structure = self.chained_path_guard(
+                                place,
+                                &var_name,
+                                &indices[..depth - 1],
+                                &positional_flags[..depth - 1],
+                            );
                             let hash = crate::value::gc_data_mut(hash_arc);
                             super::vm_object_hash_path::record_key_object(
                                 hash,
