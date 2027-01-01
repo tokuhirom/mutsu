@@ -600,7 +600,10 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                         ));
                     };
                     let value = value.deref_container();
-                    let value = if in_containers {
+                    let value = if in_containers && value.is_nil() {
+                        // A container holds no `Nil`.
+                        Value::package(crate::sym!("Any")).into_container_ref()
+                    } else if in_containers {
                         value.itemize_for_element_store().into_container_ref()
                     } else {
                         value
