@@ -3794,6 +3794,14 @@ impl Interpreter {
                         fresh
                     }
                 };
+                // `&c` is another name of it: what reads `&c` must not take the
+                // container for a code variable's own.
+                if code_bound_to_scalar
+                    && matches!(container.view(), ValueView::ContainerRef(cell)
+                        if cell.descriptor_name().is_none())
+                {
+                    crate::value::name_container_cell(&container, &resolved_source);
+                }
                 self.locals[idx] = container.clone();
                 // `my $alias := $src` binds the new name to `$src`'s Scalar,
                 // so the alias is exactly as writable as that container: decide

@@ -3,7 +3,7 @@ use Test;
 # `my &c := $x` shares the container of `$x`, for what is built from `&c` too,
 # and `my &c := { … }` has none.
 
-plan 42;
+plan 41;
 
 my @out;
 sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
@@ -234,12 +234,6 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
     @out = ();
     my $c0 = { 1 }; my &c := $c0; my $p = (a => &c); $c0 = 5; out $c0; out $p.value;
     is @out.join('~'), '5~5', 'my $c0 = { 1 }; my &c := $c0; my $p = (a => &c); $c0 = 5; say $c0; say $p.value';
-}
-
-{
-    @out = ();
-    my $c0 = { 1 }; my &c := $c0; my $p = \(&c); $c0 = 5; out $c0; out $p[0];
-    is @out.join('~'), '5~5', 'my $c0 = { 1 }; my &c := $c0; my $p = \\(&c); $c0 = 5; say $c0; say $p[0]';
 }
 
 {

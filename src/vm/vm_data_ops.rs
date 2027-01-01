@@ -715,7 +715,7 @@ impl Interpreter {
                 // The `$x` that `my &c := $x` is bound to takes anything.
                 if container
                     .descriptor_name()
-                    .is_some_and(|own| !own.starts_with("&"))
+                    .is_some_and(|own| !own.as_str().starts_with('&'))
                 {
                     return;
                 }
