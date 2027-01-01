@@ -17,14 +17,15 @@
 //!   the identity and definedness methods every object inherits from `Mu`;
 //! - the receiver is a plain type object (no `but` mixin), a plain instance
 //!   of a class (not a `Failure`, whose definedness handles it, nor a lazy
-//!   `Match`) or a code object (`$!test.defined` on a stored closure);
+//!   `Match`), a code object (`$!test.defined` on a stored closure), or `Nil`
+//!   for its definedness and truth (`@a.first(...).defined`);
 //! - the receiver's type does not declare or inherit a user method of that
 //!   name (`user_shadows_builtin`, the probe the full path asks), nor has
 //!   user code `augment`ed it;
-//! - for `item`, `self`, `so` and `not`, an object's class has no built-in
+//! - for `item`, `self`, `so`, `not` and `Bool`, an object's class has no built-in
 //!   ancestor but `Any` and `Mu` (`object_has_only_user_ancestors`);
-//! - `answer_shapeless`'s row for the call is a pure one, or the row of `so`
-//!   or `not` for a type without a user `Bool` or `defined`: its pure half
+//! - `answer_shapeless`'s row for the call is a pure one, or the row of `so`,
+//!   `not` or `Bool` for a type without a user `Bool` or `defined`: its pure half
 //!   declines a receiver that carries its truth, which takes the full path.
 //!
 //! # The memo
@@ -42,13 +43,22 @@ use super::*;
 use crate::builtins::method_table;
 
 /// The `Mu` methods the lane answers for a receiver with no shape.
-pub(super) const SHAPELESS_LANE_METHODS: [&str; 7] =
-    ["WHICH", "defined", "DEFINITE", "item", "self", "so", "not"];
+pub(super) const SHAPELESS_LANE_METHODS: [&str; 8] = [
+    "WHICH", "defined", "DEFINITE", "item", "self", "so", "not", "Bool",
+];
+
+/// The methods of the lane a `Nil` receiver has: `Mu`'s definedness and truth.
+/// `Nil` declares none of them, so its own rows, its refusals and its
+/// `FALLBACK` (`Interpreter::nil_protocol_step`) never answer one.
+// Cost: O(1).
+fn nil_inherits(method: crate::symbol::Symbol) -> bool {
+    asks_truth(method) || method == crate::sym!("defined")
+}
 
 /// The methods whose answer is the receiver's truth, which `Mu` finds by
 /// calling its `Bool`, and that by calling `defined`.
 fn asks_truth(method: crate::symbol::Symbol) -> bool {
-    method == crate::sym!("so") || method == crate::sym!("not")
+    method == crate::sym!("so") || method == crate::sym!("not") || method == crate::sym!("Bool")
 }
 
 /// The methods that answer the object itself or its truth, which an object of
@@ -110,6 +120,8 @@ impl Interpreter {
                 }
                 (class_name, false)
             }
+            // `@a.first(...)` that found nothing.
+            ValueView::Nil if nil_inherits(method) => (crate::sym!("Nil"), true),
             // A code object's `defined`/`WHICH` is `Mu`'s unless its type
             // declares one (`augment`), which the probe below asks.
             ValueView::Sub(_) => {

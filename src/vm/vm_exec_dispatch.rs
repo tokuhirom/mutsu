@@ -2682,7 +2682,9 @@ impl Interpreter {
                     // (#24036).
                     if !is_bind_ctx
                         && bind_source.is_none()
-                        && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
+                        && let Some(arc) = self
+                            .package_lexical_store_cell(code, name_sym)
+                            .or_else(|| self.package_container_store_cell(code, name_sym))
                     {
                         let val = if converted_to_failure {
                             val
@@ -5686,7 +5688,7 @@ impl Interpreter {
                     if target_slot.is_some() {
                         push(self)?;
                     } else {
-                        self.with_package_lexical_seeded(code, *target_name_idx, push)?;
+                        self.with_own_lexical_seeded(code, *target_name_idx, push)?;
                     }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }

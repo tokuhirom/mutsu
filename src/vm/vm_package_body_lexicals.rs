@@ -280,9 +280,7 @@ impl Interpreter {
         }
         let code = self.running_code()?;
         let sym = crate::qualified::known_symbol(name);
-        if !code.local_slots_of(sym).is_empty()
-            || self.escaping_our_write_cell(code, name).is_some()
-        {
+        if self.local_in_scope(code, sym) || self.escaping_our_write_cell(code, name).is_some() {
             return None;
         }
         let cell = self
@@ -308,14 +306,48 @@ impl Interpreter {
             || !(crate::env::is_plain_user_lexical(name)
                 || crate::runtime::term_names::term_spelling(name).is_some())
             || name.starts_with(['@', '%', '&'])
-            // An inner block's own of the name has the slot; stores to that one
-            // name it.
-            || (!code.local_slots_of(sym).is_empty() && !code.free_var_syms.contains(&sym))
+            || self.local_in_scope(code, sym)
             || self.escaping_our_write_cell(code, name).is_some()
         {
             return None;
         }
         match self.package_scope_lexical_in(code, name)?.view() {
+            ValueView::ContainerRef(cell) => Some(Self::value_cell_of(&cell)),
+            _ => None,
+        }
+    }
+
+    /// The cell a plain assignment of the whole `@`/`%` variable `sym` lands in
+    /// when the variable is a package block's own `my` and the env shows
+    /// another of the name. A container that the package holds without a cell
+    /// gets one for the store, which fills the container in place.
+    // Cost: O(1) while no package block has lexicals, for a scalar, and when
+    // the env shows no cell; else as `package_scope_lexical_in`.
+    pub(super) fn package_container_store_cell(
+        &self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        let name = sym.as_str();
+        if !name.starts_with(['@', '%'])
+            || self.lexicals.package_lexicals.read().is_empty()
+            || self.local_in_scope(code, sym)
+        {
+            return None;
+        }
+        let shown = self.env().get_sym(sym).filter(|v| v.is_container_ref())?;
+        let own = self.package_scope_lexical_in(code, name)?;
+        if own.deref_container().same_binding(&shown.deref_container()) {
+            return None;
+        }
+        let boxed = if own.is_container_ref() {
+            own
+        } else if matches!(own.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            own.into_container_ref()
+        } else {
+            return None;
+        };
+        match boxed.view() {
             ValueView::ContainerRef(cell) => Some(Self::value_cell_of(&cell)),
             _ => None,
         }
@@ -397,7 +429,7 @@ impl Interpreter {
         let seed = if name.starts_with(['@', '%'])
             && !self.lexicals.package_lexicals.read().is_empty()
             // A forced capture's slot is a nested block's own `my` (#23556).
-            && (code.local_slots_of(sym).is_empty() || code.forced_free_var_syms.contains(&sym))
+            && (!self.local_in_scope(code, sym) || code.forced_free_var_syms.contains(&sym))
             // A package-qualified name the read answers from `our_vars` first.
             && !((crate::qualified::is_package_hash(sym) || crate::qualified::is_package_array(sym))
                 && self.get_our_var(name).is_some())

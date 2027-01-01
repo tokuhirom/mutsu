@@ -770,7 +770,7 @@ impl Interpreter {
             ValueView::Instance { .. } => self.step_accessor(&object, false).is_some(),
             _ => false,
         };
-        if !has_keys && self.object_without_subscripts(&object) {
+        if !has_keys && self.object_without_subscripts(&object, false) {
             return Some(Ok(not_associative_leaves(&object, rest)));
         }
         if !has_keys || matches!(first.view(), ValueView::Whatever | ValueView::Sub(..)) {

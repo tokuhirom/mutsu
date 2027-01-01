@@ -1343,6 +1343,15 @@ impl Interpreter {
         // inherit the method's class).
         for f in self.routine_stack.iter().rev() {
             if f.is_block {
+                // A block that was called has its own package, which is not
+                // that of a method calling it. The call entered it, and a
+                // class body that runs in the block its own.
+                if f.callable_id != 0 {
+                    return match crate::qualified::is_routine_scoped_package(f.package) {
+                        true => f.package,
+                        false => self.current_package_sym(),
+                    };
+                }
                 continue;
             }
             // A ROLE method's closure belongs to the role, not to the class the
@@ -1370,6 +1379,10 @@ impl Interpreter {
                 && let Some(class) = self.types.method_class_stack.last()
             {
                 return class.name;
+            }
+            // Nor is a sub of the program that a method calls in the class.
+            if !f.is_method && f.def_file.is_some() {
+                return self.current_package_sym();
             }
             break;
         }
