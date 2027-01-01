@@ -288,6 +288,19 @@ pub fn qualified_text(pkg: impl NamePart, name: impl NamePart) -> Symbol {
     qualified(pkg.name_sym(), name.name_sym())
 }
 
+/// Whether `storage` names the type `name` declared in package `pkg`: it is
+/// exactly `<pkg>::<name>`, or the `<pkg>::<name>\0<decl-id>` form of a
+/// lexical type. Compares the texts in place: joining them would intern a name
+/// for every pair asked about.
+// Cost: O(|pkg| + |name|).
+pub fn is_storage_of_member(storage: &str, pkg: &str, name: &str) -> bool {
+    storage
+        .strip_prefix(pkg)
+        .and_then(|rest| rest.strip_prefix("::"))
+        .and_then(|rest| rest.strip_prefix(name))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('\u{0}'))
+}
+
 /// Whether `pkg` is exactly `GLOBAL` (not the empty package; see
 /// [`is_global_package`] for both), for a caller holding it in any form.
 // Cost: O(|pkg|) for a text form's lookup hash, O(1) for a `Symbol`.

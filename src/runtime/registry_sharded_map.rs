@@ -158,6 +158,24 @@ impl<K: Hash + Eq, V> ShardedMap<K, V> {
     pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
         self.shard_iter().flat_map(|shard| shard.values())
     }
+
+    /// The entries whose key `other`, another version of this map, does not
+    /// have. Shards the two still share are not looked at.
+    // Cost: O(1) to create; walking it is O(SHARDS + m), m = the entries of
+    // the shards written since the versions parted.
+    pub(crate) fn iter_not_in<'a>(
+        &'a self,
+        other: &'a Self,
+    ) -> impl Iterator<Item = (&'a K, &'a V)> + 'a {
+        let shards = self.shards.iter().flat_map(|shards| shards.iter());
+        shards
+            .enumerate()
+            .filter(|(index, shard)| {
+                !matches!(&other.shards, Some(others) if Arc::ptr_eq(shard, &others[*index]))
+            })
+            .flat_map(|(_, shard)| shard.iter())
+            .filter(|(key, _)| !other.contains_key(*key))
+    }
 }
 
 impl<K: Hash + Eq + Clone, V: Clone> ShardedMap<K, V> {
