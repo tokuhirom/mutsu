@@ -1809,7 +1809,15 @@ impl Interpreter {
                     .filter(|name| !unit_lex_names.contains(name))
                     .filter_map(|name| {
                         let held = self.get_our_var_sym(Symbol::intern(name))?;
-                        held.is_container_ref().then(|| (name.clone(), held))
+                        if held.is_container_ref() {
+                            Some((name.clone(), held))
+                        } else if name.starts_with(['@', '%']) {
+                            // The cell holds the package variable's own array
+                            // or hash, which a store refills in place.
+                            Some((name.clone(), held.into_container_ref()))
+                        } else {
+                            None
+                        }
                     })
                     .collect()
             } else {
