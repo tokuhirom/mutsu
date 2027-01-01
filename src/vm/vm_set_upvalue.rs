@@ -178,7 +178,7 @@ impl Interpreter {
 /// Whether `value` is of exactly the type `constraint` names, a builtin value
 /// type or a class, with nothing else to check: storing it changes nothing.
 // Cost: O(n), n = the length of the type's name.
-fn is_exactly_of(constraint: &crate::value::CellConstraint, value: &Value) -> bool {
+pub(super) fn is_exactly_of(constraint: &crate::value::CellConstraint, value: &Value) -> bool {
     if constraint.where_check.is_some() || constraint.hook.is_some() {
         return false;
     }

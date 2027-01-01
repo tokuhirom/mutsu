@@ -30,6 +30,9 @@ pub(crate) struct LightItemBlock {
     topic_element: bool,
     /// The twin puts the topic in a list, which wants the element's container.
     lists_topic: bool,
+    /// Only a call without a frame (`vm_cell_leaf`) is cheaper than the loop's
+    /// own run of this body.
+    leaf_only: bool,
 }
 
 impl LightItemBlock {
@@ -59,6 +62,7 @@ impl LightItemBlock {
             topic: body.topic,
             topic_element: body.topic_element,
             lists_topic: body.lists_topic,
+            leaf_only: body.leaf_only,
         }
     }
 
@@ -72,6 +76,7 @@ impl LightItemBlock {
             topic: self.topic,
             topic_element: self.topic_element,
             lists_topic: self.lists_topic,
+            leaf_only: self.leaf_only,
         })
     }
 
@@ -126,6 +131,11 @@ impl Interpreter {
         callee: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        #[cfg(feature = "jit")]
+        if let Some(value) = self.try_cell_leaf_value(callee, args) {
+            self.dispatch.value_call_bare_args = Default::default();
+            return Some(Ok(value));
+        }
         self.try_native_call_closure_light_container(callee, args)
             .map(|result| result.map(|value| value.deref_container()))
     }
@@ -219,6 +229,7 @@ impl Interpreter {
             topic: false,
             topic_element: false,
             lists_topic: false,
+            leaf_only: false,
         })
     }
 
@@ -257,8 +268,13 @@ impl Interpreter {
         // ends a branch (`$c ?? @a[$_] !! 0`); this code reads its value.
         let mut branches = false;
         let mut subscripts = false;
+        // The kernel takes no body that answers the container of a variable,
+        // and the loops over an array hand it none that declares one.
+        let mut no_kernel = false;
         for op in &cc.ops {
             match op {
+                OpCode::WrapVarRef { .. } => no_kernel = true,
+                OpCode::SetLocalDecl { .. } => no_kernel |= Self::may_be_cell_leaf(cc),
                 OpCode::Jump(_) | OpCode::JumpIfFalse(_) | OpCode::JumpIfTrue(_) => branches = true,
                 OpCode::Index { .. }
                 | OpCode::IndexUpvalue { .. }
@@ -273,8 +289,9 @@ impl Interpreter {
             || (branches && subscripts)
             || shape.params as usize != arity
             // The loop runs a body that needs names for less than an env tier
-            // costs, but not one that makes a list of its topic.
-            || (shape.needs_names && !shape.lists_topic)
+            // costs, but not one that makes a list of its topic, nor one that
+            // needs no frame.
+            || (shape.needs_names && !shape.lists_topic && !Self::may_be_cell_leaf(cc))
             || data.is_decl_expr_thunk
             || crate::runtime::resolution_map_grep::sub_declares_return(data)
             || self.has_wrap_chain(data)
@@ -292,7 +309,9 @@ impl Interpreter {
         {
             return None;
         }
-        let kernel_first = one_topic && shape.upvalues.is_empty() && !shape.lists_topic;
+        let leaf_only = shape.needs_names && !shape.lists_topic;
+        let kernel_first =
+            one_topic && shape.upvalues.is_empty() && !shape.lists_topic && !no_kernel;
         let block = LightItemBlock {
             data: data.clone(),
             cc: cc.clone(),
@@ -301,6 +320,7 @@ impl Interpreter {
             topic,
             topic_element,
             lists_topic: shape.lists_topic,
+            leaf_only,
         };
         Some((block, kernel_first))
     }
@@ -343,13 +363,7 @@ impl Interpreter {
                     {
                         None
                     } else {
-                        self.try_call_closure_light(
-                            &block.data,
-                            &block.cc,
-                            &[topic],
-                            &block.fns,
-                            true,
-                        )
+                        self.call_item_body(block, &[topic])
                     }
                 }
                 _ => None,
@@ -379,10 +393,45 @@ impl Interpreter {
         }) {
             None
         } else {
-            self.try_call_closure_light(&block.data, &block.cc, items, &block.fns, true)
+            self.call_item_body(block, items)
         };
         block.live = out.is_some();
         out.map(|result| result.map(|v| Self::light_item_value(&block.cc, v)))
+    }
+
+    /// The light call of `block` on the arguments `args`.
+    // Cost: as `try_call_closure_light`.
+    #[inline]
+    fn call_item_body(
+        &mut self,
+        block: &LightItemBlock,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        #[cfg(feature = "jit")]
+        if block.leaf_only {
+            let shape = block.cc.light_closure_shape.get()?.as_ref()?;
+            let answer = self.try_cell_leaf(&block.data, &block.cc, shape, (args, true))?;
+            return Some(Ok(self.cell_leaf_item(&block.cc, answer)));
+        }
+        self.try_call_closure_light(&block.data, &block.cc, args, &block.fns, true)
+    }
+
+    /// Whether calls of the chunk `cc` may still turn out to need no frame.
+    // Cost: O(1).
+    fn may_be_cell_leaf(cc: &CompiledCode) -> bool {
+        #[cfg(feature = "jit")]
+        {
+            super::vm_int_leaf::leaves_enabled()
+                && match cc.jit.leaf.cell.get() {
+                    Some(leaf) => leaf.as_ref().is_some_and(|leaf| leaf.is_live()),
+                    None => true,
+                }
+        }
+        #[cfg(not(feature = "jit"))]
+        {
+            let _ = cc;
+            false
+        }
     }
 
     /// What an element's call hands the loop: the value. A body that ends in

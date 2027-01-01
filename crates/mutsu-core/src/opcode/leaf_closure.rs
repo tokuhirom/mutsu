@@ -61,4 +61,7 @@ pub struct LeafSlot {
     /// The chunk's integer leaf form ([`super::int_leaf`]), which light calls
     /// of subs and closures try first; `Some(None)`: it has none.
     pub int: OnceLock<Option<Box<super::int_leaf::IntLeaf>>>,
+    /// Its form for a body that writes captured scalars
+    /// ([`super::cell_leaf`]); `Some(None)`: it has none.
+    pub cell: OnceLock<Option<Box<super::cell_leaf::CellLeaf>>>,
 }

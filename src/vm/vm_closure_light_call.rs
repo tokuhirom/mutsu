@@ -189,6 +189,13 @@ impl Interpreter {
         if shape.lists_topic && !loop_item {
             return None;
         }
+        #[cfg(feature = "jit")]
+        if loop_item
+            && !matches!(cc.jit.leaf.cell.get(), Some(None))
+            && let Some(answer) = self.try_cell_leaf(data, cc, shape, (args, true))
+        {
+            return Some(Ok(self.cell_leaf_item(cc, answer)));
+        }
         let param_syms = data.param_name_syms();
         let sources_any = self
             .dispatch
@@ -346,6 +353,22 @@ impl Interpreter {
         {
             self.stack.truncate(keep);
             return Some(Ok(value));
+        }
+        #[cfg(feature = "jit")]
+        if !kinds.named
+            && !kinds.slip
+            && !matches!(cc.jit.leaf.cell.get(), Some(None))
+            // `f($v)` of `{ $v = 5; $_ + 1 }` reads what it has written.
+            && !(shape.topic_read_after_effect
+                && (crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx)
+                    || !self.stack[start..end]
+                        .iter()
+                        .all(super::vm_closure_topic_twin::topic_has_no_container)))
+            && let Some(answer) =
+                self.try_cell_leaf(&data, &cc, shape, (&self.stack[start..end], false))
+        {
+            self.stack.truncate(keep);
+            return Some(Ok(answer.value));
         }
         let param_syms = data.param_name_syms();
         let fill = param_syms.light_fill_params.as_ref();

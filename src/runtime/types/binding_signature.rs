@@ -3914,7 +3914,16 @@ impl Interpreter {
                             // bindings (e.g. `$a := $arg`) can transitively
                             // resolve through the `is rw` parameter to the
                             // caller's variable.
-                            if !source_names_other_param {
+                            //
+                            // The topic's container is bound itself: the `$_`
+                            // this frame finds can be another scope's.
+                            if caller_topic_cell.is_some() {
+                                if self.lexicals.sigilless_alias_seen {
+                                    self.env.remove_sym(
+                                        crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()),
+                                    );
+                                }
+                            } else if !source_names_other_param {
                                 let alias_key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym());
                                 self.env
                                     .insert_sym_noting(alias_key, Value::str(source_name));
@@ -4334,8 +4343,13 @@ impl Interpreter {
                                 );
                             }
                             value = inner;
-                            self.env
-                                .insert_sym_noting(alias_key, Value::str(resolved_source));
+                            // The topic's own container is bound below.
+                            if caller_topic_cell.is_some() {
+                                self.env.remove_sym(alias_key);
+                            } else {
+                                self.env
+                                    .insert_sym_noting(alias_key, Value::str(resolved_source));
+                            }
                             self.env.insert_sym_noting(readonly_key, Value::FALSE);
                             self.lexicals.sigilless_alias_seen = true;
                         } else if let Some(source_name) = arg_sources

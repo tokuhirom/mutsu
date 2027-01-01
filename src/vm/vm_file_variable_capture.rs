@@ -9,13 +9,24 @@
 use super::*;
 
 impl Interpreter {
-    /// The variable `name` of the file that the running routine is declared
-    /// in, when the env shows a container under that name. A plain value there
+    /// The variable `name` of the file that the running routine `code` is
+    /// declared in, for its closure `cc`: unless a routine around them
+    /// declares one of the name, and when the env shows a container under that name. A plain value there
     /// is never captured as a binding: the closure asks the store itself.
-    // Cost: O(1) in a program whose files keep no variable or whose env has no
+    // Cost: O(r), r = variables of the routines around it that the code reads;
+    // O(1) more in a program whose files keep no variable or whose env has no
     // container of the name; else as `unit_lexical_slot`.
-    pub(super) fn file_variable_of_routine(&self, name: Symbol) -> Option<Value> {
-        if self.lexicals.unit_lexicals.read().is_empty() || !self.env_shows_container(name) {
+    pub(super) fn file_variable_of_routine(
+        &self,
+        code: &CompiledCode,
+        cc: &CompiledCode,
+        name: Symbol,
+    ) -> Option<Value> {
+        if code.is_routine_scoped_free(name)
+            || cc.is_routine_scoped_free(name)
+            || self.lexicals.unit_lexicals.read().is_empty()
+            || !self.env_shows_container(name)
+        {
             return None;
         }
         name.with_str(|bare| self.unit_lexical_slot(bare, Some(name)))
@@ -46,14 +57,14 @@ impl Interpreter {
             let cell = sym
                 .with_str(|name| self.package_body_routine_read(code, name))
                 .filter(Value::is_container_ref)
-                .or_else(|| self.file_variable_of_routine(*sym));
+                .or_else(|| self.file_variable_of_routine(code, cc, *sym));
             if let Some(cell) = cell {
                 env.insert_sym(*sym, cell);
             }
         }
     }
 
-    // Cost: one look-up in the env.
+    // Cost: one look-up in the env, and one in the frame's own part of it.
     fn env_shows_container(&self, name: Symbol) -> bool {
         self.env()
             .get_sym(name)

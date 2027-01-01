@@ -1094,6 +1094,13 @@ impl Interpreter {
     ) {
         if self.locals[idx].is_container_ref() {
             crate::value::name_container_cell(&self.locals[idx], name);
+            // An `our` variable has its cell from the declaration on.
+            if rebound && Self::binding_cell_of(&self.locals[idx]).is_none() {
+                let binding =
+                    crate::vm::vm_register_ops::wrap_in_binding_cell(self.locals[idx].clone());
+                self.locals[idx] = binding.clone();
+                self.env_mut().insert(name.to_string(), binding);
+            }
             return;
         }
         // Mirrors `box_captured_lexicals`: decline while the name-keyed legacy
