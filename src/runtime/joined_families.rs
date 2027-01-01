@@ -18,14 +18,38 @@ use super::*;
 /// The protos a unit imported, by the key it calls them under.
 pub(crate) type ImportedProtos = Arc<rustc_hash::FxHashMap<Symbol, ImportedProto>>;
 
-/// An exported `proto` the running unit imported.
+/// What makes two imports the import of one family.
+#[derive(Clone)]
+pub(crate) enum FamilyProto {
+    /// The `proto` the exporting module declares.
+    Declared(Arc<FunctionDef>),
+    /// None: a module whose `multi`s have no `proto` exports the one Rakudo
+    /// makes for them, known here by where its candidates are declared.
+    Implied { package: Symbol, name: Symbol, unit: Symbol },
+}
+
+impl FamilyProto {
+    // Cost: O(1).
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Declared(a), Self::Declared(b)) => Arc::ptr_eq(a, b),
+            (
+                Self::Implied { package, name, unit },
+                Self::Implied { package: p, name: n, unit: u },
+            ) => package == p && name == n && unit == u,
+            _ => false,
+        }
+    }
+}
+
+/// An exported family the running unit imported.
 #[derive(Clone)]
 pub(crate) struct ImportedProto {
     /// The module it was imported from.
     module: String,
     package: String,
     name: String,
-    proto: Arc<FunctionDef>,
+    proto: FamilyProto,
     tags: rustc_hash::FxHashSet<String>,
 }
 
@@ -37,7 +61,7 @@ pub(crate) struct JoinedFamily {
     name: Symbol,
     /// The unit that declares them.
     unit: Symbol,
-    proto: Arc<FunctionDef>,
+    proto: FamilyProto,
 }
 
 impl crate::runtime::module_state::ModuleState {
@@ -49,7 +73,7 @@ impl crate::runtime::module_state::ModuleState {
         package: &str,
         name: &str,
         module: &str,
-        proto: &Arc<FunctionDef>,
+        proto: FamilyProto,
         tags: &rustc_hash::FxHashSet<String>,
     ) {
         let key = crate::qualified::qualified_text(package, name);
@@ -59,7 +83,7 @@ impl crate::runtime::module_state::ModuleState {
                 module: module.to_string(),
                 package: package.to_string(),
                 name: name.to_string(),
-                proto: Arc::clone(proto),
+                proto,
                 tags: tags.clone(),
             },
         );
@@ -88,15 +112,34 @@ impl Interpreter {
         if !families.iter().any(|family| {
             family.name == name
                 && family.package == package
-                && Arc::ptr_eq(&family.proto, &imported.proto)
+                && family.proto.is(&imported.proto)
         }) {
             families.push(JoinedFamily {
                 package,
                 name,
                 unit: self.current_unit,
-                proto: Arc::clone(&imported.proto),
+                proto: imported.proto.clone(),
             });
         }
+    }
+
+    /// The family an import that found `proto` and the candidates `entries`
+    /// belongs to; `None` for a plain routine.
+    // Cost: O(1).
+    pub(crate) fn family_proto_of(
+        &self,
+        proto: Option<&Arc<FunctionDef>>,
+        entries: &[(Symbol, Arc<FunctionDef>)],
+    ) -> Option<FamilyProto> {
+        if let Some(proto) = proto {
+            return Some(FamilyProto::Declared(Arc::clone(proto)));
+        }
+        let (key, def) = entries.first()?;
+        key.as_str().contains('/').then(|| FamilyProto::Implied {
+            package: def.package,
+            name: def.name,
+            unit: self.io.unit_of_source(def.source_file.as_deref()),
+        })
     }
 
     /// Add to `entries`, the candidates an import of `name` found, those that
@@ -106,13 +149,13 @@ impl Interpreter {
     pub(crate) fn add_joined_candidates(
         &self,
         name: &str,
-        proto: &Arc<FunctionDef>,
+        proto: &FamilyProto,
         target: &str,
         entries: &mut Vec<(Symbol, Arc<FunctionDef>)>,
     ) {
         let name = Symbol::intern(name);
         for family in self.module.world.joined_families.read().values().flatten() {
-            if family.name != name || !Arc::ptr_eq(&family.proto, proto) {
+            if family.name != name || !family.proto.is(proto) {
                 continue;
             }
             let source = crate::qualified::qualified(family.package, name);
@@ -147,7 +190,7 @@ impl Interpreter {
                 .imported_protos
                 .values()
                 .filter(|imported| {
-                    families.iter().any(|family| Arc::ptr_eq(&family.proto, &imported.proto))
+                    families.iter().any(|family| family.proto.is(&imported.proto))
                 })
                 .cloned()
                 .collect()
