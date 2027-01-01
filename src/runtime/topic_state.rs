@@ -30,6 +30,10 @@ pub(crate) struct LoopLocals {
     /// (`while (do { for @a { my $x } })`): its own declarations are not the
     /// condition's, what follows it is.
     pub(crate) opened_in_condition: bool,
+    /// `inline_slot_write_gen` at the scope's first declaration that hides a
+    /// variable: what a handler wrote to a hidden slot after it is newer than
+    /// the value the scope keeps.
+    pub(crate) hides_since: Option<u64>,
 }
 
 impl LoopLocals {
