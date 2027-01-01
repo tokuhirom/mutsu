@@ -7,3 +7,5 @@ the family as its own. A program that used only that module got candidates it ne
 As in Rakudo, the added candidate now belongs to the family of the `proto`: the module itself calls
 it, and so does a program that imports the `proto` from the module that exports it, in whichever order
 the two modules are loaded. The extending module exports nothing (#25909).
+
+The same holds for a family whose module declares no `proto`, or an `our proto`.

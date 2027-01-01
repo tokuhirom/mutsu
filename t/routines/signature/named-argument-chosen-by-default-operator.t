@@ -1,6 +1,6 @@
 use Test;
 
-plan 44;
+plan 50;
 
 # `k => %h<a> // 3` hands on the element that the operator chooses.
 
@@ -66,14 +66,31 @@ for 1..2 -> $round {
     throws-like { temped(k => 1) }, X::Localizer::NoContainer, '`temp` of an entry that is a value';
     sub let-it(*%h) { let %h<k> = 9 }
     throws-like { let-it(k => 1) }, X::Localizer::NoContainer, '`let` too';
-    my $m = Map.new((k => 1));
-    throws-like { temp $m<k> = 2 }, X::Localizer::NoContainer, 'and of an entry of a Map';
     my $x = 3;
     my $n = Map.new((k => $x));
     { temp $n<k> = 4; is $x, 4, 'an entry of a Map that is a container' }
     is $x, 3, 'is put back';
+    my $l = Map.new('k', $x);
+    { temp $l<k> = 4; is $l<k>, 4, 'an entry of a Map made of a list' }
+    is $l<k>, 3, 'is put back too';
     my %h; %h<k> := 5;
     throws-like { temp %h<k> = 2 }, X::Localizer::NoContainer, 'an entry bound to a value';
+}
+{
+    # The operand is asked once.
+    my $asked = 0;
+    my class Asked { method AT-KEY($) { $asked++; 4 } }
+    my %o := Asked.new does Associative;
+    sub take-it(:$k) { $k }
+    is take-it(k => %o<a> // 3), 4, 'an object behind a `%` variable';
+    is $asked, 1, 'answers once';
+    my class D { has $.k; method twice(:$k is copy) { $k *= 2 } }
+    my $x = 5;
+    my $d = D.new(k => $x // 3);
+    $x = 6;
+    is $d.k, 5, 'a constructor takes the value';
+    is D.twice(k => $x // 3), 12, 'a parameter that is a copy';
+    is $x, 6, 'leaves the variable';
 }
 {
     # The body names `%h` in the `temp` alone.

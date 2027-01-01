@@ -395,6 +395,14 @@ impl Interpreter {
         kind: SubscriptKind,
     ) -> Result<(), RuntimeError> {
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        self.lazy_index_on_top(
+            |vm| {
+                vm.place_env_get(place, &var_name)
+                    .cloned()
+                    .unwrap_or(Value::NIL)
+            },
+            kind == SubscriptKind::Associative || var_name.starts_with('%'),
+        )?;
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
         let idx = self.itemized_seq_subscript(idx)?;
@@ -1017,6 +1025,10 @@ impl Interpreter {
                 .exec_delete_index_expr_op(kind)
                 .map_err(|err| crate::vm::vm_slip_element_store::name_slip_refusal(err, &list));
         }
+        self.lazy_index_on_top(
+            |vm| vm.stack[vm.stack.len() - 2].clone(),
+            kind == SubscriptKind::Associative,
+        )?;
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
         let mut idx = self.itemized_seq_subscript(idx)?;

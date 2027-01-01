@@ -74,7 +74,8 @@ impl Interpreter {
     /// a positional subscript `index` to read from `items`. An index with no
     /// finite bound (a lazy index list) reifies the whole array, as the
     /// subscript of an array-context `LazyList` forces it; a computed one
-    /// (`*-1`) reifies nothing.
+    /// (`*-1`) reifies nothing, nor does an unread one (`lazy 0..2`), which is
+    /// read one by one.
     // Cost: O(1) for an array without a tail; otherwise as `reify_array_to` /
     // `reify_array_all`, plus O(k) to bound a k-leaf index list.
     pub(crate) fn reify_array_for_index(
@@ -82,6 +83,10 @@ impl Interpreter {
         target: &Value,
         index: &Value,
     ) -> Result<(), RuntimeError> {
+        // `lazy_index_within` asks for the elements one by one.
+        if super::vm_lazy_index_prefix::is_unread_index(index) {
+            return Ok(());
+        }
         let array = match target.view() {
             ValueView::ContainerRef(_) => target.deref_container(),
             _ => target.clone(),
@@ -103,7 +108,7 @@ impl Interpreter {
     /// allows (the same dispatch as `force_lazy_list_for_index`).
     // Cost: O(needed - from) for the copy, plus what producing them costs; a
     // source with no incremental pull is forced whole.
-    fn lazy_source_window(
+    pub(super) fn lazy_source_window(
         &mut self,
         list: &LazyList,
         from: usize,
