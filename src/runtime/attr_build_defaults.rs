@@ -1073,7 +1073,8 @@ impl Interpreter {
     /// declaration (`Compiler::bubble_attr_decl_captures`), and a name it
     /// could not box keeps resolving by name at construction. A constant the
     /// default reads by its bare name is captured by value (#20613), and so
-    /// are `routines`, the running scope's that the default names.
+    /// are `routines`, the running scope's that the default names. `in_block`:
+    /// the declaration is in a block that runs now.
     // Cost: O((f + o + e) * d), f = free variables of the default's chunk, o =
     // its ops, e = the names its `EVAL`s may use, d = env tiers; plus a
     // `resolve_code_var` for each of `routines`.
@@ -1081,6 +1082,7 @@ impl Interpreter {
         &self,
         default: Option<&DeclTraitArg>,
         routines: &[Symbol],
+        in_block: bool,
     ) -> Option<crate::env_capture_view::CapturedScope> {
         let Some(DeclTraitArg::Compiled(chunk)) = default else {
             return None;
@@ -1088,6 +1090,15 @@ impl Interpreter {
         let mut cells = crate::env_tier::SymMap::default();
         let free = chunk.code.free_var_syms.iter().copied();
         for sym in free.chain(chunk.code.eval_reachable_syms()) {
+            // The value of a phaser that ran ahead of a `has` in a block: it
+            // lives in a slot of the code around the block, which the slot's
+            // name does not reach at construction.
+            if in_block && sym.with_str(crate::anon_names::is_phaser_value_slot) {
+                if let Some(value) = self.env.get_sym(sym) {
+                    cells.insert(sym, value.clone());
+                }
+                continue;
+            }
             if !sym.with_str(crate::env::is_declaring_scope_lexical) {
                 continue;
             }
