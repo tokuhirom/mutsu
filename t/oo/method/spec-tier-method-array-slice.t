@@ -23,6 +23,18 @@ class P {
     method excl { @!a[1..^3] }
     method upto($n) { @!a[^$n] }
     method from($i, $j) { @!a[$i..$j] }
+    method rest($n) { @!a[$n..*] }
+    method behind { @!a[1^..*] }
+    method tail { @!a[1..*].join('-') }
+    method bump-rest { $_ = $_ + 1 for @!a[2..*]; @!a.join(',') }
+    method rest-nat { @!native[1..*].List }
+    method picks { @!a[0, 2] }
+    method twice { @!a[1, 1].join('-') }
+    method picks-past { @!a[3, 9].raku }
+    method picks-nested { @!a[(0, 1), 2].raku }
+    method picks-str { @!a['0', '2'].List }
+    method picks-item { my $i = (0, 2); @!a[$i] }
+    method bump-picks { $_ = $_ + 1 for @!a[0, 3]; @!a.join(',') }
     method sum { @!a[1..2].sum }
     method joined { @!a[0..2].join('-') }
     method elems { @!a[0..2].elems }
@@ -47,6 +59,20 @@ check $p.upto(0), (), 'of nothing';
 check $p.from(2, 1), (), 'an empty range';
 check $p.from(3, 5), (4, Any, Any), 'a range past the end';
 check $p.from(8, 9), (Any, Any), 'a range outside';
+check (repeated { $p.rest(1) }), (2, 3, 4), 'from one to the end';
+check $p.rest(4), (), 'from the end';
+check $p.rest(9), (), 'from past the end';
+check (repeated { $p.behind }), (3, 4), '1^..*';
+check (repeated { $p.tail }), '2-3-4', '.join of the rest';
+check (repeated { $p.rest-nat }), (8, 9), 'the rest of a native array';
+check (repeated { P.new.bump-rest }), '1,2,4,5', 'writes through the rest';
+check (repeated { $p.picks }), (1, 3), 'a list of indices written out';
+check (repeated { $p.twice }), '2-2', 'the same one twice';
+check (repeated { $p.picks-past }), '(4, Any)', 'one past the end';
+check (repeated { $p.picks-nested }), '((1, 2), 3)', 'a nested list';
+check (repeated { $p.picks-str }), (1, 3), 'strings as indices';
+check (repeated { $p.picks-item }), 3, 'a list in a $ is one index';
+check (repeated { P.new.bump-picks }), '2,2,3,5', 'writes through picked elements';
 check (repeated { $p.sum }), 5, '.sum';
 check (repeated { $p.joined }), '1-2-3', '.join';
 check (repeated { $p.elems }), 3, '.elems';

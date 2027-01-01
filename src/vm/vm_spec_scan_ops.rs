@@ -34,16 +34,32 @@ impl Interpreter {
         )
     }
 
-    /// `array[from..to]` of an ordinary Array and two Ints within reach: the
-    /// List of the elements' containers, as the frame's op makes it.
+    /// `array[from..to]` of an ordinary Array and two Ints within reach,
+    /// `array[from..*]` or `array[i, j]`: the List of the elements' containers, as the frame's
+    /// op makes it.
     // Cost: O(k), k = selected elements.
     pub(super) fn spec_slice_cells(&mut self, array: &Value, range: &Value) -> Option<Value> {
-        let (from, to) = match range.view() {
-            ValueView::Range(from, to) => (from, to.checked_add(1)?),
-            ValueView::RangeExcl(from, to) => (from, to),
-            _ => return None,
+        let within = |len: usize| -> bool {
+            if super::vm_subscript_invocant_ref::endless_range_in_reach(range, len).is_some() {
+                return true;
+            }
+            let (from, to) = match range.view() {
+                ValueView::Array(picks, kind) => {
+                    return !kind.is_itemized()
+                        && !kind.is_lazy()
+                        && picks.lazy_tail.is_none()
+                        && picks.iter().all(|pick| match pick.view() {
+                            ValueView::Int(i) => usize::try_from(i).is_ok_and(|i| i < len),
+                            _ => false,
+                        });
+                }
+                ValueView::Range(from, to) => (from, to.checked_add(1)),
+                ValueView::RangeExcl(from, to) => (from, Some(to)),
+                _ => return false,
+            };
+            from >= 0
+                && to.is_some_and(|to| from <= to && usize::try_from(to).is_ok_and(|to| to <= len))
         };
-        let (from, to) = (usize::try_from(from).ok()?, usize::try_from(to).ok()?);
         {
             let _look = ContainerStructGuard::acquire_for(None, array);
             let ValueView::Array(items, kind) = array.view() else {
@@ -54,8 +70,7 @@ impl Interpreter {
                 || items.lazy_tail.is_some()
                 || items.has_native_backing()
                 || items.composition.is_composed()
-                || from > to
-                || to > items.len()
+                || !within(items.len())
             {
                 return None;
             }
