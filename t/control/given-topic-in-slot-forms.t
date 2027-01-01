@@ -5,7 +5,7 @@ use Test;
 # `default`, and a plain `-> $x`. Everything runs twice: the first match at a
 # place takes another way than the later ones.
 
-plan 61;
+plan 63;
 
 constant RX = /5/;
 class Named { method ACCEPTS($x) { $x ~~ Int } }
@@ -138,3 +138,6 @@ is (do { given 5 { my $q = 1; when 5 { 'five' }; default { 'other' } } }), 'five
 sub pushes($o) { given $o -> $x { $x.push(3); $x } }
 dies-ok { pushes(Int) }, 'a push to an undefined parameter is refused';
 is-deeply pushes([1]), [1, 3], 'a push to an array is not';
+
+given Nil -> $x { ok $x === Nil, 'a literal Nil stays Nil' }
+given (Nil) -> $x { ok $x === Nil, '... in parentheses too' }

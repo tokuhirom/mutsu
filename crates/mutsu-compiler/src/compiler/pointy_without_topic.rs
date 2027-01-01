@@ -161,8 +161,12 @@ impl super::Compiler {
         let Some(param) = plain_parameter(body) else {
             return false;
         };
+        // A declaration from a literal `Nil` is one with no initializer, whose
+        // variable is `Any`; the parameter is `Nil`.
+        let nil = matches!(topic.peel_parens(), Expr::Literal(value) if value.is_nil());
         // An assignment to the parameter has to be refused.
-        if crate::ast::scalar_writes::writes_scalar(&body[1..], param)
+        if nil
+            || crate::ast::scalar_writes::writes_scalar(&body[1..], param)
             || needs_topicalizer(&body[1..], param)
             || self.given_binds_args
             || Self::inlined_body_binds_supplied_value(body)
