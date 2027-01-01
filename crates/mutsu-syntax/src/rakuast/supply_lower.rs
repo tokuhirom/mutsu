@@ -73,7 +73,13 @@ pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
 /// that runs the block on the waiting thread has no taps for the emitter to end.
 // Cost: O(n), n = size of the body's subtree.
 pub fn react_block(mut stmts: Vec<Stmt>) -> Expr {
-    let id = SUPPLY_EMITTER_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Named while the block compiles: in a module whose compile is cached, the
+    // name must be the one every process gives it.
+    let id = if crate::compile_session::in_content_session() {
+        crate::compile_session::mint()
+    } else {
+        SUPPLY_EMITTER_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    };
     let emitter_name = format!("{}{id}", REACT_EMITTER_PREFIX);
     let calls = SupplyBody {
         emitter: &emitter_name,
