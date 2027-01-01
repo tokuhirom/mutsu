@@ -394,7 +394,7 @@ impl Interpreter {
         if self.lexicals.lexsub_call_cells.is_empty() {
             return None;
         }
-        let id = self.routine_stack().last()?.invocation_id;
+        let id = self.lexsub_alias_frame()?.invocation_id;
         self.lexicals
             .lexsub_call_cells
             .get(&id)?
@@ -407,13 +407,14 @@ impl Interpreter {
     /// The binding selected at call entry for a compiled free-variable read.
     // Cost: O(v), v = free variables of the running sub.
     pub(super) fn lexsub_call_cell(&self, var: Symbol) -> Option<&Value> {
-        let id = self.routine_stack().last()?.invocation_id;
+        let id = self.lexsub_alias_frame()?.invocation_id;
         self.lexicals
             .lexsub_call_cells
             .get(&id)?
             .cells
             .iter()
             .find(|(name, _)| *name == var)
+            .filter(|_| !self.unit_hides_held(var.as_str()))
             .map(|(_, cell)| cell)
     }
 }

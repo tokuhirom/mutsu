@@ -702,6 +702,11 @@ struct CarrierCompileCtxKey {
     import_chain: Vec<Symbol>,
     /// The routines a regex literal's code reads as bindings of its scope.
     regex_routines: Vec<Symbol>,
+    /// The variables of a routine that the literal closed over: its code means
+    /// them, not a variable of the package or the file.
+    regex_own_names: Vec<Symbol>,
+    /// `CompiledCode::hides_held` of the unit.
+    hides_held: Vec<Symbol>,
     distribution: Option<Value>,
     /// ADR-0037 §2.3's classification (only ever set when `is_eval_unit`),
     /// which affects the compiled bytecode beyond what `in_routine` alone

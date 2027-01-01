@@ -4760,13 +4760,22 @@ impl Compiler {
         self.record_my_over_our();
         self.code.written_packages = self.written_packages(&self.code);
         self.record_writable_free_scalars();
+        self.note_nearer_free();
+    }
+
+    /// The part of [`Self::record_routine_scoped_free`] that tells which
+    /// scope's variable a free name means.
+    // Cost: O(f), f = the code's free variables.
+    pub fn note_nearer_free(&mut self) {
         if !self.body_block_names.is_empty() {
             let names = &self.body_block_names;
+            // A routine in the block that declares the name too is nearer.
+            let nearer = &self.routine_scoped_names;
             self.code.body_block_free = self
                 .code
                 .free_var_syms
                 .iter()
-                .filter(|sym| sym.with_str(|n| names.contains(n)))
+                .filter(|sym| sym.with_str(|n| names.contains(n) && !nearer.contains(n)))
                 .copied()
                 .collect();
         }
@@ -5539,6 +5548,10 @@ impl Compiler {
         self.detached_from_scopes
             || self.body_statement_unit
             || self.enclosing_local_names.contains(name)
+            // A block in the body of a class, around the method compiled here.
+            || self.body_block_names.contains(name)
+            || self.unit_our_names.as_ref().is_some_and(|ours| ours.contains(name))
+            || self.hoisted_from_names.iter().any(|known| known == name)
             || self.outside_eval_scope_declares(name)
     }
 

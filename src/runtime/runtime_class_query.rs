@@ -452,13 +452,9 @@ impl Interpreter {
     /// is inside the statics' lexical scope, so a same-named binding from the
     /// calling frame — visible here only because the env is flattened — must never
     /// shadow them.
-    pub(crate) fn inject_class_body_statics(&mut self, class_name: &str) {
-        self.inject_class_body_statics_sym(Symbol::intern(class_name));
-    }
-
-    /// [`Self::inject_class_body_statics`] for a caller that holds the class
-    /// name's symbol (a method call's owner), so the plan lookup does not
-    /// intern it again on every call.
+    ///
+    /// It takes the class name's symbol, which a method call's owner holds, so
+    /// the plan lookup does not intern it again on every call.
     // Cost: O(s), s = the statics injected, or O(1) when a fresh frame
     // adopts the plan's tier.
     pub(crate) fn inject_class_body_statics_sym(&mut self, class: Symbol) {
@@ -484,7 +480,7 @@ impl Interpreter {
         }
     }
 
-    /// Every env write [`Self::inject_class_body_statics`] makes for
+    /// Every env write [`Self::inject_class_body_statics_sym`] makes for
     /// `class_name`, in order: a class nested in another sees the enclosing
     /// class bodies' `my` statics too (outermost first, so an inner
     /// declaration shadows), then its own, each package's statics followed by
@@ -558,7 +554,7 @@ impl Interpreter {
         stale
     }
 
-    /// [`Self::inject_class_body_statics`], recording each injected name's
+    /// [`Self::inject_class_body_statics_sym`], recording each injected name's
     /// previous binding in `saved` so the caller can restore its env.
     // Cost: O(s), s = class-body statics.
     pub(crate) fn inject_class_body_statics_saving(
