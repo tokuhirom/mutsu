@@ -64,15 +64,11 @@ pub(super) fn multidim_index(target: &Value, indices: &[Value]) -> Value {
     };
     let i = match head.view() {
         ValueView::Int(n) => {
-            if n < 0 {
-                let len = items.len() as i64;
-                if -n > len {
-                    return Value::NIL;
-                }
-                (len + n) as usize
-            } else {
-                n as usize
-            }
+            // A negative index names no element.
+            let Ok(index) = usize::try_from(n) else {
+                return Value::NIL;
+            };
+            index
         }
         ValueView::Str(s) => s.parse::<usize>().unwrap_or(0),
         ValueView::Num(f) => f as usize,
@@ -144,15 +140,10 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
                         .get_or_insert_with(|| (0..len).collect())
                         .clear();
                 }
-                // Truncate trailing Any values -- never on a shaped array,
+                // Drop the trailing holes -- never on a shaped array,
                 // which is fixed-size (see the indexed arm below).
                 if !is_shaped {
-                    while items
-                        .last()
-                        .is_some_and(|v| matches!(v.view(), ValueView::Package(s) if s == crate::sym!("Any")))
-                    {
-                        items.pop();
-                    }
+                    items.trim_trailing_holes();
                 }
                 Value::array(out)
             })
@@ -191,15 +182,11 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
             let is_shaped = kind.is_shaped();
             let i = match head.view() {
                 ValueView::Int(n) => {
-                    if n < 0 {
-                        let len = items_gc.len() as i64;
-                        if -n > len {
-                            return default();
-                        }
-                        (len + n) as usize
-                    } else {
-                        n as usize
-                    }
+                    // A negative index names no element.
+                    let Ok(index) = usize::try_from(n) else {
+                        return default();
+                    };
+                    index
                 }
                 ValueView::Str(s) => s.parse::<usize>().unwrap_or(0),
                 ValueView::Num(f) => f as usize,
@@ -230,17 +217,12 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
                     .initialized
                     .get_or_insert_with(|| (0..len).collect())
                     .remove(&i);
-                // Truncate trailing Any values -- but a shaped array is
+                // Drop the trailing holes -- but a shaped array is
                 // fixed-size, so its emptied slots stay. Trimming one turned
                 // `my @a[2;2]; @a[0;1]:delete` into a ragged `[[], [Any, Any]]`
                 // whose later reads then indexed out of bounds.
                 if !is_shaped {
-                    while items
-                        .last()
-                        .is_some_and(|v| matches!(v.view(), ValueView::Package(s) if s == crate::sym!("Any")))
-                    {
-                        items.pop();
-                    }
+                    items.trim_trailing_holes();
                 }
                 old
             } else {
@@ -496,15 +478,11 @@ fn multidim_index_step(target: &Value, head: &Value, is_positional: bool) -> (Va
     };
     let i = match head.view() {
         ValueView::Int(n) => {
-            if n < 0 {
-                let len = items.len() as i64;
-                if -n > len {
-                    return (Value::NIL, false);
-                }
-                (len + n) as usize
-            } else {
-                n as usize
-            }
+            // A negative index names no element.
+            let Ok(index) = usize::try_from(n) else {
+                return (Value::NIL, false);
+            };
+            index
         }
         ValueView::Str(s) => s.parse::<usize>().unwrap_or(0),
         ValueView::Num(f) => f as usize,

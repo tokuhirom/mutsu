@@ -29,7 +29,7 @@ impl Interpreter {
     // Cost: O(a + p), a = arguments, p = the winner's parameters, plus the call.
     pub(super) fn run_trivial_proto_winner(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         (name, name_sym): (&str, Symbol),
         def: &Arc<crate::ast::FunctionDef>,
         (args, arg_sources): (Vec<Value>, SharedArgSources),
@@ -98,7 +98,7 @@ impl Interpreter {
     // bind's admissions), plus the call.
     fn try_trivial_proto_winner_light(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         def: &crate::ast::FunctionDef,
         name_sym: Symbol,
         args: &[Value],
@@ -120,7 +120,7 @@ impl Interpreter {
                 name,
                 Self::positional_light_argc(args),
                 args,
-                Some(code),
+                code,
             )
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
             || self.routine_is_wrapped_mut(name)
@@ -141,7 +141,7 @@ impl Interpreter {
             args,
             fns,
             (name, name_sym),
-            Some(code),
+            code,
             site,
         );
         self.dispatch.pop_samewith_context();
@@ -165,7 +165,7 @@ impl Interpreter {
     // admissions), plus the call.
     fn try_trivial_proto_winner_named_light(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         (def, name_sym): (&crate::ast::FunctionDef, Symbol),
         (args, arg_sources): (&[Value], Option<&[Option<String>]>),
         compiled_fns: &CompiledFns,
@@ -180,8 +180,8 @@ impl Interpreter {
         }
         let cf = def.compiled_fn()?.clone();
         if !self.unit_admits_light_body(&cf)
-            || !self.multi_named_light_bind_admits(&cf, name, args, Some(code))
-            || self.named_light_call_needs_binder(&cf, args, arg_sources, Some(code))
+            || !self.multi_named_light_bind_admits(&cf, name, args, code)
+            || self.named_light_call_needs_binder(&cf, args, arg_sources, code)
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
             || self.routine_is_wrapped_mut(name)
         {
@@ -193,7 +193,7 @@ impl Interpreter {
         );
         self.dispatch.push_samewith_context(name, None, None);
         let mut args = args.to_vec();
-        self.bind_named_term_args(&cf, &mut args, None, Some(code));
+        self.bind_named_term_args(&cf, &mut args, None, code);
         let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
         let result = self.call_compiled_function_light(&cf, &args, fns, name, name_sym, site);
         self.dispatch.pop_samewith_context();

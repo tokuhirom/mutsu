@@ -349,6 +349,7 @@ mod vm_ctor_early_lane;
 mod vm_ctor_lane;
 mod vm_ctor_site_front;
 mod vm_eqv_instances;
+mod vm_family_value_call;
 mod vm_frame_row;
 mod vm_instance_method_front;
 mod vm_istype_branch;
@@ -1147,7 +1148,7 @@ pub(crate) use vm_var_assign_ops::{autoviv_alloc_error, store_declared_by_regex}
 mod vm_var_assign_package_stash;
 mod vm_var_assign_post_incdec;
 mod vm_var_assign_set_local;
-mod vm_var_assign_typed;
+pub(crate) mod vm_var_assign_typed;
 mod vm_var_bind_container;
 mod vm_var_deferred_token;
 mod vm_var_delete_home;
