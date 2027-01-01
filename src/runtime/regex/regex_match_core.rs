@@ -4,6 +4,7 @@
 
 use super::super::*;
 use super::regex_trail::CapStore;
+use super::rx::EndsWanted;
 use std::collections::HashSet;
 
 impl Interpreter {
@@ -31,14 +32,15 @@ impl Interpreter {
         start: usize,
         pkg: Symbol,
     ) -> Vec<(usize, RegexCaptures)> {
-        self.rx_match_ends(pattern, chars, start, pkg, false)
+        self.rx_match_ends(pattern, chars, start, pkg, EndsWanted::All)
     }
 
     /// Like `regex_match_ends_from_caps_in_pkg`, but stops as soon as a match
     /// covers the whole subject. `Grammar.parse` wants exactly one such match,
     /// and an ordered alternation must not keep entering later branches
     /// (running their `{ ... }` blocks) after the parse already succeeded
-    /// through an earlier one.
+    /// through an earlier one. With `commits` only the first end is taken: a
+    /// `token` or `rule` is not entered again when it stops short of the end.
     // Cost: the backtracking search up to the first full match.
     pub(in crate::runtime) fn regex_match_ends_stop_at_full(
         &mut self,
@@ -46,8 +48,10 @@ impl Interpreter {
         chars: &[char],
         start: usize,
         pkg: Symbol,
+        commits: bool,
     ) -> Vec<(usize, RegexCaptures)> {
-        self.rx_match_ends(pattern, chars, start, pkg, true)
+        let wanted = if commits { EndsWanted::First } else { EndsWanted::UpToFull };
+        self.rx_match_ends(pattern, chars, start, pkg, wanted)
     }
 
 }

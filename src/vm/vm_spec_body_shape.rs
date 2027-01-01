@@ -61,7 +61,9 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Unscalar
         | SOp::PlainList
         | SOp::OwnElemStep { .. }
+        | SOp::OwnDelete(_)
         | SOp::AttrElemStep { .. }
+        | SOp::AttrDelete(_)
         | SOp::IntRange { upto: true, .. } => (1, 1),
         SOp::IntRange { upto: false, .. } => (2, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
@@ -124,6 +126,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::Arith(_)
         | SOp::MinMax(_)
         | SOp::Concat
+        | SOp::ElemOf
         | SOp::ListRepeat { .. }
         | SOp::Divide(_)
         | SOp::NumCmp(_)

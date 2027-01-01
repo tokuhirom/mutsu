@@ -57,6 +57,9 @@ impl Interpreter {
             )
             .then(|| !v.match_is_failed());
         }
+        if v.is_junction_value() {
+            return super::vm_spec_scan_ops::junction_truth(v);
+        }
         if let Some(kv) = KV::of(v) {
             return self.kernel_truthy(&kv);
         }

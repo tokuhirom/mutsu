@@ -19,11 +19,27 @@ fn role_root(name: &str) -> &str {
 }
 
 impl Interpreter {
+    /// Whether `class` itself composes `role`, whatever its type arguments.
+    // Cost: O(r), r = roles `class` composes.
+    fn class_composes_role(
+        &self,
+        class: crate::symbol::Symbol,
+        role: crate::symbol::Symbol,
+    ) -> bool {
+        let role = role_root(role.as_str());
+        self.types
+            .registry()
+            .class_composed_roles
+            .get(class.as_str())
+            .is_some_and(|roles| roles.iter().any(|r| role_root(r) == role))
+    }
+
     /// The owner of a `$!x` access made at `site`, and whether it is a role:
     /// the running method's owner for a method body, the creating method's
     /// `?ROLE` (else `?CLASS`) for any other frame that has a fixture record.
     /// Without a site, `?CLASS` too.
-    // Cost: O(1).
+    // Cost: O(1); without a site in code of a role O(r), r = roles the class
+    // of the running method composes.
     pub(crate) fn attr_access_owner(
         &self,
         site: Option<(&CompiledCode, usize)>,
@@ -37,9 +53,15 @@ impl Interpreter {
         let Some((code, _)) = site else {
             // An access by name does not say which code makes it: the fixture
             // record does, for a method body as for a closure (#25947). Only
-            // the running method knows which level composed its role.
+            // the running method knows which level composed its role, and a
+            // closure of a role may run in a method of another class.
             return match self.frame_fixtures().map(|f| (f.role, f.class.as_ref())) {
-                Some((Some(role), _)) if self.types.method_class_stack.is_empty() => {
+                Some((Some(role), _))
+                    if !self
+                        .types
+                        .method_class_stack_top_sym()
+                        .is_some_and(|top| top == role || self.class_composes_role(top, role)) =>
+                {
                     (Some(role), true)
                 }
                 Some((None, Some(class))) => match class.view() {
@@ -92,24 +114,15 @@ impl Interpreter {
         let Some(class) = class else {
             return Some(role);
         };
-        let registry = self.types.registry();
-        let composes = |level: &crate::symbol::Symbol| {
-            registry
-                .class_composed_roles
-                .get(level.as_str())
-                .is_some_and(|roles| {
-                    roles
-                        .iter()
-                        .any(|r| role_root(r) == role_root(role.as_str()))
-                })
-        };
+        let composes = |level: &crate::symbol::Symbol| self.class_composes_role(*level, role);
         // A role's method runs with the class that composed the role as its
         // owner, which names the level when several levels do.
         if running.as_ref().is_some_and(composes) {
             return running;
         }
-        let mro = &registry.classes.get(class.as_str())?.mro;
-        mro.iter()
+        self.types
+            .mro_syms_readonly(class.as_str())
+            .iter()
             .find(|level| composes(level))
             .copied()
             .or(running)

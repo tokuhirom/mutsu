@@ -43,6 +43,7 @@ impl Interpreter {
         partial: &mut Option<RegexCaptures>,
     ) -> Option<RegexCaptures> {
         let parsed = self.parse_regex_for_match(pattern)?;
+        let commits = crate::runtime::regex_parser::RegexParser::is_ratcheted(pattern);
         let pkg = self.current_package_sym();
         let target = MatchTarget::new(text);
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
@@ -54,7 +55,7 @@ impl Interpreter {
             let stripped_parsed = strip_marks_pattern(&parsed);
             let orig_len = orig_chars.len();
             let mut matches =
-                self.regex_match_ends_stop_at_full(&stripped_parsed, stripped_chars, 0, pkg);
+                self.regex_match_ends_stop_at_full(&stripped_parsed, stripped_chars, 0, pkg, commits);
             if matches.is_empty() {
                 return None;
             }
@@ -74,7 +75,7 @@ impl Interpreter {
             return Some(caps);
         }
 
-        let mut matches = self.regex_match_ends_stop_at_full(&parsed, orig_chars, 0, pkg);
+        let mut matches = self.regex_match_ends_stop_at_full(&parsed, orig_chars, 0, pkg, commits);
         if matches.is_empty() {
             return None;
         }

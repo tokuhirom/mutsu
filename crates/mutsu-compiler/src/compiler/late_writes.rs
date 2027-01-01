@@ -43,6 +43,8 @@ struct WriteScan {
     attributes: HashMap<String, (bool, bool)>,
     /// The names of the methods the tree declares.
     methods: HashSet<String>,
+    /// Whether the tree augments a class.
+    augments: bool,
     /// The `is rw` scalar attributes each class of the tree declares, by the
     /// last part of the class's name; those all of them have when several
     /// share it.
@@ -73,10 +75,12 @@ impl WriteScan {
             own_map,
             attributes,
             methods,
+            augments,
             class_rw,
             core_named,
             ..
         } = inner;
+        self.augments |= augments;
         self.core_named.extend(core_named);
         for (class, own) in class_rw {
             self.add_class(class, own);
@@ -243,6 +247,7 @@ impl<'ast> Visit<'ast> for WriteScan {
         {
             self.core_named.insert(*name);
         }
+        self.augments |= matches!(stmt, Stmt::AugmentClass { .. });
         if let Stmt::MethodDecl { name, .. } = stmt {
             self.own_map |= *name == crate::sym!("map");
             self.methods.insert(name.resolve());
@@ -473,6 +478,8 @@ pub(super) struct UnitWrites {
     attributes: HashMap<String, (bool, bool)>,
     /// The names of the methods the unit declares.
     methods: HashSet<String>,
+    /// Whether the unit augments a class.
+    augments: bool,
     /// As in [`WriteScan`].
     class_rw: HashMap<String, HashSet<String>>,
     /// Whether the unit declares a method `map`, which a `for` over an object
@@ -531,6 +538,7 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
         own_map: scan.own_map,
         attributes: scan.attributes,
         methods: scan.methods,
+        augments: scan.augments,
         class_rw: scan.class_rw,
     }
 }
@@ -542,6 +550,19 @@ fn last_part(name: &str) -> &str {
 }
 
 impl UnitWrites {
+    /// Whether the unit declares a method `name`.
+    // Cost: O(l), l = length of the name.
+    pub(super) fn declares_method(&self, name: &str) -> bool {
+        self.methods.contains(name)
+    }
+
+    /// Whether `.name` of a core list may reach a method that the unit adds
+    /// to a core class (`augment class Array { method sort { ... } }`).
+    // Cost: O(l), l = length of the name.
+    pub(super) fn may_augment_with(&self, name: &str) -> bool {
+        self.augments && self.methods.contains(name)
+    }
+
     /// Whether every attribute `name` the unit declares is read-only, and no
     /// method has the name.
     // Cost: O(l), l = length of the name.

@@ -61,7 +61,7 @@ impl Interpreter {
             && emitter
                 .as_ref()
                 .and_then(emitter_supplier_id_of)
-                .is_some_and(crate::runtime::native_methods::supplier_block_is_closed)
+                .is_some_and(crate::runtime::whenever_end::block_is_over)
         {
             return Ok(Value::NIL);
         }
@@ -1117,6 +1117,10 @@ impl Interpreter {
             self.async_state
                 .pending_promise_whenever_arms
                 .truncate(promise_arms_base);
+            // A `done` in a body replayed above kept it, with the last value.
+            if promise.is_resolved() {
+                return Ok(());
+            }
             // A `whenever` body replayed synchronously above (a nested
             // `supply { }` source streams into it) emits through the block's
             // own emitter after the body's emit frame is gone, so its values
