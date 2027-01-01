@@ -462,17 +462,26 @@ impl Interpreter {
 
     /// Take the pending `TagContainerRef` signal if (and only if) it was set
     /// by `code`. The tag is emitted immediately before the for/given op that
-    /// consumes it, always in the same code object, so a fingerprint mismatch
-    /// means the tag leaked out of a callee frame (a routine body's own
-    /// tagged loop that returned before any same-frame consumer ran) — it is
-    /// discarded, never applied to this frame's locals.
+    /// consumes it, always in the same frame, so another frame's tag leaked
+    /// out of a callee (a routine body's own tagged loop that returned before
+    /// any same-frame consumer ran) — it is discarded, never applied to this
+    /// frame's locals.
     #[inline]
     pub(crate) fn take_container_ref_for(
         &mut self,
         code: &CompiledCode,
     ) -> Option<(String, Option<u32>)> {
-        let (name, slot, fp) = self.topic_state.container_ref_var.take()?;
-        (fp == resume_code_fp(code)).then(|| (name.as_str().to_string(), slot))
+        let (name, slot, frame) = self.topic_state.container_ref_var.take()?;
+        (frame == self.container_tag_frame(code)).then(|| (name.as_str().to_string(), slot))
+    }
+
+    /// Which frame a `TagContainerRef` of `code` belongs to: the code object
+    /// and where its locals start, which tells a routine's frame from the one
+    /// of a recursive call (#25952).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn container_tag_frame(&self, code: &CompiledCode) -> (usize, usize) {
+        (resume_code_fp(code), self.locals.base())
     }
 
     pub(crate) fn with_nested_registers<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
