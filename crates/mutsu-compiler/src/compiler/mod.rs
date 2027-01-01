@@ -5548,11 +5548,21 @@ impl Compiler {
         self.detached_from_scopes
             || self.body_statement_unit
             || self.enclosing_local_names.contains(name)
-            // A block in the body of a class, around the method compiled here.
-            || self.body_block_names.contains(name)
-            || self.unit_our_names.as_ref().is_some_and(|ours| ours.contains(name))
-            || self.hoisted_from_names.iter().any(|known| known == name)
+            || self.declares_in_routine() && self.package_scope_declares(name)
             || self.outside_eval_scope_declares(name)
+    }
+
+    /// Whether the body of the package around the routine compiled here, or a
+    /// block in that body, declares `name`. For code of the body itself this is
+    /// the declaration, and no scope around it.
+    // Cost: O(h), h = the names around a hoisted method.
+    fn package_scope_declares(&self, name: &str) -> bool {
+        self.body_block_names.contains(name)
+            || self
+                .unit_our_names
+                .as_ref()
+                .is_some_and(|ours| ours.contains(name))
+            || self.hoisted_from_names.iter().any(|known| known == name)
     }
 
     /// Whether a scope around the `EVAL` of this unit declares the variable

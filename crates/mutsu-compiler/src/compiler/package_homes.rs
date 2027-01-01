@@ -82,7 +82,7 @@ impl Compiler {
     /// Whether the site is in a routine of the unit: the top level of an `EVAL`
     /// that a routine runs is none.
     // Cost: O(1).
-    fn declares_in_routine(&self) -> bool {
+    pub(super) fn declares_in_routine(&self) -> bool {
         (self.is_routine || self.lexically_in_routine) && !self.is_mainline && !self.in_eval_unit
     }
 
