@@ -3,9 +3,9 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::*;
 
-/// `TopicState::container_ref_var`: the name, the slot and the code of a tagged
+/// `TopicState::container_ref_var`: the name, the slot and the frame of a tagged
 /// loop source.
-type ContainerTag = Option<(Symbol, Option<u32>, usize)>;
+type ContainerTag = Option<(Symbol, Option<u32>, (usize, usize))>;
 
 impl Interpreter {
     /// Run the rest of a list loop from iteration `next_index` of `items`.
