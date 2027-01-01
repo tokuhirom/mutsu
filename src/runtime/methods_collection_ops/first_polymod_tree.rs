@@ -137,6 +137,13 @@ impl Interpreter {
             {
                 return Ok(value);
             }
+            // A List hands on what it holds: a container, or a bare value.
+            if !answers_value
+                && let ValueView::Array(items, _) = target.view()
+                && let Some(held) = items.get(idx).filter(|held| held.is_container_ref())
+            {
+                return Ok(held.clone());
+            }
             return Ok(super::super::builtins_collection::format_first_result(
                 idx,
                 // `.first` answers the element's VALUE; the container above is
