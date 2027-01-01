@@ -743,6 +743,8 @@ impl Compiler {
         // sub has no runtime closure-creation op, so this set is what
         // `RegisterSub` snapshots into the sub's captured env.
         self.fold_decl_time_param_captures(&mut sub_compiler.code, param_defs);
+        // Again: a default's variable is a free one of the sub too.
+        sub_compiler.note_nearer_free();
         // A shadowed `$OUTER::x` in the body reaches a binding of this frame
         // through a cell published right before the sub is registered (#10827).
         self.absorb_outer_captures(&sub_compiler.code);

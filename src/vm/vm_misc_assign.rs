@@ -498,7 +498,15 @@ impl Interpreter {
         };
         // Other threads may restructure the source (ADR-0068).
         let raw_val = if name.starts_with('@') && bind_source.is_none() {
-            crate::value::container_read::assigned_list(raw_val)
+            let list = crate::value::container_read::assigned_list(raw_val);
+            // A list that stays lazy is the array's tail, as in `SetLocal`.
+            let lazy = match list.view() {
+                ValueView::LazyList(lazy) if lazy.preserve_lazy_on_array_assign() => {
+                    Some(self.lazy_array_value(&lazy, &name))
+                }
+                _ => None,
+            };
+            lazy.unwrap_or(list)
         } else {
             raw_val
         };

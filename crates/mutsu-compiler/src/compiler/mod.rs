@@ -4764,13 +4764,22 @@ impl Compiler {
         self.record_my_over_our();
         self.code.written_packages = self.written_packages(&self.code);
         self.record_writable_free_scalars();
+        self.note_nearer_free();
+    }
+
+    /// The part of [`Self::record_routine_scoped_free`] that tells which
+    /// scope's variable a free name means.
+    // Cost: O(f), f = the code's free variables.
+    pub fn note_nearer_free(&mut self) {
         if !self.body_block_names.is_empty() {
             let names = &self.body_block_names;
+            // A routine in the block that declares the name too is nearer.
+            let nearer = &self.routine_scoped_names;
             self.code.body_block_free = self
                 .code
                 .free_var_syms
                 .iter()
-                .filter(|sym| sym.with_str(|n| names.contains(n)))
+                .filter(|sym| sym.with_str(|n| names.contains(n) && !nearer.contains(n)))
                 .copied()
                 .collect();
         }
@@ -5543,7 +5552,21 @@ impl Compiler {
         self.detached_from_scopes
             || self.body_statement_unit
             || self.enclosing_local_names.contains(name)
+            || self.declares_in_routine() && self.package_scope_declares(name)
             || self.outside_eval_scope_declares(name)
+    }
+
+    /// Whether the body of the package around the routine compiled here, or a
+    /// block in that body, declares `name`. For code of the body itself this is
+    /// the declaration, and no scope around it.
+    // Cost: O(h), h = the names around a hoisted method.
+    fn package_scope_declares(&self, name: &str) -> bool {
+        self.body_block_names.contains(name)
+            || self
+                .unit_our_names
+                .as_ref()
+                .is_some_and(|ours| ours.contains(name))
+            || self.hoisted_from_names.iter().any(|known| known == name)
     }
 
     /// Whether a scope around the `EVAL` of this unit declares the variable

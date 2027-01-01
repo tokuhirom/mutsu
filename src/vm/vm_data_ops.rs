@@ -118,6 +118,15 @@ impl Interpreter {
             // `[s]` iterates its one Seq, as `my @a = s` does.
             let val = if is_real_array && n == 1 {
                 // `[1 .. $obj]` lists its one Range.
+                // `[@a]` of an array with a lazy tail is lazy too, as
+                // `my @b = @a` is.
+                if let ValueView::Array(_, kind) = val.view()
+                    && !kind.is_itemized()
+                    && let Some(view) = Self::lazy_array_view(&val)
+                {
+                    self.stack.push(Value::lazy_tailed_array(view));
+                    return Ok(());
+                }
                 match Self::is_object_endpoint_range(&val) {
                     true => self.object_endpoint_range_list(&val)?.unwrap_or(val),
                     false => self.own_seq_for_store(val, '@')?,

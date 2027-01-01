@@ -2208,6 +2208,7 @@ impl Compiler {
                         self.noncontainer_bound_vars.remove(name);
                     }
                 }
+                let mut late_publish = None;
                 if *is_state {
                     // `state $n = f()` copies what the `is rw` `f` answers.
                     if !scalar_bind_decont
@@ -2291,9 +2292,9 @@ impl Compiler {
                         && (!name.starts_with('&')
                             || ((has_explicit_initializer || is_our_bare_decl) && !name.contains(':')))
                         && !binds_term
-                        && !has_default_trait
                         && !scalar_bind_decont
-                        && custom_traits.is_empty()
+                        // `is default` puts its value into that cell.
+                        && custom_traits.iter().all(|(t, _)| t == "default")
                         && marks.is_plain();
                     // A typed `our @a` / `our %h` publishes the typed container
                     // `SetLocal` just built, not a second copy of the raw
@@ -2303,6 +2304,14 @@ impl Compiler {
                     // identity and with it the element constraint.
                     let our_typed_aggregate =
                         *is_our && type_constraint.is_some() && name.starts_with(['@', '%']);
+                    // `our @a is default(5)`: the trait below gives the container its
+                    // default, and the package gets that container after it.
+                    let publish_after_traits = *is_our
+                        && has_default_trait
+                        && !preapply_container_default
+                        && !is_constant
+                        && !bind_vardecl
+                        && name.starts_with(['@', '%']);
                     if use_our_cell {
                         let qualified = self.qualify_our_storage_name(spelled, name);
                         self.code
@@ -2332,6 +2341,7 @@ impl Compiler {
                         let our_dup = *is_our
                             && !is_constant
                             && !preapply_container_default
+                            && !publish_after_traits
                             && !our_typed_aggregate;
                         let redeclared = (our_dup
                             && name.starts_with(['@', '%'])
@@ -2473,10 +2483,17 @@ impl Compiler {
                                 .our_locals
                                 .push((slot as usize, qualified.clone()));
                             let idx = self.code.add_constant(Value::str(qualified));
+                            if publish_after_traits {
+                                late_publish = Some((slot, idx));
+                            }
                             // Constants should not have their values coerced by the
                             // @/% container rules: `constant @x` stores a List,
                             // `constant %x` stores a Map (not Array/Hash).
-                            if is_constant || preapply_container_default || our_typed_aggregate {
+                            if is_constant
+                                || preapply_container_default
+                                || our_typed_aggregate
+                                || publish_after_traits
+                            {
                                 // Re-read the value `SetLocal` already coerced (and
                                 // cached in the slot) so `SetGlobalRaw` does not run
                                 // the coercion — and its side effects — a second time.
@@ -2568,6 +2585,10 @@ impl Compiler {
                 if defer_type_constraint && let Some(tc) = type_constraint {
                     let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                     self.emit_set_var_type(name, name_idx, tc_idx, *is_our);
+                }
+                if let Some((slot, idx)) = late_publish {
+                    self.code.emit(OpCode::GetLocal(slot));
+                    self.emit_publish_by_name(idx, false);
                 }
                 // Mark constant variables as readonly so that subsequent
                 // assignments are rejected at runtime. WHICH exception that

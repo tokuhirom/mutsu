@@ -138,6 +138,50 @@ impl Interpreter {
             .unwrap_or_default()
     }
 
+    /// The variables of a routine, or of a block of it, that the running regex
+    /// literal closed over (`regex_own_names_key`).
+    // Cost: O(d + n), d = env depth, n = the length of the name list.
+    fn carrier_regex_own_names(&self, is_eval_unit: bool) -> Vec<Symbol> {
+        if is_eval_unit {
+            return Vec::new();
+        }
+        self.env()
+            .get_sym(Self::regex_own_names_key())
+            .and_then(Value::as_str)
+            .map(|names| {
+                let names = names.split(' ').filter(|n| !n.is_empty());
+                names.map(|n| Symbol::intern(n.trim_start_matches('='))).collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The `CompiledCode::hides_held` of a unit about to run in the frame of
+    /// the running code.
+    // Cost: as `open_own_names`; for a code block of a regex as
+    // `carrier_regex_own_names`.
+    fn names_hiding_held(&self, is_eval_unit: bool) -> Vec<Symbol> {
+        if is_eval_unit {
+            return self.running_code().map(|c| self.open_own_names(c)).unwrap_or_default();
+        }
+        self.env()
+            .get_sym(Self::regex_own_names_key())
+            .and_then(Value::as_str)
+            .map(|names| {
+                let marked = names.split(' ').filter_map(|n| n.strip_prefix('='));
+                marked.map(Symbol::intern).collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The variables that the running routine `code` declares around an `EVAL`
+    /// call, or that the routine around it does when it is a unit of its own.
+    // Cost: O(n * b), n = the names such a call can use, b = the open blocks.
+    fn open_own_names(&self, code: &crate::opcode::CompiledCode) -> Vec<Symbol> {
+        let names = code.eval_routine_scoped_names.iter();
+        let own = names.filter(|sym| self.local_in_scope(code, **sym));
+        own.chain(&code.hides_held).copied().collect()
+    }
+
     /// Regex code belongs to its literal's package even when matched in a
     /// different caller. Other unowned bodies retain their dynamic package;
     /// EVAL uses its explicit context rule.
@@ -423,8 +467,21 @@ impl Interpreter {
                 let in_method = self.routine_stack().last().is_some_and(|f| f.is_method);
                 compiler.seed_eval_our_beside_my(code, in_method, body);
                 eval_routine_names = code.eval_routine_scoped_names.clone();
-                eval_routine_names.extend_from_slice(&code.body_block_free);
-                compiler.seed_body_block_names(&code.body_block_free);
+                // The list is the chunk's: a variable of a block that is over,
+                // or still to come, is not around this call.
+                eval_routine_names.retain(|sym| {
+                    !code.local_hides_outer(*sym)
+                        || code.is_routine_scoped_free(*sym)
+                        || self.local_in_scope(code, *sym)
+                });
+                // Nor is a block's in the package's body, where the routine
+                // has one of the name.
+                let mut of_body_blocks = code.body_block_free.clone();
+                of_body_blocks.retain(|sym| {
+                    !code.is_routine_scoped_free(*sym) && !self.local_in_scope(code, *sym)
+                });
+                eval_routine_names.extend_from_slice(&of_body_blocks);
+                compiler.seed_body_block_names(&of_body_blocks);
                 compiler
                     .routine_scoped_names
                     .extend(eval_routine_names.iter().map(|sym| sym.as_str().to_string()));
@@ -446,6 +503,7 @@ impl Interpreter {
                 // Its variables of a block in a class body are nearer than the
                 // class's.
                 eval_routine_names = code.body_block_free.clone();
+                eval_routine_names.extend(self.carrier_regex_own_names(is_eval_unit));
                 let slots = code.locals.iter().filter(|name| name.starts_with('&'));
                 compiler.seed_enclosing_code_vars(slots.chain(&code.outer_code_var_names));
             }
@@ -495,11 +553,16 @@ impl Interpreter {
         if !eval_routine_names.is_empty() {
             code.routine_scoped_free = eval_routine_names;
         }
+        code.hides_held = self.names_hiding_held(is_eval_unit);
         if is_eval_unit
             && code.body_block_free.is_empty()
             && let Some(caller) = self.running_code()
         {
-            code.body_block_free.clone_from(&caller.body_block_free);
+            let hidden = |sym: &Symbol| {
+                caller.is_routine_scoped_free(*sym) || self.local_in_scope(caller, *sym)
+            };
+            let names = caller.body_block_free.iter().filter(|sym| !hidden(sym));
+            code.body_block_free = names.copied().collect();
         }
         // The enclosing package bodies of an EVAL are those of its caller.
         if is_eval_unit && let Some(caller) = self.running_code() {
@@ -745,6 +808,8 @@ impl Interpreter {
                 Vec::new()
             },
             regex_routines: self.carrier_regex_routines(is_eval_unit),
+            regex_own_names: self.carrier_regex_own_names(is_eval_unit),
+            hides_held: self.names_hiding_held(is_eval_unit),
             distribution: package.distribution,
             eval_context_routine: if is_eval_unit {
                 self.eval.context_routine

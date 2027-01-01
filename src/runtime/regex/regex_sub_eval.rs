@@ -144,6 +144,8 @@ impl Interpreter {
         let saved_package = self.env.get_sym(package_key).cloned();
         let saved_distribution = self.env.get_sym(distribution_key).cloned();
         let saved_routine_context = self.env.get_sym(routine_context_key).cloned();
+        let own_names_key = Self::regex_own_names_key();
+        let saved_own_names = self.env.get_sym(own_names_key).cloned();
         let distribution = self
             .module.resolve_package_distribution(pkg.as_str())
             .unwrap_or(Value::NIL);
@@ -153,6 +155,10 @@ impl Interpreter {
         // not to an outer literal that happened to call it. A regex body is
         // not a lexical Routine return boundary on Rakudo.
         self.env.insert_sym(routine_context_key, Value::FALSE);
+        // Nor does it see the variables of the routine around that literal.
+        if saved_own_names.is_some() {
+            self.env.insert_sym(own_names_key, Value::str(String::new()));
+        }
         let result = self.with_declaring_body_statics(pkg, f);
         match saved_package {
             Some(value) => self.env.insert_sym(package_key, value),
@@ -166,6 +172,9 @@ impl Interpreter {
             Some(value) => self.env.insert_sym(routine_context_key, value),
             None => self.env.remove_sym(routine_context_key),
         };
+        if let Some(names) = saved_own_names {
+            self.env.insert_sym(own_names_key, names);
+        }
         result
     }
 
