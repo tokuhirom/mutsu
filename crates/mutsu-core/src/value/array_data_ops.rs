@@ -471,9 +471,13 @@ impl ArrayData {
     /// an unshaped array does after its last element is deleted
     /// (`my @a; @a[0] = 1; @a[0]:delete` leaves `[]`). A shaped array is
     /// fixed-size and never shrinks, so its callers must not call this; they
-    /// only hold the `ArrayKind` that says so.
+    /// only hold the `ArrayKind` that says so. An array with a tail still to
+    /// be read ends behind it: dropping a hole would move the tail's elements.
     // Cost: O(k), k = trailing holes removed.
     pub fn trim_trailing_holes(&mut self) {
+        if self.lazy_tail.is_some() && !self.lazy_tail_done() {
+            return;
+        }
         while !self.is_empty() && self.hole_at(self.len() - 1) {
             // `pop` forgets the index in `initialized`.
             self.pop();

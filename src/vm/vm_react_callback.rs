@@ -2,6 +2,7 @@
 //! callbacks from the react/supply drive loop (`vm_react_loop.rs`).
 
 use super::*;
+use crate::runtime::supply_promise::emitter_supplier_id_of;
 
 impl Interpreter {
     /// Dispatch a `whenever` body or one of its `LAST` / `QUIT` / `CLOSE` phaser
@@ -44,10 +45,15 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (emitter, stamped) = Self::whenever_tap_emitter(cb);
         let emitter = emitter.filter(|_| stamped);
+        let is_body = !args.is_empty();
+        // A `done` ended the block: its `whenever`s get no more values.
+        let block = emitter.as_ref().and_then(emitter_supplier_id_of);
+        if is_body && block.is_some_and(crate::runtime::whenever_end::block_is_over) {
+            return Ok(Value::NIL);
+        }
         if let Some(ref e) = emitter {
             self.async_state.active_supply_emitters.push(e.clone());
         }
-        let is_body = !args.is_empty();
         let mut result = self.call_react_callback_inner(cb, args);
         if is_body && let Ok(value) = &result {
             let sunk = self.sink_callback_value(value);
