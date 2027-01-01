@@ -319,6 +319,11 @@ impl Compiler {
         }
         for key in &added {
             if let Some(cf) = self.compiled_functions.get(key) {
+                // An `our sub` of the block holds the binding of the routine
+                // that the block registers (`next_body_escapes_block`).
+                if cf.code.is_routine {
+                    bad.extend(cf.code.lexsub_refs.iter().copied());
+                }
                 visit_code(&cf.code, &mut |c| {
                     let (calls, wrong) = scan_chunk(c, &names);
                     bad.extend(wrong.into_iter().filter(|n| !c.lexsub_refs.contains(n)));

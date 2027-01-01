@@ -117,14 +117,25 @@ impl Compiler {
             let Some(cf) = self.compiled_functions.get(key) else {
                 continue;
             };
-            for sym in cf
-                .code
-                .free_var_syms
-                .iter()
+            // The default of a parameter reads the block's variables too.
+            let mut in_signature: Vec<Symbol> = Vec::new();
+            Self::visit_param_chunks(&cf.param_defs, &mut |chunk| {
+                in_signature.extend_from_slice(&chunk.code.free_var_syms);
+            });
+            // So can the string of an `EVAL` in a sub that outlives the block.
+            if !self.is_routine && !self.lexically_in_routine && !cf.code.eval_scopes.is_empty() {
+                in_signature.extend(cf.code.eval_reachable_syms());
+            }
+            let free = cf.code.free_var_syms.iter();
+            let called = cf.code.lexsub_refs.iter();
+            for sym in free
                 .chain(cf.code.free_var_writes.iter())
+                .chain(&in_signature)
+                .copied()
+                .chain(called.map(|name| crate::symbol::amp_sym(*name)))
             {
-                if !vars.contains(sym) {
-                    vars.push(*sym);
+                if !vars.contains(&sym) {
+                    vars.push(sym);
                 }
             }
         }
@@ -151,8 +162,24 @@ impl Compiler {
             // A single `for ... -> $i` parameter has no slot: the `ForLoop`
             // opcode binds it by name in this frame's env (mutsu#10512).
             let env_param = var_slot.is_none() && self.for_param_names.contains(&var_name);
-            if var_slot.is_none() && !env_param && !self.enclosing_local_names.contains(&var_name) {
+            // The binding of a routine of the block (`next_body_escapes_block`).
+            let routine = keys.iter().any(|key| {
+                self.compiled_functions.get(key).is_some_and(|cf| {
+                    let named = |r: &Symbol| crate::symbol::amp_sym(*r) == var;
+                    cf.code.lexsub_refs.iter().any(named)
+                })
+            });
+            if var_slot.is_none()
+                && !env_param
+                && !routine
+                && !self.enclosing_local_names.contains(&var_name)
+            {
                 continue;
+            }
+            // The body of an `our sub` around this one holds it then.
+            if routine && self.holds_block_routines {
+                let name = var_name.trim_start_matches('&');
+                self.note_lexsub_code_var(name);
             }
             let alias_name = format!("{LEXSUB_ALIAS_PREFIX}{tag:x}_{serial}_{name}_{var_name}");
             let alias_slot = self.alloc_local(&alias_name);

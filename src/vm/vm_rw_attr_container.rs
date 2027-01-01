@@ -368,17 +368,17 @@ impl Interpreter {
         let cell_val = attributes.promote_attr_to_rw_result(key.as_str());
         // A typed attribute's constraint travels with the cell, so a write
         // through the returned container type-checks exactly like `$obj.v = x`.
+        // So does its `is default`: a `Nil` stored through the container resets
+        // to it (#18755). Both are those of the class the code is written in
+        // when a parent and a child declare the attribute.
         if !already_cell && let ValueView::ContainerRef(cell) = cell_val.view() {
-            let tc = self.attr_container_type_constraint(class_name.as_str(), attr);
-            self.register_attr_cell_constraint(&cell, class_name.as_str(), attr, tc.as_deref());
-        }
-        // So does its `is default`: a `Nil` stored through the container
-        // resets to it (#18755). A per-owner copy is the owner's declaration.
-        if !already_cell && let ValueView::ContainerRef(cell) = cell_val.view() {
-            let decl_class = owner
-                .filter(|_| !owner_is_role)
-                .map_or_else(|| class_name.resolve(), |o| o.resolve());
-            self.register_attr_cell_default(&cell, &decl_class, attr);
+            let owner = if owner_is_role {
+                self.lexical_attr_owner(Some(class_name))
+            } else {
+                owner
+            };
+            let declaring = self.attr_declaring_class_for(class_name, owner, attr);
+            self.describe_attr_cell(&cell, declaring.as_str(), attr);
         }
         Some(cell_val)
     }
@@ -592,7 +592,20 @@ impl Interpreter {
                 cell.set_default(def);
                 return;
             }
+            if self.class_declares_attr(cn.as_str(), attr, '$') {
+                return;
+            }
         }
+    }
+
+    /// Whether `class` itself, not a parent, declares the attribute `attr`.
+    // Cost: O(a), a = attributes `class` declares.
+    fn class_declares_attr(&self, class: &str, attr: &str, sigil: char) -> bool {
+        self.types.registry().classes.get(class).is_some_and(|def| {
+            def.attributes
+                .iter()
+                .any(|a| a.name == attr && a.sigil == sigil)
+        })
     }
 
     /// The declared type of attribute `attr` on `class_name`, searched up the
@@ -603,6 +616,10 @@ impl Interpreter {
         for cn in self.types.class_mro(class_name).iter() {
             if let Some(tc) = self.get_attr_type_constraint(cn.as_str(), attr) {
                 return Some(tc);
+            }
+            // An untyped `$!v` is not checked against a parent's `Int $!v`.
+            if self.class_declares_attr(cn.as_str(), attr, '$') {
+                return None;
             }
         }
         None
