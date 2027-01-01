@@ -18,3 +18,6 @@ did: `$r.raku` is `${:a(1), :b(2)}`.
 A slice that names no element (`$r[()] = 7, 8`), and an endless one
 (`$r[0..*] = 7, 8`), leave an undefined `$r` undefined. The value of
 `$r<a b> = Nil, 5` holds `Any` for the first element.
+
+`my $r = @a.sort` and `for @a.unique { ... }` call the method of an
+`augment class Array` that the same file contains; they ran the built-in one.

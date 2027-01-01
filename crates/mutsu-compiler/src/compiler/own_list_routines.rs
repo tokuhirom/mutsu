@@ -8,7 +8,7 @@
 //! as one, and stays the call it is.
 
 use super::*;
-use crate::ast_visit::{VisitMut, walk_expr_mut};
+use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut};
 
 /// The routines `list_item_cells` rewrites a call of.
 // Cost: O(1).
@@ -93,6 +93,23 @@ impl VisitMut for MarkOwnCalls<'_> {
     }
 }
 
+/// Looks for a call of a method that the unit may have put into a core class.
+struct FindAugmented<'a> {
+    unit: &'a super::late_writes::UnitWrites,
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for FindAugmented<'_> {
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::MethodCall { name, .. } = expr {
+            self.found |= name.with_str(|name| self.unit.may_augment_with(name));
+        }
+        if !self.found {
+            walk_expr(self, expr);
+        }
+    }
+}
+
 impl Compiler {
     /// The routines declared around code compiled here.
     // Cost: O(1); O(d) to run through, d = routines the enclosing scopes
@@ -154,7 +171,8 @@ impl Compiler {
     }
 
     /// `rewrite` (an entry of `list_item_cells`) of `list`, in which only the
-    /// calls that reach a core routine count as one.
+    /// calls that reach a core routine count as one. `None` for a list with a
+    /// method that the unit adds to a core class.
     // Cost: that of `rewrite`; when it answers a list, also O(n * d),
     // n = AST nodes of `list`, d = routines the enclosing scopes declare.
     pub(super) fn core_list_cells(
@@ -163,6 +181,14 @@ impl Compiler {
         rewrite: impl Fn(&Expr) -> Option<Expr>,
     ) -> Option<Expr> {
         let cells = rewrite(list)?;
+        let mut augmented = FindAugmented {
+            unit: &self.unit_writes,
+            found: false,
+        };
+        augmented.visit_expr(list);
+        if augmented.found {
+            return None;
+        }
         let mut own = list.clone();
         let mut mark = MarkOwnCalls {
             compiler: self,
