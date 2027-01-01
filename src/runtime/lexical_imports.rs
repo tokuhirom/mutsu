@@ -1053,7 +1053,6 @@ impl Interpreter {
         // a block's own `use` still wins over the unit's routine.
         if self.running_unit_declares_routine(name)
             || self.unit_scoped_family_declared(name)
-            || self.running_unit_declares_family(name)
         {
             let mut unit_sets: Vec<Symbol> = self.running_unit_lexical_sets().collect();
             // Nor does the unit's code see the blocks of another compunit it
@@ -1078,10 +1077,46 @@ impl Interpreter {
             }
             chain.retain(|id| !unit_sets.contains(id));
         }
+        let name_sym = Symbol::intern(name);
+        // So does a `multi` of a scope around the site, which the code knows:
+        // one that only a caller declares hides nothing here.
+        if let Some(code) = self.running_code()
+            && !code.site_hidden_imports.is_empty()
+            && !chain.is_empty()
+            && self.running_unit_declares_family(name)
+        {
+            self.leave_hidden_imports_out(&mut chain, code, name_sym);
+        }
         if chain.is_empty() {
             return None;
         }
-        self.lexical_import_code_object(&chain, Symbol::intern(name))
+        self.lexical_import_code_object(&chain, name_sym)
+    }
+
+    /// Take out of `chain` the import sets whose `name` a routine around the
+    /// running site hides (`CompiledCode::site_hidden_imports`). The site is
+    /// told by the `use`-blocks that the running frame has open.
+    // Cost: O(s * c), s = such sites of `code`, c = `chain`.
+    fn leave_hidden_imports_out(&self, chain: &mut Vec<Symbol>, code: &CompiledCode, name: Symbol) {
+        let of_unit: Vec<Symbol> = self.running_unit_lexical_sets().collect();
+        let mut open = self.frame_import_sets();
+        open.retain(|set| !of_unit.contains(set));
+        let around = || {
+            let sites = code.site_hidden_imports.iter();
+            sites.filter(|site| site.chain.starts_with(&open))
+        };
+        let Some(fewest) = around().map(|site| site.chain.len()).min() else {
+            return;
+        };
+        let hides = |set: Symbol| {
+            around().any(|site| site.chain.len() == fewest && site.hidden.contains(&(set, name)))
+        };
+        // A set of the unit that the code was not compiled in holds what the
+        // unit's own `use`s imported as it was parsed: what hides the
+        // outermost set of the site hides that one (as in
+        // `EvalScope::imports_hidden_from`).
+        let hides_unit = around().filter_map(|site| site.chain.last()).any(|&set| hides(set));
+        chain.retain(|&set| !(hides(set) || hides_unit && of_unit.contains(&set)));
     }
 
     /// [`crate::runtime::module_state::ModuleState::lexical_import_binding`] for the user candidates of a built-in
