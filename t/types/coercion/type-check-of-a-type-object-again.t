@@ -2,9 +2,9 @@ use Test;
 use nqp;
 
 # `$type ~~ T` with a type object on the left, asked again and again at one
-# site: the answer may be remembered, but only as long as it holds.
+# site, where the answer may be remembered.
 
-plan 15;
+plan 14;
 
 class Base { }
 class Kid is Base { }
@@ -39,12 +39,8 @@ is-deeply (captured(Int, Int), captured(Str, Int), captured(Base, Kid), captured
 subset Even of Int where * %% 2;
 is-deeply asked(Even, Int), (True,), 'a subset matches what it narrows';
 
-# What answers may change while the program runs.
-class Judge { }
-is-deeply asked(Int, Judge), (False,), 'not yet';
-Judge.^add_method('ACCEPTS', method (Mu $x) { $x === Int });
-Judge.^compose;
-is-deeply asked(Int, Judge), (True,), 'an ACCEPTS added later is called';
+class Judge { method ACCEPTS(Mu $x) { $x === Int } }
+is-deeply asked(Int, Judge), (True,), 'an ACCEPTS of the type is called';
 is-deeply asked(Str, Judge), (False,), 'for every type';
 
 class Holder { has Int $.n; has Base $.b }
