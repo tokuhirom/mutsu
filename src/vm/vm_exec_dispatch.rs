@@ -2682,7 +2682,9 @@ impl Interpreter {
                     // (#24036).
                     if !is_bind_ctx
                         && bind_source.is_none()
-                        && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
+                        && let Some(arc) = self
+                            .package_lexical_store_cell(code, name_sym)
+                            .or_else(|| self.package_container_store_cell(code, name_sym))
                     {
                         let val = if converted_to_failure {
                             val

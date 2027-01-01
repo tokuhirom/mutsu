@@ -212,10 +212,9 @@ impl Interpreter {
         name: &str,
         val: Value,
     ) {
-        let own = (code.is_routine || code.declared_in_routine)
-            && self
-                .resolve_local_slot(code, slot, name)
-                .is_some_and(|s| code.declares_slot(s));
+        let own = self
+            .resolve_local_slot(code, slot, name)
+            .is_some_and(|s| code.binds_slot_in_routine(s));
         if own {
             self.set_env_routine_own(name, val);
         } else {

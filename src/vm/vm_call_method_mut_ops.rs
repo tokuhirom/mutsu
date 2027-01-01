@@ -1390,9 +1390,15 @@ impl Interpreter {
                             .as_ref()
                             .map_or(&[], |sources| sources.as_slice()),
                     );
-            if let Some(result) =
+            // The lane of shared arrays looks for the array's cell by name.
+            let answer = if self.threads.shared_vars_active && target_slot.is_none() {
+                self.with_own_lexical_seeded(code, target_name_idx, |vm| {
+                    crate::builtins::method_table::invoke_mut(vm, &mut place, method_sym, &args)
+                })
+            } else {
                 crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
-            {
+            };
+            if let Some(result) = answer {
                 crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "native");
                 self.stack.push(result?);
                 return Ok(());

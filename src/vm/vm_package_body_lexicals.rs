@@ -317,6 +317,42 @@ impl Interpreter {
         }
     }
 
+    /// The cell a plain assignment of the whole `@`/`%` variable `sym` lands in
+    /// when the variable is a package block's own `my` and the env shows
+    /// another of the name. A container that the package holds without a cell
+    /// gets one for the store, which fills the container in place.
+    // Cost: O(1) while no package block has lexicals, for a scalar, and when
+    // the env shows no cell; else as `package_scope_lexical_in`.
+    pub(super) fn package_container_store_cell(
+        &self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        let name = sym.as_str();
+        if !name.starts_with(['@', '%'])
+            || self.lexicals.package_lexicals.read().is_empty()
+            || self.local_in_scope(code, sym)
+        {
+            return None;
+        }
+        let shown = self.env().get_sym(sym).filter(|v| v.is_container_ref())?;
+        let own = self.package_scope_lexical_in(code, name)?;
+        if own.deref_container().same_binding(&shown.deref_container()) {
+            return None;
+        }
+        let boxed = if own.is_container_ref() {
+            own
+        } else if matches!(own.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            own.into_container_ref()
+        } else {
+            return None;
+        };
+        match boxed.view() {
+            ValueView::ContainerRef(cell) => Some(Self::value_cell_of(&cell)),
+            _ => None,
+        }
+    }
+
     /// Store `value` as the package-block `@`/`%` lexical `name` resolves to
     /// (the entry's cell when it is boxed, else the entry itself).
     // Cost: O(1) beyond `package_scope_lexical_key`'s, plus one table write

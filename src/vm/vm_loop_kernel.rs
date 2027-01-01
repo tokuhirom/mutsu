@@ -580,7 +580,9 @@ impl Interpreter {
         for (i, &name_idx) in info.named_stores.iter().enumerate() {
             // A package-qualified `@Pkg::name` persists through the package
             // store, which this store is blind to.
-            if crate::qualified::is_package_array(code.const_sym(name_idx)) {
+            if crate::qualified::is_package_array(code.const_sym(name_idx))
+                || self.env_shows_another(code, name_idx)
+            {
                 return Ok(LoopOutcome::Declined);
             }
             match (

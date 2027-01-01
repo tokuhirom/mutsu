@@ -659,6 +659,34 @@ impl Interpreter {
         element_share: bool,
         held_key: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        // A package-block `my %h` reached from one of the package's routines
+        // lives in the package store. That is a Named place, so the wrapper
+        // supplies it to the by-name paths. A routine's own declared `my %h` is
+        // a Slot place and needs no temporary env binding.
+        // Everything below finds the container by name in the env, the lane of
+        // shared arrays and the struct guard too.
+        self.with_own_lexical_seeded(code, name_idx, |vm| {
+            vm.store_with_held_key_seeded(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+                element_share,
+                held_key,
+            )
+        })
+    }
+
+    // Cost: as `store_with_held_key`.
+    fn store_with_held_key_seeded(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        is_positional: bool,
+        target_slot: Option<u32>,
+        element_share: bool,
+        held_key: Option<u32>,
+    ) -> Result<(), RuntimeError> {
         // A store past the reified prefix of a lazy-tailed array reifies up to
         // it first, so it lands on the element the tail would have produced
         // (ADR-19760).
@@ -673,11 +701,6 @@ impl Interpreter {
         {
             return Ok(());
         }
-        // A package-block `my %h` reached from one of the package's routines
-        // lives in the package store. That is a Named place, so the wrapper
-        // supplies it to the remaining by-name paths below. A routine's own
-        // declared `my %h` is a Slot place and needs no temporary env binding.
-        //
         // ADR-0068: the element read (`existing_element_container`) and the
         // store below walk and restructure a container that other threads
         // sharing the variable reach (`%!h{$k} = 1` in a method), so a second
@@ -695,16 +718,14 @@ impl Interpreter {
         // process stash, as a whole `%*ENV = ...` is (#16559).
         let process_env =
             self.process_hash_store_begin(crate::vm::vm_value_helpers::const_str(code, name_idx));
-        let result = self.with_own_lexical_seeded(code, name_idx, |vm| {
-            vm.exec_index_assign_expr_named_op_unseeded(
-                code,
-                name_idx,
-                is_positional,
-                target_slot,
-                element_share,
-                held_key,
-            )
-        });
+        let result = self.exec_index_assign_expr_named_op_unseeded(
+            code,
+            name_idx,
+            is_positional,
+            target_slot,
+            element_share,
+            held_key,
+        );
         if process_env && result.is_ok() {
             self.publish_process_hash_store();
         }

@@ -2832,7 +2832,9 @@ impl Interpreter {
             if self.begin_value_slot_is_behind(i, name) {
                 continue;
             }
-            if self.slot_is_undeclared(i, name) {
+            if self.slot_is_undeclared(i, name)
+                || self.slot_of_closed_block(code, code.local_sym(i))
+            {
                 continue;
             }
             if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {
@@ -2970,7 +2972,7 @@ impl Interpreter {
         if is_bare_param_name(name, sym.unwrap_or_else(|| Symbol::intern(name))) {
             crate::vm::vm_stats::record_env_flush(1);
             let value = self.locals[idx].clone();
-            if code.hiding_block_slots.contains(&(idx as u32)) {
+            if code.hiding_block_slots.contains(&(idx as u32)) || code.binds_slot_in_routine(idx) {
                 // Never the variable of an enclosing scope that it hides.
                 self.set_env_routine_own_for(name, sym, value);
             } else {
@@ -4003,7 +4005,10 @@ impl Interpreter {
         // its caller's env (no frame root of its own) would otherwise find
         // the caller's same-named variable here.
         self.running_code()
-            .filter(|code| code.is_routine && code.locals.iter().any(|local| local == name))
+            .filter(|code| {
+                (code.is_routine || code.lexically_in_routine)
+                    && code.locals.iter().any(|local| local == name)
+            })
             .is_some_and(|code| {
                 let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
                 self.env().get_sym_in_frame(sym).is_some() && self.local_in_scope(code, sym)

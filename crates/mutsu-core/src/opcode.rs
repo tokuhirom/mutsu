@@ -13122,7 +13122,8 @@ impl CompiledCode {
     // Cost: O(1).
     #[inline]
     pub fn binds_slot_in_routine(&self, idx: usize) -> bool {
-        (self.is_routine || self.declared_in_routine) && self.declares_slot(idx)
+        (self.is_routine || self.declared_in_routine || self.lexically_in_routine)
+            && self.declares_slot(idx)
     }
 
     /// Whether a frame entry leaves slot `idx` alone instead of seeding it
