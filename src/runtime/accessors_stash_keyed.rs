@@ -289,9 +289,10 @@ impl Interpreter {
             return None;
         }
         // Skip my-scoped subs (they should not appear in the package stash)
-        if self.types.is_my_scoped_routine(
-            crate::qualified::qualified(package, Symbol::intern(base)).as_str(),
-        ) {
+        let member = crate::qualified::qualified(package, Symbol::intern(base));
+        if self.types.is_my_scoped_routine(member.as_str())
+            && self.our_routine_behind_lexical(member).is_none()
+        {
             return None;
         }
         Some(base)

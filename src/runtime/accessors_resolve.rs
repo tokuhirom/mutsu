@@ -880,6 +880,11 @@ impl Interpreter {
         if !core_visible && let Some(val) = self.package_code_variable(name, bare_name) {
             return val;
         }
+        if (!core_visible || crate::qualified::is_qualified_str(bare_name))
+            && let Some(code) = self.package_routine_behind_lexical(name, bare_name)
+        {
+            return code;
+        }
         // Check if stored as a variable first (my &f = ...)
         let var_key = crate::symbol::amp_sym(Symbol::intern(bare_name));
         // A process-level `&*name` (`PROCESS::<&name> = ...`, possibly made in
@@ -1314,6 +1319,46 @@ fn is_dynamic_core_routine(name: &str) -> bool {
 }
 
 impl Interpreter {
+    /// The `our sub` that `&OUR::bare`, `&GLOBAL::bare` or `&P::bare`
+    /// (`name`, spelled in full) means where a `my sub` of the name hides it
+    /// (`our_routine_behind_lexical`).
+    // Cost: O(1) hash probes, plus the key's length.
+    fn package_routine_behind_lexical(
+        &self,
+        name: &str,
+        bare: &str,
+    ) -> Option<Value> {
+        let key = if crate::qualified::is_qualified_str(bare) {
+            Symbol::intern(bare)
+        } else if leading_pseudo_packages(name).1 == Some("OUR") {
+            crate::qualified::qualified(self.current_package_sym(), Symbol::intern(bare))
+        } else {
+            let global = crate::symbol::wk::global_package();
+            crate::qualified::qualified(global, Symbol::intern(bare))
+        };
+        if let Some(code) = self.our_code_behind_lexical(key) {
+            return Some(code);
+        }
+        // A `my &bare` is no routine of the table.
+        let amp = crate::symbol::amp_sym(Symbol::intern(bare));
+        if crate::qualified::is_qualified_str(bare) || !self.env.contains_key_sym(amp) {
+            return None;
+        }
+        let def = self.our_scoped_routine(key)?;
+        Some(self.sub_value_from_function_def((*def).clone()))
+    }
+
+    /// The code object of [`Self::our_routine_behind_lexical`]: the one its
+    /// declaration made, if it has run.
+    // Cost: O(1) hash probes; O(e), e = the captured env, before that.
+    pub(crate) fn our_code_behind_lexical(&self, key: Symbol) -> Option<Value> {
+        let def = self.our_routine_behind_lexical(key)?;
+        let kept = self.get_our_var(&Self::our_code_variable_name(key));
+        let kept = kept.map(|code| code.deref_container());
+        kept.filter(|code| matches!(code.view(), ValueView::Sub(..)))
+            .or_else(|| Some(self.sub_value_from_function_def((*def).clone())))
+    }
+
     /// The code object the package variable `&OUR::bare` / `&GLOBAL::bare`
     /// (`name`, spelled in full) holds, or `None` when no `our &bare` assigned
     /// one.

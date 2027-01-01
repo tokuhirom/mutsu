@@ -671,6 +671,9 @@ impl Interpreter {
             // P::f()`), so the persistent our-scoped table answers.
             // Another thread's `our sub` was published to the same stash
             // (ADR-17216 slice 4b).
+            if let Some(code) = self.our_code_behind_lexical(Symbol::intern(name)) {
+                return self.vm_call_on_value(code, args.to_vec(), None);
+            }
             let our_def = self.our_scoped_routine(Symbol::intern(name));
             if let Some(def) = our_def {
                 let sub_val = self.sub_value_from_function_def((*def).clone());
