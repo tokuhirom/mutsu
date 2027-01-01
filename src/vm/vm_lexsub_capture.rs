@@ -98,6 +98,10 @@ impl Interpreter {
             } else if let Some(val) = self.declared_lexsub_binding(code, name) {
                 *entry = Some(val);
             }
+            // An `our sub` of a block holds the block's routines itself.
+            if entry.is_none() && code.is_routine {
+                *entry = self.enclosing_lexsub_binding(code, name);
+            }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
             // in the env its closure carries.
@@ -172,7 +176,13 @@ impl Interpreter {
             .iter()
             .position(|s| *s == amp)
             .and_then(|i| self.upvalues.get(i).cloned().flatten());
+        let held = || {
+            code.is_routine
+                .then(|| self.enclosing_lexsub_binding(code, name))
+                .flatten()
+        };
         upvalue
+            .or_else(held)
             .or_else(|| self.env().get_sym(amp).cloned())
             .map(|val| val.deref_container())
             .filter(|val| !val.is_nil())
@@ -279,6 +289,12 @@ impl Interpreter {
         };
         for &name in &scope.routines {
             let Some(plan) = code.sub_decl_plans_named(name).next() else {
+                // An `our sub` of a block holds the block's routines.
+                if code.is_routine
+                    && let Some(val) = self.enclosing_lexsub_binding(code, name)
+                {
+                    self.env_mut().insert(format!("&{name}"), val);
+                }
                 continue;
             };
             let val = self.resolve_code_var_unshadowed(name.as_str());
@@ -328,7 +344,7 @@ impl Interpreter {
             && let Some(own) = amp.with_str(|n| self.lexsub_alias_slot_sym(n, Some(amp)))
         {
             let own = own.deref_container();
-            return matches!(own.view(), ValueView::Sub(_)).then_some(own);
+            return matches!(own.view(), ValueView::Sub(_) | ValueView::Regex(_)).then_some(own);
         }
         if self.lexsub_env_binding_is_callers(code, name) {
             return None;

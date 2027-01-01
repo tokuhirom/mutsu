@@ -4861,10 +4861,11 @@ impl Compiler {
                 let is_cached = custom_traits.iter().any(|(t, _)| t == "cached");
                 self.next_body_outer_args =
                     spans.as_ref().map(|s| s.outer_args).unwrap_or_default();
-                let escapes_block = (*scope == crate::ast::SubScope::Our || *is_export)
-                    && !self.is_routine
-                    && !self.lexically_in_routine
-                    && self.binds_lexsub_free_vars();
+                let escapes_block = self.holds_block_routines
+                    || (*scope == crate::ast::SubScope::Our || *is_export)
+                        && !self.is_routine
+                        && !self.lexically_in_routine
+                        && self.binds_lexsub_free_vars();
                 self.next_body_escapes_block = escapes_block;
                 if let Some(key) = self.compile_sub_body_with_deprecation(
                     &name_str,

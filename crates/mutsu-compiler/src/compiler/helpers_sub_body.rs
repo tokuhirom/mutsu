@@ -332,6 +332,7 @@ impl Compiler {
         sub_compiler.enter_fatal_scope(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
+        sub_compiler.holds_block_routines = escapes_block;
         if escapes_block {
             self.inherit_block_lexsubs(&mut sub_compiler);
         } else {
@@ -718,6 +719,10 @@ impl Compiler {
         // Before `compute_needs_env_sync`, which finalizes the chunk.
         sub_compiler.resolve_frame_lexical_routines(body);
         sub_compiler.resolve_closures_naming_inner_routines();
+        if escapes_block {
+            Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
+            sub_compiler.code.inherit_child_lexsub_refs();
+        }
         sub_compiler.bake_static_views_closing(0);
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();

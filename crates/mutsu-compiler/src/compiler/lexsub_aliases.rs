@@ -118,21 +118,19 @@ impl Compiler {
                 continue;
             };
             // The default of a parameter reads the block's variables too.
-            let in_signature = cf
-                .param_defs
-                .iter()
-                .filter_map(|pd| crate::param_code::ParamCode::chunks(&pd.code))
-                .flat_map(|chunks| {
-                    let shapes = chunks.shape_chunks.iter().flatten();
-                    let own = chunks.where_chunk.iter().chain(&chunks.default_chunk);
-                    own.chain(shapes)
-                })
-                .flat_map(|chunk| chunk.code.free_var_syms.iter());
+            let mut in_signature: Vec<Symbol> = Vec::new();
+            Self::visit_param_chunks(&cf.param_defs, &mut |chunk| {
+                in_signature.extend_from_slice(&chunk.code.free_var_syms);
+            });
+            // So can the string of an `EVAL` in a sub that outlives the block.
+            if !self.is_routine && !self.lexically_in_routine && !cf.code.eval_scopes.is_empty() {
+                in_signature.extend(cf.code.eval_reachable_syms());
+            }
             let free = cf.code.free_var_syms.iter();
             let called = cf.code.lexsub_refs.iter();
             for sym in free
                 .chain(cf.code.free_var_writes.iter())
-                .chain(in_signature)
+                .chain(&in_signature)
                 .copied()
                 .chain(called.map(|name| crate::symbol::amp_sym(*name)))
             {
@@ -177,6 +175,11 @@ impl Compiler {
                 && !self.enclosing_local_names.contains(&var_name)
             {
                 continue;
+            }
+            // The body of an `our sub` around this one holds it then.
+            if routine && self.holds_block_routines {
+                let name = var_name.trim_start_matches('&');
+                self.note_lexsub_code_var(name);
             }
             let alias_name = format!("{LEXSUB_ALIAS_PREFIX}{tag:x}_{serial}_{name}_{var_name}");
             let alias_slot = self.alloc_local(&alias_name);

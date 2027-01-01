@@ -393,14 +393,23 @@ impl Interpreter {
         // A routine of the block: its code object closes over this activation.
         if a.var_slot.is_none()
             && let Some(routine) = name.strip_prefix('&').and_then(Symbol::lookup)
-            && code.sub_decl_plans_named(routine).next().is_some()
         {
-            if hoisted_pass {
-                return None;
+            if code.sub_decl_plans_named(routine).next().is_some()
+                || code.token_decl_plans.iter().any(|p| p.name == routine)
+            {
+                if hoisted_pass {
+                    return None;
+                }
+                return self
+                    .declared_lexsub_binding(code, routine)
+                    .map(Value::into_container_ref);
             }
-            return self
-                .declared_lexsub_binding(code, routine)
-                .map(Value::into_container_ref);
+            // The running sub holds it itself, for the subs in it.
+            if code.is_routine
+                && let Some(held) = self.enclosing_lexsub_binding(code, routine)
+            {
+                return Some(held.into_container_ref());
+            }
         }
         // A loop parameter bound by name in this frame's env: that binding is
         // the original, so box it in place like a slot. The next iteration
