@@ -558,19 +558,32 @@ mod tests {
     #[test]
     fn a_row_guard_keeps_others_out_of_both_containers() {
         note_mutator_thread_spawned();
-        // Every order of the two stripes, and one stripe for both.
-        for (outer, row) in [(0x10, 0x20), (0x20, 0x10), (0x10, 0x10)] {
-            let guard =
-                ContainerRowGuard::acquire(|| ContainerStructGuard::acquire(outer), || Some(row));
+        // Every order of the stripes, and one stripe for all.
+        for keys in [
+            [0x10, 0x20, 0x30],
+            [0x30, 0x20, 0x10],
+            [0x20, 0x30, 0x10],
+            [0x10, 0x10, 0x10],
+        ] {
+            let [outer, cell, node] = keys;
+            let guard = ContainerRowGuard::acquire(
+                || ContainerStructGuard::acquire(outer),
+                |level| match level {
+                    0 => Some([Some(cell), None]),
+                    1 => Some([Some(cell), Some(node)]),
+                    _ => None,
+                },
+            );
             assert!(guard.is_some());
-            for key in [outer, row] {
+            for key in keys {
                 let free = std::thread::spawn(move || stripe_for(key).try_write().is_ok());
                 assert!(!free.join().expect("the probe ends"));
             }
-            assert!(ContainerStructGuard::acquire(0x30).is_none());
+            assert!(ContainerStructGuard::acquire(0x40).is_none());
             drop(guard);
-            assert!(stripe_for(outer).try_write().is_ok());
-            assert!(stripe_for(row).try_write().is_ok());
+            for key in keys {
+                assert!(stripe_for(key).try_write().is_ok());
+            }
         }
     }
 
