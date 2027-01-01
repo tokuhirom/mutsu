@@ -929,7 +929,7 @@ impl Interpreter {
                 if !is_bind_ctx
                     && !is_rebind
                     && !raw_mode
-                    && self.package_container_item_assign(code, code.const_sym(*name_idx))
+                    && self.package_container_item_assign(code, code.const_sym(*name_idx))?
                 {
                     *ip += 1;
                     return Ok(());
