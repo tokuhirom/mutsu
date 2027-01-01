@@ -456,6 +456,18 @@ impl Interpreter {
         {
             return Some(celled(v.clone()));
         }
+        // An `our` scalar of such a file is in the `our` store under its bare
+        // name. An importer that is a routine holds it in a slot, and its env
+        // has no value of it.
+        if let Some(&file) = chunk.def_file.get()
+            && !self.lexicals.our_vars_is_empty()
+            && crate::qualified::is_global_package(self.current_package_sym())
+            && self.io.unit_of_source_sym(Some(file)) != crate::runtime::main_unit()
+            && let Some(v) = self.get_our_var_sym(crate::symbol::Symbol::intern(name))
+            && v.is_container_ref()
+        {
+            return Some((v, false));
+        }
         let pkg = self.current_package_sym();
         if !crate::qualified::is_global_package(pkg) {
             let unit_value = Self::lookup_in_package_chain(

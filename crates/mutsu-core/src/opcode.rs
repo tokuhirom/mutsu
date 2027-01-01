@@ -8006,11 +8006,27 @@ pub struct ClassBodyNames {
     /// The keys of the body's `my enum`s, as written.
     pub enum_keys: Vec<Symbol>,
     pub subs: Vec<Symbol>,
+    /// The variables the body's code names, its methods' included, when the
+    /// class composes a role: one that a role's body declares too is another
+    /// variable, of the class or of a scope around it.
+    pub named: Vec<Symbol>,
 }
 
 impl ClassBodyNames {
+    /// The names of `body`, the body of a class that composes `does_parents`.
+    // Cost: O(n), n = size of `body`.
+    pub fn of_class<T>(body: &[Stmt], does_parents: &[T]) -> Self {
+        let mut names = Self::of_body(body);
+        if !does_parents.is_empty()
+            || crate::ast::scope_members(body).any(|stmt| matches!(stmt, Stmt::DoesDecl { .. }))
+        {
+            names.note_named(body);
+        }
+        names
+    }
+
     // Cost: O(n), n = the body's statements and enum keys.
-    pub fn of_body(body: &[Stmt]) -> Self {
+    fn of_body(body: &[Stmt]) -> Self {
         let mut names = Self::default();
         for stmt in crate::ast::scope_members(body) {
             if let Stmt::SubDecl { name, .. } = stmt {
@@ -8036,6 +8052,38 @@ impl ClassBodyNames {
                 .extend(deferred_body_op_enum_keys(stmt).map(Symbol::intern));
         }
         names
+    }
+
+    /// Record the variables that `body` names ([`Self::named`]).
+    // Cost: O(n), n = size of `body`.
+    fn note_named(&mut self, body: &[Stmt]) {
+        #[derive(Default)]
+        struct Named {
+            seen: std::collections::HashSet<Symbol>,
+            names: Vec<Symbol>,
+        }
+        impl<'ast> crate::ast_visit::Visit<'ast> for Named {
+            fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+                use crate::ast_visit::NameKind;
+                let sigil = match kind {
+                    NameKind::ArrayVar => "@",
+                    NameKind::HashVar => "%",
+                    NameKind::Var | NameKind::AssignTarget | NameKind::TempTarget => "",
+                    _ => return,
+                };
+                if name.starts_with(['!', '.', '*']) {
+                    return;
+                }
+                let sigil = if name.starts_with(sigil) { "" } else { sigil };
+                let name = Symbol::intern(&format!("{sigil}{name}"));
+                if self.seen.insert(name) {
+                    self.names.push(name);
+                }
+            }
+        }
+        let mut scan = Named::default();
+        crate::ast_visit::Visit::visit_stmts(&mut scan, body);
+        self.named = scan.names;
     }
 }
 
@@ -18679,7 +18727,7 @@ impl CompiledCode {
             inline_lexicals: Vec::new(),
             body_bind_source_slots,
             declared_static_names,
-            body_names: ClassBodyNames::of_body(body),
+            body_names: ClassBodyNames::of_class(body, does_parents),
             nested_decl_names,
             parent_arg_chunks,
             body_plan,
