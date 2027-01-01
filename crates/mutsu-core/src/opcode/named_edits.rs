@@ -20,6 +20,14 @@ impl CompiledCode {
         self.body_block_free.contains(&name)
     }
 
+    /// Whether only blocks of this body declare the local `name`, and a scope
+    /// around the body declares it too, which the rest of the body then means:
+    /// `{ my $n = 9 }; $n++`.
+    // Cost: O(s), s = such locals, mostly none.
+    pub fn local_hides_outer(&self, name: Symbol) -> bool {
+        self.hiding_locals.contains(&name)
+    }
+
     /// The free variables that this body, or a closure in it, edits in place
     /// by name, and the arrays and hashes that its closures and subs take along;
     /// sorted by name.

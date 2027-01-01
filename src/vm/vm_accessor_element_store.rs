@@ -483,12 +483,17 @@ impl Interpreter {
             .map(|target| target.deref_container())
     }
 
-    /// Whether `target` is an object whose class has no subscript method: a
+    /// Whether `target` is an object whose class has no method for a `[ ]`
+    /// subscript, or for a `{ }` one where `is_positional` is false: a
     /// plain user object, an enum value, a routine, or one of the core classes
     /// that hold a single value.
     /// rakudo's `Any` answers its subscripts: no key, and itself at index 0.
     // Cost: O(m), m = classes in the MRO.
-    pub(crate) fn object_without_subscripts(&mut self, target: &Value) -> bool {
+    pub(crate) fn object_without_subscripts(
+        &mut self,
+        target: &Value,
+        is_positional: bool,
+    ) -> bool {
         let class_name = match target.view() {
             ValueView::Enum { .. } | ValueView::Sub(_) => return true,
             ValueView::Instance { class_name, .. } => class_name,
@@ -517,14 +522,11 @@ impl Interpreter {
                 .class_mro(class)
                 .iter()
                 .any(|parent| SUBSCRIPTED.contains(&parent.as_str()))
-            && ![
-                "AT-KEY",
-                "AT-POS",
-                "ASSIGN-KEY",
-                "ASSIGN-POS",
-                "BIND-KEY",
-                "BIND-POS",
-            ]
+            && !(if is_positional {
+                ["AT-POS", "ASSIGN-POS", "BIND-POS"]
+            } else {
+                ["AT-KEY", "ASSIGN-KEY", "BIND-KEY"]
+            })
             .iter()
             .any(|method| self.has_user_method_including_role(class, method))
     }
@@ -566,7 +568,7 @@ impl Interpreter {
             return None;
         }
         let Some(read) = self.step_accessor(target, is_positional) else {
-            return (!is_positional && self.object_without_subscripts(target))
+            return (!is_positional && self.object_without_subscripts(target, false))
                 .then(|| Err(Self::no_associative_indexing(target)));
         };
         let index = match index.view() {
@@ -644,7 +646,7 @@ impl Interpreter {
         };
         let target = target.descalarize();
         let Some(read) = self.step_accessor(target, is_positional) else {
-            return self.object_without_subscripts(target);
+            return self.object_without_subscripts(target, is_positional);
         };
         let ValueView::Instance { class_name, .. } = target.view() else {
             return false;

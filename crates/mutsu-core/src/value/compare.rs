@@ -11,6 +11,29 @@ pub fn to_complex_parts(val: &Value) -> Option<(f64, f64)> {
     }
 }
 
+/// `a cmp b` where one side is a `Complex` and the other one a number too: by
+/// the real parts, then the imaginary ones, each as `float_order` does. `None`
+/// for every other pair: beside a string rakudo compares the texts.
+// Cost: O(1); a big rational beside a Complex is divided once.
+pub fn complex_order(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
+    let parts = |v: &Value| match v.view() {
+        ValueView::Complex(re, im) => Some((re, im)),
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Num(_)
+        | ValueView::Rat(..)
+        | ValueView::FatRat(..)
+        | ValueView::BigRat(..) => to_float_value(v).map(|re| (re, 0.0)),
+        _ => None,
+    };
+    let is_complex = |v: &Value| matches!(v.view(), ValueView::Complex(..));
+    if !is_complex(a) && !is_complex(b) {
+        return None;
+    }
+    let ((ar, ai), (br, bi)) = (parts(a)?, parts(b)?);
+    Some(float_order(ar, br).then_with(|| float_order(ai, bi)))
+}
+
 /// Whether a default-order sort over `items` must leave the pure
 /// [`compare_values`] fast path: an object element may define its own
 /// `Str`/`Stringy`, an element is a `Proxy` whose `FETCH` must run before
@@ -455,6 +478,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     }
     if let Some(number) = enum_number(b, a) {
         return compare_values(a, &number);
+    }
+    if let Some(order) = complex_order(a, b) {
+        return order as i32;
     }
     // A Hash or a Pair is on the finite side of an infinity.
     let hash_beside_infinity = |hash: &Value, other: &Value| match (hash.view(), other.view()) {

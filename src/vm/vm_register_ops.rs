@@ -2002,9 +2002,11 @@ impl Interpreter {
                 // method's captured env ahead of that slot copy. Otherwise an
                 // inner closure would snapshot the slot as non-cell and later
                 // resolve the same name through its caller chain.
-                let capture_view = code
-                    .free_var_syms
-                    .contains(sym)
+                // Not so for the variable of an inner block, beside which the
+                // frame means the outer one after the block.
+                let of_inner_block = matches!(cc.upvalue_parent_slots.get(i), Some(Some(_)))
+                    && code.local_hides_outer(*sym);
+                let capture_view = (!of_inner_block && code.free_var_syms.contains(sym))
                     .then(|| self.env().capture_view());
                 let inherited_cell = capture_view
                     .as_ref()

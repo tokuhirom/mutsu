@@ -88,7 +88,9 @@ impl Interpreter {
         // cells (ADR-0024's `UNIT<mainline>` bucket) and a routine-nested
         // sub's aliases already reach `WrapVarRef` through their own capture
         // paths, which keep a same-named shadow in the caller apart.
-        if crate::qualified::is_global_package(self.current_package_sym()) {
+        if crate::qualified::is_global_package(self.current_package_sym())
+            && !self.module.code_is_loaded_module_code(code)
+        {
             return None;
         }
         self.unit_lexical_slot(name, Some(sym))
@@ -99,7 +101,7 @@ impl Interpreter {
     /// variable is bound to `container` as well.
     // Cost: O(1), two table probes.
     pub(super) fn bind_our_var_of_method_class(&mut self, name: Symbol, container: &Value) {
-        if let Some(class) = self.types.method_class_stack_top_sym() {
+        if let Some(class) = self.running_method_class() {
             self.bind_our_var_of(class, name, container);
         }
     }

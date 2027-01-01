@@ -73,6 +73,7 @@ impl Interpreter {
         let isolates = isolation != crate::opcode::DoBlockIsolation::None;
         let readonly_guard =
             isolates.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
+        let value_block = isolates && self.open_value_block(code);
         let saved_env = if isolates {
             let isolate_set = isolate_decl_names(code, isolate_decls_idx, lexical);
             let revert_slots: Vec<(usize, Value)> = if lexical {
@@ -174,6 +175,9 @@ impl Interpreter {
             Err(e) => Err(e),
         };
         drop(readonly_guard);
+        if value_block {
+            self.close_value_block();
+        }
         if let Some(saved) = side_base {
             self.routine_stack_side_mut().leave(saved);
         }
