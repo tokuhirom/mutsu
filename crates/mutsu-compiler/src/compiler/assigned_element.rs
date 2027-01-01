@@ -305,6 +305,7 @@ impl Compiler {
                 if name == "_"
                     || Self::rw_tail_attribute_name(name).is_some()
                     || Self::is_dot_twigil_scalar(name))
+            || matches!(expr.peel_parens(), Expr::Var(name) if Self::is_dynamic_scalar(name))
             || Self::assigns_to_element(expr)
             || Self::assigns_to_container(expr)
             || Self::is_element_method_call(expr)
@@ -376,7 +377,12 @@ impl Compiler {
     // Cost: O(d), d = depth of the subscript chain.
     pub(super) fn branch_names_container(&self, expr: &Expr) -> bool {
         self.names_tail_container(expr)
-            || (self.rw_tail && self.rw_tail_block && self.rw_tail_shape_is_container(expr))
+            || (self.rw_tail_block
+                && if self.rw_tail {
+                    self.rw_tail_shape_is_container(expr)
+                } else {
+                    self.is_container_choice(expr)
+                })
     }
 
     /// Whether `expr` assigns to a scalar variable or through an accessor

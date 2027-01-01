@@ -13,3 +13,8 @@ my @i = lazy 0..1;
 say @a;            # [5 6 3]
 say @a[lazy 2..9]; # (3)
 ```
+
+The array itself can be one whose elements are not read yet: after
+`my @a = lazy 1..6; @a[lazy 0..1]:delete`, `@a[2]` is still 3, and a bind keeps
+the elements behind it as well. `*-1` in a lazy subscript counts the elements of
+whatever is indexed, a `Seq`, a `Range` or a `Buf` too.

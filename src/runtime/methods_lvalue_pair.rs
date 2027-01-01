@@ -38,7 +38,12 @@ impl Interpreter {
             )),
             _ => None,
         };
-        if let Some((_key, key_elem, current_value)) = pair_data {
+        if let Some((_key, key_elem, mut current_value)) = pair_data {
+            // `<a> Z=> (%h<x>,)`: a list holds the token of a missing element in
+            // a cell.
+            if current_value.names_missing_element() {
+                *current_value = current_value.deref_clone();
+            }
             // A Pair emitted by a mutable QuantHash's `.pairs` carries the
             // container that holds the QuantHash. Unlike an Array/Hash
             // element, the weight cannot be a ContainerRef: assigning zero

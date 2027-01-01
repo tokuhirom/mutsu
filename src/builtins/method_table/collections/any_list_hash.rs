@@ -95,8 +95,10 @@ pub(crate) fn list_runs_str(target: &Value) -> Option<Vec<Value>> {
         ValueView::ValuePair(key, _) => {
             crate::Interpreter::key_runs_str(key) || key.awaits_reading()
         }
+        // The key of a missing element is that of the type object it reads as.
         _ => {
-            item.with_deref(|item| item.seq_body_of().is_some_and(|body| body.needs_touch()))
+            item.names_missing_element()
+                || item.with_deref(|item| item.seq_body_of().is_some_and(|body| body.needs_touch()))
                 || crate::Interpreter::key_runs_str(item)
         }
     };

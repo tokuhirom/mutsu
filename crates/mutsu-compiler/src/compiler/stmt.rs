@@ -661,6 +661,8 @@ impl Compiler {
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
         let value_only = self.note_value_only(Self::value_only_operand(stmt));
+        let copied_loop = Self::copied_loop(stmt).map_or(0, |body| body.as_ptr() as usize);
+        let copied_loop = std::mem::replace(&mut self.copied_loop_body, copied_loop);
         let unsunk = std::mem::take(&mut self.unsunk_tail);
         let outer_unsunk = std::mem::replace(&mut self.stmt_unsunk, unsunk);
         let in_when_block = self.in_when_block;
@@ -671,6 +673,7 @@ impl Compiler {
         self.in_when_block = in_when_block;
         self.stmt_unsunk = outer_unsunk;
         self.value_only_expr = value_only;
+        self.copied_loop_body = copied_loop;
         if let Some(slots_idx) = shadowed {
             self.code.emit(OpCode::ShadowedBodySlots {
                 slots_idx,
@@ -5954,6 +5957,11 @@ impl Compiler {
             Stmt::VarDecl { name, .. } => {
                 let var_name = name.clone();
                 self.compile_stmt(stmt);
+                if rw_branch {
+                    self.rw_tail_branch = true;
+                    self.emit_tail_var_stmt_value(stmt, name, false);
+                    return;
+                }
                 let slot = self.alloc_local(&var_name);
                 self.code.emit(OpCode::GetLocal(slot));
             }

@@ -44,6 +44,12 @@ impl Compiler {
                 }
                 true
             }
+            Stmt::VarDecl { name, .. } if rw_branch => {
+                self.compile_stmt(stmt);
+                self.rw_tail_branch = true;
+                self.emit_tail_var_stmt_value(stmt, name, false);
+                true
+            }
             // The tail `if` of a `when`/`default`/`given` body that is itself
             // an `is rw` routine's tail: the taken branch's tail is the
             // routine's lvalue return, exactly as for a routine's own tail

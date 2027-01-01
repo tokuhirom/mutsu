@@ -1543,10 +1543,10 @@ impl Interpreter {
             value = cell;
         }
         if slot != u32::MAX
-            && code
-                .locals_sym
-                .get(slot as usize)
-                .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym))
+            && code.locals_sym.get(slot as usize).is_some_and(|sym| {
+                crate::symbol::wk::is_topic_slot_sym(*sym)
+                    || *sym == crate::symbol::wk::loop_topic()
+            })
         {
             // A slot-closed topicalizer's `$_` (ADR-19613): the slot holds the
             // source's shared cell for a writable `given $x`, or a `for`
@@ -1780,6 +1780,16 @@ impl Interpreter {
             && code.locals.get(hint as usize) == Some(&source_name)
         {
             self.stack.push(slot_val.clone());
+            return;
+        }
+        // The topic of a loop or a `given` that keeps it in a slot of its own:
+        // the slot has the item's container if there is one. The `$_` found by
+        // name is another.
+        if source_name == "_"
+            && let Some(slot) = slot_hint.map(|hint| hint as usize)
+            && code.locals.get(slot).is_some_and(|name| name != "_")
+        {
+            self.stack.push(inner);
             return;
         }
         // A `$` variable of this frame is a Scalar whatever it holds

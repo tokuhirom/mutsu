@@ -270,7 +270,22 @@ impl Interpreter {
         // Skipped when `value_source_idx` is set: that is the reference-push
         // shape (`@a.push(@b)`), which deliberately shares a cell just below.
         if value_source_idx.is_none() {
-            val = val.into_deref();
+            val = val.into_copied_element();
+            // A Slip of containers (`|(do for ...)`) pushes what they hold.
+            let copies = match val.view() {
+                ValueView::Slip(items) if items.iter().any(Value::names_container) => {
+                    let copies: Vec<Value> = items
+                        .iter()
+                        .cloned()
+                        .map(Value::into_copied_element)
+                        .collect();
+                    Some(copies)
+                }
+                _ => None,
+            };
+            if let Some(copies) = copies {
+                val = Value::slip(copies);
+            }
         }
 
         // Reference push (`@a.push(@b)` / `@a.push(%h)`): Raku's non-flattening

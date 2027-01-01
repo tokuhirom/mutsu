@@ -446,7 +446,7 @@ pub(super) fn holds_undefined_container(value: &Value) -> bool {
 /// an earlier expression) must not redirect `$_` to that variable.
 // Cost: O(1) for an identical allocation or immediate; a value type's
 // structural comparison otherwise.
-fn given_source_holds(current: &Value, topic: &Value) -> bool {
+pub(super) fn given_source_holds(current: &Value, topic: &Value) -> bool {
     if current.is_proxy_value() {
         return false;
     }

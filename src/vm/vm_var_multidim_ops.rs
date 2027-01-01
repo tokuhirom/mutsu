@@ -2039,7 +2039,8 @@ impl Interpreter {
         is_slice: bool,
         one_element: bool,
     ) -> Result<Value, RuntimeError> {
-        let value = self.fetch_proxy_for_store(value)?;
+        let mut value = self.fetch_proxy_for_store(value)?;
+        value.read_missing_element();
         if !is_slice {
             return Ok(Self::itemize_value_for_element_store(value));
         }
