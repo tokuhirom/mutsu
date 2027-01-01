@@ -71,7 +71,7 @@ impl Interpreter {
             // Move the contents out of the guard so the assignment can borrow
             // `&mut self` without also holding a borrow tied to `self` through
             // the cell.
-            let mut inner = cell.lock().unwrap();
+            let mut inner = cell.lock().unwrap_or_else(|e| e.into_inner());
             let mut contents = std::mem::replace(&mut *inner, Value::NIL);
             drop(inner);
             let root_was_undef = itemize_undef_root
