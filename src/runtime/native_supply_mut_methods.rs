@@ -416,11 +416,6 @@ impl Interpreter {
                 // from a chained on-demand source; `native_tap`'s "close" walks
                 // them recursively.
                 let mut upstream_taps: Vec<Value> = Vec::new();
-                // Close-registry ids for every channel-backed act-loop worker
-                // this tap spawns (a supply block can hold several such
-                // `whenever` sources); recorded on the Tap handle so `.close`
-                // can stop the workers.
-                let mut act_loop_close_ids: Vec<Value> = Vec::new();
                 // Values the on-demand body already streamed to this tap, and
                 // whether the tap callback stopped it (`done`/`last`).
                 let mut streamed = 0usize;
@@ -1034,7 +1029,12 @@ impl Interpreter {
                                 let driver = self.fork_for_callback();
                                 let close_flag = rx.close_flag();
                                 let close_id = register_act_loop_close(close_flag.clone());
-                                act_loop_close_ids.push(Value::int(close_id as i64));
+                                // An upstream tap like any other: the end of the
+                                // block closes it, whichever way it ends.
+                                upstream_taps.push(crate::runtime::whenever_end::act_loop_tap(
+                                    close_id,
+                                    inner_attrs.as_map().get(crate::sym!("listener-id")).cloned(),
+                                ));
                                 let inner_attrs_map = inner_attrs.as_map();
                                 let is_lines = matches!(
                                     inner_attrs_map.get("is_lines").map(Value::view),
@@ -1834,7 +1834,6 @@ impl Interpreter {
                 if shared_on_demand {
                     close_supplier_id = None;
                     upstream_taps.clear();
-                    act_loop_close_ids.clear();
                 }
                 if let Some(cid) = close_supplier_id {
                     tap_handle_attrs
@@ -1843,12 +1842,6 @@ impl Interpreter {
                 if !upstream_taps.is_empty() {
                     tap_handle_attrs
                         .insert("upstream_taps".to_string(), Value::array(upstream_taps));
-                }
-                if !act_loop_close_ids.is_empty() {
-                    tap_handle_attrs.insert(
-                        "act_loop_close_ids".to_string(),
-                        Value::array(act_loop_close_ids),
-                    );
                 }
                 if let Some(pump_id) = scheduled_pump_id {
                     tap_handle_attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));

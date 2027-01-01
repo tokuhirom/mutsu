@@ -202,9 +202,10 @@ impl Interpreter {
                 .block_routine_shadows
                 .iter()
                 .map(|r| {
+                    // What is deferred is no block's definition.
                     routines
                         .functions
-                        .get(&r.key)
+                        .get_materialized(r.key)
                         .is_some_and(|d| Arc::ptr_eq(d, &r.block_def))
                 })
                 .collect()

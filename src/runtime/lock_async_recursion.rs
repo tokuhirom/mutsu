@@ -101,14 +101,12 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let lock = crate::runtime::native_methods::lock_runtime_by_id(lock_id)
             .ok_or_else(|| RuntimeError::new("Lock::Async method could not find lock state"))?;
-        let me = crate::runtime::native_methods::current_thread_id();
-        crate::runtime::native_methods::acquire_lock(&lock, me)?;
-        self.enter_critical_section();
-        self.threads.lock_async_recursion.push(lock_id);
-        let result = self.call_sub_value(code_val.clone(), vec![]);
-        self.threads.lock_async_recursion.pop();
-        self.threads.leave_critical_section();
-        let _ = crate::runtime::native_methods::release_lock(&lock, me);
-        result
+        let wait = crate::runtime::native_methods::LockWait::AwaiterWhenHeld;
+        self.with_lock_held(&lock, wait, |interp| {
+            interp.threads.lock_async_recursion.push(lock_id);
+            let result = interp.call_sub_value(code_val.clone(), vec![]);
+            interp.threads.lock_async_recursion.pop();
+            result
+        })
     }
 }

@@ -8,7 +8,8 @@ mod promise_supply;
 mod compiler_config;
 pub(crate) mod emit_scope;
 mod concurrency;
-pub(crate) use concurrency::plain_lock;
+mod critical_section;
+pub(crate) use critical_section::{LockWait, plain_lock};
 mod encoding;
 pub(crate) mod interval_timer;
 mod native_shim;
@@ -61,7 +62,7 @@ pub(crate) use state::{
     unbind_whenever_close_flag,
     split_supply_chunks_into_lines, supply_channel_is_exclusive, take_supply_channel, whenever_closed_seq,
 };
-pub(crate) use state_lock::{acquire_lock, current_thread_id, lock_runtime_by_id, release_lock};
+pub(crate) use state_lock::{acquire_lock, lock_runtime_by_id, release_lock};
 pub(crate) use proc::{PROC_OPTIONS, ProcStream, finalize_live_proc, proc_unsuccessful_sink_error, reap_live_proc};
 
 mod descriptor_forward;
@@ -108,6 +109,7 @@ pub(in crate::runtime) use state_scheduled_pump::register_scheduled_pump;
 pub(in crate::runtime) use state_scheduler::{fake_scheduler_init, next_fake_scheduler_id};
 pub(in crate::runtime) use state_shared_supply::shared_supply_claim_start;
 pub(in crate::runtime) use state_supply_child_taps::register_supply_child_tap;
+pub(crate) use state_supplier::supplier_forget;
 pub(in crate::runtime) use state_supplier::{
     SupplierEmitAction, TransformMode, ZipAction, acquire_supply_serialize,
     bump_supplier_done_count, close_all_supplier_taps, close_supplier_channel_taps,
@@ -117,7 +119,7 @@ pub(in crate::runtime) use state_supplier::{
     get_supplier_zip_latest_state_ids, get_supplier_zip_state_ids,
     get_transform_output_supplier_ids, last_supplier_tap_id,
     register_supplier_batch_tap, register_supplier_channel_tap, register_supplier_classify_tap,
-    register_supplier_close_callback, register_supplier_done_callback,
+    register_supplier_close_callback, register_supplier_close_phaser, register_supplier_done_callback,
     register_supplier_elems_transform_tap, register_supplier_flat_tap,
     register_supplier_forward_tap, register_supplier_head_tap, register_supplier_tail_tap,
     register_supplier_lines_transform_tap,

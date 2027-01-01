@@ -5,7 +5,9 @@ name: Label PR by title
 # mutsu PRs follow the `type:` / `type(scope):` convention rather than carrying
 # labels by hand, so this derives the label from the title the author already
 # writes. Dependabot PRs are skipped — Dependabot labels them `dependencies`
-# itself (and its token is read-only here anyway).
+# itself (and its token is read-only here anyway). PRs from a fork are skipped
+# too: their token is read-only whatever `permissions:` says, so the job could
+# only fail. The maintainer or an agent labels those by hand, with the same rules.
 on:
   pull_request:
     types: [opened, edited, reopened]
@@ -16,7 +18,9 @@ permissions:
 
 jobs:
   label:
-    if: github.actor != 'dependabot[bot]'
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
       - name: Apply category label from title prefix

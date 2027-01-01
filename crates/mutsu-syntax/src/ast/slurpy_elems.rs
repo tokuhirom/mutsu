@@ -118,6 +118,12 @@ impl<'ast> Visit<'ast> for Exposed {
             }
             return;
         }
+        // `temp %h<k> = 9` spells its variable by name.
+        if let Stmt::Let { name, .. } = stmt
+            && name.starts_with(['@', '%'])
+        {
+            self.names.push(name.clone());
+        }
         walk_stmt(self, stmt);
     }
 }

@@ -27,7 +27,7 @@ impl Interpreter {
         };
         let lock = crate::runtime::native_methods::plain_lock(&receiver)
             .filter(|_| !self.native_lever_a_user_override_sym(&receiver, crate::sym!("protect")));
-        let Some(lock) = lock else {
+        let Some((lock, wait)) = lock else {
             if keep_receiver {
                 self.stack.push(receiver);
             }
@@ -35,7 +35,7 @@ impl Interpreter {
             return Ok(());
         };
         let body = *ip + 1;
-        self.with_lock_held(&lock, |interp| {
+        self.with_lock_held(&lock, wait, |interp| {
             interp.run_range(code, body, body_end as usize, compiled_fns)
         })?;
         *ip = end as usize;

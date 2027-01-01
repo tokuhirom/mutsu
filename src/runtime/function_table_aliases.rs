@@ -84,6 +84,19 @@ impl FunctionTable {
         })
     }
 
+    /// Whether a pending declaration or import installs candidates of the
+    /// `multi` family `family` (`Pkg::name`).
+    // Cost: O(1) amortized, plus O(e), e = what is pending under its base.
+    pub(crate) fn has_pending_multi_family(&self, family: Symbol) -> bool {
+        let base = pending_base_of(family);
+        self.pending_registrations_for(base, family).contains(&true)
+            || self.aliases.as_ref().is_some_and(|a| {
+                a.get(&base).is_some_and(|entries| {
+                    entries.iter().any(|e| e.multi && e.target_key == family)
+                })
+            })
+    }
+
     /// Take every import pending under `base`.
     // Cost: O(1) amortized, plus a copy of the alias map when it is shared.
     pub(crate) fn take_aliases_base(&mut self, base: Symbol) -> Vec<PendingImportAlias> {
