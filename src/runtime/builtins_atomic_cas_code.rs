@@ -78,6 +78,7 @@ impl Interpreter {
     pub(super) fn cas_cell_code_loop(
         &mut self,
         name: &str,
+        slot: Option<u32>,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         code: &Value,
         container: Option<&Value>,
@@ -119,7 +120,7 @@ impl Interpreter {
                     Self::itemize_value_for_element_store(new_val)
                 }
                 None => {
-                    let new_val = self.atomic_cell_store_value(name, cell, new_val)?;
+                    let new_val = self.atomic_target_store_value(name, slot, cell, new_val)?;
                     Self::itemize_scalar_store_value(new_val)
                 }
             };
@@ -146,7 +147,7 @@ impl Interpreter {
         let arr_name = args[0].to_string_value();
         let code = args[3].clone();
         let elem = self.atomic_elem_cell(&arr_name, &args[1], &args[2])?;
-        let r = self.cas_cell_code_loop(&arr_name, &elem.cell, &code, Some(&args[1]));
+        let r = self.cas_cell_code_loop(&arr_name, None, &elem.cell, &code, Some(&args[1]));
         if r.is_ok()
             && elem.on_lane
             && let Ok(mut dirty) = self.threads.shared_vars_dirty.write()
@@ -187,7 +188,7 @@ impl Interpreter {
         let cell = elem.cell;
         let inner_dims: &[i64] = if dims.len() > 1 { &dims[1..] } else { &[] };
         if inner_dims.is_empty() {
-            let r = self.cas_cell_code_loop(&arr_name, &cell, &code, Some(&args[1]));
+            let r = self.cas_cell_code_loop(&arr_name, None, &cell, &code, Some(&args[1]));
             if r.is_ok()
                 && elem.on_lane
                 && let Ok(mut dirty) = self.threads.shared_vars_dirty.write()

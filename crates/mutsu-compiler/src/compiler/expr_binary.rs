@@ -686,9 +686,9 @@ impl Compiler {
         let takes_container = matches!(op, TokenKind::FatArrow)
             && !self.copied_pairs
             && (!passes_native || matches!(right, Expr::Grouped(_)));
-        // `key => ($x)` is `key => $x`.
+        // `key => ($x)` is `key => $x`, and `key => item($x)` has its container.
         let right = if takes_container {
-            Self::ungrouped_variable(right)
+            Self::ungrouped_variable(Self::container_behind_item(right).unwrap_or(right))
         } else {
             right
         };

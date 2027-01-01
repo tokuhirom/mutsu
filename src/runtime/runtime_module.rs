@@ -80,7 +80,7 @@ impl Interpreter {
                 block_bound_keys: Default::default(),
                 imported_routine_aliases: self.module.imported_routine_aliases.clone(),
                 own_routine_imports: Default::default(),
-                imported_exported_proto_tags: self.module.imported_exported_proto_tags.clone(),
+                imported_protos: self.module.imported_protos.clone(),
                 newline_mode: self.io.newline_mode,
                 strict_mode: self.module.strict_mode,
                 fatal_mode: self.module.fatal_mode,
@@ -380,7 +380,7 @@ impl Interpreter {
                 unit_env_imports,
                 imported_routine_aliases,
                 own_routine_imports: _,
-                imported_exported_proto_tags,
+                imported_protos,
                 newline_mode,
                 strict_mode,
                 fatal_mode,
@@ -410,7 +410,7 @@ impl Interpreter {
             self.module.lexical_fatal_mode = lexical_fatal_mode;
             self.module.monkey_typing = monkey_typing;
             self.module.imported_routine_aliases = imported_routine_aliases;
-            self.module.imported_exported_proto_tags = imported_exported_proto_tags;
+            self.module.imported_protos = imported_protos;
             self.module.unit_env_imports = unit_env_imports;
             // Dropping a foreign `MAIN` candidate must invalidate the name-keyed
             // function-resolution caches, base names only.
@@ -1368,28 +1368,6 @@ impl crate::runtime::module_state::ModuleState {
         if self.module_body_import_aliases.contains(&alias) {
             crate::runtime::cow_table_mut(&mut self.module_body_import_aliases).remove(&alias);
         }
-    }
-
-    pub(crate) fn record_imported_exported_proto(
-        &mut self,
-        package: &str,
-        name: &str,
-        tags: impl IntoIterator<Item = String>,
-    ) {
-        let key = crate::qualified::qualified(Symbol::intern(package), Symbol::intern(name));
-        std::sync::Arc::make_mut(&mut self.imported_exported_proto_tags)
-            .entry(key)
-            .or_default()
-            .extend(tags);
-    }
-
-    pub(crate) fn imported_exported_proto_tags(
-        &self,
-        package: &str,
-        name: &str,
-    ) -> Option<HashSet<String>> {
-        let key = crate::qualified::qualified(Symbol::intern(package), Symbol::intern(name));
-        self.imported_exported_proto_tags.get(&key).cloned()
     }
 
     /// Whether `class_name`'s own package received a routine import from a

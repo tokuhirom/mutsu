@@ -2381,15 +2381,19 @@ pub(super) fn for_param_display_name(name: &str) -> String {
 /// gets `[index, cell]` — and the bind-prefix `Stmt::Assign`s hand `$v` the
 /// cell, so the chunk carrying one anywhere is equally a reason to retire
 /// the writeback: writing a cell back over the source element would replace
-/// the element with a container instead of assigning into it.
+/// the element with a container instead of assigning into it. An element of a
+/// native array comes as a reference, which stores into the array itself.
 pub(super) fn binding_carries_element_cell(item: &Value) -> bool {
-    if item.is_container_ref() {
+    let carries = |held: &Value| {
+        held.is_container_ref() || crate::runtime::native_pos_ref::is_native_pos_ref(held)
+    };
+    if carries(item) {
         return true;
     }
     // A tag probe, not `view()`: viewing a lazy Match item (`for @$0`)
     // would build the attribute map it defers.
     item.as_array_data()
-        .is_some_and(|chunk| chunk.items().iter().any(Value::is_container_ref))
+        .is_some_and(|chunk| chunk.items().iter().any(carries))
 }
 
 /// The current length of a live Array loop source.

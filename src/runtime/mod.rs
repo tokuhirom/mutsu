@@ -2613,7 +2613,7 @@ pub(crate) type RoutineRegistrySnapshot = (
     Arc<rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>>, // our-scoped functions snapshot
     std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>, // user_declared_infix_ops snapshot
     Arc<HashSet<Symbol>>,                                 // imported routine aliases snapshot
-    Arc<HashMap<Symbol, HashSet<String>>>,                // imported exported-proto tags snapshot
+    crate::runtime::joined_families::ImportedProtos,      // imported exported-proto tags snapshot
     // The bodies that own captured variables of a program scope.
     Arc<rustc_hash::FxHashMap<String, Vec<crate::runtime::lexical_state::MainlineLexicalOwner>>>,
 );
@@ -2685,8 +2685,8 @@ pub(crate) struct ImportScopeSnapshot {
     /// already had: the block's own `MY::` lists exactly these (#10626).
     /// Shared with the record a later run of the same `use` replays.
     pub(crate) own_routine_imports: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
-    /// Export tags inherited by local multis extending imported exported protos.
-    pub(crate) imported_exported_proto_tags: std::sync::Arc<HashMap<Symbol, HashSet<String>>>,
+    /// The exported `proto`s the unit had imported (`runtime::joined_families`).
+    pub(crate) imported_protos: joined_families::ImportedProtos,
     pub(crate) newline_mode: NewlineMode,
     pub(crate) strict_mode: bool,
     pub(crate) fatal_mode: bool,
