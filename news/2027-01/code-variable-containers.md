@@ -6,3 +6,6 @@ raw` or `is rw`, `my $r := &c`, `for &c { $_ = ... }`, `(&c, 1)[0] = ...` and
 
 `my &c of Int = sub (--> Int) { ... }` no longer dies: it is `my Int &c`, whose
 type is `Callable[Int]`.
+
+A subscript that lists positions calls the code in a variable: `my $i = * - 1;
+@b[$i, 0]` and `@b[($i, 0)] = 7, 8` read and write the last element.
