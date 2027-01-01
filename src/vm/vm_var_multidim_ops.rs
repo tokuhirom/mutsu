@@ -1376,6 +1376,8 @@ impl Interpreter {
         // descends (a flat pre-pass mis-resolves a deeper `*`/slice — it would
         // use the outermost length, not the inner container's).
         let target_val = self.subscripted_variable(code, &var_name, target_slot);
+        let dims = self.settled_code_dims(&target_val, &[], dims, true)?;
+        let _structure = self.multi_dim_store_guard(&target_val, &dims);
         // The shape lives on the array itself (`ArrayData.shape`), so a
         // `:=`-bound shaped array carries it too (ADR-0097).
         // Read through a capture cell: an escaping closure's `@a[3;3]` is a
@@ -1554,106 +1556,6 @@ impl Interpreter {
         }
     }
 
-    /// Mutate the container held by `var_name` in place, then write the result
-    /// back to every store that holds it.
-    ///
-    /// The mutation runs against an owned copy rather than a `&mut` into env,
-    /// because the assignment needs `&mut self` (WhateverCode dimensions call
-    /// back into the interpreter).
-    ///
-    /// When the variable is bound to a shared container cell — e.g. it was
-    /// assigned by a sub/closure that captured the outer variable, leaving a
-    /// `ContainerRef` in both env and locals — the write goes THROUGH the cell,
-    /// so it is visible to every holder; mutating the env snapshot would only
-    /// touch a copy and silently drop the write.
-    ///
-    /// `itemize_undef_root`: a container this assignment had to autovivify into
-    /// a `$` scalar is held by a Scalar container, so it itemizes — the same
-    /// rule the single-subscript autoviv applies (`fresh_autoviv_container`).
-    /// A sigil already constrains `@x` / `%h`, which never itemize.
-    pub(super) fn mutate_named_container(
-        &mut self,
-        code: &CompiledCode,
-        var_name: &str,
-        target_slot: Option<u32>,
-        itemize_undef_root: bool,
-        f: impl FnOnce(&mut Self, &mut Value) -> Result<(), RuntimeError>,
-    ) -> Result<(), RuntimeError> {
-        let old_type_info = self
-            .env()
-            .get(var_name)
-            .cloned()
-            .and_then(|v| self.types.container_type_metadata(&v));
-
-        let container_cell = match self.env().get(var_name).map(Value::view) {
-            Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),
-            _ => self
-                .resolved_local(code, target_slot, var_name)
-                .and_then(|v| match v.view() {
-                    ValueView::ContainerRef(cell) => Some(cell.clone()),
-                    _ => None,
-                }),
-        };
-        if let Some(cell) = container_cell {
-            // Move the contents out of the guard so the assignment can borrow
-            // `&mut self` without also holding a borrow tied to `self` through
-            // the cell.
-            let mut inner = cell.lock().unwrap();
-            let mut contents = std::mem::replace(&mut *inner, Value::NIL);
-            drop(inner);
-            let root_was_undef = itemize_undef_root
-                && matches!(contents.view(), ValueView::Nil | ValueView::Package(..))
-                && !var_name.starts_with(['@', '%']);
-            let r = f(self, &mut contents);
-            // What a `$` variable holds is one item, a container made for it too.
-            if root_was_undef {
-                contents = contents.itemize_for_element_store();
-            }
-            cell.store(contents);
-            return r;
-        }
-
-        if self.env().contains_key(var_name) {
-            let mut container = self.env().get(var_name).cloned().unwrap_or(Value::NIL);
-            let root_was_undef = itemize_undef_root
-                && matches!(container.view(), ValueView::Nil | ValueView::Package(..))
-                && !var_name.starts_with(['@', '%']);
-            f(self, &mut container)?;
-            if root_was_undef {
-                container = container.itemize_for_element_store();
-            }
-            self.env_mut().insert(var_name.to_string(), container);
-        } else if let Some(mut container) = self.resolved_local(code, target_slot, var_name) {
-            // The variable lives only in the locals slot (no env entry yet).
-            // Without this arm the mutation would be dropped on the floor.
-            f(self, &mut container)?;
-            self.update_resolved_local(code, target_slot, var_name, &container);
-            return Ok(());
-        }
-
-        // Also sync the updated container into the Interpreter locals slot (if any)
-        // so that a later locals write-through does not restore the stale
-        // pre-assignment copy from locals into env. Without this, shaped
-        // array element writes like `@a[i;j] = v` can be silently lost
-        // before a closure captures the env (e.g. `start { ... }`).
-        if let Some(updated) = self.env().get(var_name).cloned() {
-            self.update_resolved_local(code, target_slot, var_name, &updated);
-        }
-
-        // Re-register container type metadata if Arc pointer changed. Hashes
-        // embed metadata in `HashData`, so the re-tagged value must be written
-        // back (no-op Arc for array/instance side-table containers).
-        if let Some(info) = old_type_info
-            && let Some(updated) = self.env().get(var_name).cloned()
-        {
-            let tagged = self.tag_container_metadata(updated, info);
-            self.env_mut().insert(var_name.to_string(), tagged.clone());
-            self.update_resolved_local(code, target_slot, var_name, &tagged);
-        }
-
-        Ok(())
-    }
-
     /// Multi-dimensional index assignment through a subscript CHAIN rooted at a
     /// named variable (`%o<inner>{1;2} = 5`).
     /// Stack: [value, prefix0, ..., prefixP-1, dim0, ..., dimN-1]
@@ -1699,13 +1601,14 @@ impl Interpreter {
             .collect();
 
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        let root = self.subscripted_variable(code, &var_name, target_slot);
+        let (keys, flags): (Vec<Value>, Vec<bool>) = prefix.into_iter().unzip();
+        let mut path = self.settled_code_dims(&root, &[], keys, false)?;
+        let prefix: Vec<(Value, bool)> = path.iter().cloned().zip(flags).collect();
+        let dims = self.settled_code_dims(&root, &path, dims, true)?;
+        path.extend_from_slice(&dims);
+        let _structure = self.multi_dim_store_guard(&root, &path);
         if prefix.iter().all(|(_, positional)| *positional) && is_positional {
-            let path: Vec<Value> = prefix
-                .iter()
-                .map(|(key, _)| key)
-                .chain(&dims)
-                .cloned()
-                .collect();
             self.read_rows_of_dims(
                 &self.subscripted_variable(code, &var_name, target_slot),
                 &path,
@@ -1923,6 +1826,8 @@ impl Interpreter {
         let one_element = slice_of_one_element(&dims, is_positional);
         let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
+        let dims = self.settled_code_dims(&target, &[], dims, true)?;
+        let _structure = self.multi_dim_store_guard(&target, &dims);
         if let Some(stored) =
             self.multi_dim_store_by_own_method(&target, &dims, &value, is_positional)?
         {
