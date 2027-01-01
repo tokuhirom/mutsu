@@ -9,6 +9,35 @@ use super::*;
 
 use super::registration_role_arguments::insert_own_attribute;
 
+/// The default of an attribute declared in a block, with what it reads of the
+/// scope that the block's run bound it in.
+#[derive(Clone)]
+pub(crate) struct NestedAttributeDefault {
+    name: String,
+    sigil: char,
+    default: Option<crate::opcode::DeclTraitArg>,
+    is_seed: bool,
+    captured_env: Option<crate::env_capture_view::CapturedScope>,
+}
+
+impl NestedAttributeDefault {
+    /// Give the default to the attribute of `attributes` it belongs to, and
+    /// say whether there is one.
+    // Cost: O(a), a = attributes of the class.
+    pub(crate) fn give_to(&self, attributes: &mut [ClassAttributeDef]) -> bool {
+        let Some(attribute) = attributes
+            .iter_mut()
+            .find(|a| a.name == self.name && a.sigil == self.sigil)
+        else {
+            return false;
+        };
+        attribute.default.clone_from(&self.default);
+        attribute.default_is_seed = self.is_seed;
+        attribute.captured_env.clone_from(&self.captured_env);
+        true
+    }
+}
+
 impl Interpreter {
     /// The `is required` trait of `decl` as its attribute keeps it: a reason
     /// that is no constant string runs now, as the class is composed, which
@@ -68,21 +97,71 @@ impl Interpreter {
         ) {
             return;
         }
-        let captured = self.capture_attr_decl_lexicals(decl.default.as_ref(), &spec.routines, true);
+        let bound = NestedAttributeDefault {
+            name: decl.name.clone(),
+            sigil: decl.sigil,
+            default: decl.default.clone(),
+            is_seed: decl.default_is_seed,
+            captured_env: self.capture_attr_decl_lexicals(
+                decl.default.as_ref(),
+                &spec.routines,
+                true,
+            ),
+        };
         let mut registry = self.types.registry_mut();
         for class_name in classes {
-            let Some(attribute) = registry.classes.get_mut(class_name).and_then(|class_def| {
-                class_def
-                    .attributes
-                    .iter_mut()
-                    .find(|a| a.name == decl.name && a.sigil == decl.sigil)
-            }) else {
-                continue;
-            };
-            attribute.default.clone_from(&decl.default);
-            attribute.default_is_seed = decl.default_is_seed;
-            attribute.captured_env = captured;
+            if let Some(class_def) = registry.classes.get_mut(class_name)
+                && bound.give_to(&mut class_def.attributes)
+            {
+                return;
+            }
+        }
+        drop(registry);
+        if let Some(defaults) = &mut self.types.nested_role_defaults {
+            defaults.push(bound);
+        }
+    }
+
+    /// Whether the class or role `name` has the attribute that `decl` declares.
+    // Cost: O(a), a = attributes of a class; O(1) for a role.
+    pub(crate) fn type_declares_attribute(
+        &self,
+        name: &str,
+        decl: &crate::opcode::CompiledAttrDecl,
+    ) -> bool {
+        let registry = self.types.registry();
+        registry.classes.get(name).is_some_and(|class_def| {
+            class_def
+                .attributes
+                .iter()
+                .any(|a| a.name == decl.name && a.sigil == decl.sigil)
+                || class_def.class_level_attrs.contains_key(&decl.name)
+        }) || registry
+            .roles
+            .get(name)
+            .is_some_and(|role| role.own_attribute_names.contains(&decl.name))
+    }
+
+    /// Give the defaults that a run of the body of a role bound to the role's
+    /// own attributes, which a pun or a mixin builds its values from, and to
+    /// those of the `copy` the caller holds, and go on collecting for the run around it, which had `held`.
+    // Cost: O(d * a), d = defaults bound, a = attributes of the role.
+    pub(crate) fn give_role_its_nested_defaults(
+        &mut self,
+        role_name: &str,
+        copy: Option<&mut RoleDef>,
+        held: Option<Vec<NestedAttributeDefault>>,
+    ) {
+        let defaults = std::mem::replace(&mut self.types.nested_role_defaults, held);
+        let Some(defaults) = defaults.filter(|defaults| !defaults.is_empty()) else {
             return;
+        };
+        let mut registry = self.types.registry_mut();
+        let own = registry.roles.get_mut(role_name).map(|role| &mut **role);
+        for role in own.into_iter().chain(copy) {
+            for bound in &defaults {
+                bound.give_to(&mut role.attributes);
+            }
         }
     }
 

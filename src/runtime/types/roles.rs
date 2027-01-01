@@ -543,7 +543,7 @@ impl Interpreter {
         // raw `role_args` only when resolution did not run (no candidate
         // list, i.e. a role with a single unconditional definition).
         let resolved_type_arg_values = resolved.as_ref().map(|(_, _, values)| values.clone());
-        let role = match &resolved {
+        let mut role = match &resolved {
             Some((role_def, _, _)) => Some(role_def.clone()),
             None => self.types.registry().roles.get(role_name).map(|r| RoleDef::clone(r)),
         };
@@ -680,6 +680,7 @@ impl Interpreter {
                         self.set_aside_role_statics(role_name, &ops, &declared)
                     };
                     let class_scope = self.begin_class_scope(Symbol::intern(&base_type));
+                    let held_defaults = self.types.nested_role_defaults.replace(Vec::new());
                     let body_result = self
                         .run_role_body_for_composition(
                             role_name,
@@ -701,6 +702,7 @@ impl Interpreter {
                                 role_name, role_name, &Default::default(), &arguments,
                             )
                         });
+                    self.give_role_its_nested_defaults(role_name, role.as_mut(), held_defaults);
                     self.end_scoped_fixtures(class_scope);
                     self.put_back_role_statics(role_name, first_statics);
                     for (name, prior) in outer_vars.into_iter().rev() {

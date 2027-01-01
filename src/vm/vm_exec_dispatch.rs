@@ -7309,18 +7309,11 @@ impl Interpreter {
                 if let Some(class_name) = self.types.defining_class.clone() {
                     self.register_runtime_attribute(&class_name, spec)?;
                     *ip += 1;
-                } else if self
-                    .types
-                    .registry()
-                    .classes
-                    .get(&spec.enclosing_class)
-                    .is_some_and(|class_def| {
-                        class_def
-                            .attributes
-                            .iter()
-                            .any(|a| a.name == spec.decl.name && a.sigil == spec.decl.sigil)
-                            || class_def.class_level_attrs.contains_key(&spec.decl.name)
-                    })
+                } else if self.type_declares_attribute(&spec.enclosing_class, &spec.decl)
+                    || self.type_declares_attribute(
+                        self.lexical_closure_package_sym().as_str(),
+                        &spec.decl,
+                    )
                     || self.package_body_accepts_attributes()
                 {
                     // A lexical or nested class is stored under a name of

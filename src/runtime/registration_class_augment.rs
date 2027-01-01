@@ -1249,12 +1249,15 @@ impl Interpreter {
         let mut declared: HashSet<String> = HashSet::new();
         collect_role_body_declared_names(&role_def.deferred_body, &mut declared);
         let saved_constants = self.save_role_body_constant_bindings(&role_def.deferred_body);
-        self.run_role_body_for_composition(
+        let held_defaults = self.types.nested_role_defaults.replace(Vec::new());
+        let run = self.run_role_body_for_composition(
             role_name,
             role_name,
             &role_def.deferred_body,
             decl_file.as_deref(),
-        )?;
+        );
+        self.give_role_its_nested_defaults(role_name, None, held_defaults);
+        run?;
         // An ancestor's body keeps its own.
         self.persist_role_body_lexicals(role_name, &declared);
         let arguments = role_def.arguments_of_ancestors(&[], &[]);
