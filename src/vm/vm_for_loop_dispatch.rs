@@ -159,13 +159,9 @@ impl Interpreter {
                     self.async_state.gather_resume_body_ip = resume_body_ip;
                     self.async_state.gather_resume_body_stack = body_stack;
                     self.async_state.gather_resume_collected = Some(collected);
-                    let tag = container_binding.map(|(name, slot)| {
-                        (
-                            Symbol::intern(&name),
-                            slot,
-                            crate::vm::vm_run_loop::resume_code_fp(code),
-                        )
-                    });
+                    let frame = self.container_tag_frame(code);
+                    let tag =
+                        container_binding.map(|(name, slot)| (Symbol::intern(&name), slot, frame));
                     self.topic_state.container_ref_var = tag;
                     self.exec_resumed_list_loop(
                         code,
@@ -828,7 +824,7 @@ impl Interpreter {
                 .topic_state
                 .container_ref_var
                 .as_ref()
-                .is_none_or(|(_, _, fp)| *fp != crate::vm::vm_run_loop::resume_code_fp(code))
+                .is_none_or(|(_, _, frame)| *frame != self.container_tag_frame(code))
     }
 
     /// The source half of [`crate::vm::vm_for_loop_dispatch::for_iterates_array_in_place`]: a plain,

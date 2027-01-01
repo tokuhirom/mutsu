@@ -103,4 +103,23 @@ impl Interpreter {
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "clone-lane");
         Some(result)
     }
+
+    /// The same call from a compiled body (ADR-22989), its operands `args`
+    /// read off the body's stack. The object's attributes are read as they
+    /// are, so the caller has no store of its own held back.
+    // Cost: as `try_clone_instance_lane`; one name compare for another method.
+    pub(super) fn spec_clone_object(
+        &mut self,
+        method_sym: crate::symbol::Symbol,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if method_sym != crate::sym!("clone") {
+            return None;
+        }
+        target.plain_instance_class()?;
+        args.iter()
+            .all(|arg| matches!(arg.view(), ValueView::Pair(_, held) if settled_twiddle(held)))
+            .then(|| self.try_clone_instance_lane(target, method_sym, args))?
+    }
 }

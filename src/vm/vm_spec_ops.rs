@@ -728,6 +728,14 @@ pub(super) enum SOp {
     /// The same on the receiver's aggregate attribute behind local slot
     /// `slot` (an effect).
     AttrElemStep { slot: u32, how: ElemStep },
+    /// `%h{key}:delete` on the body's own hash `k`: the key becomes the
+    /// removed value.
+    OwnDelete(u8),
+    /// The same on the receiver's `%` attribute behind this local slot (an
+    /// effect).
+    AttrDelete(u32),
+    /// `x (elem) @list` (`vm_spec_scan_ops`).
+    ElemOf,
     /// `$list[$i]` of an immutable List, the element as it is stored
     /// (`vm_spec_list_elem`, with the next three).
     ListElem,

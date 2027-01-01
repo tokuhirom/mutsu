@@ -2,6 +2,8 @@
 //! container the body made itself, and on the receiver's own `%` or `@`
 //! attribute. The step is the frame's lean one (`step_hash_int`,
 //! `step_array_int`); an element that is no plain `Int` is left to the frame.
+//! `%h{$k}:delete` on the same containers is the lean lane's removal
+//! (`vm_var_delete_lean`).
 
 use super::vm_array_incdec_lean::step_array_int;
 use super::vm_element_cell::lean_element_cell;
@@ -12,6 +14,7 @@ use super::vm_spec_exec_hash::plain_hash_node;
 use super::vm_spec_ops::{ElemStep, SOp};
 use super::vm_spec_own_array::{is_plain_node, plain_array_node};
 use super::vm_spec_run::SpecStores;
+use super::vm_var_delete_lean::{remove_plain_entry, removes_plainly};
 use super::vm_var_incdec_lean::step_hash_int;
 use super::*;
 use crate::value::container_lane::LaneGuard;
@@ -25,7 +28,21 @@ pub(super) fn elem_step_op(
     at: usize,
     sc: &MakeScope<'_>,
 ) -> Option<(SOp, usize)> {
+    let own_of = |own: &[u32], slot: u32| {
+        own.contains(&slot)
+            .then(|| local_index(sc.declared, slot))
+            .flatten()
+    };
+    let attr_of = |slot: u32, sigil: char| matches!(body.local_attr_key(slot as usize), Some((_, true, s)) if s == sigil);
     let (slot, positional, up, post) = match body.ops.get(at)? {
+        OpCode::DeleteIndexNamed(_, Some(slot), SubscriptKind::Associative) => {
+            let op = if attr_of(*slot, '%') {
+                SOp::AttrDelete(*slot)
+            } else {
+                SOp::OwnDelete(own_of(sc.hashes, *slot)?)
+            };
+            return Some((op, 1));
+        }
         OpCode::PostIncrementIndex(_, Some(slot), positional) => (*slot, *positional, true, true),
         OpCode::PreIncrementIndex(_, Some(slot), positional) => (*slot, *positional, true, false),
         OpCode::PostDecrementIndex(_, Some(slot), positional) => (*slot, *positional, false, true),
@@ -38,13 +55,11 @@ pub(super) fn elem_step_op(
         post,
     };
     let sigil = if positional { '@' } else { '%' };
-    if matches!(body.local_attr_key(slot as usize), Some((_, true, s)) if s == sigil) {
+    if attr_of(slot, sigil) {
         return Some((SOp::AttrElemStep { slot, how }, 1));
     }
     let own = if positional { sc.arrays } else { sc.hashes };
-    let k = own
-        .contains(&slot)
-        .then(|| local_index(sc.declared, slot))??;
+    let k = own_of(own, slot)?;
     Some((SOp::OwnElemStep { k, how }, 1))
 }
 
@@ -138,5 +153,50 @@ impl Interpreter {
         }
         *effected = true;
         self.spec_own_elem_step(&held, how, stack)
+    }
+
+    /// `%h{key}:delete` on the body's own `held`: the removed value, or `Any`,
+    /// replaces the key.
+    // Cost: O(1) expected.
+    pub(super) fn spec_own_delete(&self, held: &Value, stack: &mut SpecStack) -> Option<()> {
+        if !self.spec_element_store_ok() {
+            return None;
+        }
+        let map = plain_hash_node(held)?;
+        let removed = {
+            let _guard = LaneGuard::node(container_node_addr(held)?)?;
+            super::vm_decimal_key::with_plain_key_text(stack.peek(0)?, |key| {
+                removes_plainly(&map, key).then(|| remove_plain_entry(&map, key))
+            })?
+        };
+        stack.set_top(removed.into_deref())
+    }
+
+    /// The same on the receiver's own `%` attribute behind local slot `slot`:
+    /// an effect, made after the buffered stores.
+    // Cost: O(1) expected, beyond the commit.
+    pub(super) fn spec_attr_delete(
+        &mut self,
+        run: &SpecRun<'_>,
+        slot: u32,
+        stack: &mut SpecStack,
+        (stores, effected): (&mut SpecStores, &mut bool),
+    ) -> Option<()> {
+        let held = self.spec_attr_read(run, slot as usize)?;
+        if !self.spec_element_store_ok() {
+            return None;
+        }
+        {
+            let map = plain_hash_node(&held)?;
+            let _look = LaneGuard::node(container_node_addr(&held)?)?;
+            super::vm_decimal_key::with_plain_key_text(stack.peek(0)?, |key| {
+                removes_plainly(&map, key).then_some(())
+            })?;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        self.spec_own_delete(&held, stack)
     }
 }

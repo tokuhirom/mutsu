@@ -21,13 +21,35 @@ pub(super) enum Goal<'a> {
     /// The first match that ends exactly at this position, as the walk's
     /// `regex_match_branch_ending_at` picks one from the full end list.
     End(usize),
-    /// Every match in priority order: all of them, or (`stop_at_full`, for
+    /// Every match in priority order: all of them, or (`wanted`, for
     /// `Grammar.parse`) up to and including the first that covers the whole
     /// subject.
     Ends {
         out: &'a mut Vec<(usize, RegexCaptures)>,
-        stop_at_full: bool,
+        wanted: EndsWanted,
     },
+}
+
+/// Which ends of a pattern a run collects.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::runtime::regex) enum EndsWanted {
+    All,
+    /// Up to and including the first that covers the whole subject.
+    UpToFull,
+    /// The first alone: the pattern commits to it.
+    First,
+}
+
+impl EndsWanted {
+    /// Whether the end `pos` of a subject of `len` chars is the last wanted.
+    // Cost: O(1).
+    pub(super) fn ends_at(self, pos: usize, len: usize) -> bool {
+        match self {
+            EndsWanted::All => false,
+            EndsWanted::UpToFull => pos == len,
+            EndsWanted::First => true,
+        }
+    }
 }
 
 /// The VM's growable state, reused across engine entries instead of being
@@ -335,21 +357,21 @@ impl Interpreter {
         chars: &[char],
         start: usize,
         pkg: Symbol,
-        stop_at_full: bool,
+        wanted: EndsWanted,
     ) -> Vec<(usize, RegexCaptures)> {
         if let Some(program) = exact_markless_program(pattern) {
             let program = Arc::clone(program);
             let mut ends = Vec::new();
             let goal = Goal::Ends {
                 out: &mut ends,
-                stop_at_full,
+                wanted,
             };
             self.rx_run_goal(&program, chars, start, pkg, goal);
             return ends;
         }
         let target = ignoremark_target(chars);
         let mut run = |interp: &mut Interpreter, stripped: &RegexPattern, chars: &[char]| {
-            interp.rx_match_ends(stripped, chars, 0, pkg, stop_at_full)
+            interp.rx_match_ends(stripped, chars, 0, pkg, wanted)
         };
         self.ignoremark_on_target(pattern, &target, start, &mut run)
     }
@@ -432,8 +454,8 @@ impl Interpreter {
 
     /// Every end of `pattern` at `start`, highest priority first: all of them
     /// (`:ov`/`:ex`, an alternation branch, a cursor token method), or with
-    /// `stop_at_full` (`Grammar.parse`) up to and including the first that
-    /// covers the whole subject.
+    /// `wanted` (`Grammar.parse`) those up to and including the first that
+    /// covers the whole subject, or the first one alone.
     // Cost: O(s) in the steps of the backtracking search, as `rx_run` run to
     // exhaustion (or to the first full match); plus O(c) per end collected,
     // c = its captures.
@@ -443,13 +465,13 @@ impl Interpreter {
         chars: &[char],
         start: usize,
         pkg: Symbol,
-        stop_at_full: bool,
+        wanted: EndsWanted,
     ) -> Vec<(usize, RegexCaptures)> {
         if super::super::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get) {
             return self.rx_ltm_measured_ends(pattern, chars, start, pkg);
         }
         if pattern.ignore_mark {
-            return self.rx_match_ignoremark_ends(pattern, chars, start, pkg, stop_at_full);
+            return self.rx_match_ignoremark_ends(pattern, chars, start, pkg, wanted);
         }
         let Some(program) = program_or_raise(pattern) else {
             return Vec::new();
@@ -458,7 +480,7 @@ impl Interpreter {
         let mut ends = Vec::new();
         let goal = Goal::Ends {
             out: &mut ends,
-            stop_at_full,
+            wanted,
         };
         self.rx_run_goal(&program, chars, start, pkg, goal);
         ends
