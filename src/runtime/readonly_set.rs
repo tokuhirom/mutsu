@@ -212,6 +212,19 @@ impl ReadonlySet {
             .chain(self.topic.map(|kind| (crate::symbol::wk::topic(), kind)))
     }
 
+    /// The marks that a new thread starts with: those of the constants of
+    /// packages, which no scope ends (`LexicalState::mark_package_constant`).
+    // Cost: O(r), r = marked names.
+    pub(crate) fn package_constants(&self) -> Self {
+        let mut constants = Self::default();
+        for (&sym, &kind) in &self.map {
+            if kind == ReadonlyKind::ImmutableValue && crate::qualified::is_qualified(sym) {
+                constants.insert(sym, kind);
+            }
+        }
+        constants
+    }
+
     /// Is the topic `_` marked readonly? O(1), no hashing.
     #[inline]
     pub(crate) fn topic_marked(&self) -> bool {

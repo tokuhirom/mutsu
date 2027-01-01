@@ -470,6 +470,8 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 name.split_once("::")
                     .map_or(name.as_str(), |(head, _)| head),
             )
+            // `OUR::<B> := 5` names a symbol of the package.
+            && input.trim_start().starts_with(name.as_str())
         {
             let message = format!("Cannot bind to pseudo-package {}", name);
             let ex = crate::ast::compile_error::CompileError::make_instance(
@@ -489,6 +491,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         }
         if let Expr::BareWord(name) = &expr
             && crate::qualified::is_qualified_str(name)
+            && input.trim_start().starts_with(name.as_str())
         {
             return Err(match crate::parser::term_rebind_error(name) {
                 crate::ast::parse_failure::ParseFailure {

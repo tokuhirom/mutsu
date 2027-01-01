@@ -680,7 +680,7 @@ impl LexicalState {
             sigilless_alias_seen: self.sigilless_alias_seen,
             // A thread starts with no light frame of its own.
             readonly_vars: Box::new(std::cell::RefCell::new(
-                crate::runtime::ReadonlySet::default(),
+                self.readonly_vars.borrow().package_constants(),
             )),
             readonly_undo: Box::new(std::cell::RefCell::new(Vec::new())),
             readonly_frames: Box::new(std::cell::Cell::new(0)),
