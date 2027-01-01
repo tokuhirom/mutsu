@@ -730,8 +730,9 @@ impl Interpreter {
     /// env is not asked.
     // Cost: as `resolve_code_var`.
     pub(crate) fn resolve_declared_family(&self, name: &str) -> Value {
-        // An imported plain sub of the name is hidden by the family.
-        if !name.contains(':') {
+        // An imported plain sub of the name is hidden by the family. (With a
+        // `proto` the look-up below answers that one.)
+        if !name.contains(':') && !self.has_proto(name) {
             let candidates = self.resolve_all_multi_candidates(name);
             if !candidates.is_empty() {
                 return self.sub_value_from_multi_candidates(name, candidates);
