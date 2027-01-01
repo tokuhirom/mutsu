@@ -156,9 +156,9 @@ shows Q«my $n = 7; sub ou { my $n = 19; sub h1 { { my $n = 80; (1,2).map({ EVAL
     "30\n19\n7\n";
 shows Q«my %n = k => 1; sub ou { my %n = k => 2; sub h1 { { my %n = k => 3; "x" ~~ m/x { %n<k>:delete }/; say %n.raku }; say %n.raku }; h1() }; ou(); say %n.raku»,
     "\{}\n\{:k(2)}\n\{:k(1)}\n";
-shows Q«module P69 { our $n = 1; our sub hof69(&c) is export { c() }; our sub f is export { my sub g { { my $n = 50; (1,).map: { hof69({ ++$n }); 1 } }; "$n" }; g() } }; import P69; say f(); say $P69::n»,
+shows Q«module P69 { our $n = 1; our sub hof69(&c) is export { c() }; our sub f69 is export { my sub g { { my $n = 50; (1,).map: { hof69({ ++$n }); 1 } }; "$n" }; g() } }; import P69; say f69(); say $P69::n»,
     "1\n1\n";
-shows Q«module P70 { our Int $n = 1; our sub hof70(&c) is export { c() }; our sub f is export { my sub g { { my $n = "a"; (1,).map: { hof70({ $n ~= "b" }); 1 } }; "$n" }; g() } }; import P70; say f(); say $P70::n»,
+shows Q«module P70 { our Int $n = 1; our sub hof70(&c) is export { c() }; our sub f70 is export { my sub g { { my $n = "a"; (1,).map: { hof70({ $n ~= "b" }); 1 } }; "$n" }; g() } }; import P70; say f70(); say $P70::n»,
     "1\n1\n";
 shows Q«role C71 { my $n = 67; sub h1 { { my $n = 79; EVAL Q｢$n｣ }; say $n }; method f { h1() } }; C71.f»,
     "67\n";

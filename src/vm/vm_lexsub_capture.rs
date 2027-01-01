@@ -403,11 +403,13 @@ impl Interpreter {
         if bound.is_empty() {
             return Ok(next_ip);
         }
-        // A context mark can stand between the site and its call.
+        // A context mark can stand between the site and its call or look-up.
         let result = loop {
-            let is_call = matches!(
+            let is_last = matches!(
                 code.ops[next_ip],
-                OpCode::CallFunc { .. }
+                OpCode::IndirectTypeLookup { .. }
+                    | OpCode::SymbolicDeref { .. }
+                    | OpCode::CallFunc { .. }
                     | OpCode::CallFuncNamed { .. }
                     | OpCode::CallMethod { .. }
                     | OpCode::CallMethodMut { .. }
@@ -418,7 +420,7 @@ impl Interpreter {
                 compiled_fns,
                 crate::vm::vm_poll::DispatchPolls::enter(code),
             );
-            if is_call || ran.is_err() {
+            if is_last || ran.is_err() {
                 break ran;
             }
         };
