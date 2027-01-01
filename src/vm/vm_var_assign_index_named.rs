@@ -8499,6 +8499,8 @@ hash.insert(
                     let data = unsafe { crate::value::gc_contents_mut(&arc) };
                     let fill = data.gap_fill(Value::package(crate::symbol::wk::any()));
                     Self::autoviv_grow(data, i + 1, fill)?;
+                    // What the store replaces is let go after the lock.
+                    let displaced = data.items().get(i).cloned();
                     match &bind_cell {
                         // Bind mode installs the shared cell at the element;
                         // the same cell is written back to the source var
@@ -8530,6 +8532,7 @@ hash.insert(
                         }
                     }
                     drop(structure);
+                    drop(displaced);
                     // For a fresh-cell bind, write the cell back to the source var.
                     if let Some((Some(src), cell)) = &bind_cell {
                         let cell_val = Value::container_ref(cell.clone());

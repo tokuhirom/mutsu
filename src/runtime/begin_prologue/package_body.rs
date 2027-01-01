@@ -19,6 +19,7 @@
 //! store, the way the body's methods already do.
 
 use crate::ast::{Expr, PackageRuntimeDecl, PhaserKind, Stmt};
+use crate::ast_visit::Visit;
 
 /// Split top-level package declarations in place, preserving their source
 /// order and leaving each run-time body immediately after its declaration.
@@ -141,12 +142,53 @@ pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
 
 /// A `has` in a block of a class body declares its attribute with the class,
 /// whether the block runs or not: give the declaration `body` those of the
-/// run-time part. The block's own statement then finds it declared.
+/// run-time part. The block's own statement then finds it declared, and hands
+/// it a default that reads what the block declares
+/// (`Interpreter::bind_nested_attribute_default`): the declaration leaves that
+/// one out, as the class body does not have those names.
 // Cost: O(n), n = size of `runtime`.
 fn declare_attributes_of(runtime: &[Stmt], body: &mut Vec<Stmt>) {
     let mut nested = Vec::new();
     crate::opcode::collect_nested_has_decl_stmts(runtime, &mut nested);
-    body.extend(nested.into_iter().cloned());
+    if nested.is_empty() {
+        return;
+    }
+    let mut names = Names::default();
+    for stmt in runtime {
+        names.visit_stmt(stmt);
+    }
+    let declared = names.declared;
+    body.extend(nested.into_iter().map(|stmt| {
+        let mut stmt = stmt.clone();
+        if let Stmt::HasDecl { default, .. } = &mut stmt
+            && let Some(expr) = default
+        {
+            let mut used = Names::default();
+            used.visit_expr(expr);
+            if used.used.iter().any(|name| declared.contains(name)) {
+                *default = None;
+            }
+        }
+        stmt
+    }));
+}
+
+/// The names some code declares and uses.
+#[derive(Default)]
+struct Names {
+    declared: std::collections::HashSet<String>,
+    used: std::collections::HashSet<String>,
+}
+
+impl<'ast> crate::ast_visit::Visit<'ast> for Names {
+    fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+        let names = if super::nested_exports::is_declaration(kind) {
+            &mut self.declared
+        } else {
+            &mut self.used
+        };
+        names.insert(name.trim_start_matches(['$', '@', '%', '&', '\\']).to_string());
+    }
 }
 
 /// A stub body (`class A { ... }`) is a declaration only.
