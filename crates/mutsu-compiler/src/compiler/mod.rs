@@ -2104,6 +2104,10 @@ pub struct Compiler {
     /// already scoped through `is_routine`/`lexically_in_routine`; the flag is
     /// what extends it to the same shapes at mainline.
     pub lexically_in_block: bool,
+    /// The chunk is the body of a block that runs as a closure (`start { }`,
+    /// `.map({ })`, `my $b = { }`), not of a routine: its statements are in a
+    /// block although it opens no scope frame of its own.
+    is_closure_block: bool,
     /// Whether this compiler compiles a closure body (a block or pointy block
     /// that runs as its own frame), or code nested in one. A named sub
     /// declared here has that frame, not the program scope, as its lexical
@@ -3166,6 +3170,7 @@ impl Compiler {
             class_body_types: Default::default(),
             eval_context_dead_routine: false,
             lexically_in_block: false,
+            is_closure_block: false,
             lexically_in_method: false,
             is_method_body: false,
             wraps_method_body: false,

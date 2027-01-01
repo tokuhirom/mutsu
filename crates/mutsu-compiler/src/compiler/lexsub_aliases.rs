@@ -53,7 +53,10 @@ impl Compiler {
     /// Whether the site is in a block of a class, role or package body.
     // Cost: as `binds_lexsub_free_vars`.
     pub(super) fn in_block_of_package(&self) -> bool {
-        (self.lexically_in_block || self.in_block_of_type_body() || self.in_block_of_package_body())
+        (self.lexically_in_block
+            || self.is_closure_block
+            || self.in_block_of_type_body()
+            || self.in_block_of_package_body())
             && !crate::qualified::is_global_package(Symbol::intern(&self.current_package))
     }
 

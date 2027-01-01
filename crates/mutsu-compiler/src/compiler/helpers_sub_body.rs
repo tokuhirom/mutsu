@@ -1684,6 +1684,7 @@ impl Compiler {
         // and so does one whose own body holds `use fatal` anywhere.
         sub_compiler.fatalize_calls = self.fatalize_active();
         sub_compiler.enter_fatal_scope(body);
+        sub_compiler.is_closure_block = !is_routine;
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {

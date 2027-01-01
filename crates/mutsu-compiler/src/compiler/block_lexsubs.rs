@@ -72,7 +72,7 @@ impl Compiler {
             matches!(stmt, Stmt::SubDecl { scope, is_export, .. }
                 if *scope == crate::ast::SubScope::Our || *is_export)
         };
-        if self.decl_scope_depth > 0
+        if (self.decl_scope_depth > 0 || self.is_closure_block)
             && !self.is_routine
             && !self.lexically_in_routine
             && self.binds_lexsub_free_vars()
