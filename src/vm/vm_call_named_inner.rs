@@ -151,13 +151,15 @@ impl Interpreter {
         } else {
             fn_name_sym
         };
-        // The frame is one of the package that declares the routine, as on the
-        // light calls: the variables of a nested sub are kept under it
-        // (`LexSubOwner`), and a caller can pass another package.
-        let frame_package = if cf.package.is_empty() {
-            fn_package_sym
-        } else {
+        // The frame of a nested sub is one of the package that declares it, as
+        // on the light calls: its variables are kept under that package
+        // (`LexSubOwner`), and a caller can pass another one. Any other routine
+        // keeps the package it is called by, which the lookup of a block's
+        // variables goes by (`active_unit_lexical_entry`).
+        let frame_package = if cf.code.declared_in_routine && !cf.package.is_empty() {
             cf.package_sym()
+        } else {
+            fn_package_sym
         };
         self.push_routine_with_visibility(
             frame_package,
