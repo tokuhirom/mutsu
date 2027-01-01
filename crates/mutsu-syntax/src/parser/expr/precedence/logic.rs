@@ -238,20 +238,20 @@ fn word_logical_right<'a>(
     }
 }
 
-/// Whether `expr` names a container by some other form than a variable: an
-/// element, a method or routine call (`$.x` too), a symbolic name or a
-/// parenthesized term.
+/// Whether `expr` names a container: a variable, an element, a method or
+/// routine call, a symbolic name or a parenthesized term.
 // Cost: O(1).
 fn is_assignable_expression(expr: &Expr) -> bool {
-    if let Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) = expr {
-        return name.starts_with('.');
-    }
     matches!(
         expr,
-        Expr::Index { .. }
+        Expr::Var(_)
+            | Expr::ArrayVar(_)
+            | Expr::HashVar(_)
+            | Expr::Index { .. }
             | Expr::MultiDimIndex { .. }
             | Expr::MethodCall { .. }
             | Expr::Call { .. }
+            | Expr::CallOn { .. }
             | Expr::SymbolicDeref { .. }
             | Expr::Grouped(_)
     )
@@ -323,30 +323,16 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
     }
 
-    // Bracket meta-op compound assignment on an lvalue that is no variable:
-    // `%h<k> [R//]= $v`, `@a[$i] [+]= 1`, `$o.x [+]= 1`, `$::($n) [+]= 1`. A bare-variable LHS is handled by the dedicated
-    // statement-level / call-argument assign paths (which need `expression()` to
-    // NOT swallow the `[op]=`, so their comma-boundary logic keeps working) — only
-    // the others, which reach here as the parsed `expr`, need this branch.
-    // The list-infix / arithmetic loops above bail on `[op]=` so `r` still starts
-    // with it.
+    // Bracket meta-op compound assignment: `%h<k> [R//]= $v`, `$x [+]= 1`,
+    // `$o.x [+]= 1`, `$::($n) [+]= 1`. The list-infix / arithmetic loops above
+    // bail on `[op]=`, so `r` still starts with it.
     if is_assignable_expression(&expr)
-        && let Some((after_op, meta, op)) =
-            crate::parser::stmt::assign::parse_bracket_meta_assign_op(r)
+        && let Some(assigned) =
+            super::assign::bracketed_assignment(&expr, r, mode, |source, comma_level| {
+                super::assign::compound_source(&expr, source, comma_level, mode)
+            })?
     {
-        let depth = r.chars().take_while(|ch| *ch == '[').count();
-        let (after_ws, _) = ws(after_op)?;
-        if let Ok((r, rhs)) = parse_assignment_rhs_mode(after_ws, mode)
-            && let Ok(result) = crate::parser::stmt::assign::written_bracketed_meta_assignment(
-                expr.clone(),
-                &meta,
-                depth,
-                op,
-                rhs,
-            )
-        {
-            return Ok((r, result));
-        }
+        return Ok(assigned);
     }
 
     // Word-operator compound assignment (`div=`, `mod=`, `gcd=`, `x=`, and
@@ -355,17 +341,10 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     // `and`/`or`: `@f.push($p) and $n div= $p while ...` (surfaced by
     // Prime::Factor). The multiplicative parser leaves `div=` alone (see
     // `word_infix_at`), so `not_expr_mode` above returns the bare lvalue here.
-    if let Some((after_op, op_name)) = parse_custom_compound_assign_op(r) {
-        let (after_ws, _) = ws(after_op)?;
-        if let Some((r, rhs)) = crate::parser::parse_result::matched(
-            super::assign::compound_source(&expr, after_ws, false, mode),
-        )? && let Ok(result) = crate::parser::stmt::assign::written_routine_compound_assignment(
-            expr.clone(),
-            op_name,
-            rhs,
-        ) {
-            return Ok((r, result));
-        }
+    if let Some(assigned) = super::assign::routine_assignment(&expr, r, |source| {
+        super::assign::compound_source(&expr, source, false, mode)
+    })? {
+        return Ok(assigned);
     }
 
     // Binding (`:=`) is an expression-level operator at item-assignment

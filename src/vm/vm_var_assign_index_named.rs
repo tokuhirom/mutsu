@@ -1095,10 +1095,14 @@ impl Interpreter {
         if names_places
             && !(is_positional && self.stack.last().is_some_and(Self::is_bind_index_value))
             && !var_name.starts_with(['@', '%', '&'])
-            && self.place_env_get_sym(place, var_sym).is_some_and(|held| {
-                (is_positional || held.is_container_ref())
-                    && held.deref_container().descalarize().is_any_type_object()
-            })
+            && self
+                .place_env_get_sym(place, var_sym)
+                .is_some_and(|held| is_positional || held.is_container_ref())
+            && let held = self
+                .place_env_get_sym(place, var_sym)
+                .map_or(Value::NIL, Value::deref_container)
+            && (held.descalarize().is_any_type_object()
+                || is_positional && self.takes_plain_array(held.descalarize()))
             && let Some(places) = match idx.view() {
                 // `$n[0..*] = 5, 6`: a lazy index names only elements that
                 // exist, and the undefined value has none. `$n[0..*-1]` names

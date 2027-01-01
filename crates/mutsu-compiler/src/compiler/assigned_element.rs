@@ -495,6 +495,22 @@ impl Compiler {
         self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
     }
 
+    /// Whether the variable `name` is declared in this routine or block.
+    // Cost: O(1).
+    fn declares_variable(&self, name: &str) -> bool {
+        self.local_map
+            .get(name)
+            .is_some_and(|slot| self.declared_slots.contains(slot))
+    }
+
+    /// Whether `name` is a variable from around this routine or block, or a
+    /// parameter of a routine. A `.map` takes the values of a parameter's slice.
+    // Cost: O(1).
+    fn comes_from_outside(&self, name: &str) -> bool {
+        !self.local_map.contains_key(name)
+            || !(self.rw_tail_elems_only || self.declares_variable(name))
+    }
+
     /// Whether `expr` is an array that a caller of this routine or block may
     /// name too: one from outside of it, or a parameter.
     // Cost: O(n), n = methods of the chain that answer their invocant.
@@ -503,11 +519,7 @@ impl Compiler {
         if self.rw_tail_elems_only {
             return false;
         }
-        let is_own = |name: &str| {
-            self.local_map
-                .get(name)
-                .is_some_and(|slot| self.declared_slots.contains(slot))
-        };
+        let is_own = |name: &str| self.declares_variable(name);
         match super::list_item_cells::array_behind(expr) {
             Expr::ArrayVar(name) => name.starts_with('!') || !is_own(&format!("@{name}")),
             Expr::Var(name) => self.local_map.contains_key(name.as_str()) && !is_own(name),
@@ -572,7 +584,7 @@ impl Compiler {
                 _ => None,
             })
             // An attribute (`$!h`) is outside of the method it has a slot in.
-            && (name.starts_with('!') || !self.local_map.contains_key(name.as_str()))
+            && (name.starts_with('!') || self.comes_from_outside(&name))
         {
             if matches!(expr, Expr::Index { index, is_positional: false, .. }
                 if matches!(index.peel_parens(), Expr::ArrayLiteral(_) | Expr::ArrayVar(_)))
