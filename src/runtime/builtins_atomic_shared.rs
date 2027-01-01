@@ -744,20 +744,17 @@ impl Interpreter {
         let invocant = self.frame_invocant()?;
         let bare = Symbol::intern(bare);
         let Some(attrs) = Self::self_instance_attrs(&invocant) else {
-            let owner = self.types.method_class_stack.last()?.name.as_str();
+            let owner = self.lexical_attr_owner(None)?.as_str();
             let key = Self::role_attr_key(&invocant, owner, bare)?;
             return Some((self.method_attr_cell(&invocant, owner)?, key));
         };
-        let key = match self.types.method_class_stack.last() {
-            Some(owner) => {
-                let qualified = crate::qualified::qualified_attr_key(owner.name, bare);
-                if attrs.as_map().contains_key(qualified) {
-                    qualified
-                } else {
-                    bare
-                }
-            }
-            None => bare,
+        let key = {
+            let owner = self.lexical_attr_owner(invocant.as_instance().map(|o| o.class_name));
+            let map = attrs.as_map();
+            owner
+                .map(|owner| crate::qualified::qualified_attr_key(owner, bare))
+                .filter(|qualified| map.contains_key(*qualified))
+                .unwrap_or(bare)
         };
         Some((attrs, key))
     }

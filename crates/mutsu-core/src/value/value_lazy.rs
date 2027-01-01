@@ -113,7 +113,7 @@ impl LazyList {
     /// The infinite arms of [`Self::is_genuinely_lazy`]: a generator no pull
     /// can exhaust.
     // Cost: O(1).
-    fn has_infinite_generator(&self) -> bool {
+    pub fn has_infinite_generator(&self) -> bool {
         self.sequence_spec.is_some()
             || self
                 .closure_seq

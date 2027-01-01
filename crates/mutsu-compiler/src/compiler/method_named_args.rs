@@ -171,7 +171,7 @@ impl Compiler {
     pub(super) fn compile_named_value(&mut self, value: &Expr, escaping: bool) {
         if matches!(value.peel_parens(), Expr::Index { .. }) {
             self.compile_rw_chain_index_arg(value.peel_parens());
-        } else if !self.compile_container_choice(value, |c, arm| {
+        } else if !self.compile_chosen_container(value, |c, arm| {
             c.compile_named_value(arm, escaping);
         }) {
             self.compile_call_arg_with_escape(&super::Compiler::positional_arm(value), escaping);

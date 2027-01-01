@@ -19,8 +19,14 @@ impl Interpreter {
             )
         {
             let at = call.index_pos;
-            let index = positional_store_index(call.index.unwrap_varref().deref_container())?;
-            args[at] = positional_indices_as_int(index);
+            let index = call.index.unwrap_varref().deref_container();
+            // One that is not read yet is converted once it is
+            // (`store_under_accessor`).
+            args[at] = if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
+                index
+            } else {
+                positional_indices_as_int(positional_store_index(index)?)
+            };
         }
         self.builtin_index_assign_method_lvalue(&args, true)
     }

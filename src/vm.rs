@@ -618,7 +618,7 @@ mod vm_kernel_strv;
 mod vm_kernel_strv_cmp;
 #[cfg(feature = "jit")]
 mod vm_kernel_upvalue;
-mod vm_lazy_index_prefix;
+pub(crate) mod vm_lazy_index_prefix;
 mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
@@ -1038,6 +1038,7 @@ mod vm_spec_map_decl;
 mod vm_spec_map_key;
 mod vm_spec_map_list;
 mod vm_spec_map_shape;
+mod vm_spec_match_truth;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]
