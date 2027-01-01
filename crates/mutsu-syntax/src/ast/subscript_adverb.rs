@@ -362,6 +362,15 @@ pub fn apply_delete_to_exists(expr: Expr) -> Expr {
     }
 }
 
+/// The last argument of a multidim adverb builtin for a `[ ]` subscript, which
+/// reads a value that is no `Positional` as a list of one.
+// Cost: O(1).
+pub fn positional_marker() -> Expr {
+    Expr::Literal(crate::ast::Literal::str(
+        SUBSCRIPT_POSITIONAL_MARKER.to_string(),
+    ))
+}
+
 /// A value adverb (`:k` / `:v` / `:kv` / `:p`) on a subscript. `adverb` is the
 /// mode the runtime reads: the name, `not-NAME` for `:!NAME`, `NAME0` for
 /// `:NAME(0)`; `cond` is a runtime flag (`:k($ok)`).
@@ -400,7 +409,9 @@ pub fn subscript_adverb_expr_with_cond(
     }
     // Handle MultiDimIndex: @a[0;0;0]:kv etc.
     if let Expr::MultiDimIndex {
-        target, dimensions, ..
+        target,
+        dimensions,
+        is_positional,
     } = expr
     {
         let mut args = vec![
@@ -413,6 +424,9 @@ pub fn subscript_adverb_expr_with_cond(
                 ADVERB_COND_MARKER.to_string(),
             )));
             args.push(cond_expr);
+        }
+        if is_positional {
+            args.push(positional_marker());
         }
         return Expr::Call {
             name: Symbol::intern("__mutsu_multidim_subscript_adverb"),
