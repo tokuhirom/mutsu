@@ -1991,6 +1991,9 @@ impl Interpreter {
             // Under `no strict` an undeclared name is the package variable,
             // which outlives the block whose write auto-declared it (#10622).
             .or_else(|| self.no_strict_package_var(name, sym))
+            // An `our` variable of a file without a package, in a routine of
+            // the file that a block imported (#25995).
+            .or_else(|| Some(self.root_variable_out_of_sight(name, sym)?.1))
             // A module's top-level qualified `constant` is a package symbol,
             // never a frame-env entry (ADR-12529 phase 1). Miss path only: an
             // env binding of the same name shadows it.

@@ -2759,6 +2759,27 @@ impl Interpreter {
                         // f(x => "no")` silently bound the mismatched Str.
                         // Checked against the raw passed value, before any
                         // container-sharing/rw promotion below.
+                        // As in the positional arm: what a coercion converts is
+                        // bound as the new value, immutable (#25995).
+                        let coerced_from_variable = pd.traits.iter().any(|t| t == "rw" || t == "raw")
+                            && !pd.name.starts_with(['@', '%', '&'])
+                            && (bound_value.is_container_ref()
+                                || varref_from_value(raw_arg).is_some()
+                                || varref_from_value(val).is_some()
+                                || arg_sources
+                                    .as_ref()
+                                    .and_then(|names| names.get(arg_idx))
+                                    .is_some_and(|name| name.is_some()))
+                            && pd
+                                .type_constraint
+                                .as_deref()
+                                .and_then(parse_coercion_type)
+                                .is_some_and(|(target, _)| {
+                                    !self.type_matches_value(target, &bound_value.deref_container())
+                                });
+                        if coerced_from_variable {
+                            bound_value = bound_value.into_deref();
+                        }
                         bound_value = self.check_and_coerce_param_type(
                             &named_alias_type_check_param(pd),
                             bound_value,
@@ -2969,7 +2990,9 @@ impl Interpreter {
                                 .as_bytes()
                                 .first()
                                 .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_');
-                        if (named_is_rw || named_is_raw) && named_plain_scalar {
+                        if coerced_from_variable {
+                            raw_nonlvalue_params.push(storage_name.to_string());
+                        } else if (named_is_rw || named_is_raw) && named_plain_scalar {
                             let source_name = arg_sources
                                 .as_ref()
                                 .and_then(|names| names.get(arg_idx))
@@ -3669,13 +3692,17 @@ impl Interpreter {
                         // that container also needs no by-name exit writeback.
                         if let Some(source_name) = source_name.filter(|_| !arg_is_container_ref) {
                             if source_name == "_" {
-                                caller_topic_cell = arg_source_slots
+                                let topic_slot = arg_source_slots
                                     .get(&crate::symbol::wk::topic())
-                                    .copied()
+                                    .copied();
+                                caller_topic_cell = topic_slot
                                     .and_then(|slot| self.caller_topic_slot_cell(slot))
                                     .or_else(|| self.capture_caller_topic_element())
                                     .or_else(|| {
-                                        self.caller_env_topic_cell(&args[positional_idx])
+                                        self.caller_env_topic_cell(
+                                            &args[positional_idx],
+                                            topic_slot,
+                                        )
                                     });
                             }
                             // Write back to the root of a sigilless alias chain.
@@ -3898,9 +3925,11 @@ impl Interpreter {
                                     let root = self.resolve_sigilless_alias_source_name(&source_name);
                                     self.coherence.pending_rw_writeback_slots.remove(&source_name, owner_depth);
                                     self.coherence.pending_rw_writeback_slots.remove(&root, owner_depth);
-                                } else if !source_names_other_param && !raw_topic_param {
+                                } else if !source_names_other_param
+                                    && (!raw_topic_param || caller_topic_cell.is_some())
+                                {
                                     // A raw `$_` binds only a promoted caller
-                                    // slot; otherwise it keeps the by-name
+                                    // slot or the caller's topic; otherwise it keeps the by-name
                                     // route, since a fresh cell under the
                                     // caller's name would land in an env tier
                                     // the caller's slot does not mirror.

@@ -5,7 +5,7 @@ use Test;
 # lexical import set. Code the block encloses keeps them after the block
 # exited, a callee written outside the block does not see the multi family,
 # and a multi the block declares itself merges with the imported family.
-plan 10;
+plan 13;
 
 use lib 't/lib';
 
@@ -40,4 +40,22 @@ is uibm-f(1), 'main int 1', 'after the block the unit\'s own family answers agai
     multi uibm-f(Num $x) { "local num $x" }
     is uibm-f(2), 'M int 2', 'a multi the block declares merges with the import...';
     is uibm-f(1e0), 'local num 1', '...and answers for its own signature';
+}
+
+# A `use` is nearer than an operator of the block around it, also for code that
+# holds the routines of that block.
+{
+    sub infix:<+%+>($a, $b) { 'block' }
+    my $imported = do { use UseInBlockMulti; -> { 3 +%+ 4 } };
+    my $own = -> { 3 +%+ 4 };
+    is $imported(), 'M 3+%+4', 'a closure below a use in a block with the operator';
+    is $own(), 'block', 'and one beside it';
+    {
+        use UseInBlockMulti;
+        {
+            sub infix:<+%+>($a, $b) { 'inner' }
+            my $inner = -> { 3 +%+ 4 };
+            is $inner(), 'inner', 'an operator declared in a block below the use';
+        }
+    }
 }

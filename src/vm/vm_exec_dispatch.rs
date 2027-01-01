@@ -2629,7 +2629,8 @@ impl Interpreter {
                     && !fresh_binding_decl
                     && bind_source.is_none()
                     && (self.our_package_scalar_write(&name, &val)
-                        || self.our_container_write_over_my(code, &name, name_sym, &val))
+                        || self.our_container_write_over_my(code, &name, name_sym, &val)
+                        || self.root_container_out_of_sight_write(&name, name_sym, &val))
                 {
                     *ip += 1;
                     return Ok(());
@@ -3813,7 +3814,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
-        _compiled_fns: &CompiledFns,
+        compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
             // Cost: O(e), e = flattened elements (a Range operand is expanded).
@@ -4157,11 +4158,10 @@ impl Interpreter {
                 self.item_arg_container().set(binds);
                 *ip += 1;
             }
-            // Cost: O(1), plus a capture per routine the code declares in the scope.
+            // Cost: O(1), plus a capture per routine the code declares in the scope, and
+            // with one the call at ip + 1.
             OpCode::EvalSite(scope) => {
-                self.bind_eval_site_lexsubs(code, *scope);
-                self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
-                *ip += 1;
+                *ip = self.exec_eval_site(code, *ip, *scope, compiled_fns)?;
             }
             // Cost: O(1) behind the program-wide filter; a method callee then resolves the
             // method along the invocant's MRO, O(m).

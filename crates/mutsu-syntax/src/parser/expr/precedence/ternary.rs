@@ -353,7 +353,7 @@ fn call_arg_item(input: &str) -> PResult<'_, Expr> {
         return Ok((r2, crate::parser::expr::wrap_finished_expr(compound)));
     }
     if let Some((r2, compound)) =
-        super::assign::routine_assignment(&expr, r, call_arg_ternary_expr)?
+        super::assign::routine_assignment(&expr, r, mode, call_arg_ternary_expr)?
     {
         return Ok((r2, crate::parser::expr::wrap_finished_expr(compound)));
     }

@@ -151,8 +151,18 @@ impl Interpreter {
         } else {
             fn_name_sym
         };
+        // The frame of a nested sub is one of the package that declares it, as
+        // on the light calls: its variables are kept under that package
+        // (`LexSubOwner`), and a caller can pass another one. Any other routine
+        // keeps the package it is called by, which the lookup of a block's
+        // variables goes by (`active_unit_lexical_entry`).
+        let frame_package = if cf.code.declared_in_routine && !cf.package.is_empty() {
+            cf.package_sym()
+        } else {
+            fn_package_sym
+        };
         self.push_routine_with_visibility(
-            fn_package_sym,
+            frame_package,
             routine_push_name,
             self.current_source_line(),
             self.executing_source_file_sym(),
@@ -439,7 +449,12 @@ impl Interpreter {
         // RAII (`StateScopeGuard`, `todo/deep/panic-unwind-leaks-side-channel-call-state.md`):
         // restores `state_scope_id` on drop, including on a Rust panic
         // unwind through the body loop below.
-        let state_scope_guard = callable_id
+        // A `multi` candidate is one clone, whatever registered it.
+        let state_scope = match cf.code.single_clone {
+            0 => callable_id,
+            clone => Some(clone),
+        };
+        let state_scope_guard = state_scope
             .map(|id| crate::vm::vm_call_state_guard::StateScopeGuard::new(self, Some(id.into())));
         // Load persisted state variable values (and seed a not yet
         // initialized one by name, which the seed above skipped).

@@ -13,7 +13,7 @@ use crate::value::ArrayKind;
 
 use super::builtins_multidim::{
     array_to_list, has_multi_indices, is_positional_target, is_resolved_per_level,
-    multidim_collect_leaves, multidim_delete, multidim_delete_leaves, multidim_index,
+    multidim_collect_leaves, multidim_delete, multidim_delete_leaves, multidim_index, multidim_index_with_hole,
 };
 
 /// The empty-list `()` a missing multidim leaf reports for a plain
@@ -45,6 +45,74 @@ pub(crate) fn refuse_open_dimension(target: &Value, dims: &[Value]) -> Result<()
         "X::Multi::NoMatch",
         "Cannot resolve caller Int(HyperWhatever:D: ); none of these signatures matches:\n    (Mu:U \\v:: *%_)",
     ))
+}
+
+/// The refusal of a `:delete` from `item`, which is a list of one.
+// Cost: O(1).
+fn one_item_removal_error(item: &Value) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Can not remove elements from a {}",
+        crate::value::types::what_type_name(item)
+    ))
+}
+
+/// The arguments of a multidim adverb builtin from its dimensions on: those,
+/// then the condition of `:k($ok)` and the mark of a `[ ]` subscript.
+pub(super) struct MultidimExtras<'a> {
+    pub(super) dims: &'a [Value],
+    condition: Option<bool>,
+    positional: bool,
+}
+
+impl<'a> MultidimExtras<'a> {
+    // Cost: O(1).
+    pub(super) fn of(args: &'a [Value]) -> Self {
+        let (positional, args) = match args {
+            [rest @ .., mark] if mark.as_str() == Some(crate::ast::SUBSCRIPT_POSITIONAL_MARKER) => {
+                (true, rest)
+            }
+            _ => (false, args),
+        };
+        let (condition, dims) = match args {
+            [rest @ .., mark, condition] if mark.as_str() == Some("__adverb_cond__") => {
+                (Some(condition.truthy()), rest)
+            }
+            _ => (None, args),
+        };
+        Self {
+            dims,
+            condition,
+            positional,
+        }
+    }
+
+    /// The mode of `adverb`: `:k($ok)` is `:!k` for a false `$ok`.
+    // Cost: O(1).
+    pub(super) fn conditional(&self, adverb: String) -> String {
+        match self.condition {
+            Some(false) => format!("not-{adverb}"),
+            _ => adverb,
+        }
+    }
+}
+
+impl Interpreter {
+    /// The list of one that `target[i;j]` reads, when `target` is no
+    /// `Positional`.
+    // Cost: O(1); O(m) for an instance, m = classes and roles of its type.
+    pub(super) fn one_item_level(
+        &mut self,
+        target: &Value,
+        extras: &MultidimExtras<'_>,
+    ) -> Option<Value> {
+        let held = target.deref_container();
+        (extras.positional && self.holds_one_item(held.descalarize())).then(|| {
+            Value::array_with_kind(
+                Value::array_arc(vec![held.descalarize().clone()]),
+                crate::value::ArrayKind::List,
+            )
+        })
+    }
 }
 
 /// `@a["k";0]:v` of an array: a dimension is read as an `Int`, which a string
@@ -218,13 +286,33 @@ impl Interpreter {
         {
             return Err(refusal);
         }
+        // `%h[0;0]:delete`: nothing can be taken out of a list of one. Before
+        // 6.e a `{ }` subscript with several dimensions has its own builtin;
+        // from then on the two look alike, so a hash is left to its keys.
+        let held = target_val.descalarize().clone();
+        let may_be_keyed = raw_indices.len() < 2
+            || crate::parser::current_language_version().starts_with("6.e");
+        if !may_be_keyed && self.declares_element_accessor(&held, "DELETE-POS") {
+            return self.try_compiled_method_or_interpret(held, "DELETE-POS", raw_indices);
+        }
+        if (!may_be_keyed || held.is_one_element_scalar()) && self.holds_one_item(&held) {
+            return Err(one_item_removal_error(&held));
+        }
         let indices = self.resolve_multidim_indices(&target_val, &raw_indices)?;
         refuse_text_index(&target_val, &indices)?;
+        if let [level @ .., _] = indices.as_slice()
+            && !level.is_empty()
+            && is_positional_target(&target_val)
+            && !has_multi_indices(&indices)
+        {
+            let (row, is_hole) = multidim_index_with_hole(&target_val, level);
+            let row = row.deref_container();
+            if !is_hole && self.holds_one_item(row.descalarize()) {
+                return Err(one_item_removal_error(row.descalarize()));
+            }
+        }
         if is_positional_target(&target_val)
-            && let Some(index) = indices
-                .iter()
-                .filter_map(Value::as_int)
-                .find(|index| *index < 0)
+            && let Some(index) = reached_negative_index(&target_val, &indices)
         {
             return Err(crate::vm::vm_var_assign_typed::make_out_of_range_error(index));
         }
@@ -423,3 +511,34 @@ impl Interpreter {
     }
 }
 
+/// The first negative index that `indices` reach in `target`: one behind a row
+/// that is not there, or behind a dimension without indices, names nothing.
+// Cost: O(l), l = rows the dimensions name.
+fn reached_negative_index(target: &Value, indices: &[Value]) -> Option<i64> {
+    let (dim, rest) = indices.split_first()?;
+    if let Some(index) = dim.as_int() {
+        if index < 0 {
+            return Some(index);
+        }
+        if rest.is_empty() {
+            return None;
+        }
+        let row = target.deref_container();
+        let row = row.as_list_items()?.get(index as usize)?.clone();
+        return reached_negative_index(&row, rest);
+    }
+    if let Some(dims) = dim.as_list_items() {
+        return dims.iter().find_map(|index| {
+            let mut path = vec![index.clone()];
+            path.extend_from_slice(rest);
+            reached_negative_index(target, &path)
+        });
+    }
+    // `*`: every row.
+    if rest.is_empty() {
+        return None;
+    }
+    let target = target.deref_container();
+    let rows = target.as_list_items()?;
+    rows.iter().find_map(|row| reached_negative_index(row, rest))
+}

@@ -699,7 +699,9 @@ impl Compiler {
             self.emit_missing_lexical_bind(&format!("${key}"));
             return None;
         }
-        if lex_scope::outer_is_visible_binding(&chain, &key, depth) {
+        if lex_scope::outer_is_visible_binding(&chain, &key, depth)
+            && !self.outer_hidden_ahead(&key, depth)
+        {
             return Some(key);
         }
         let scope = lex_scope::outer_target_index(&chain, &key, depth)?;
@@ -802,8 +804,27 @@ impl Compiler {
     /// shape, which `GetOuterVar` resolves.
     pub(super) fn try_emit_outer_capture_read(&mut self, bare: &str, depth: usize) -> bool {
         let chain = self.full_scope_chain();
-        !lex_scope::outer_is_visible_binding(&chain, bare, depth)
+        (!lex_scope::outer_is_visible_binding(&chain, bare, depth)
+            || self.outer_hidden_ahead(bare, depth))
             && self.emit_enclosing_frame_capture(bare, depth)
+    }
+
+    /// Whether `OUTER::` at `depth` names a binding of an enclosing frame and a
+    /// scope in between declares `bare` at or after the code being compiled:
+    /// the initializer of `my $n = $OUTER::n` runs when the name already
+    /// denotes the new `$n`, and a loop body runs again after its `my $n`.
+    // Cost: O(d), d = the scopes between this code and that scope.
+    fn outer_hidden_ahead(&self, bare: &str, depth: usize) -> bool {
+        let base = self.enclosing_scopes.len();
+        let len = base + self.local_scopes.len();
+        let Some(target) = len.checked_sub(depth + 1) else {
+            return false;
+        };
+        target < base
+            && self.enclosing_scopes[target + 1..]
+                .iter()
+                .chain(self.local_scopes.iter())
+                .any(|frame| frame.declares(bare))
     }
 
     /// Emit a read of the `bare` declared `depth` scopes out through a capture,

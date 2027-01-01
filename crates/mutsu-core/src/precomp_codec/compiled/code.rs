@@ -95,11 +95,13 @@ impl Encode for CompiledCode {
             immutable_topic,
             topic_site_decided,
             topic_by_item,
+            changes_mapped_array,
             visible_natives,
             declarator_doc,
             writes_topic,
             declared_in_routine,
             declared_in_role,
+            in_signature,
             outer_is_unit,
             unit_mainline,
             owed_arg_masks,
@@ -150,6 +152,7 @@ impl Encode for CompiledCode {
             amp_shadowed_calls,
             routine_shadowed_calls,
             lexsub_refs,
+            lexsub_origins,
             code_var_upvalue_reads,
             lexical_subtree,
             inner_routine_escape,
@@ -192,6 +195,7 @@ impl Encode for CompiledCode {
             needs_cell_free_vars,
             has_calls,
             has_once,
+            single_clone,
             // A run-time copy for a slot frame; never encoded.
             slot_frame_body: _,
             // Computed on first use.
@@ -344,11 +348,13 @@ impl Encode for CompiledCode {
         immutable_topic.encode(encoder)?;
         topic_site_decided.encode(encoder)?;
         topic_by_item.encode(encoder)?;
+        changes_mapped_array.encode(encoder)?;
         visible_natives.encode(encoder)?;
         Compat(declarator_doc).encode(encoder)?;
         writes_topic.encode(encoder)?;
         declared_in_routine.encode(encoder)?;
         declared_in_role.encode(encoder)?;
+        in_signature.encode(encoder)?;
         outer_is_unit.encode(encoder)?;
         unit_mainline.encode(encoder)?;
         owed_arg_masks.encode(encoder)?;
@@ -402,6 +408,7 @@ impl Encode for CompiledCode {
         amp_shadowed_calls.encode(encoder)?;
         routine_shadowed_calls.encode(encoder)?;
         lexsub_refs.encode(encoder)?;
+        lexsub_origins.encode(encoder)?;
         code_var_upvalue_reads.encode(encoder)?;
         lexical_subtree.encode(encoder)?;
         inner_routine_escape.encode(encoder)?;
@@ -444,6 +451,7 @@ impl Encode for CompiledCode {
         needs_cell_free_vars.encode(encoder)?;
         has_calls.encode(encoder)?;
         has_once.encode(encoder)?;
+        single_clone.encode(encoder)?;
         uses_callframe.encode(encoder)?;
         uses_capture.encode(encoder)?;
         uses_samewith.encode(encoder)?;
@@ -553,11 +561,13 @@ impl Decode<DecodeCtx> for CompiledCode {
             immutable_topic: Decode::decode(decoder)?,
             topic_site_decided: Decode::decode(decoder)?,
             topic_by_item: Decode::decode(decoder)?,
+            changes_mapped_array: Decode::decode(decoder)?,
             visible_natives: Decode::decode(decoder)?,
             declarator_doc: decode_serde(decoder)?,
             writes_topic: Decode::decode(decoder)?,
             declared_in_routine: Decode::decode(decoder)?,
             declared_in_role: Decode::decode(decoder)?,
+            in_signature: Decode::decode(decoder)?,
             outer_is_unit: Decode::decode(decoder)?,
             unit_mainline: Decode::decode(decoder)?,
             owed_arg_masks: Decode::decode(decoder)?,
@@ -612,6 +622,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             amp_shadowed_calls: Decode::decode(decoder)?,
             routine_shadowed_calls: Decode::decode(decoder)?,
             lexsub_refs: Decode::decode(decoder)?,
+            lexsub_origins: Decode::decode(decoder)?,
             code_var_upvalue_reads: Decode::decode(decoder)?,
             upvalue_index_candidates: Vec::new(),
             deferred_root_syms: Vec::new(),
@@ -659,6 +670,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             needs_cell_free_vars: Decode::decode(decoder)?,
             has_calls: Decode::decode(decoder)?,
             has_once: Decode::decode(decoder)?,
+            single_clone: Decode::decode(decoder)?,
             slot_frame_body: false,
             frame_needs_memo: Default::default(),
             uses_callframe: Decode::decode(decoder)?,

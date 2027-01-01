@@ -387,6 +387,12 @@ fn extrema_from_values_generic(
         if !crate::runtime::types::value_is_defined(&value) {
             continue;
         }
+        let value = match by {
+            Some(_) if best.is_none() && by_arity == Some(1) => {
+                crate::vm::vm_element_callbacks::start_value(&value)
+            }
+            _ => value,
+        };
         let key = match by {
             Some(by) if by_arity == Some(1) => {
                 Some(match interp.call_light_mapper(&mut light, &value) {

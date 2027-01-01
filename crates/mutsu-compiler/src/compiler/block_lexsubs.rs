@@ -33,9 +33,10 @@
 //! AST) has no upvalue array, so its `&g(...)` resolves by name as before.
 
 use super::Compiler;
-use super::frame_lexical_ast_scan::{NamedApart, declares_stateful_routine, stmt_names};
+use super::frame_lexical_ast_scan::{AstScan, NamedApart, declares_stateful_routine, stmt_names};
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{Visit, contains_word};
+use crate::ast_visit::{Visit, contains_word, walk_expr, walk_stmt, walk_stmts};
+use crate::opcode::LexsubOrigin;
 use crate::symbol::Symbol;
 use mutsu_core::regex_syntax::rule_call_sites::calls_rule;
 
@@ -47,13 +48,17 @@ impl Compiler {
     ///
     /// Cost: O(n * d), n = `stmts`, d = routines recorded so far (a short list).
     pub(super) fn note_block_lexsubs(&mut self, stmts: &[Stmt]) {
-        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        let level = self.declaring_level();
+        for name in self.hidden_routines_of(stmts) {
+            self.note_hidden_decl(level, name);
+        }
         for stmt in stmts {
             if let Some(name) =
                 Self::plain_lexsub_name(stmt).or_else(|| self.hiding_our_sub(stmt, level))
                 && !self.block_lexsub_decls.contains(&(level, name))
             {
                 self.block_lexsub_decls.push((level, name));
+                self.note_multi_decl(stmt, level);
                 if matches!(stmt, Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. })
                     && !self.lexical_rules.contains(&name)
                 {
@@ -63,9 +68,178 @@ impl Compiler {
         }
     }
 
+    /// Record the routines of a mainline that a scope
+    /// further in declares again. The registry answers such a name with the
+    /// block's routine while the block runs, so a closure of the mainline that
+    /// is called from there has to hold the one it means (#26024).
+    // Cost: O(1) for a unit that hides no routine; else as
+    // `hidden_routines_of`.
+    pub(super) fn note_hidden_lexsubs(&mut self, stmts: &[Stmt]) {
+        if self.unit_writes.hidden_routines.is_empty() {
+            return;
+        }
+        let level = self.declaring_level();
+        self.hidden_lexsub_level = Some(level);
+        let hidden = self.hidden_routines_of(stmts);
+        for stmt in stmts {
+            let Some(name) = Self::hideable_name(stmt).filter(|name| hidden.contains(name)) else {
+                continue;
+            };
+            self.note_hidden_decl(level, name);
+            self.note_multi_decl(stmt, level);
+            if Self::plain_lexsub_name(stmt).is_some() {
+                self.note_block_lexsubs(std::slice::from_ref(stmt));
+            } else if !self.block_lexsub_decls.contains(&(level, name)) {
+                self.block_lexsub_decls.push((level, name));
+            }
+        }
+    }
+
+    /// Record that `stmt`, a statement of `level`, declares a `multi`, if it
+    /// does.
+    // Cost: O(d), d = the `multi`s recorded.
+    fn note_multi_decl(&mut self, stmt: &Stmt, level: usize) {
+        if let Stmt::SubDecl {
+            name, multi: true, ..
+        } = stmt
+            && !self.scope_multi_decls.contains(&(level, *name))
+        {
+            self.scope_multi_decls.push((level, *name));
+        }
+    }
+
+    /// Record that a scope further in hides the routine `name` of `level`.
+    // Cost: O(h), h = the names recorded.
+    fn note_hidden_decl(&mut self, level: usize, name: Symbol) {
+        if !self.hidden_lexsub_decls.contains(&(level, name)) {
+            self.hidden_lexsub_decls.push((level, name));
+        }
+    }
+
+    /// The name of a routine that a closure holds when a scope further in
+    /// hides it: those of [`Self::plain_lexsub_name`], and an `our` or
+    /// exported sub, whose code object is as fixed.
+    // Cost: O(t), t = the traits.
+    fn hideable_name(stmt: &Stmt) -> Option<Symbol> {
+        Self::plain_lexsub_name(stmt).or_else(|| match stmt {
+            Stmt::SubDecl {
+                name,
+                name_expr: None,
+                signature_alternates,
+                custom_traits,
+                ..
+            } if signature_alternates.is_empty()
+                && custom_traits.iter().all(|(t, _)| t.starts_with("__"))
+                && Self::plain_lexsub_ident(*name) =>
+            {
+                Some(*name)
+            }
+            _ => None,
+        })
+    }
+
+    /// Which declaration the routine or rule `name` means here, for a body
+    /// written here.
+    // Cost: O(r), r = the routines and rules of the open scopes.
+    pub(super) fn lexsub_origin_here(&self, name: Symbol) -> LexsubOrigin {
+        let routines = self.scope_routine_decls.iter();
+        let nearest = routines
+            .chain(&self.scope_rule_decls)
+            // A routine further down the scope is recorded here only.
+            .chain(&self.block_lexsub_decls)
+            .filter(|(_, decl)| *decl == name)
+            .map(|(level, _)| *level)
+            .max();
+        match nearest {
+            None => LexsubOrigin::Outer,
+            Some(level) if self.scope_multi_decls.contains(&(level, name)) => LexsubOrigin::Multi,
+            Some(_) => LexsubOrigin::Own,
+        }
+    }
+
+    /// Record which declarations the routines mean that `nested`, a body
+    /// written here, holds (`CompiledCode::lexsub_origins`).
+    // Cost: O(n * r), n = the routines it holds, r = those of the open scopes.
+    pub(super) fn note_lexsub_origins(&self, nested: &mut crate::opcode::CompiledCode) {
+        nested.lexsub_origins = nested
+            .lexsub_refs
+            .iter()
+            .map(|name| (*name, self.lexsub_origin_here(*name)))
+            .filter(|(_, origin)| *origin != LexsubOrigin::Own)
+            .collect();
+    }
+
+    /// The routines `body` declares that a scope further in hides. The
+    /// declaration that hides one is not hidden itself.
+    // Cost: O(1) for a unit that hides no routine; else O(d * h), d = the
+    // statements of `body`, h = the names hidden in the unit, and for a body
+    // that declares such a name O(n), n = its size.
+    pub(super) fn hidden_routines_of(&self, body: &[Stmt]) -> Vec<Symbol> {
+        let of_unit = &self.unit_writes.hidden_routines;
+        if of_unit.is_empty() {
+            return Vec::new();
+        }
+        let named: Vec<Symbol> = body
+            .iter()
+            .filter_map(Self::hideable_name)
+            .filter(|name| of_unit.contains(name))
+            .collect();
+        if named.is_empty() {
+            return named;
+        }
+        let (hidden, _) = hidden_routines(body);
+        named
+            .into_iter()
+            .filter(|name| hidden.contains(name))
+            .collect()
+    }
+
+    /// Whether the sub `name` declared in this block holds the routines around
+    /// it, as an `our sub` does: one of them is hidden by a scope further in,
+    /// from which the sub may be called (#26024). Not when `name` is hidden
+    /// too: what a sub holds is kept by its name and body, which a hiding sub
+    /// of the same text shares.
+    // Cost: O(1) for a unit that hides no routine; else O(d * (h + s)), d = the
+    // routines recorded, h = the names hidden in the unit, s = the routines of
+    // the active scopes.
+    pub(super) fn holds_hidden_lexsubs(&self, name: Symbol) -> bool {
+        let hidden = &self.unit_writes.hidden_routines;
+        if hidden.is_empty() || hidden.contains(&name) {
+            return false;
+        }
+        // A sub of the unit's own scope sees the unit's routines while a block
+        // or a type hides one (`runtime/block_routine_shadow.rs`), but not its
+        // operators and rules.
+        let of_unit = self.decl_scope_depth == 0
+            && !self.in_eval_unit
+            && !self.lexically_in_block
+            && !self.in_closure_body
+            && !self.is_routine
+            && !self.lexically_in_routine;
+        let is_hidden = |decl: Symbol| {
+            hidden.contains(&decl)
+                && (!of_unit
+                    || self.unit_writes.hidden_in_routines.contains(&decl)
+                    || self.lexical_rules.contains(&decl)
+                    || !Self::plain_lexsub_ident(decl))
+        };
+        let nearest = |level: usize, name: Symbol| {
+            let mut nearer = self.scope_routine_decls.iter();
+            !nearer.any(|&(at, decl)| decl == name && at > level)
+        };
+        self.block_lexsub_decls.iter().any(|&(level, decl)| {
+            self.hidden_lexsub_decls.contains(&(level, decl))
+                && is_hidden(decl)
+                && nearest(level, decl)
+        })
+    }
+
     /// Record all routines of a block in a package body at the block's entry
     /// when it declares an `our` or exported sub: that one holds the bindings
-    /// of its siblings, those declared after it too.
+    /// of its siblings, those declared after it too. So does every sub of a
+    /// block with a routine that a scope further in hides, or that hides one
+    /// around the block itself: a closure before the declaration would hold
+    /// the hidden one.
     // Cost: O(n) as `note_block_lexsubs`, and one pass over `stmts`.
     pub(super) fn note_lexsubs_of_escaping_subs(&mut self, stmts: &[Stmt]) {
         let escapes = |stmt: &Stmt| {
@@ -73,11 +247,29 @@ impl Compiler {
                 if *scope == crate::ast::SubScope::Our || *is_export)
         };
         if (self.decl_scope_depth > 0 || self.is_closure_block)
-            && self.our_sub_outlives_block()
-            && stmts.iter().any(escapes)
+            && (self.our_sub_outlives_block() && stmts.iter().any(escapes)
+                || !self.hidden_routines_of(stmts).is_empty()
+                || self.hides_held_lexsub(stmts))
         {
             self.note_block_lexsubs(stmts);
         }
+    }
+
+    /// Whether `stmts`, the statements of a block, declare a routine of a name
+    /// that closures here hold for a scope around the block.
+    // Cost: O(1) when they hold none; else O(n * r), n = `stmts`, r = those held.
+    fn hides_held_lexsub(&self, stmts: &[Stmt]) -> bool {
+        if self.enclosing_lexsubs.is_empty() && self.block_lexsub_decls.is_empty() {
+            return false;
+        }
+        let held = |name: &Symbol| {
+            self.enclosing_lexsubs.contains(name)
+                || self.block_lexsub_decls.iter().any(|(_, decl)| decl == name)
+        };
+        stmts
+            .iter()
+            .filter_map(Self::hideable_name)
+            .any(|name| held(&name))
     }
 
     /// Record the routines the routine body `body` declares that the
@@ -121,7 +313,7 @@ impl Compiler {
         };
         let apart = apart.found;
         names.retain(|name| !apart.contains(name) || is_rule(name));
-        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        let level = self.declaring_level();
         for name in names {
             if !self.block_lexsub_decls.contains(&(level, name)) {
                 self.block_lexsub_decls.push((level, name));
@@ -352,8 +544,33 @@ impl Compiler {
         // `my &g` of a nearer scope is what the name means here.
         names.retain(|name| {
             name.with_str(|n| self.amp_binding_state(n) != super::AmpBinding::Visible)
+                && !self.import_hides_operator(*name)
         });
         names
+    }
+
+    /// The routines an `EVAL` called here gets bindings of. The mainline's own
+    /// get none: the binding stays in the env, where it would be taken for the
+    /// routine of a scope further in that hides the mainline's.
+    // Cost: as `lexsubs_in_scope`, plus O(n * r), n = its names, r = the
+    // routines recorded.
+    pub(super) fn lexsubs_for_eval_site(&self) -> Vec<Symbol> {
+        let mut names = self.lexsubs_in_scope();
+        self.leave_out_mainline_lexsubs(&mut names);
+        names
+    }
+
+    /// Take the mainline's own hidden routines out of `names`.
+    // Cost: O(1) for a unit that hides none; else O(n * r), n = `names`, r =
+    // the routines recorded.
+    pub(super) fn leave_out_mainline_lexsubs(&self, names: &mut Vec<Symbol>) {
+        let Some(level) = self.hidden_lexsub_level else {
+            return;
+        };
+        names.retain(|name| {
+            let mut decls = self.block_lexsub_decls.iter();
+            self.enclosing_lexsubs.contains(name) || decls.any(|(at, n)| n == name && *at != level)
+        });
     }
 
     /// The block-declared routines a method of the type being compiled reaches:
@@ -541,9 +758,26 @@ impl Compiler {
         !self.enclosing_lexsubs.is_empty()
             && self.enclosing_lexsubs.contains(&name)
             && !self.scope_routine_decls.iter().any(|(_, d)| *d == name)
+            && !self.scope_rule_decls.iter().any(|(_, d)| *d == name)
             && !self
                 .local_map
                 .contains_key(crate::symbol::amp_sym(name).as_str())
+    }
+
+    /// Whether `&name` read here means a routine of this body that hides one
+    /// of a block around the body. Another read of the body can mean the hidden
+    /// one, whose binding the body holds under the same name.
+    // Cost: as `reads_enclosing_lexsub`.
+    pub(super) fn hides_enclosing_lexsub(&self, name: &str) -> bool {
+        if self.enclosing_lexsubs.is_empty() {
+            return false;
+        }
+        let name = Symbol::intern(name);
+        let mut own = self
+            .scope_routine_decls
+            .iter()
+            .chain(&self.scope_rule_decls);
+        self.enclosing_lexsubs.contains(&name) && own.any(|(_, decl)| *decl == name)
     }
 
     /// Note that this chunk reads the enclosing block's routine `name`
@@ -683,4 +917,113 @@ fn is_new_operator(name: &str) -> bool {
         "term" => true,
         _ => false,
     }
+}
+
+/// The name of the routine a statement declares.
+// Cost: O(1).
+fn declared_routine(stmt: &Stmt) -> Option<Symbol> {
+    match stmt {
+        Stmt::SubDecl { name, .. } | Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
+            Some(*name)
+        }
+        _ => None,
+    }
+}
+
+/// Collects the routines that a scope declares while a scope around it
+/// declares one of the same name. A routine in the body of a named one is left
+/// out where it goes in no registry, and so hides nothing from the code called
+/// while it is there (`frame_lexical_routines.rs`).
+#[derive(Default)]
+struct HiddenRoutines {
+    /// The routines of the scopes open around the visited node.
+    open: Vec<Symbol>,
+    found: Vec<Symbol>,
+    /// Those of `found` that a scope in a routine or a closure hides.
+    in_routines: Vec<Symbol>,
+    /// How many routines and closures are open around the visited node.
+    routines: usize,
+    /// The body of the named routine that is visited next, by its address.
+    routine_body: Option<*const Stmt>,
+}
+
+impl HiddenRoutines {
+    /// Whether `name`, declared in the routine body `body`, can be reached by
+    /// its name from outside of it while the routine runs.
+    // Cost: O(n), n = size of `body`.
+    fn is_registered(body: &[Stmt], name: Symbol) -> bool {
+        let plain = |stmt: &Stmt| match stmt {
+            Stmt::SubDecl {
+                scope,
+                custom_traits,
+                is_export: false,
+                ..
+            } => scope.is_lexical() && custom_traits.is_empty() && !declares_stateful_routine(stmt),
+            _ => false,
+        };
+        let mut decls = body.iter().filter(|s| declared_routine(s) == Some(name));
+        if !decls.all(plain) {
+            return true;
+        }
+        let mut scan = AstScan {
+            names: std::iter::once(name.resolve()).collect(),
+            ..AstScan::default()
+        };
+        scan.scan(body);
+        scan.reject_all || scan.rejected.contains(name.as_str())
+    }
+}
+
+impl<'ast> Visit<'ast> for HiddenRoutines {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::SubDecl { body, .. } | Stmt::MethodDecl { body, .. } = stmt {
+            self.routine_body = Some(body.as_ptr());
+            self.routines += 1;
+            walk_stmt(self, stmt);
+            self.routines -= 1;
+            return;
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        self.routines += 1;
+        walk_expr(self, expr);
+        self.routines -= 1;
+    }
+
+    fn visit_stmts(&mut self, body: &'ast [Stmt]) {
+        let outer = self.open.len();
+        let of_routine = self.routine_body == Some(body.as_ptr());
+        for name in body.iter().filter_map(declared_routine) {
+            let list = match self.routines {
+                0 => &self.found,
+                _ => &self.in_routines,
+            };
+            if self.open[..outer].contains(&name)
+                && !list.contains(&name)
+                && (!of_routine || Self::is_registered(body, name))
+            {
+                if self.routines > 0 {
+                    self.in_routines.push(name);
+                }
+                if !self.found.contains(&name) {
+                    self.found.push(name);
+                }
+            }
+            self.open.push(name);
+        }
+        walk_stmts(self, body);
+        self.open.truncate(outer);
+    }
+}
+
+/// The names of `unit`'s routines that a routine of a scope further in hides,
+/// and those of them that one in a routine or a closure does.
+// Cost: O(n * r), n = size of `unit`, r = the routines of the scopes open at a
+// declaration; plus a pass over each routine body that declares such a name.
+pub(super) fn hidden_routines(unit: &[Stmt]) -> (Vec<Symbol>, Vec<Symbol>) {
+    let mut scan = HiddenRoutines::default();
+    scan.visit_stmts(unit);
+    (scan.found, scan.in_routines)
 }

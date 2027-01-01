@@ -7,6 +7,16 @@ use crate::value::FunctionDefHostExt;
 
 use crate::meta_ns::CORE_ROUTINE_KEY;
 
+/// What `Interpreter::resolve_code_var_scoped` reads from the env.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CodeVarEnv {
+    /// The code variable `&name`, and a block's sub that a closure carries.
+    All,
+    /// Only the latter.
+    BlockSubs,
+    Nothing,
+}
+
 impl Interpreter {
     /// Compile method bodies for a given class using the bytecode compiler.
     pub(crate) fn compile_class_methods(&mut self, class_name: &str) {
@@ -704,7 +714,7 @@ impl Interpreter {
     }
 
     pub(crate) fn resolve_code_var(&self, name: &str) -> Value {
-        self.resolve_code_var_scoped(name, true)
+        self.resolve_code_var_scoped(name, CodeVarEnv::All)
     }
 
     /// [`Self::resolve_code_var`] for a `&name` whose by-name env `&name`
@@ -712,19 +722,36 @@ impl Interpreter {
     /// compunit (`Interpreter::imported_amp_over_inherited`). The `&name` env
     /// entry is skipped; every other tier resolves as usual.
     pub(crate) fn resolve_code_var_unshadowed(&self, name: &str) -> Value {
-        self.resolve_code_var_scoped(name, false)
+        self.resolve_code_var_scoped(name, CodeVarEnv::BlockSubs)
     }
 
-    pub(super) fn resolve_code_var_scoped(&self, name: &str, consult_env_amp: bool) -> Value {
+    /// The code object of the `multi` family `name` that the running code's
+    /// scopes declare. A plain sub of the name that an ended block left in the
+    /// env is not asked.
+    // Cost: as `resolve_code_var`.
+    pub(crate) fn resolve_declared_family(&self, name: &str) -> Value {
+        // An imported plain sub of the name is hidden by the family. (With a
+        // `proto` the look-up below answers that one.)
+        if !name.contains(':') && !self.has_proto(name) {
+            let candidates = self.resolve_all_multi_candidates(name);
+            if !candidates.is_empty() {
+                return self.sub_value_from_multi_candidates(name, candidates);
+            }
+        }
+        self.resolve_code_var_scoped(name, CodeVarEnv::Nothing)
+    }
+
+    pub(super) fn resolve_code_var_scoped(&self, name: &str, env: CodeVarEnv) -> Value {
+        let consult_env_amp = env == CodeVarEnv::All;
         // `&Alias::sub` where `Alias` is a constant naming a package.
         if let Some(real) = self.resolve_package_alias_prefix(name) {
-            return self.resolve_code_var_scoped(&real, consult_env_amp);
+            return self.resolve_code_var_scoped(&real, env);
         }
         // `&X::f` of a lexical package `X`: the routine under its storage name.
         if crate::qualified::is_qualified_str(name)
             && let Some(own) = self.lexical_routine_key(name)
         {
-            let found = self.resolve_code_var_scoped(own.as_str(), consult_env_amp);
+            let found = self.resolve_code_var_scoped(own.as_str(), env);
             if !found.is_nil() {
                 return found;
             }
@@ -778,6 +805,11 @@ impl Interpreter {
             // (Through a parse-time `BEGIN`'s copy of a scope's one, a
             // Scalar cell.)
             if let Some(val) = self.env.get_sym(var_key).map(Value::deref_container) {
+                // A closure holds the operators around it there. One that an
+                // inner block of the closure declares is nearer.
+                if let Some(own) = self.own_active_operator(&normalized_name) {
+                    return own;
+                }
                 match val.view() {
                     ValueView::WeakSub(weak) => {
                         return match weak.upgrade() {
@@ -986,6 +1018,7 @@ impl Interpreter {
         // outside any routine does not see a block's `sub` after it ends.
         if def.is_none()
             && !has_packages
+            && env != CodeVarEnv::Nothing
             && self.inside_routine()
             && let Some(sub_val) = self.env.get_block_sub_sym(Symbol::intern(&format!(
                 "{}{lookup_name}",

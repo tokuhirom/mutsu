@@ -27,6 +27,7 @@
 //! up through the caller chain to find the activation.
 
 use super::*;
+use crate::opcode::LexsubOrigin;
 
 /// One routine of the declaring code, as a capture of its activation is built
 /// (`Interpreter::capture_lexsub_activation_in`).
@@ -81,6 +82,7 @@ impl Interpreter {
             // A mainline block's frame-lexical routine (ADR-20766): the
             // closure's chunk names the very routine, which the first plan
             // of the name in the declaring code need not be.
+            let origin = cc.lexsub_origin(name);
             if let Some(r) = cc.lexical_routine(name)
                 && let Some(def) = self
                     .lexicals
@@ -90,17 +92,35 @@ impl Interpreter {
             {
                 let val = self.sub_value_from_function_def((*def).clone());
                 *entry = Some(self.capture_lexsub_activation(code, val));
+            } else if origin == LexsubOrigin::Outer {
+                // Of a scope around `code`, which hands the binding on.
             } else if code.sub_decl_plans_named(name).next().is_some() {
-                match self.declared_lexsub_binding(code, name) {
+                match self.declared_lexsub_binding(code, name, origin) {
                     Some(val) => *entry = Some(val),
                     None => continue,
                 }
-            } else if let Some(val) = self.declared_lexsub_binding(code, name) {
+            } else if let Some(val) = self.declared_lexsub_binding(code, name, origin) {
                 *entry = Some(val);
             }
             // An `our sub` of a block holds the block's routines itself.
             if entry.is_none() && code.is_routine {
                 *entry = self.enclosing_lexsub_binding(code, name);
+            }
+            // So does a closure in the default of a parameter, whose caller's
+            // env can have another routine of the name.
+            if code.in_signature
+                && let Some(held) = self.enclosing_lexsub_binding(code, name)
+            {
+                *entry = Some(held);
+            }
+            // The statements of a class body are chunks of their own, so the
+            // one that makes the closure does not declare the body's routine.
+            if entry.is_none() && !code.is_routine && !self.current_package_is_global() {
+                let own = crate::qualified::qualified(self.current_package_sym(), name);
+                let val = self.resolve_code_var_unshadowed(own.as_str());
+                if matches!(val.view(), ValueView::Sub(_)) {
+                    *entry = Some(val);
+                }
             }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
@@ -120,12 +140,14 @@ impl Interpreter {
 
     /// The binding of the routine or token `name` that the running `code`
     /// declares itself, closing over this activation; `None` when it declares
-    /// none, or none that resolves here.
+    /// none, or none that resolves here. `origin` tells a `multi` from a plain
+    /// routine of the name in another block.
     // Cost: O(p + capture), p = `code`'s routine declarations.
     pub(super) fn declared_lexsub_binding(
         &mut self,
         code: &CompiledCode,
         name: Symbol,
+        origin: LexsubOrigin,
     ) -> Option<Value> {
         // The unit's own routine can still be deferred here (a cache-served
         // module's `token` that mentions it is declared first).
@@ -137,11 +159,15 @@ impl Interpreter {
         // Sibling blocks can each declare the name, one as a frame lexical and
         // another in the registry (#24332). A registered routine is there only
         // while its own scope runs, so it is the one meant.
+        let of_multi = origin == LexsubOrigin::Multi;
         let registered = code.sub_decl_plans_named(name).find(|plan| {
-            plan.frame_lexical.is_none() && self.activation_routine_value(plan).is_some()
+            !of_multi
+                && plan.frame_lexical.is_none()
+                && self.activation_routine_value(plan).is_some()
         });
         if let Some(plan) = registered.or_else(|| code.sub_decl_plans_named(name).next()) {
             let val = match self.activation_routine_value(plan) {
+                _ if of_multi => self.resolve_declared_family(name.as_str()),
                 Some(val) => val,
                 None => self.resolve_code_var_unshadowed(name.as_str()),
             };
@@ -168,7 +194,7 @@ impl Interpreter {
         amp: Symbol,
     ) -> Option<Value> {
         let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
-        if let Some(val) = self.declared_lexsub_binding(code, name) {
+        if let Some(val) = self.declared_lexsub_binding(code, name, LexsubOrigin::Own) {
             return Some(val);
         }
         let upvalue = code
@@ -193,20 +219,34 @@ impl Interpreter {
 
     /// Bind `&name` in the env for each routine of the running `code` that a
     /// default of the attributes `decls` calls, for the registration of their
-    /// type to capture (`capture_attr_decl_lexicals`).
+    /// type to capture (`capture_attr_decl_lexicals`). What the names meant
+    /// goes to `hidden`: a binding that stayed would answer the name for the
+    /// scopes further in, which can have a routine of their own.
     // Cost: O(a * r) and a binding each, a = `decls`, r = routines they call.
     pub(super) fn bind_attr_default_lexsubs(
         &mut self,
         code: &CompiledCode,
         decls: &[(Symbol, crate::opcode::CompiledAttrDecl)],
+        hidden: &mut super::vm_outer_types::HiddenTypes,
     ) {
         for (_, decl) in decls {
             let Some(crate::opcode::DeclTraitArg::Compiled(chunk)) = &decl.default else {
                 continue;
             };
             for name in &chunk.code.lexsub_refs {
-                if let Some(val) = self.declared_lexsub_binding(code, *name) {
-                    self.env_mut().insert(format!("&{name}"), val);
+                let val = match chunk.code.lexsub_origin(*name) {
+                    LexsubOrigin::Outer => self
+                        .enclosing_lexsub_binding(code, *name)
+                        // A sub reaches the rules around it by name.
+                        .or_else(|| self.scoped_rule_value(name.as_str())),
+                    origin => self.declared_lexsub_binding(code, *name, origin),
+                };
+                if let Some(val) = val {
+                    let amp = crate::runtime::dispatch_key::amp_sym(*name);
+                    if !hidden.iter().any(|(key, _)| *key == amp) {
+                        hidden.push((amp, self.env().get_sym(amp).cloned()));
+                    }
+                    self.env_mut().insert_sym(amp, val);
                 }
             }
         }
@@ -280,12 +320,19 @@ impl Interpreter {
 
     /// Bind `&name` in the env for each routine the running `code` declares in
     /// the scope of its `EVAL` call `site`, closing over this activation: the
-    /// closures of the `EVAL`'s unit capture them from there.
+    /// closures of the `EVAL`'s unit capture them from there. Answers each name
+    /// bound and what this frame's own tier held under it
+    /// ([`Self::exec_eval_site`]).
     // Cost: O(r * p + capture), r = the scope's routines, p = `code`'s routine
     // declarations.
-    pub(super) fn bind_eval_site_lexsubs(&mut self, code: &CompiledCode, site: u32) {
+    fn bind_eval_site_lexsubs(
+        &mut self,
+        code: &CompiledCode,
+        site: u32,
+    ) -> Vec<(Symbol, Option<Value>)> {
+        let mut bound = Vec::new();
         let Some(scope) = code.eval_scopes.get(site as usize) else {
-            return;
+            return bound;
         };
         for &name in &scope.routines {
             let Some(plan) = code.sub_decl_plans_named(name).next() else {
@@ -293,7 +340,7 @@ impl Interpreter {
                 if code.is_routine
                     && let Some(val) = self.enclosing_lexsub_binding(code, name)
                 {
-                    self.env_mut().insert(format!("&{name}"), val);
+                    bound.push(self.bind_for_eval(name, val));
                 }
                 continue;
             };
@@ -308,9 +355,52 @@ impl Interpreter {
             }
             if matches!(val.view(), ValueView::Sub(_)) {
                 let val = self.capture_lexsub_activation(code, val);
-                self.env_mut().insert(format!("&{name}"), val);
+                bound.push(self.bind_for_eval(name, val));
             }
         }
+        bound
+    }
+
+    // Cost: O(1).
+    fn bind_for_eval(&mut self, name: Symbol, val: Value) -> (Symbol, Option<Value>) {
+        let amp = crate::runtime::dispatch_key::amp_sym(name);
+        let env = self.env_mut();
+        let held = env.remove_overlay_sym(amp);
+        env.insert_sym(amp, val);
+        (amp, held)
+    }
+
+    /// Run the `EVAL` call at `ip + 1` with the routines of its scope bound by
+    /// name. The bindings end with the call: a sub of an inner block that
+    /// declares a routine of the name reads its own. Answers the next `ip`.
+    // Cost: as `bind_eval_site_lexsubs`, plus the call when it bound something.
+    pub(super) fn exec_eval_site(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        site: u32,
+        compiled_fns: &CompiledFns,
+    ) -> Result<usize, RuntimeError> {
+        let bound = self.bind_eval_site_lexsubs(code, site);
+        self.eval.site = Some((std::ptr::from_ref(code) as usize, site));
+        let mut next_ip = ip + 1;
+        if bound.is_empty() {
+            return Ok(next_ip);
+        }
+        let result = self.exec_one_single(
+            code,
+            &mut next_ip,
+            compiled_fns,
+            crate::vm::vm_poll::DispatchPolls::enter(code),
+        );
+        let env = self.env_mut();
+        for (amp, held) in bound {
+            env.remove_overlay_sym(amp);
+            if let Some(held) = held {
+                env.insert_sym(amp, held);
+            }
+        }
+        result.map(|()| next_ip)
     }
 
     /// Whether a `&name` in the env is not the routine `name` around the
@@ -339,8 +429,8 @@ impl Interpreter {
         }
         let amp = crate::runtime::dispatch_key::amp_sym(name);
         // An `our sub` of a block holds the block's routines as it holds its
-        // variables (`lexsub_alias_cell`).
-        if code.is_routine
+        // variables (`lexsub_alias_cell`), for its signature too.
+        if (code.is_routine || code.in_signature)
             && let Some(own) = amp.with_str(|n| self.lexsub_alias_slot_sym(n, Some(amp)))
         {
             let own = own.deref_container();
@@ -356,7 +446,7 @@ impl Interpreter {
     /// Whether the call at `code` of the enclosing scope's routine `name`
     /// reaches, through its `binding`, the very routine a by-name call of
     /// `name` runs now: one outside every routine (a unit's own `sub`) that
-    /// closes over no activation and is still registered. The by-name call
+    /// closes over no block's activation and is still registered. The by-name call
     /// then answers it, with its caches and the unit's variables linked.
     // Cost: O(1) for a name the compiler resolved to no enclosing routine;
     // else O(r + d), r = `code`'s lexsub refs, d = env depth.
@@ -372,13 +462,22 @@ impl Interpreter {
         }
         let name = code.const_sym(name_idx);
         let bound = match binding {
-            CodeVarBinding::Upvalue(index) if code.lexsub_refs.contains(&name) => {
-                self.code_var_upvalue(code, *index, name_idx)
-            }
-            CodeVarBinding::Bound(value) if code.lexsub_refs.contains(&name) => Some(value.clone()),
+            _ if !code.lexsub_refs.contains(&name) => None,
+            CodeVarBinding::Upvalue(index) => self.code_var_upvalue(code, *index, name_idx),
+            CodeVarBinding::Bound(value) => Some(value.clone()),
             _ => None,
         };
-        let Some(bound) = bound else {
+        // A method has no upvalues: what its class captured is in its env.
+        let held = || {
+            matches!(binding, CodeVarBinding::Upvalue(_))
+                .then(|| {
+                    self.env()
+                        .get_sym(crate::runtime::dispatch_key::amp_sym(name))
+                })
+                .flatten()
+                .map(Value::deref_container)
+        };
+        let Some(bound) = bound.or_else(held) else {
             return false;
         };
         let ValueView::Sub(data) = bound.view() else {
@@ -391,19 +490,32 @@ impl Interpreter {
         else {
             return false;
         };
-        let key = crate::qualified::qualified(self.current_package_sym(), name);
-        !data.env.is_activation_capture()
-            && !name.with_str(|n| self.env().frame_activation_binds_routine(n))
-            && self
-                .types
-                .routines()
+        // The unit's own routine has one activation around it, which a by-name
+        // call is linked to.
+        let of_activation = data.env.is_activation_capture()
+            && !crate::runtime::block_routine_shadow::is_unit_level_routine(&own.code);
+        if of_activation || name.with_str(|n| self.env().frame_activation_binds_routine(n)) {
+            return false;
+        }
+        // In the package of a class its own routine comes first, and then that
+        // of the program.
+        let package = self.current_package_sym();
+        let routines = self.types.routines();
+        let named = |package| {
+            routines
                 .functions
-                .get(&key)
-                .is_some_and(|def| {
-                    def.compiled
-                        .get::<crate::compiled_lazy::RoutineBody>()
-                        .is_some_and(|body| Arc::ptr_eq(&body.get().code, &own.code))
-                })
+                .get(&crate::qualified::qualified(package, name))
+        };
+        let of_program = package != data.package
+            && crate::qualified::is_global_package(data.package)
+            && !crate::qualified::is_qualified(package);
+        named(package)
+            .or_else(|| of_program.then(|| named(data.package)).flatten())
+            .is_some_and(|def| {
+                def.compiled
+                    .get::<crate::compiled_lazy::RoutineBody>()
+                    .is_some_and(|body| Arc::ptr_eq(&body.get().code, &own.code))
+            })
     }
 
     /// The code object of the plain `sub` that `plan` registered in the
@@ -440,6 +552,19 @@ impl Interpreter {
             .functions
             .get(&key)
             .is_some_and(|def| def.body_fingerprint() == plan.routine_metadata.body_fingerprint)
+    }
+
+    /// The plain operator sub `name` that an open block of the running code
+    /// declares.
+    // Cost: O(p), p = the code's declarations of `name`, plus its code object.
+    pub(crate) fn own_active_operator(&self, name: &str) -> Option<Value> {
+        let code = self.running_code()?;
+        let plan = code
+            .sub_decl_plans_named(Symbol::lookup(name)?)
+            .find(|plan| !plan.multi && self.is_registered_routine_of(plan))?;
+        let key = crate::qualified::qualified(self.current_package_sym(), plan.name);
+        let def = self.types.routines().functions.get(&key)?.clone();
+        Some(self.sub_value_from_function_def((*def).clone()))
     }
 
     /// The slot of `code` that holds the free variable `var` of `routine`, a
@@ -602,7 +727,10 @@ impl Interpreter {
             // capture, so the recursion stays in this activation instead of
             // reaching the registry's latest activation of the routine
             // (#18248 shape C).
-            if siblings.iter().any(|(s, _)| *s == name) || !code_may_name_routine(&cf.code, name) {
+            if siblings.iter().any(|(s, _)| *s == name)
+                || cf.code.lexsub_origin(name) == LexsubOrigin::Outer
+                || !code_may_name_routine(&cf.code, name)
+            {
                 continue;
             }
             // The capture made already, or for a back edge of a sibling cycle
@@ -616,11 +744,16 @@ impl Interpreter {
             }
             // Its declaration may still wait to be registered (ADR-21203).
             self.materialize_pending_base(name);
-            let mut sibling = self.resolve_code_var_unshadowed(name.as_str());
+            let of_multi = cf.code.lexsub_origin(name) == LexsubOrigin::Multi;
+            let mut sibling = match of_multi {
+                true => self.resolve_declared_family(name.as_str()),
+                false => self.resolve_code_var_unshadowed(name.as_str()),
+            };
             // An open `use` between here and the declaration may bind the name
             // (`EVAL 'outside()'` in a block that imports what `outside`
             // calls); the sub was written outside that block.
-            if let Some(own) = self.activation_routine_value(plan)
+            if !of_multi
+                && let Some(own) = self.activation_routine_value(plan)
                 && !runs_same_routine(&own, &sibling)
             {
                 sibling = own;
@@ -643,7 +776,7 @@ impl Interpreter {
             let name = plan.name;
             if !siblings.iter().any(|(s, _)| *s == name)
                 && cf.code.lexsub_refs.contains(&name)
-                && let Some(binding) = self.declared_lexsub_binding(code, name)
+                && let Some(binding) = self.declared_lexsub_binding(code, name, LexsubOrigin::Own)
             {
                 siblings.push((name, binding));
             }
@@ -662,7 +795,7 @@ impl Interpreter {
         for name in code.lexical_rule_names() {
             if cf.code.regex_calls_lexsub(name)
                 && !siblings.iter().any(|(s, _)| *s == name)
-                && let Some(rule) = self.declared_lexsub_binding(code, name)
+                && let Some(rule) = self.declared_lexsub_binding(code, name, LexsubOrigin::Own)
             {
                 siblings.push((name, rule));
             }
@@ -799,6 +932,9 @@ impl Interpreter {
             return None;
         }
         let boxed = self.cell_of_captured_local(Some(code), slot, name, cur.into_container_ref());
+        if name.starts_with('&') {
+            self.register_container_cell_constraint_for_name(&boxed, name);
+        }
         self.locals[slot] = boxed.clone();
         if shadowed {
             // A plain `my` is writable; a parameter's mark cannot be told here.

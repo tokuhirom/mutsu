@@ -643,6 +643,72 @@ impl<'ast> Visit<'ast> for TopicWriteScan {
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
 }
 
+/// Finds a change of an element of the array variable `array` by that name.
+struct ElementChangeScan<'a> {
+    array: &'a str,
+    found: bool,
+}
+
+impl ElementChangeScan<'_> {
+    /// Whether `place` is an element of the array.
+    // Cost: O(d), d = nesting of parentheses.
+    fn is_element(&self, place: &Expr) -> bool {
+        matches!(place.peel_parens(), Expr::Index { target, .. } if self.is_array(target))
+    }
+
+    // Cost: O(d), d = nesting of parentheses.
+    fn is_array(&self, target: &Expr) -> bool {
+        matches!(target.peel_parens(), Expr::ArrayVar(name) if name == self.array)
+    }
+}
+
+impl<'ast> Visit<'ast> for ElementChangeScan<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !self.found && !is_scope_declaration(stmt) {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        self.found |= match expr {
+            Expr::IndexAssign { target, .. } => self.is_array(target),
+            Expr::CompoundAssign { target, .. } => self.is_element(target),
+            Expr::PostfixOp {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr,
+            }
+            | Expr::Unary {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr,
+                ..
+            } => self.is_element(expr),
+            // The inner block may write its own `$_`.
+            Expr::MethodCall { target, name, .. } => {
+                matches!(name.as_str(), "map" | "grep") && self.is_array(target)
+            }
+            _ => false,
+        };
+        if !self.found {
+            walk_expr(self, expr);
+        }
+    }
+
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Whether the block body `stmts` changes an element of the array variable
+/// `array` (spelled without its sigil) by that name, or calls `.map` or
+/// `.grep` on it, whose block may.
+// Cost: O(n), n = size of `stmts`.
+pub(super) fn changes_elements_of(stmts: &[Stmt], array: &str) -> bool {
+    let mut scan = ElementChangeScan {
+        array,
+        found: false,
+    };
+    walk_stmts(&mut scan, stmts);
+    scan.found
+}
+
 /// As [`writes_topic`], and also whether a closure in `stmts` writes a `$_`,
 /// which is the one of `stmts` when the closure is called without arguments.
 // Cost: O(n), n = size of `stmts`.

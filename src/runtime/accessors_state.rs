@@ -1223,6 +1223,8 @@ impl Interpreter {
     ///
     /// Neither the method's name nor a sub's clone id tells the candidates of a
     /// multi apart, so `candidate` (`CompiledCode::mark_once_sites`) joins both.
+    /// A `multi sub`'s candidate is one clone, which `single_clone`
+    /// ([`CompiledCode::single_clone`]) names.
     ///
     /// `op_ip` is unique per `once` site within a single code object. Unlike the old global compile-time counter it is
     /// deterministic across every recompilation of the same source.
@@ -1231,8 +1233,15 @@ impl Interpreter {
         &self,
         op_ip: usize,
         candidate: u64,
+        single_clone: u64,
     ) -> crate::runtime::once_store::OnceKey {
         use crate::runtime::once_store::OnceKey;
+        if single_clone != 0 {
+            return OnceKey::Candidate {
+                declaration: single_clone,
+                op: op_ip,
+            };
+        }
         // A block in a method (`candidate` 0) is a clone of its own.
         if candidate != 0
             && let Some(frame) = self.routine_stack.last()

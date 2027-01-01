@@ -833,6 +833,11 @@ impl Interpreter {
     /// own scope in its routine cell and runs there, not in the routine's
     /// registration scope (#18165).
     pub(crate) fn sub_state_scope_id(&self, data: &crate::value::SubData) -> u64 {
+        if let Some(code) = &data.compiled_code
+            && code.single_clone != 0
+        {
+            return code.single_clone;
+        }
         if let Some(scope) = data.routine_cell.shared_state_scope() {
             return scope;
         }

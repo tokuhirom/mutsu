@@ -163,6 +163,8 @@ impl Interpreter {
                     }
                     let value = values.next().unwrap_or(Value::NIL);
                     let value = self.element_store_through_cell(&cell, value)?;
+                    // A Scalar holds a list as an item.
+                    let value = value.itemize_for_element_store();
                     Value::store_through_cell(&cell, &value);
                 }
                 ValueView::HashEntryRef { .. } => {

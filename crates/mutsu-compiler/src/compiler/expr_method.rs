@@ -425,11 +425,13 @@ impl Compiler {
             self.pending_topic_by_item_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && Self::makes_list_of_values(target);
+            self.pending_changes_mapped_array = Self::changes_mapped_array(target, &mname, arg);
             self.compile_method_arg_with_escape(arg, arg_esc);
             self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
             self.pending_topic_by_item_block = false;
+            self.pending_changes_mapped_array = false;
             self.pending_callback_native = None;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
@@ -791,6 +793,21 @@ impl Compiler {
             Expr::WhateverCurry(value, _) => Self::expr_yields_container_less_value(value),
             _ => false,
         }
+    }
+
+    /// See [`crate::opcode::CompiledCode::changes_mapped_array`]; `block` is an
+    /// argument of `target.method`.
+    // Cost: O(1) unless `target` is an array variable; else O(n), n = size of
+    // the block.
+    fn changes_mapped_array(target: &Expr, method: &str, block: &Expr) -> bool {
+        let (Expr::ArrayVar(array), Expr::AnonSub { body, is_block, .. }) =
+            (target.peel_parens(), block)
+        else {
+            return false;
+        };
+        *is_block
+            && matches!(method, "map" | "grep" | "first")
+            && super::body_scans::changes_elements_of(body, array)
     }
 
     /// Whether `target` makes a new list whose items are values, save for the
@@ -1283,6 +1300,7 @@ impl Compiler {
             self.pending_topic_by_item_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && Self::makes_list_of_values(target);
+            self.pending_changes_mapped_array = Self::changes_mapped_array(target, &mname, arg);
             if let Some(containers) = containers_block {
                 self.compile_own_map_block(&mname, arg, containers, arg_esc);
             } else {
@@ -1291,6 +1309,7 @@ impl Compiler {
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
             self.pending_topic_by_item_block = false;
+            self.pending_changes_mapped_array = false;
             self.pending_callback_native = None;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
@@ -1368,6 +1387,7 @@ impl Compiler {
             self.pending_immutable_topic_block,
             self.pending_topic_site_block,
             self.pending_topic_by_item_block,
+            self.pending_changes_mapped_array,
         );
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         self.code.emit(OpCode::HasOwnMethod(name_idx));
@@ -1379,6 +1399,7 @@ impl Compiler {
             self.pending_immutable_topic_block,
             self.pending_topic_site_block,
             self.pending_topic_by_item_block,
+            self.pending_changes_mapped_array,
         ) = pending;
         self.compile_method_arg_with_escape(containers, escaping);
         self.code.patch_jump(to_end);

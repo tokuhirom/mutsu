@@ -4197,6 +4197,8 @@ pub enum OpCode {
         /// `GetCodeVarLocal` resolves `&name` as a value. The callee is that
         /// slot's binding, read by index instead of through the by-name env
         /// walk; an unset slot falls back to the by-name resolution.
+        /// [`Self::NO_CODE_SLOT`] asks for that resolution: the routine hides
+        /// one of the name that the code holds.
         local_slot: Option<u32>,
         /// What a call written as `name(...)` knows of its arguments, as
         /// `CallFunc`'s: the name is a declared routine the call reaches
@@ -7268,6 +7270,8 @@ pub struct CompiledSubDeclPlan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct LexSubFreeAlias {
+    /// For a routine, which declaration `var` means.
+    pub origin: LexsubOrigin,
     pub var: Symbol,
     pub var_slot: Option<u32>,
     pub env_param: bool,
@@ -7285,6 +7289,21 @@ pub struct FrameLexicalRef {
     pub name: Symbol,
     pub package: Symbol,
     pub fingerprint: u64,
+}
+
+/// Which declaration a body's reference to a routine of a scope around it means,
+/// seen from the code the body is written in ([`CompiledCode::lexsub_origins`]).
+/// That code can declare more routines of the name, in blocks that are not
+/// around the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum LexsubOrigin {
+    /// A plain routine or a rule that the code declares.
+    Own,
+    /// A `multi` that the code declares: its candidates are found by name.
+    Multi,
+    /// One of a scope around the code, which hands its binding on.
+    Outer,
 }
 
 /// When a call keeps the registry entries of the routines its body declares
@@ -9465,6 +9484,11 @@ pub struct CompiledCode {
     /// of a routine whose other items are containers. See
     /// `Compiler::makes_list_of_values`.
     pub topic_by_item: bool,
+    /// The block is the callback of a `.map`, `.grep` or `.first` over an
+    /// array variable whose elements it changes by the variable's own name
+    /// (`@a.map({ @a[0]++; $_ })`): its `$_` is the element's container, and
+    /// so shows the change.
+    pub changes_mapped_array: bool,
     /// The names this block reads as native values, each with its type and
     /// whether it was declared with it: the native variables around it, and
     /// their aliases. The body of a
@@ -9499,6 +9523,10 @@ pub struct CompiledCode {
     /// in the scope of the composition whose code calls it, not in the package
     /// it compiled for (`Interpreter::composition_scope_of`).
     pub declared_in_role: bool,
+    /// Whether this is a default or `where` of a routine's parameter: it runs
+    /// from the binder, and the routines around it are those that the running
+    /// routine holds (`Interpreter::enclosing_lexsub_binding`).
+    pub in_signature: bool,
     /// A named routine body declared outside every routine and closure body:
     /// its lexical outer is the program scope, so its frame's by-name lookups
     /// of lexicals skip the caller frames (ADR-12529 phase 3,
@@ -9868,6 +9896,9 @@ pub struct CompiledCode {
     /// activation that declared `g` (`bind_lexsub_upvalues`). Empty for every
     /// other chunk.
     pub lexsub_refs: Vec<Symbol>,
+    /// Which declaration each of [`Self::lexsub_refs`] means, where that is not
+    /// a plain routine of the code that creates this one.
+    pub lexsub_origins: Vec<(Symbol, LexsubOrigin)>,
     /// `(name_idx, upvalue index)` of each `GetCodeVar` that reads one of
     /// [`Self::lexsub_refs`]: the `&g` value is the captured binding, not the
     /// routine the name resolves to at the read.
@@ -10287,6 +10318,11 @@ pub struct CompiledCode {
     /// fast/light call paths, which skip the routine clone-id setup the `once`
     /// store keys on (see `once_scope_key`).
     pub has_once: bool,
+    /// For the body of a `multi sub` candidate, the identity of its
+    /// declaration; 0 for any other code. A candidate is one clone for the
+    /// whole program: its `state` variables and `once` sites go on when the
+    /// routine or block that declares it runs again, unlike a plain sub's.
+    pub single_clone: u64,
     /// This is a slot frame's copy of a method body (ADR-18393,
     /// `vm_method_slot_frame::slot_frame_body_code`), built at run time per
     /// call plan and run only in a slot frame. Such a frame has no env overlay
@@ -11734,6 +11770,7 @@ impl CompiledCode {
             sets_routine_state: false,
             mentions_native_scalar_type_name: false,
             has_once: false,
+            single_clone: 0,
             slot_frame_body: false,
             frame_needs_memo: Default::default(),
             uses_callframe: false,
@@ -11756,11 +11793,13 @@ impl CompiledCode {
             immutable_topic: false,
             topic_site_decided: false,
             topic_by_item: false,
+            changes_mapped_array: false,
             visible_natives: Vec::new(),
             declarator_doc: Default::default(),
             writes_topic: false,
             declared_in_routine: false,
             declared_in_role: false,
+            in_signature: false,
             outer_is_unit: false,
             unit_mainline: false,
             owed_arg_masks: Vec::new(),
@@ -11815,6 +11854,7 @@ impl CompiledCode {
             amp_shadowed_calls: Vec::new(),
             routine_shadowed_calls: Vec::new(),
             lexsub_refs: Vec::new(),
+            lexsub_origins: Vec::new(),
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
             deferred_root_syms: Vec::new(),
@@ -17061,7 +17101,12 @@ impl CompiledCode {
                 }
             }
             if !eligible_code.is_empty()
-                && let OpCode::CallOnCodeVar { name_idx, .. } = op
+                && let OpCode::CallOnCodeVar {
+                    name_idx,
+                    local_slot,
+                    ..
+                } = op
+                && *local_slot != Some(OpCode::NO_CODE_SLOT)
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*name_idx as usize).map(Value::view)
             {
@@ -17233,6 +17278,16 @@ impl CompiledCode {
         self.container_ref_capture_syms.contains(&sym) && !self.deferred_root_syms.contains(&sym)
     }
 
+    /// Which declaration this code's reference to the routine `name` means
+    /// ([`Self::lexsub_origins`]).
+    // Cost: O(r), r = the recorded origins.
+    pub fn lexsub_origin(&self, name: Symbol) -> LexsubOrigin {
+        let mut origins = self.lexsub_origins.iter();
+        origins
+            .find(|(of, _)| *of == name)
+            .map_or(LexsubOrigin::Own, |(_, origin)| *origin)
+    }
+
     /// Carry the block-declared routines the nested closures read
     /// (`lexsub_refs`) into this body's own list, unless this body declares
     /// the routine itself: it then creates those closures with its own
@@ -17246,7 +17301,8 @@ impl CompiledCode {
             for name in &child.lexsub_refs {
                 if !self.lexsub_refs.contains(name)
                     && !inherited.contains(name)
-                    && !self.declares_lexsub(*name)
+                    && (child.lexsub_origin(*name) == LexsubOrigin::Outer
+                        || !self.declares_lexsub(*name))
                 {
                     inherited.push(*name);
                 }
