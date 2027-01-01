@@ -1586,6 +1586,40 @@ impl Compiler {
     /// their own read emitters in `compile_expr_var`. Returns whether it emitted
     /// the read.
     pub(super) fn emit_bind_chain_raw_target(&mut self, target: &Expr) -> bool {
+        // `($x)<a>`, `(@a[0])<a>`: the parentheses do not change the place.
+        if let Expr::Grouped(inner) = target
+            && matches!(inner.peel_parens(), Expr::Var(_) | Expr::Index { .. })
+        {
+            let inner = inner.peel_parens();
+            if !self.emit_bind_chain_raw_target(inner) {
+                self.compile_expr(inner);
+            }
+            return true;
+        }
+        // `(my $z := $x)<a>.push(1)`: declare the variable, then read its
+        // container.
+        if let Some(name) = Self::declared_scalar(target) {
+            let variable = Expr::Var(name.to_string());
+            self.compile_expr(target);
+            self.code.emit(OpCode::Pop);
+            return self.emit_bind_chain_raw_target(&variable) || {
+                self.compile_expr(&variable);
+                true
+            };
+        }
+        // `$o.x<a>`: the container of an attribute that holds nothing yet.
+        if let Expr::MethodCall {
+            args,
+            modifier: None,
+            quoted: false,
+            ..
+        } = target
+            && args.is_empty()
+        {
+            self.compile_expr(target);
+            self.mark_trailing_method_call_as_accessor_ref();
+            return true;
+        }
         // A dynamic (`$*p := $*p<k>`): the deferred token lives in its slot when
         // this code declared it, else in env under the caller's binding (TOML's
         // table walk rebinds the caller's `$*tml` from a callee).

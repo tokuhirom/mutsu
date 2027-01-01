@@ -1876,7 +1876,15 @@ impl Interpreter {
             // The caller's `use fatal` check looks at the value itself.
             && !(self.module.lexical_fatal_mode && Self::is_failure_value(&inner))
         {
-            let cell = self.capture_rw_arg_cell(code, &source_name, inner, slot_hint);
+            let mut cell = self.capture_rw_arg_cell(code, &source_name, inner, slot_hint);
+            // `my $z := $y; $z` in an `EVAL`: the variable of the name `$z` is
+            // bound to is not this frame's.
+            if !cell.is_container_ref() {
+                let root = self.resolve_alias_root(&source_name);
+                if let Some(outer) = self.capture_outer_scalar_cell(&root) {
+                    cell = outer;
+                }
+            }
             self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);
             self.stack.push(cell);
             return;

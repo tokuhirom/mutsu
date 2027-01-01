@@ -7873,7 +7873,9 @@ impl Compiler {
                             // (`compile_routine_tail_expr`: an `is rw` routine
                             // body recompiled through the interpreter carrier
                             // still returns its tail's container, ADR-0059.)
-                            self.with_escape(true, |c| c.compile_routine_tail_expr(expr));
+                            self.with_eval_container_tail(|c| {
+                                c.with_escape(true, |c| c.compile_routine_tail_expr(expr));
+                            });
                             self.emit_unit_tail_result();
                             continue;
                         }
@@ -7903,7 +7905,9 @@ impl Compiler {
                         // used to answer whatever `$_` held (#20797).
                         Stmt::Assign { name, .. } if self.unit_tail_on_stack => {
                             self.compile_stmt(stmt);
-                            self.emit_tail_var_stmt_value(stmt, name, true);
+                            self.with_eval_container_tail(|c| {
+                                c.emit_tail_var_stmt_value(stmt, name, true);
+                            });
                             self.emit_unit_tail_result();
                             continue;
                         }
@@ -7983,13 +7987,15 @@ impl Compiler {
                             is_statement_modifier,
                             ..
                         } => {
-                            self.compile_routine_tail_if(
-                                cond,
-                                then_branch,
-                                else_branch,
-                                binding_var,
-                                *is_statement_modifier,
-                            );
+                            self.with_eval_container_tail(|c| {
+                                c.compile_routine_tail_if(
+                                    cond,
+                                    then_branch,
+                                    else_branch,
+                                    binding_var,
+                                    *is_statement_modifier,
+                                );
+                            });
                             self.emit_unit_tail_result();
                             continue;
                         }
@@ -8007,6 +8013,13 @@ impl Compiler {
                             } else {
                                 var_name
                             };
+                            if self.in_eval_unit && Self::is_plain_lexical_name(&var_name) {
+                                self.with_eval_container_tail(|c| {
+                                    c.emit_tail_var_stmt_value(stmt, &var_name, true);
+                                });
+                                self.emit_unit_tail_result();
+                                continue;
+                            }
                             let slot = self.alloc_local(&var_name);
                             self.code.emit(OpCode::GetLocal(slot));
                             self.emit_unit_tail_result();
@@ -8082,6 +8095,16 @@ impl Compiler {
             self.code.shadowed_body_lexicals.push(name);
         }
         self.take_compiled()
+    }
+
+    /// Compile the tail of a unit. That of an `EVAL` answers the container it
+    /// names, as an `is rw` routine's does: `EVAL(q/$y/) = 5`.
+    // Cost: O(1) plus `compile`.
+    fn with_eval_container_tail(&mut self, compile: impl FnOnce(&mut Self)) {
+        let rw_tail = self.rw_tail;
+        self.rw_tail |= self.in_eval_unit && self.unit_tail_on_stack;
+        compile(self);
+        self.rw_tail = rw_tail;
     }
 
     /// Dispose of a compilation unit's tail value: into `$_` (the

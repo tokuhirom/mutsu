@@ -937,15 +937,16 @@ impl Compiler {
     /// `IndexElemAutoviv` path.
     // Cost: O(d), d = subscript depth of the chain.
     pub(super) fn vivifying_chain_root_supported(&self, base: &Expr) -> bool {
-        let mut base = base;
+        let mut base = base.peel_parens();
         while let Expr::Index { target, index, .. } = base {
             if matches!(index.as_ref(), Expr::Whatever | Expr::HyperWhatever) {
                 return false;
             }
-            base = target;
+            base = target.peel_parens();
         }
         match base {
             Expr::ArrayVar(_) | Expr::HashVar(_) => true,
+            Expr::DoStmt(_) => Self::declared_scalar(base).is_some(),
             Expr::Var(name) => Self::is_plain_lexical_name(name),
             Expr::BareWord(name) => {
                 self.sigilless_locals.contains(name.as_str())

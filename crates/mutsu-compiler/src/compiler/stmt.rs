@@ -2209,6 +2209,16 @@ impl Compiler {
                     }
                 }
                 if *is_state {
+                    // `state $n = f()` copies what the `is rw` `f` answers.
+                    if !scalar_bind_decont
+                        && !bind_vardecl
+                        && *has_initializer
+                        && marks.term == TermMark::No
+                        && !name.starts_with(['@', '%', '&'])
+                        && matches!(expr.peel_parens(), Expr::Call { .. } | Expr::CallOn { .. } | Expr::MethodCall { .. })
+                    {
+                        self.code.emit(OpCode::DerefResult);
+                    }
                     if scalar_bind_decont
                         && marks.term == TermMark::No
                         && let Some(tc) = type_constraint

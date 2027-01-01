@@ -613,7 +613,8 @@ impl Compiler {
         // `target` is the chain BELOW the outermost subscript, so requiring one
         // `Expr::Index` here is what makes this depth >= 2.
         let single_level_bind =
-            binding && matches!(target, Expr::MethodCall { name, .. } if name.resolve() != "WHO");
+            binding && matches!(target, Expr::MethodCall { name, .. } if name.resolve() != "WHO")
+                || binding && Self::is_called_or_grouped_element(target);
         if !matches!(target, Expr::Index { .. }) && !single_level_bind {
             return None;
         }
@@ -659,6 +660,14 @@ impl Compiler {
                     levels,
                 ));
             }
+            // `(my $z := $x)<a><b> = 1`: declare the variable, then store
+            // through it.
+            Expr::Grouped(inner) if Self::declared_scalar(inner).is_some() => {
+                let name = Self::declared_scalar(inner)?.to_string();
+                self.compile_expr(inner);
+                self.code.emit(OpCode::Pop);
+                return Some(Self::rebuild_index_chain(Expr::Var(name), levels));
+            }
             // A root no by-name store reaches -- `@OUTER::a` past a shadow, a
             // call -- yields a reference-shared container all the same, so the
             // chain stores into it in place and autovivifies its inner levels
@@ -666,7 +675,7 @@ impl Compiler {
             // literal its own write-through.
             // A `:=` keeps its own path: it binds the element in the container
             // the generic store reaches, which a temp would only copy.
-            root if !binding
+            root if (!binding || Self::is_called_or_grouped_element(root))
                 && !Self::is_plain_named_container(root.peel_parens())
                 && !matches!(root.peel_parens(), Expr::ArrayLiteral(_))
                 // A sigilless variable may be bound to a scalar with nothing in
@@ -735,7 +744,7 @@ impl Compiler {
                 right: Box::new(vivify),
                 form: Default::default(),
             });
-        } else if !binding && Self::may_answer_container(root_expr) {
+        } else if Self::may_answer_container(root_expr) {
             // The container of what the root answers, which an `is rw`
             // accessor or routine and an element hand on: with nothing in it
             // yet, the chain puts an Array or a Hash there.
@@ -758,6 +767,39 @@ impl Compiler {
             root.peel_parens(),
             Expr::MethodCall { .. } | Expr::Call { .. } | Expr::CallOn { .. } | Expr::Index { .. }
         )
+    }
+
+    /// Whether the root of a `:=` chain is a call or a parenthesized element:
+    /// what it answers is bound to a temp, which the chain then binds below.
+    // Cost: O(1).
+    fn is_called_or_grouped_element(root: &Expr) -> bool {
+        match root {
+            Expr::Call { .. } | Expr::CallOn { .. } => true,
+            Expr::Grouped(inner) => matches!(
+                inner.peel_parens(),
+                Expr::Call { .. } | Expr::CallOn { .. } | Expr::Index { .. }
+            ),
+            _ => false,
+        }
+    }
+
+    /// The name of the `my $z` that `expr` declares and answers.
+    // Cost: O(1).
+    pub(super) fn declared_scalar(expr: &Expr) -> Option<&str> {
+        let Expr::DoStmt(stmt) = expr.peel_parens() else {
+            return None;
+        };
+        let decl = match stmt.as_ref() {
+            Stmt::BindGroup(stmts) => match stmts.as_slice() {
+                [decl] => decl,
+                _ => return None,
+            },
+            decl => decl,
+        };
+        match decl {
+            Stmt::VarDecl { name, .. } if Self::is_plain_lexical_name(name) => Some(name),
+            _ => None,
+        }
     }
 
     /// Whether `root` is a variable an lvalue chain stores through by name: a
