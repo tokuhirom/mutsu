@@ -376,7 +376,13 @@ impl Interpreter {
             && code.is_routine
             && !self.lexicals.escaping_our_lexical_names.is_empty()
         {
-            for &name in &cc.free_var_syms {
+            // An `EVAL` in the closure can name any of them.
+            for name in cc
+                .free_var_syms
+                .iter()
+                .copied()
+                .chain(cc.eval_reachable_syms())
+            {
                 if !code.local_slots_of(name).is_empty()
                     || code.is_routine_scoped_free(name)
                     || cc.body_block_free.contains(&name)

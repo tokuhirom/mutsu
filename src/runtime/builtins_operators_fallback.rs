@@ -684,6 +684,12 @@ impl Interpreter {
             if let Some(code) = self.package_code_stash_entry(name) {
                 return self.vm_call_on_value(code, args.to_vec(), None);
             }
+            // `GLOBAL::f(1)`: an `our proto` of a block that has ended.
+            if crate::qualified::is_global_package(package)
+                && let Some(code) = self.package_code_variable(name, short_name.as_str())
+            {
+                return self.vm_call_on_value(code, args.to_vec(), None);
+            }
             return Err(self.types.no_such_qualified_symbol(package.as_str(), short_name.as_str()));
         }
 

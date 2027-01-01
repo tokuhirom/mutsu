@@ -66,6 +66,15 @@ impl CompiledCode {
     // Cost: O(c + n), c = the closures at every depth, n = those names; O(1)
     // for a chunk that names no lexical by string.
     pub fn eval_reachable_syms(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.eval_reachable_scopes()
+            .flat_map(|scope| &scope.names)
+            .map(|name| Symbol::intern(name))
+    }
+
+    /// What the `EVAL` calls of this chunk and of the closures in it see.
+    // Cost: O(c + e), c = the closures at every depth, e = those calls; O(1)
+    // for a chunk that names no lexical by string.
+    pub fn eval_reachable_scopes(&self) -> impl Iterator<Item = &EvalScope> + '_ {
         let mut pending = Vec::new();
         if self.static_name_lookup {
             pending.push(self);
@@ -80,7 +89,6 @@ impl CompiledCode {
             );
             Some(code)
         })
-        .flat_map(|code| code.eval_scopes.iter().flat_map(|scope| &scope.names))
-        .map(|name| Symbol::intern(name))
+        .flat_map(|code| code.eval_scopes.iter())
     }
 }

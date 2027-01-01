@@ -374,7 +374,7 @@ impl Compiler {
     /// more than one where a `CATCH` puts the body in a region of its own
     /// (`ScopeFrame::no_block`).
     // Cost: O(1).
-    fn package_body_frames(&self) -> Option<std::ops::Range<usize>> {
+    pub(super) fn package_body_frames(&self) -> Option<std::ops::Range<usize>> {
         let at = self.package_body_frame?;
         let open = self.local_scopes.get(at..).unwrap_or_default();
         let wraps = open.iter().take_while(|frame| frame.no_block).count();
@@ -450,8 +450,15 @@ impl Compiler {
     // Cost: O(d), d = the names declared around the site; O(1) outside a
     // package body.
     pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
+        // A variable of this code is nearer than one of the block around it.
+        let hidden = |name: &String| {
+            self.body_block_names.contains(name)
+                && self.local_scopes.iter().any(|frame| frame.declares(name))
+                && self.is_routine
+        };
+        let names = self.body_block_names_here();
         sub.body_block_names
-            .extend(self.body_block_names_here().cloned());
+            .extend(names.filter(|name| !hidden(name)).cloned());
         let mut add = |name: &String| {
             sub.body_block_names.insert(name.clone());
         };

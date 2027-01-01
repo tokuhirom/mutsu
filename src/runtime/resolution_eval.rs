@@ -974,6 +974,16 @@ impl Interpreter {
                 if self.owner_slot_shares_cell(*sym) {
                     continue;
                 }
+                // Nor is one of a block in a package body: its cell has the
+                // value.
+                if is_eval_unit
+                    && self
+                        .running_code()
+                        .is_some_and(|caller| caller.body_block_free.contains(sym))
+                    && self.env.get_sym(*sym).is_some_and(Value::is_container_ref)
+                {
+                    continue;
+                }
                 // A package's own variable is no variable of a caller.
                 if is_eval_unit && self.means_package_variable(&name) {
                     continue;
@@ -1149,6 +1159,7 @@ impl Interpreter {
                 let module_protos = self.module_protos_missing_from(&saved_proto_functions);
                 // And the `sub`s of the class bodies the block ran.
                 let added = self.routine_keys_missing_from(&saved_functions);
+                self.keep_global_our_protos(&saved_proto_functions);
                 let class_body =
                     self.class_body_routines_to_keep(&added, &saved_functions, &saved_proto_functions);
                 if !class_body.functions.is_empty() {
