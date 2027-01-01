@@ -2851,6 +2851,9 @@ pub struct NestedTypeShell {
     /// such code means, whatever the declaration's surroundings have under the
     /// name.
     pub ours: Vec<String>,
+    /// The types that the body around the routines of `decl` declares, when
+    /// `decl` holds its routines alone: they mean those by the bare name.
+    pub body_types: Vec<Stmt>,
     /// The class or role declaration, as written, or a `Stmt::Package` holding
     /// the `our` routines of such a class.
     pub decl: Stmt,
