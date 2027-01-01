@@ -309,13 +309,9 @@ impl Interpreter {
             }
             let args = &buf[..arity];
             let method = code.const_sym(name_idx);
-            match self.try_storing_callback_over_elements(&target, method, args) {
-                Ok(None) => {
-                    self.in_method_call(|vm| method_table::invoke_in(row, vm, &target, args))?
-                }
-                Ok(Some(answer)) => Ok(answer),
-                Err(error) => Err(error),
-            }
+            let cells = self.elements_for_storing_callback(&target, method, args);
+            let target = cells.as_ref().unwrap_or(&target);
+            self.in_method_call(|vm| method_table::invoke_in(row, vm, target, args))?
         };
         Some(SiteLaneAnswer {
             result,

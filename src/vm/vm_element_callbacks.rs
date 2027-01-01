@@ -33,6 +33,13 @@ fn takes_container(param: &crate::ast::ParamDef) -> bool {
     param.sigilless || param.traits.iter().any(|t| t == "rw" || t == "raw")
 }
 
+/// Whether `callback` has two positional parameters, as a comparator has.
+// Cost: O(p), p = parameters.
+fn takes_two(callback: &Value) -> bool {
+    matches!(callback.deref_container().view(), ValueView::Sub(data)
+        if data.param_defs.iter().filter(|pd| !pd.named).count() == 2)
+}
+
 /// A container of its own for what `cell` holds, of the same type.
 // Cost: O(1).
 fn copied_container(cell: &Value) -> Value {
@@ -46,29 +53,11 @@ fn copied_container(cell: &Value) -> Value {
 }
 
 impl Interpreter {
-    /// `target.method(args)` run over the element containers of the Array
-    /// `target`, when a callback among `args` may store into them. `None` for
-    /// any other call.
-    // Cost: O(1) for another method or without a callback; else O(a * n), a =
-    // arguments, n = instructions of the callback, and the call itself when one
-    // may store.
-    pub(crate) fn try_storing_callback_over_elements(
-        &mut self,
-        target: &Value,
-        method: Symbol,
-        args: &[Value],
-    ) -> Result<Option<Value>, RuntimeError> {
-        let Some(cells) = self.elements_for_storing_callback(target, method, args) else {
-            return Ok(None);
-        };
-        self.call_method_with_values(cells, method.as_str(), args.to_vec())
-            .map(Some)
-    }
-
     /// The Array `target` as a list of its element containers, when
     /// `target.method(args)` calls back on them and the callback may store.
-    // Cost: as `try_storing_callback_over_elements`, without the call; O(k)
-    // more when one may store, k = elements.
+    // Cost: O(1) for another method or without a callback; else O(a * n), a =
+    // arguments, n = instructions of the callback; O(k) more when one may
+    // store, k = elements.
     pub(crate) fn elements_for_storing_callback(
         &mut self,
         target: &Value,
@@ -87,9 +76,11 @@ impl Interpreter {
             return None;
         }
         let mut cells = Self::array_element_cells(target)?;
-        // As in rakudo, `.sort` sorts a copy of the Array, and the first
-        // element is only the start value of an extremum.
+        // As in rakudo, `.sort` computes its keys on a copy of the Array, but a
+        // comparator of two parameters gets the elements. The first element is
+        // only the start value of an extremum.
         let copied = match name {
+            "sort" if args.iter().any(takes_two) => 0,
             "sort" => cells.len(),
             "min" | "max" | "minmax" => 1.min(cells.len()),
             _ => 0,
