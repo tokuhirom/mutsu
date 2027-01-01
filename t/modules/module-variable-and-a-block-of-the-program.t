@@ -72,4 +72,14 @@ reset-b; is called, '[1, 2, 7]', 'after a block from a variable';
 reset-b; is mapped, '[2, 2, 7]', 'after a block for map';
 reset-b; is scalar, 101, 'a scalar after a block of start';
 
+# A class declared in a block that is called owns what its body creates.
+call-it {
+    my class Made {
+        my $m = BEGIN method () { @!l.push(1); @!l };
+        has @.l;
+        method run { $m(self) }
+    }
+    is-deeply Made.new(l => [5]).run, [5, 1], 'a method value made in a class in a block';
+};
+
 done-testing;
