@@ -156,7 +156,8 @@ impl Interpreter {
     /// `bind_light_sigilless_args` gives it one.
     /// `slot` is the topic's slot by the call site's map, for an argument
     /// that carries none (a method's, a code object's).
-    // Cost: O(d) env probe, d = scope depth.
+    // Cost: O(d) env probe, d = scope depth, plus O(l) over the caller's
+    // locals when the call site does not tell the topic's slot.
     pub(crate) fn caller_env_topic_cell(
         &mut self,
         arg: &Value,
@@ -172,6 +173,25 @@ impl Interpreter {
         }
         let topic = crate::symbol::wk::topic();
         let frame = self.call_frames.last_mut()?;
+        // Without a word on the slot, the env of a caller that keeps a topic in
+        // one has a copy of it.
+        if arg.varref_slot().or(slot).is_none() {
+            if frame.caller_code == 0 {
+                return None;
+            }
+            // SAFETY: `caller_code` is the address of the `CompiledCode` the
+            // caller was running when it pushed this frame; that caller is
+            // suspended until the frame pops, so its code is alive while the
+            // frame is on `call_frames` (as in `caller_topic_slot_cell`).
+            let caller = unsafe { &*(frame.caller_code as *const CompiledCode) };
+            if caller.locals_sym.iter().any(|sym| {
+                *sym == topic
+                    || *sym == crate::symbol::wk::loop_topic()
+                    || crate::symbol::wk::is_topic_slot_sym(*sym)
+            }) {
+                return None;
+            }
+        }
         let held = frame.saved_env.get_sym(topic)?;
         if !held
             .deref_container()

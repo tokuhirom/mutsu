@@ -590,8 +590,7 @@ impl Interpreter {
         sym: Symbol,
         val: &Value,
     ) -> bool {
-        self.root_container_out_of_sight(name, sym)
-            && self.refill_our_container(sym, name, val)
+        self.root_container_out_of_sight(name, sym) && self.refill_our_container(sym, name, val)
     }
 
     /// A scalar write through a `constant` alias of the variable's package

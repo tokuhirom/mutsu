@@ -1,6 +1,6 @@
 use Test;
 
-plan 15;
+plan 23;
 
 # `$_ = 3` in the block of a `.map` leaves a plain value in the topic. A raw
 # parameter given it, and what the callee binds to that, is the element. The
@@ -77,4 +77,34 @@ my &code = -> \x, *@r { my $y := x; $y = 7; x };
 {
     sub named($_) { A.bound($_) }
     dies-ok { named(3) }, 'so does a read-only parameter `$_`';
+}
+# The parameter of `* += 1` is `$_ is raw`.
+my &inc = * += 1;
+{
+    my @a = 1, 2;
+    for @a { inc($_) }
+    is @a, [2, 3], 'the topic of a `for` and a WhateverCode of a variable';
+    for @a { (* += 5)($_) }
+    is @a, [7, 8], '... and one called where it stands';
+    inc($_) for @a;
+    is @a, [8, 9], '... and a statement modifier';
+}
+{
+    my @a = 1, 2;
+    @a.map({ inc($_); { inc($_) } }).eager;
+    is @a, [3, 4], 'the topic of a `.map`, in a nested block too';
+    @a.map({ $_ = 4; inc($_) }).eager;
+    is @a, [5, 5], '... and an assigned one';
+}
+{
+    my %h = a => 1;
+    for %h.values { (*++)($_); (*++)($_) }
+    is %h<a>, 3, 'the values of a hash';
+    my $v = 1;
+    given $v { (*++)($_) }
+    is $v, 2, 'the topic of a `given`';
+}
+{
+    sub own($_ is copy) { inc($_); $_ }
+    is own(3), 4, 'a parameter `$_ is copy`';
 }
