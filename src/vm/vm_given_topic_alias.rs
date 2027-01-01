@@ -42,6 +42,22 @@ impl Interpreter {
             .map(Self::bound_container)
     }
 
+    /// Before a `given $_` / `with $_` that binds its topic by name sets the
+    /// outer one aside: turn the element `$_` is bound to by value into a
+    /// container, for a body that may keep it
+    /// ([`Self::given_topic_alias_cell`] then finds the container).
+    // Cost: O(1).
+    pub(super) fn capture_tagged_topic_element(&mut self, code: &CompiledCode, topic: &Value) {
+        let names_topic = matches!(
+            self.topic_state.container_ref_var,
+            Some((name, slot, _)) if name == crate::symbol::wk::topic()
+                && slot.is_none_or(|slot| slot == u32::MAX)
+        );
+        if names_topic && self.topic_is_bound_element(code) && code.hands_on_containers() {
+            self.capture_topic_element(code, topic);
+        }
+    }
+
     /// The shared cell `$_` binds to for a `given`/`with` whose topic is the
     /// bare scalar variable `source` (the `TagContainerRef` name, with its
     /// compile-time `source_slot`), or `None` to keep binding the topic's
@@ -79,6 +95,15 @@ impl Interpreter {
             && given_source_holds(outer, topic)
         {
             return Some(outer.clone());
+        }
+        // The element a `.map` or `.grep` bound to `$_` by value: a body that
+        // may keep the topic's container gets the element's own.
+        if source == "_"
+            && own_slot.is_none()
+            && self.topic_is_bound_element(code)
+            && code.hands_on_containers()
+        {
+            return self.capture_topic_element(code, topic);
         }
         // A plain `$x` lexical: no sigil other than the scalar's (the
         // compiler stores scalars bare), no twigil. An outer topic counts when

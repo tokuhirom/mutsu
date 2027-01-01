@@ -1173,8 +1173,7 @@ impl Interpreter {
         // explicitly assigned, record the value so `eval_map_over_items_rw_into` can
         // read it back even after the block return value overwrites `_`.
         if name == "_" {
-            self.env_mut()
-                .insert("__mutsu_rw_map_topic__".to_string(), val.clone());
+            self.note_rw_map_topic(&val);
         }
         let mut alias_name = self
             .env()
@@ -1609,7 +1608,11 @@ impl Interpreter {
                     // A Pair or out-of-band named argument from a writable
                     // `given $scalar` topic captures the source's cell. Plain
                     // value consumers still get the topic's value.
-                    || (captures_topic && self.topic_state.topic_source_var.is_some()))))
+                    || (captures_topic && self.topic_state.topic_source_var.is_some())
+                    // A callee does not find the container of a topic by the
+                    // name `$_`: neither the one of `$x` after `$_ := $x`, nor
+                    // the element that `capture_topic_element` boxed.
+                    || slot == u32::MAX)))
             && let Some(captured) = self.env().get_sym(sym)
             && captured.is_container_ref()
         {

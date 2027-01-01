@@ -6217,6 +6217,15 @@ impl Compiler {
         self.bare_for_topic = Some(self.local_map.get("_").copied());
     }
 
+    /// The rest of the topic's scope binds `$_` to something else (`$_ := $x`),
+    /// which may be a container.
+    // Cost: O(1).
+    pub(super) fn note_topic_rebind(&mut self) {
+        self.readonly_env_topic = false;
+        self.readonly_topic_slot = None;
+        self.bare_for_topic = None;
+    }
+
     /// Whether `$_` is the topic of a `given` or `for` over values that are in
     /// no container.
     // Cost: O(1).

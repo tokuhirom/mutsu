@@ -57,6 +57,44 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// The container the element `(array, index)` became while it was the
+    /// topic by value. A body that then bound `$_` to something else has left
+    /// it in the array all the same.
+    // Cost: O(1).
+    pub(crate) fn captured_topic_cell(&self, element: Option<(&Value, usize)>) -> Option<Value> {
+        let (array, index) = element?;
+        if self.topic_state.topic_element.is_some() {
+            return None;
+        }
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+        let ValueView::Array(items, _) = array.view() else {
+            return None;
+        };
+        items
+            .get(index)
+            .filter(|held| held.is_container_ref())
+            .cloned()
+    }
+
+    /// Record that `$_` of the `.map` or `.grep` body `code` is `element` by
+    /// value, for the call to come.
+    // Cost: O(1).
+    pub(crate) fn seat_topic_element(
+        &mut self,
+        element: Option<(&Value, usize)>,
+        code: &CompiledCode,
+    ) {
+        if self.topic_state.element_rebound {
+            // The last call's `$_ := $x` is over.
+            self.env_mut().remove_sym(
+                crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
+                    crate::symbol::wk::topic(),
+                ),
+            );
+        }
+        self.topic_state.set_topic_element(element, code);
+    }
+
     /// [`Self::capture_topic_element`] once the running body is known to have
     /// such a topic: its container, or `current` when the array lost the
     /// element.
