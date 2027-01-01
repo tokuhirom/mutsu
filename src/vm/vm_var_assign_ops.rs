@@ -682,29 +682,18 @@ impl Interpreter {
             return result;
         }
         // Resolve Array of WhateverCode indices: @a[*-3, *-2, *-1]
-        if let ValueView::Array(items, kind) = idx.view() {
-            let mut needs_resolve = false;
+        if let ValueView::Array(items, kind) = idx.view()
+            && items.iter().any(crate::runtime::utils::holds_code)
+        {
+            let mut resolved = Vec::with_capacity(items.len());
             for item in items.iter() {
-                if matches!(item.view(), ValueView::Sub(_)) {
-                    needs_resolve = true;
-                    break;
-                }
+                let position = self.eval_whatever_code_index(item, len);
+                resolved.push(position.unwrap_or_else(|| item.clone()));
             }
-            if needs_resolve {
-                let mut resolved = Vec::with_capacity(items.len());
-                for item in items.iter() {
-                    if let ValueView::Sub(data) = item.view() {
-                        let result = self.call_subscript_code(&data, len);
-                        resolved.push(result);
-                    } else {
-                        resolved.push(item.clone());
-                    }
-                }
-                return Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(resolved)),
-                    kind,
-                );
-            }
+            return Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(resolved)),
+                kind,
+            );
         }
         idx
     }
@@ -1892,7 +1881,7 @@ impl crate::runtime::type_state::TypeState {
 pub(crate) fn index_has_code(index: &Value) -> bool {
     match index.view() {
         ValueView::Sub(_) => true,
-        ValueView::Array(items, _) => items.iter().any(|i| matches!(i.view(), ValueView::Sub(_))),
+        ValueView::Array(items, _) => items.iter().any(crate::runtime::utils::holds_code),
         _ => false,
     }
 }

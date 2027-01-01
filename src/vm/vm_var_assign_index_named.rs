@@ -4797,7 +4797,14 @@ impl Interpreter {
         ) {
             let outer_keys: Vec<Value> = match outer_idx.view() {
                 ValueView::Junction { values, .. } => values.as_ref().clone(),
-                ValueView::Array(a, ..) => a.items().to_vec(),
+                ValueView::Array(a, ..) => a
+                    .items()
+                    .iter()
+                    .map(|key| match crate::runtime::utils::holds_code(key) {
+                        true => key.deref_clone(),
+                        false => key.clone(),
+                    })
+                    .collect(),
                 _ => unreachable!(),
             };
             // A scalar RHS goes to every junction key; a slice/junction RHS

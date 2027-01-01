@@ -106,7 +106,7 @@ pub fn expand(mut decl: Stmt) -> Stmt {
     // writes through to the real nested slot.
     // A conditional whose every branch is such a container binds the branch
     // it selects (`my $x := $c ?? @a[0] !! @a[1]`).
-    if binds_a_container(expr) {
+    if binds_a_container(expr) || is_code_variable(expr) && is_scalar_bind_name(&bound_name) {
         return super::var_marks::bound_decl_group(decl);
     }
     decl
@@ -178,6 +178,13 @@ pub(crate) fn binds_a_container(expr: &Expr) -> bool {
         }
     }
     false
+}
+
+/// Whether `expr` is `&name`. A variable of that name is a container; the
+/// compiler knows whether the name is a routine's, which is a value.
+// Cost: O(1).
+pub(crate) fn is_code_variable(expr: &Expr) -> bool {
+    matches!(expr, Expr::CodeVar(_))
 }
 
 /// Whether `expr` is an assignment, whose value is the container it assigned
