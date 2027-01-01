@@ -91,7 +91,7 @@ impl LexSubLatestCells {
 
     /// Bind `cell` as the latest one of `owner`'s sub.
     // Cost: O(o), as `get`.
-    fn bind(&mut self, key: (Symbol, Symbol), owner: LexSubOwner, cell: Value) {
+    pub(crate) fn bind(&mut self, key: (Symbol, Symbol), owner: LexSubOwner, cell: Value) {
         let own = self.entries.entry(key).or_default();
         own.retain(|entry| entry.owner != owner);
         own.push(LexSubLatestCell { owner, cell });
@@ -259,6 +259,9 @@ impl Interpreter {
             }
             self.env_mut().insert_sym(a.alias, cell.clone());
             if let Some(owner) = owner {
+                if plan.scope == crate::ast::SubScope::Our {
+                    self.share_our_sub_cell(sub, a, owner, &cell);
+                }
                 crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells).bind(
                     (sub, a.var),
                     owner,
@@ -679,8 +682,9 @@ impl Interpreter {
         // A program-scope routine of the same name, package and file (a
         // `sub sv { $s }` beside a routine's nested `sub sv { $s }`) runs a
         // body of its own with its own captured cells: the nested sub's
-        // latest activation is not its outer (#13900).
-        if self.active_unit_lexical_bucket().is_some() {
+        // latest activation is not its outer (#13900). A bucket holds no
+        // routine: those of the block are here.
+        if !name.starts_with('&') && self.active_unit_lexical_bucket().is_some() {
             return None;
         }
         (entry.owner == running
@@ -889,7 +893,12 @@ impl crate::runtime::topic_state::TopicState {
 impl crate::runtime::lexical_state::LexicalState {
     /// Record in `lexsub_free_aliases` that `sub` reads `a.var` through
     /// `a.alias`, once.
-    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias, owner: Option<LexSubOwner>) {
+    pub(crate) fn note_lexsub_alias(
+        &mut self,
+        sub: Symbol,
+        a: &LexSubFreeAlias,
+        owner: Option<LexSubOwner>,
+    ) {
         let known = self
             .lexsub_free_aliases
             .get(&sub)

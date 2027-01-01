@@ -19,7 +19,8 @@ impl Compiler {
         if !bare
             && (Self::import_region_start(body).is_some()
                 || declares_lexical_type(body)
-                || declares_dynamic_variable(body))
+                || declares_dynamic_variable(body)
+                || our_sub_beside_lexicals(body))
         {
             Cow::Owned(vec![Stmt::Block(body.to_vec())])
         } else {
@@ -56,6 +57,21 @@ fn declares_lexical_type(body: &[Stmt]) -> bool {
             }
         )
     })
+}
+
+/// Whether `body` declares an `our sub` beside a lexical that the sub can use
+/// after the phaser: the sub holds what a block declares around it.
+// Cost: O(s), s = statements of `body`.
+fn our_sub_beside_lexicals(body: &[Stmt]) -> bool {
+    use crate::ast::SubScope;
+    let our_sub =
+        |stmt: &Stmt| matches!(stmt, Stmt::SubDecl { scope, .. } if *scope == SubScope::Our);
+    let lexical = |stmt: &Stmt| match stmt {
+        Stmt::VarDecl { is_our, .. } => !is_our,
+        Stmt::SubDecl { scope, .. } => *scope != SubScope::Our,
+        _ => false,
+    };
+    body.iter().any(our_sub) && body.iter().any(lexical)
 }
 
 /// Whether one of `body`'s own statements is a `my $*x`: code that runs after

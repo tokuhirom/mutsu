@@ -50,6 +50,23 @@ impl Compiler {
             || self.in_block_of_package()
     }
 
+    /// Whether an `our sub` declared here outlives the block around it and so
+    /// holds the routines beside it. In a block of the mainline it holds
+    /// those only: the variables are in the block's bucket (ADR-0024).
+    // Cost: as `binds_lexsub_free_vars`.
+    pub(super) fn our_sub_outlives_block(&self) -> bool {
+        !self.is_routine
+            && !self.lexically_in_routine
+            && (self.binds_lexsub_free_vars() || self.in_block_of_global())
+    }
+
+    /// Whether the site is in a block of the mainline, in no package body.
+    // Cost: O(1).
+    fn in_block_of_global(&self) -> bool {
+        (self.decl_scope_depth > 0 || self.is_closure_block)
+            && crate::qualified::is_global_package(Symbol::intern(&self.current_package))
+    }
+
     /// Whether the site is in a block of a class, role or package body.
     // Cost: as `binds_lexsub_free_vars`.
     pub(super) fn in_block_of_package(&self) -> bool {
@@ -116,7 +133,11 @@ impl Compiler {
         fingerprint: Option<u64>,
         keys: &[Symbol],
     ) -> Vec<LexSubFreeAlias> {
-        if !self.binds_lexsub_free_vars() || name.contains("::") {
+        if name.contains("::") {
+            return Vec::new();
+        }
+        let routines_only = !self.binds_lexsub_free_vars();
+        if routines_only && !self.in_block_of_global() {
             return Vec::new();
         }
         let mut vars: Vec<Symbol> = Vec::new();
@@ -177,6 +198,9 @@ impl Compiler {
                     cf.code.lexsub_refs.iter().any(named)
                 })
             });
+            if routines_only && !routine {
+                continue;
+            }
             if var_slot.is_none()
                 && !env_param
                 && !routine

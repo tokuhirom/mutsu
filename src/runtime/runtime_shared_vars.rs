@@ -444,6 +444,7 @@ impl Interpreter {
     /// (tracked in `shared_vars_dirty`), so that function parameters
     /// initialized by `spawn_clone` are not overwritten with stale values.
     pub(crate) fn sync_shared_vars_to_env(&mut self) {
+        self.take_over_our_sub_cells();
         // Collect dirty keys first, then drop the lock before acquiring
         // shared_vars lock.  This avoids a lock-ordering deadlock:
         // set_shared_var acquires shared_vars then shared_vars_dirty,
