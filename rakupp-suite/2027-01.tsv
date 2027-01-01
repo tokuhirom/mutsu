@@ -1,0 +1,23 @@
+date	commit	benchmark	mutsu_median_s	mutsu_min_s	raku_median_s	ratio_mutsu_over_raku	runs	runner	rakudo	rakupp_median_s	ratio_mutsu_over_rakupp	rakupp
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	startup+jit	0.0042	0.0041	0.1233	0.03	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0053	0.78	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	loopsum+jit	0.0084	0.0080	0.3388	0.02	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0079	1.05	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	fib+jit	0.0144	0.0139	0.4418	0.03	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0303	0.48	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	strcat+jit	0.0067	0.0066	0.1525	0.04	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0043	1.56	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	arrayops+jit	0.0157	0.0153	0.2632	0.06	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0335	0.47	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	arraypush+jit	0.0152	0.0150	0.4860	0.03	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0337	0.45	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	sortnums+jit	0.0098	0.0096	0.2508	0.04	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0307	0.32	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	sortby+jit	0.0182	0.0180	0.2308	0.08	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0303	0.60	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	regex+jit	0.0348	0.0341	0.2956	0.12	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0488	0.71	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	hash+jit	0.0131	0.0127	0.2246	0.06	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0095	1.38	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	hashfill+jit	0.0475	0.0441	0.6494	0.07	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0869	0.55	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	bigint+jit	0.0111	0.0106	0.2135	0.05	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0105	1.06	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	streq+jit	0.0105	0.0102	0.2303	0.05	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0267	0.39	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	textsplit+jit	0.0663	0.0658	0.3537	0.19	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0968	0.68	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	intcat+jit	0.0521	0.0516	8.8534	0.01	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0756	0.69	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	rats+jit	0.0150	0.0146	0.3218	0.05	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0340	0.44	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	pi+jit	0.0360	0.0356	0.5432	0.07	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.1777	0.20	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	multiwhere+jit	0.1319	0.1309	0.3368	0.39	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.2814	0.47	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	objects+jit	0.0119	0.0111	0.3211	0.04	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0117	1.01	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	objects-steady+jit	0.0143	0.0138	1.3632	0.01	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0483	0.30	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	multiwhere-steady+jit	0.9105	0.9088	1.0918	0.83	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	2.0692	0.44	Raku++ 5.12.0 (2026-12-09) x86_64-linux
+2027-01-01T21:24:53Z	acd7c4d16fbd5408094c4a6a81b7c16623f30def	mainwhen+jit	0.0090	0.0084	0.4707	0.02	7	4c-x86_64-ubuntu24	Welcome to Rakudo™ v2026.11.	0.0105	0.86	Raku++ 5.12.0 (2026-12-09) x86_64-linux
