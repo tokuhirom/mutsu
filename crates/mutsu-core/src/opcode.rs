@@ -54,6 +54,7 @@ pub use regex_code_writes::regex_code_scalar_names;
 pub mod spec_profile;
 mod state_slot_flags;
 mod stored_capture_tail;
+mod tail_items;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
 use compile_latches::CompileLatch;
@@ -9839,6 +9840,10 @@ pub struct CompiledCode {
     /// the variable holds nothing, so the name may still be an upvalue. A
     /// compile-time scratch list: read by `compute_upvalues` and never encoded.
     pub deferred_root_syms: Vec<Symbol>,
+    /// For the body of a `.map` loop: the ops where `|(VALUE,)`, the value of
+    /// the body, starts to be made of an item that is ready to be handed on
+    /// (`note_tail_items`). Empty for any other code, and never encoded.
+    pub tail_items: Vec<u32>,
     /// Slots of this code's own plain `$` locals that a `.VAR` here
     /// reflects. A compile-time scratch list: `compute_free_vars` boxes the
     /// ones a closure cell-ifies at their declaration instead (ADR-21433 D1),
@@ -11768,6 +11773,7 @@ impl CompiledCode {
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
             deferred_root_syms: Vec::new(),
+            tail_items: Vec::new(),
             var_reflected_slots: Vec::new(),
             lexical_subtree: false,
             inner_routine_escape: InnerRoutineEscape::Returned,

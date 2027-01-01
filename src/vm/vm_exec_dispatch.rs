@@ -5403,6 +5403,10 @@ impl Interpreter {
                 // A user-overloaded list-associative `infix:<,>` intercepts the
                 // bare value-list before it becomes a List.
                 self.fetch_element_refs_on_top(*n);
+                if self.tail_item_is_ready(code, *ip) {
+                    *ip += 2;
+                    return Ok(());
+                }
                 if !self.try_comma_overload(*n)? {
                     self.exec_make_array_op(code, *n, false, &[])?;
                 }
