@@ -127,7 +127,7 @@ impl Interpreter {
             ));
         }
         if items.is_empty() {
-            return Ok(Value::array(Vec::new()));
+            return Ok(Value::seq(Vec::new()));
         }
 
         let mut caller = crate::runtime::methods_collection_ops::sort::InterpCaller(self);
