@@ -6,7 +6,7 @@ use OurBesideCallers;
 # program has variables of the same names that a closure of its own changes
 # (#26062).
 
-plan 13;
+plan 15;
 
 my $n = 1;
 my @n = 5, 6;
@@ -32,3 +32,14 @@ change();
 is-deeply (@n, %n<b>, $n), ([5, 6, 1, 1], 4, 6), 'the closure still changes the variables of the program';
 is-deeply @OurBesideCallers::n.List, (4, 5, 3, 4, 8), "the module's array by its full name";
 is $OurBesideCallers::n, 64, "the module's scalar by its full name";
+
+# The module's variables are gone from the program's scope when the routine
+# returns, and the program's are still there.
+{
+    our %m = b => 3;
+    my $seen = { (%m,) };
+    binds-element(3);
+    %m<b> = 70;
+    is-deeply %m, { b => 70 }, "the program's hash takes the store after the call";
+    is-deeply $seen()[0], { b => 70 }, '... which a closure sees too';
+}
