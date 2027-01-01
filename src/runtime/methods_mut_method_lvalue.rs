@@ -1,6 +1,25 @@
 use crate::value::LiteralValueExt;
 use super::*;
 use crate::meta_ns::MetaNs;
+/// What a built-in method gets for `arg`: the value without its container, and
+/// a named argument with such a value.
+// Cost: O(1).
+fn read_argument(arg: Value) -> Value {
+    let named = match arg.view() {
+        ValueView::Pair(key, held) if held.is_container_ref() => {
+            Some(Value::pair(key.to_string(), held.deref_container()))
+        }
+        _ => None,
+    };
+    named.unwrap_or_else(|| {
+        if arg.is_container_ref() {
+            arg.deref_container()
+        } else {
+            arg
+        }
+    })
+}
+
 impl Interpreter {
 
     /// `$obj.method = value` found no matching method overload, no attribute
@@ -232,6 +251,13 @@ impl Interpreter {
             self.auto_fetch_proxy(&target)?
         } else {
             target
+        };
+        // A built-in method reads its arguments by value: an index or a matcher
+        // kept in a variable. A method of a class may want the containers.
+        let method_args: Vec<Value> = if matches!(target.view(), ValueView::Instance { .. }) {
+            method_args
+        } else {
+            method_args.into_iter().map(read_argument).collect()
         };
         // An `is repr('CStruct')` handle keeps no Raku attributes: its fields
         // live in the C struct its `address` points at, so an assignment has to
@@ -1040,7 +1066,7 @@ impl Interpreter {
             if attributes.as_map().contains_key(key)
                 && !self.types.class_has_user_method(class_name.as_str(), assign)
             {
-                let mut args = method_args;
+                let mut args: Vec<Value> = method_args.into_iter().map(read_argument).collect();
                 args.push(value);
                 if let Some(stored) =
                     self.try_hash_storage_delegate_qualified(&target, assign, &args)

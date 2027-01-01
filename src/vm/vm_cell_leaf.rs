@@ -50,6 +50,14 @@ impl Var {
     }
 }
 
+/// What a run answered.
+pub(super) struct LeafAnswer {
+    pub(super) value: Value,
+    /// The run ended in the container of the topic. Another run of the same
+    /// body may take the branch that computes a value.
+    topic: bool,
+}
+
 /// The operand stack of a run.
 struct Operands {
     values: [Value; DEPTH],
@@ -140,9 +148,10 @@ fn are_apart(vars: &[Var]) -> bool {
         })
 }
 
-/// Run `leaf` over `args` and `vars`: the body's value. Only `vars` changes.
+/// Run `leaf` over `args` and `vars`: what the body answers. Only `vars` changes.
 // Cost: O(n), n = ops of the leaf.
-fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> Option<Value> {
+fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> Option<LeafAnswer> {
+    let mut topic = false;
     let mut stack = Operands {
         values: [const { Value::NIL }; DEPTH],
         top: 0,
@@ -231,11 +240,14 @@ fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> 
                 crate::value::name_container_cell(&held, name);
                 stack.push(held)?;
             }
-            CellLeafOp::AnswerTopic => stack.push(args.first()?.clone())?,
+            CellLeafOp::AnswerTopic => {
+                topic = true;
+                stack.push(args.first()?.clone())?;
+            }
         }
     }
     let value = stack.pop()?;
-    (stack.top == 0).then_some(value)
+    (stack.top == 0).then_some(LeafAnswer { value, topic })
 }
 
 impl Interpreter {
@@ -252,7 +264,7 @@ impl Interpreter {
         cc: &CompiledCode,
         shape: &LightClosureShape,
         (args, in_loop): (&[Value], bool),
-    ) -> Option<Value> {
+    ) -> Option<LeafAnswer> {
         let leaf = cc
             .jit
             .leaf
@@ -270,9 +282,9 @@ impl Interpreter {
         if !leaf.is_live() {
             return None;
         }
-        let value = self.run_cell_leaf(leaf, data, cc, shape, (args, in_loop));
-        leaf.note_run(value.is_some());
-        value
+        let answer = self.run_cell_leaf(leaf, data, cc, shape, (args, in_loop));
+        leaf.note_run(answer.is_some());
+        answer
     }
 
     /// Run `leaf` as [`Self::try_cell_leaf`] says.
@@ -284,7 +296,7 @@ impl Interpreter {
         cc: &CompiledCode,
         shape: &LightClosureShape,
         (args, in_loop): (&[Value], bool),
-    ) -> Option<Value> {
+    ) -> Option<LeafAnswer> {
         if (leaf.answers_topic && !in_loop)
             || args.len() != shape.params as usize
             || (shape.bare && !data.is_bare_block)
@@ -329,12 +341,12 @@ impl Interpreter {
         if leaf.vars.iter().any(|of| of.written) && !are_apart(&vars[..leaf.vars.len()]) {
             return None;
         }
-        let value = run(leaf, cc, &params[..args.len()], &mut vars)?;
+        let answer = run(leaf, cc, &params[..args.len()], &mut vars)?;
         if !self.commit_cell_leaf(&leaf.vars, &vars) {
             return None;
         }
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
-        Some(value)
+        Some(answer)
     }
 
     /// The value of a built-in's call of `callee` on `args` as its cell leaf,
@@ -361,7 +373,7 @@ impl Interpreter {
         }
         let shape = cc.light_closure_shape.get()?.as_ref()?;
         self.try_cell_leaf(&data, &cc, shape, (args, true))
-            .map(|value| value.deref_container())
+            .map(|answer| answer.value.deref_container())
     }
 
     /// The captured variable `of` of closure `data`, when nothing but its cell
@@ -480,13 +492,12 @@ impl Interpreter {
         true
     }
 
-    /// What a loop gets of the value `value` a cell leaf answered for its
-    /// element: the element's container when the body ends in the topic.
+    /// What a loop gets of the `answer` a cell leaf gave for its element: the
+    /// element's container when the run ended in the topic.
     // Cost: O(1).
-    pub(super) fn cell_leaf_item(&mut self, cc: &CompiledCode, value: Value) -> Value {
-        let answers_topic =
-            matches!(cc.jit.leaf.cell.get(), Some(Some(leaf)) if leaf.answers_topic);
-        if answers_topic && self.topic_is_bound_element(cc) {
+    pub(super) fn cell_leaf_item(&mut self, cc: &CompiledCode, answer: LeafAnswer) -> Value {
+        let LeafAnswer { value, topic } = answer;
+        if topic && self.topic_is_bound_element(cc) {
             return self.promote_topic_element(value.clone()).unwrap_or(value);
         }
         value
