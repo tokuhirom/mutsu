@@ -11,7 +11,7 @@ impl Interpreter {
     /// container did not exist yet: the temporizing assignment just created
     /// the element, so it is saved as holding what a new one does.
     // Cost: O(1), plus the FETCH of a `Proxy` in the element and what a lazy array
-    // has to produce up to it.
+    // has to produce up to it; one call of an object's own `AT-KEY` / `AT-POS`.
     pub(super) fn exec_let_save_elem_op(
         &mut self,
         is_temp: bool,
@@ -33,6 +33,7 @@ impl Interpreter {
         // storage that something else holds, so the restore looks it up again.
         let storage = crate::vm::vm_storage_backed_instance::backing_container(&container);
         let saved_in = container;
+        let has_storage = storage.is_some();
         let container = storage.unwrap_or_else(|| saved_in.clone());
         // A slice is a list, which is no container.
         if names_slice(&key) {
@@ -41,6 +42,40 @@ impl Interpreter {
             } else {
                 "let"
             }));
+        }
+        // An object with its own `AT-KEY` / `AT-POS`: the container that
+        // answers is saved, and a value is refused.
+        if let Some(accessor) = self.object_subscript_accessor(&saved_in, is_positional) {
+            let index =
+                crate::vm::vm_positional_index_key::protocol_method_key(accessor, key.clone());
+            let element =
+                self.try_compiled_method_or_interpret(saved_in.clone(), accessor, vec![index])?;
+            if element.is_container_ref()
+                || element.is_proxy_value()
+                || matches!(element.view(), ValueView::HashEntryRef { .. })
+            {
+                let held = if element.is_proxy_value() {
+                    element.clone()
+                } else {
+                    element.deref_container()
+                };
+                let old = self.auto_fetch_proxy(&held)?;
+                self.control
+                    .let_saves_push_elem(element, Value::NIL, old, is_temp);
+                if !vivified {
+                    self.stack.push(Value::FALSE);
+                }
+                return Ok(());
+            }
+            // The storage of an `is Hash` / `is Array` object still has the
+            // container when the method answered its value.
+            if !has_storage {
+                return Err(RuntimeError::localizer_no_container(if is_temp {
+                    "temp"
+                } else {
+                    "let"
+                }));
+            }
         }
         // `@a[*+0]` names another element once the assignment has made one, so
         // it cannot be asked again after it.
