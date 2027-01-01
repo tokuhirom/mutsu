@@ -17,7 +17,59 @@
 
 use super::*;
 
+/// The type lanes the scope around a role's body had for the variables the
+/// body declares, by the variable's name.
+pub(crate) type SavedTypeLanes = Vec<(Symbol, Option<Value>)>;
+
 impl Interpreter {
+    /// What the composing scope has in the type lanes of `names`, which a
+    /// role's body is about to declare.
+    // Cost: O(n), n = `names`.
+    pub(crate) fn save_type_lanes<'a>(
+        &self,
+        names: impl Iterator<Item = &'a String>,
+    ) -> SavedTypeLanes {
+        names
+            .filter(|name| !name.starts_with('&'))
+            .map(|name| {
+                let name = Symbol::intern(name);
+                let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(name);
+                (name, self.env().get_sym(key).cloned())
+            })
+            .collect()
+    }
+
+    /// Leaving the body of a role: record the declared types of its variables
+    /// in `home`, the package that holds them, and put the lanes back. Left in
+    /// the env, the type of the body's `my Int @v` was checked by a store of
+    /// the class's own method into the file's `@v`.
+    // Cost: O(n), n = `saved`.
+    pub(crate) fn leave_role_body_static_types(&mut self, home: &str, saved: SavedTypeLanes) {
+        for (name, previous) in saved {
+            let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(name);
+            let now = self.env().get_sym(key).cloned();
+            let own = match (&now, &previous) {
+                (Some(now), Some(previous)) => !now.same_binding(previous),
+                (now, _) => now.is_some(),
+            };
+            if !own {
+                continue;
+            }
+            if let Some(ValueView::Str(tc)) = now.as_ref().map(Value::view) {
+                let tc = tc.as_str().to_owned();
+                let bare = name.as_str();
+                let lane = match bare.starts_with(['@', '%']) {
+                    true => key.resolve(),
+                    false => bare.to_string(),
+                };
+                self.lexicals.class_body_static_types.write(|t| {
+                    t.entry(home.to_string()).or_default().insert(lane, tc);
+                });
+            }
+            self.put_back_type_lane(key, previous);
+        }
+    }
+
     /// Leaving the body of `class`: record the declared type of its scalar
     /// static `bare` (what the body's `__mutsu_type::` entry says, if any)
     /// and restore that entry to what `saved_env`, the enclosing scope, had.
@@ -75,9 +127,13 @@ impl Interpreter {
     /// enclosing a class body, had for it.
     // Cost: O(1), one env probe and one insert or remove.
     fn restore_static_meta_lane(&mut self, key: Symbol, saved_env: &crate::env::Env) {
-        match saved_env.get_sym(key) {
+        self.put_back_type_lane(key, saved_env.get_sym(key).cloned());
+    }
+
+    // Cost: O(1).
+    fn put_back_type_lane(&mut self, key: Symbol, previous: Option<Value>) {
+        match previous {
             Some(previous) => {
-                let previous = previous.clone();
                 self.env_mut().insert_sym(key, previous);
             }
             None => {
