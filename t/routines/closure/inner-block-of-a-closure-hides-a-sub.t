@@ -3,7 +3,7 @@ use Test;
 # In the body of a closure, `&q` in an inner block that declares `q` is the
 # block's routine, and the outer one again past the block (#26024).
 
-plan 24;
+plan 25;
 
 # Each case is a program of its own: the routines are the unit's.
 sub prints($code, $expected, $name) {
@@ -64,5 +64,7 @@ prints '{ EVAL("1"); ' ~ $block ~ '{ ' ~ $inner ~ 'my sub z { my &f = &q; print 
     'B1C0', 'a sub beside the hiding one, with an EVAL in the block around';
 prints $outer ~ '{ print EVAL("q(7)"); ' ~ $block ~ 'for ^2 { my sub z { print (1, 2)>>.&q.join }; z(); ' ~ $inner ~ '}; print q }',
     'C7B1B2B1B2C0', 'a hyper method call there, in a loop';
-prints '{ ' ~ $block ~ 'my &c = EVAL("-> { q(7) }"); my &d = EVAL("-> { my &f = &q; f(8) }"); { ' ~ $inner ~ 'print c(), d() } }',
+prints '{ ' ~ $block ~ 'my &c = EVAL(｢-> { q(7) }｣); my &d = EVAL(｢-> { my &f = &q; f(8) }｣); { ' ~ $inner ~ 'print c(), d() } }',
     'C7C8', 'closures of the EVAL keep the routines around it';
+prints $outer ~ '-> { -> { (^2).map({ print EVAL("q(7)") }).eager; ' ~ $inner ~ '}(); print q(4) }()',
+    'B7B7T4', 'an EVAL in a map';

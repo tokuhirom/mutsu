@@ -427,17 +427,6 @@ impl Interpreter {
             }
         }
         for (sym, val) in lexsub_bindings {
-            // The running closure holds another routine of the name, which the
-            // block this one is made in hides: whatever runs the new closure,
-            // the binding found by name is its own.
-            if let Some(cc) = &compiled_code
-                && let Some(name) = sym.as_str().strip_prefix('&').and_then(Symbol::lookup)
-                && code.lexsub_refs.contains(&name)
-                && cc.lexsub_origin(name) != crate::opcode::LexsubOrigin::Outer
-                && !authoritative_captures.contains(&sym)
-            {
-                authoritative_captures.push(sym);
-            }
             env.insert_sym(sym, val);
         }
         // `&?ROUTINE` is a lexical: the closure means the routine it is
