@@ -28,7 +28,7 @@ const DEPTH: usize = 6;
 /// A variable of the running body.
 #[derive(Default)]
 struct Var {
-    /// Its cell; `None` for one captured by value.
+    /// Its cell; `None` for one captured by value or declared by the body.
     cell: Option<Cell>,
     /// What it held when the body first read it.
     seen: Option<Value>,
@@ -217,6 +217,19 @@ fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> 
                     return None;
                 }
                 stack.push(Value::container_ref(var.cell.clone()?))?;
+            }
+            CellLeafOp::AnswerOwn { cell, name_idx } => {
+                let value = vars.get_mut(usize::from(cell))?.read()?;
+                if !value.is_inert_scalar_store_payload() {
+                    return None;
+                }
+                let held = value.into_container_ref();
+                if let ValueView::ContainerRef(cell) = held.view() {
+                    cell.mark_declared_untyped();
+                }
+                let name = crate::vm::vm_value_helpers::const_str(cc, name_idx);
+                crate::value::name_container_cell(&held, name);
+                stack.push(held)?;
             }
             CellLeafOp::AnswerTopic => stack.push(args.first()?.clone())?,
         }
