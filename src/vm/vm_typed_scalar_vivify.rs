@@ -612,6 +612,24 @@ impl Interpreter {
         Ok((plain, false))
     }
 
+    /// Whether a positional slice store into a variable that holds `held` puts a
+    /// new plain Array there: `held` is the type object of a type that has no
+    /// elements of its own (`my $r = Int; $r[0, 1] = 5, 6`).
+    // Cost: O(1) unless `held` is a type object; then O(p), p = its ancestors.
+    pub(super) fn takes_plain_array(&mut self, held: &Value) -> bool {
+        let ValueView::Package(name) = held.view() else {
+            return false;
+        };
+        let name = self.types.resolve_subset_base_type(&name.resolve());
+        let base = name.split('[').next().unwrap_or(&name);
+        base != "Mu"
+            && !has_no_element_place(base, true)
+            && !self.types.is_role(&name)
+            && !self.type_object_vivifies_itself(&name, base, true)
+            && !self.types.class_has_user_method(&name, "ASSIGN-POS")
+            && !self.types.class_has_user_method(&name, "AT-POS")
+    }
+
     /// Whether a store through the type object makes an instance of that very
     /// type: a parameterized `Array`/`Hash` or a class built on one.
     // Cost: O(p), p = the class's ancestors.

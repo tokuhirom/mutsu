@@ -75,6 +75,14 @@ impl LexicalState {
     }
 }
 
+/// See [`LexicalState::unreached_block_variables`].
+pub(crate) struct UnreachedBlock {
+    /// The empty variables.
+    pub(crate) cells: ValueMap,
+    /// Set when the declaration is reached, by whichever thread runs the block.
+    pub(crate) reached: std::sync::atomic::AtomicBool,
+}
+
 pub(crate) struct LexicalState {
     /// The class or role whose package body (or role body, re-run at a
     /// composition) is running, innermost last. A block's
@@ -324,6 +332,12 @@ pub(crate) struct LexicalState {
     /// block `my` cannot pollute it. A read BEFORE the block runs misses (the cell is
     /// not yet recorded), correctly yielding the undefined value.
     pub(crate) escaped_our_lexical_cells: HashMap<(Symbol, Symbol), ValueMap>,
+    /// Per `our sub` of a block in a package body that is registered ahead of
+    /// the body: the variables its blocks declare, empty. They are what the
+    /// sub reads and writes until its declaration is reached
+    /// (`my $c = { my $x; our sub f { $x } }`, with `$c` never called).
+    pub(crate) unreached_block_variables:
+        std::sync::Arc<HashMap<(Symbol, Symbol), std::sync::Arc<UnreachedBlock>>>,
     /// Names of block lexicals that are captured by an `our`-scoped named sub
     /// (the union of every code's `needs_cell_escaping_our_sub`). Seeded once at the
     /// start of `run()` from the top-level code, so it is known BEFORE the declaring
@@ -540,6 +554,7 @@ impl LexicalState {
             lexsub_free_cache: Default::default(),
             unit_read_memo: Default::default(),
             escaped_our_lexical_cells: HashMap::default(),
+            unreached_block_variables: Default::default(),
             escaping_our_lexical_names: Default::default(),
             escaping_our_env_param_names: Default::default(),
             escaped_our_sub_names: Default::default(),
@@ -642,6 +657,7 @@ impl LexicalState {
             lexsub_free_cache: Default::default(),
             unit_read_memo: Default::default(),
             escaped_our_lexical_cells: self.escaped_our_lexical_cells.clone(),
+            unreached_block_variables: self.unreached_block_variables.clone(),
             escaping_our_lexical_names: self.escaping_our_lexical_names.clone(),
             escaping_our_env_param_names: self.escaping_our_env_param_names.clone(),
             escaped_our_sub_names: self.escaped_our_sub_names.clone(),

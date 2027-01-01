@@ -5242,9 +5242,12 @@ pub enum OpCode {
     /// held in `slot` against the matcher, as [`Self::When`] does, and pushes
     /// whether it matched; a `JumpIfFalse` to the next clause follows, and the
     /// clause body ends with a `Jump` to the ladder's `GivenLeave`.
+    /// `keep_falsy`, on a ladder's last statement: a failed test leaves the
+    /// clause's value below the `False`, as a failed [`Self::When`] does.
     WhenTest {
         slot: u32,
         matcher_kind: WhenMatcherKind,
+        keep_falsy: bool,
     },
     /// `when MATCHER { ... }` as one compound op. Stack: `[matcher] → [v]`
     /// on the non-matching and `proceed` paths; a matching clause exits by

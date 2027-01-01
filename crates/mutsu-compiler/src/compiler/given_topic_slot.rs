@@ -18,6 +18,8 @@
 //!   interpolation, grouping, ternaries, subscripts and element stores;
 //! - operators other than the ones that topicalize or match against `$_`
 //!   (`~~`, `!~~`, `andthen`, `orelse`, `notandthen`) and metaoperators;
+//! - a match against a bare type name (`$_ ~~ Int:D`), whose right side reads
+//!   no topic;
 //! - method calls, code-object calls (`.&g`, `$code($x)`) and named calls
 //!   with at least one argument, other than `EVAL` and the routines that act on the enclosing topicalizer
 //!   (`succeed`, `proceed`, `callframe`). A callee cannot see the caller's
@@ -64,8 +66,7 @@ pub(super) fn plain_pointy_topic_in_slot(topic: &Expr, body: &[Stmt]) -> Option<
 }
 
 /// Whether `body` holds to the same rules and names no `$_` at all, so a
-/// topicalizer around it has nothing to bind. A match against a type name
-/// (`$x ~~ Int:D`) is then allowed: it binds `$_` for its right side only.
+/// topicalizer around it has nothing to bind.
 // Cost: O(n), n = AST nodes of the body.
 pub(super) fn topic_unused(body: &[Stmt]) -> bool {
     scan_body(body, true, true, false)
@@ -264,7 +265,7 @@ impl<'ast> Visit<'ast> for SlotScan {
                 op: TokenKind::SmartMatch | TokenKind::BangTilde,
                 right,
                 ..
-            } if self.unused => matches!(&**right, Expr::BareWord(name) if is_type_word(name)),
+            } => matches!(&**right, Expr::BareWord(name) if is_type_word(name)),
             Expr::Literal(_)
             | Expr::Grouped(_)
             | Expr::StringInterpolation(_)
@@ -384,6 +385,15 @@ impl super::Compiler {
         }
     }
 
+    /// The name of the hidden slot that holds `$_` here, when `name` is `_`
+    /// and the innermost topicalizer gave it one.
+    // Cost: O(1).
+    pub(super) fn topic_slot_name(&self, name: &str) -> Option<&str> {
+        let slot = *self.local_map.get(name).filter(|_| name == "_")?;
+        let local = self.code.locals.get(slot as usize)?;
+        crate::symbol::is_topic_slot_name(local).then_some(local.as_str())
+    }
+
     /// The fresh `$_` slot of a slot-closed topicalizer body, or `None` when
     /// `body` keeps the env-held topic.
     /// `element_topic`: the topic is a container's element.
@@ -416,7 +426,7 @@ mod tests {
 
     #[test]
     fn when_free_slot_body_uses_inline_ops() {
-        let src = "sub f($x) { given $x { $_ + 1 } }; sub g($x) { given $x { when Int { 1 } } }";
+        let src = "sub f($x) { given $x { $_ + 1 } }; sub g($x) { given $x { when Int { 1 }; 2 } }";
         let (stmts, _) = crate::parse_dispatch::parse_source(src).expect("source parses");
         let (code, fns) = Compiler::new().compile(&stmts);
         let function = |name: &str| {

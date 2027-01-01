@@ -103,7 +103,15 @@ pub fn no_container(operand: Expr, is_temp: bool) -> Stmt {
 /// What a `temp` / `let` over `operand` saves: a parenthesised variable is
 /// that variable, a parenthesised element that element.
 // Cost: O(n), n = size of `operand`.
-pub fn operand_target(operand: Expr) -> Target {
+pub fn operand_target(mut operand: Expr) -> Target {
+    // `temp $($x)`: the item contextualizer names the same container.
+    while let Expr::Contextualizer {
+        kind: super::ContextKind::Item,
+        inner,
+    } = operand
+    {
+        operand = *inner;
+    }
     match operand.peel_parens().container_var_key() {
         Some(name) => Target::Variable(name),
         None => match operand.peel_parens() {

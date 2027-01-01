@@ -519,6 +519,19 @@ fn listop_arg_item(input: &str) -> PResult<'_, Expr> {
         }
     }
 
+    // `$o.m: $x [+]= 3`.
+    let mode = operators::ExprMode::ListopArg;
+    if let Some((r2, compound)) =
+        precedence::bracketed_assignment(&expr, r, mode, |s, _| precedence::ternary_mode(s, mode))?
+    {
+        return Ok((r2, wrap_finished_expr(compound)));
+    }
+    if let Some((r2, compound)) =
+        precedence::routine_assignment(&expr, r, |s| precedence::ternary_mode(s, mode))?
+    {
+        return Ok((r2, wrap_finished_expr(compound)));
+    }
+
     if let Some(pair) = fat_arrow_pair(input, rest, &expr)? {
         return Ok(pair);
     }

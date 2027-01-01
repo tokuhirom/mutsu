@@ -254,9 +254,12 @@ impl Interpreter {
     pub(crate) fn escaping_our_read(&self, name: &str) -> Option<Value> {
         if self.lexicals.escaping_our_lexical_names.is_empty()
             || self.routine_stack.is_empty()
-            || !self.lexicals.escaping_our_lexical_names.contains(name)
             || crate::qualified::is_qualified_str(name)
         {
+            return None;
+        }
+        let listed = self.lexicals.escaping_our_lexical_names.contains(name);
+        if !listed && self.lexicals.unreached_block_variables.is_empty() {
             return None;
         }
         // The unit of an `EVAL` in the sub means the sub's own variable, where
@@ -270,11 +273,23 @@ impl Interpreter {
             return None;
         }
         let routine = self.running_escaped_our_sub()?;
+        let ahead = self.lexicals.unreached_block_variables.get(&routine);
+        if let Some(block) = ahead
+            && !block.reached.load(std::sync::atomic::Ordering::Acquire)
+            && let Some(empty) = block.cells.get(name)
+        {
+            return Some(empty.clone());
+        }
+        if !listed {
+            return None;
+        }
         match self.lexicals.escaped_our_lexical_cells.get(&routine) {
             Some(cells) => {
                 let held = cells.get(name)?;
                 Some(self.own_package_our(name).unwrap_or_else(|| held.clone()))
             }
+            // Reached by another thread: the sub has the variables itself.
+            None if ahead.is_some() => None,
             // Not reached yet. A same-named sub of another package, which
             // lost no variable, never will be: it reads its own scope.
             None => self

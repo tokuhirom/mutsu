@@ -72,8 +72,8 @@ pub use loose_list::{lift_declared_infixes, lift_loose_infixes};
 // ---- Internal cross-submodule helper re-exports (so `use super::*` reaches them) ----
 pub use crate::rakuast::{assign_to_target_expr, unwrap_grouped_lvalue};
 pub use assign::{
-    build_compound_assign_target_expr, parse_assignment_rhs_mode, parse_compound_assign_rhs_mode,
-    single_target_list_lvalue_expr,
+    bracketed_assignment, build_compound_assign_target_expr, parse_assignment_rhs_mode,
+    parse_compound_assign_rhs_mode, routine_assignment, single_target_list_lvalue_expr,
 };
 pub use chain_cmp::{make_chain_cmp, wrap_smartmatch_rhs};
 pub use comparison::comparison_expr_mode;

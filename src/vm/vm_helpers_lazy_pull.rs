@@ -389,9 +389,8 @@ impl Interpreter {
         // gather ends with what it took so far (#22015).
         let gather_last_guard = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         let polls = crate::vm::vm_poll::DispatchPolls::enter(&cc);
-        let given_base = self.topic_state.inline_given_scopes.len();
         while ip < cc.ops.len() {
-            match self.exec_one_ladder_polled(&cc, &mut ip, run_fns, polls, given_base) {
+            match self.exec_one_ladder_polled(&cc, &mut ip, run_fns, polls, entry_given_depth) {
                 Ok(()) => {}
                 Err(e) if e.is_last() && e.label.is_none() || e.is_succeed() => {
                     // Also where a clause of the body's own ends it.
@@ -506,7 +505,12 @@ impl Interpreter {
             // Each write of a dynamic variable goes to the env, where callees
             // look it up. One whose block is suspended has left the env, and
             // its slot must not put it back there for good.
-            if slot_hides_env_variable(&cc, i) || is_dynamic_name(name) {
+            // The topic of a block with a slot for it has no name at all, and
+            // nested ones would show each other's.
+            if slot_hides_env_variable(&cc, i)
+                || is_dynamic_name(name)
+                || crate::symbol::is_topic_slot_name(name)
+            {
                 continue;
             }
             let value = self.locals[i].clone();

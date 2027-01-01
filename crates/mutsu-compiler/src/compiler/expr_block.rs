@@ -292,6 +292,12 @@ impl Compiler {
                 // The value form of `with %h<a> { ... }`: the condition tagged
                 // the element the topic writes back to.
                 let element_tagged = std::mem::take(&mut self.with_element_tag_pending);
+                if !*is_statement_modifier
+                    && !self.rw_tail_branch
+                    && self.compile_pointy_block_without_topic(topic, body, element_tagged)
+                {
+                    return;
+                }
                 // An lvalue container *element* topic (`do given @a[i]`, which
                 // `.=Int with @a[i]` desugars to — see modifier.rs) aliases
                 // that element rw, same as the statement-position Given arm
