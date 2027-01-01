@@ -408,8 +408,8 @@ impl Interpreter {
         #[cfg(feature = "jit")]
         if block.leaf_only {
             let shape = block.cc.light_closure_shape.get()?.as_ref()?;
-            let value = self.try_cell_leaf(&block.data, &block.cc, shape, (args, true))?;
-            return Some(Ok(self.cell_leaf_item(&block.cc, value)));
+            let answer = self.try_cell_leaf(&block.data, &block.cc, shape, (args, true))?;
+            return Some(Ok(self.cell_leaf_item(&block.cc, answer)));
         }
         self.try_call_closure_light(&block.data, &block.cc, args, &block.fns, true)
     }
