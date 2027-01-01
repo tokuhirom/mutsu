@@ -521,11 +521,23 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             if is_map && !in_containers {
                 in_containers = is_contained_or_flattened(arg);
             }
-            if arg.is_container_ref() || arg.is_hash_entry_ref_value() {
-                // `*@args` takes what a container holds as one item.
-                flat.push(arg.clone());
-                continue;
-            }
+            // An object that is a hash of its own and the only argument is
+            // copied entry by entry, in a variable too. `*@args` takes anything
+            // else that a container holds as one item.
+            let held;
+            let arg = if arg.is_container_ref() || arg.is_hash_entry_ref_value() {
+                held = arg.deref_container();
+                let copied = args.len() == 1
+                    && matches!(held.view(), ValueView::Instance { class_name, .. }
+                        if self.has_user_method(class_name.as_str(), "AT-KEY"));
+                if !copied {
+                    flat.push(arg.clone());
+                    continue;
+                }
+                &held
+            } else {
+                arg
+            };
             // A blessed Associative object (`class Foo does Associative`, e.g. a
             // Hash::Agnostic tied hash) is NOT enumerable by `value_to_list`, which
             // would keep it as one scalar item and turn it into a bogus
