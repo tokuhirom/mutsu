@@ -390,6 +390,29 @@ pub(crate) struct FirstSource<'a> {
     pub(crate) elements: Option<(&'a Value, usize)>,
 }
 
+/// Whether the body only answers the container of `$_`: `{ $_ }`, compiled as
+/// `|($_,)` for a list that holds its items' containers.
+// Cost: O(1).
+fn answers_topic_container(code: &CompiledCode) -> bool {
+    use crate::opcode::OpCode;
+    matches!(
+        code.ops.as_slice(),
+        [
+            OpCode::GetGlobal(read, ..),
+            OpCode::WrapVarRef { name_idx, .. },
+            OpCode::MakeArray(1),
+            OpCode::MakeListSlip(0),
+        ] if code.const_sym(*read) == crate::symbol::wk::topic()
+            && code.const_sym(*name_idx) == crate::symbol::wk::topic()
+    )
+}
+
+/// Whether `item` is the container of an element that holds one plain value.
+// Cost: O(1).
+fn is_plain_element_cell(item: &Value) -> bool {
+    item.is_container_ref() && !item.is_readonly_cell() && item.with_deref(Value::is_scalar_leaf)
+}
+
 /// Append one map-block result to `result`, flattening a `Slip`. A lazy-tail
 /// Slip stays whole, one Slip element for `settle_map_slip_markers` to read
 /// as its lazy tail (#14295).
@@ -1194,6 +1217,13 @@ impl Interpreter {
                 let mut light = (topic_slot.is_none() && !has_next_phaser)
                     .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
+                // `f(@a.map({ $_ }))` answers the elements' containers as they are.
+                let answers_item = arity == 1
+                    && !is_whatever_code
+                    && !immutable_topic
+                    && !has_next_phaser
+                    && implicit_topic_block(&data)
+                    && answers_topic_container(code);
                 let mut i = start;
                 let mut by_last = false;
                 // Parameters the body reads only through its slots (#22907):
@@ -1208,6 +1238,11 @@ impl Interpreter {
                     // included: if the callback dies, the Seq resumes after it
                     // (#12048).
                     *consumed = consumed_base + (i + arity).min(src.buf.len());
+                    if answers_item && is_plain_element_cell(&src.buf[i]) {
+                        push_map_value(produced, src.buf[i].clone());
+                        i += 1;
+                        continue;
+                    }
                     if let Some(k) = kernel.as_mut()
                         && let Some(val) = k.call(&unobservable_topic(&src.buf[i]))
                     {
