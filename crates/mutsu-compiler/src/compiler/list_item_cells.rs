@@ -1200,6 +1200,7 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
 /// `.reverse` and `.sort` of an Array hand them out by themselves. A `.map`
 /// whose block does more than answer a variable is left alone: mostly it
 /// computes a value or picks one out of an item, for a routine that reads it.
+// ast-walkers: allow -- it follows the value of one pair, not a subtree
 // Cost: O(n), n = AST nodes of `arg`.
 pub(super) fn argument_source(arg: &Expr) -> Option<Expr> {
     if let Expr::Binary {
