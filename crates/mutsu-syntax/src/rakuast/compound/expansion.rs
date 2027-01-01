@@ -752,14 +752,23 @@ pub fn build_compound_assign_expr(
         // A bareword target is a term, spelled by its term key (ADR-12441), or
         // a type object, whose assignment dies.
         Expr::BareWord(name) => {
+            let store = |value| crate::rakuast::assign_writeback::term_assign_expr(&name, value);
+            let term = Expr::BareWord(name.clone());
+            if crate::qualified::is_qualified_str(&name) {
+                return Ok(match short_circuit_keep(op) {
+                    None => store(compound_assigned_value_expr(term, op, rhs)),
+                    Some(keep) => {
+                        let mut body = Vec::with_capacity(2);
+                        let tail =
+                            short_circuit_subscript_assign(keep, term, rhs, &mut body, store);
+                        body.push(Stmt::Expr(tail));
+                        Expr::desugar_block(body)
+                    }
+                });
+            }
             let key = crate::term_names::bareword_target_key(&name);
-            let term = Expr::BareWord(name);
             super::op::short_circuit_compound_assign_expr(&key, term.clone(), op, rhs.clone())
-                .unwrap_or_else(|| Expr::AssignExpr {
-                    name: key,
-                    expr: Box::new(compound_assigned_value_expr(term, op, rhs)),
-                    is_bind: false,
-                })
+                .unwrap_or_else(|| store(compound_assigned_value_expr(term, op, rhs)))
         }
         Expr::BracketArray(items, tc) => Expr::Binary {
             left: Box::new(Expr::BracketArray(items, tc)),
@@ -1219,9 +1228,9 @@ fn store_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Exp
         Expr::HashVar(name) => assign(format!("%{name}"), Expr::HashVar(name)),
         // `(&f o= &g)` (#22962).
         Expr::CodeVar(name) => assign(format!("&{name}"), Expr::CodeVar(name)),
-        Expr::BareWord(name) => assign(
-            crate::term_names::bareword_target_key(&name),
-            Expr::BareWord(name),
+        Expr::BareWord(name) => crate::rakuast::assign_writeback::term_assign_expr(
+            &name,
+            combine(Expr::BareWord(name.clone())),
         ),
         Expr::SymbolicDeref { sigil, expr } => Expr::SymbolicDerefAssign {
             sigil: sigil.clone(),

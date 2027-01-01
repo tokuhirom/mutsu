@@ -463,9 +463,13 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
             );
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
-        // Reject binding to a pseudo-package (`OUTER := 5`) → X::Bind with target.
+        // Reject binding to a pseudo-package (`OUTER := 5`) or to a name of one
+        // (`OUR::B := 5`) → X::Bind with target.
         if let Expr::BareWord(name) = &expr
-            && is_pseudo_package(name)
+            && is_pseudo_package(
+                name.split_once("::")
+                    .map_or(name.as_str(), |(head, _)| head),
+            )
         {
             let message = format!("Cannot bind to pseudo-package {}", name);
             let ex = crate::ast::compile_error::CompileError::make_instance(
@@ -482,6 +486,18 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 ]),
             );
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
+        }
+        if let Expr::BareWord(name) = &expr
+            && crate::qualified::is_qualified_str(name)
+        {
+            return Err(match crate::parser::term_rebind_error(name) {
+                crate::ast::parse_failure::ParseFailure {
+                    message,
+                    exception: Some(exception),
+                    ..
+                } => PError::fatal_with_exception_at(message.into_owned(), exception, input),
+                _ => PError::no_bind_target(input),
+            });
         }
         // Reject binding to a literal (`0 := 1`) or a function call (`f() := 2`)
         // — neither is a bindable container. → X::Bind

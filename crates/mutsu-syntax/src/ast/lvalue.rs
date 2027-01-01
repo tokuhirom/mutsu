@@ -117,6 +117,9 @@ impl Expr {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => {
                 self.container_var_key().map(LvalueRoot::Key)
             }
+            // `K::B` names a constant or a type, and its key would be that of
+            // the variable `$K::B`: what it answers is the root.
+            Expr::BareWord(name) if crate::qualified::is_qualified_str(name) => None,
             Expr::BareWord(name) if peel.has(LvaluePeel::SIGILLESS) => {
                 Some(LvalueRoot::Sigilless(name))
             }
