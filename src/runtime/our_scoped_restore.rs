@@ -201,4 +201,57 @@ impl Interpreter {
         }
         keep
     }
+
+    /// Keep the `our proto`s of `GLOBAL` that a scope declared, before a
+    /// restore to `protos` drops them, as the package's `&name`:
+    /// `&OUR::name` and `GLOBAL::<&name>` find them there, and the code around
+    /// the scope does not see the bare name.
+    // Cost: O(1) when the scope declared no proto; else O(p + c), p = the
+    // protos registered, c = the candidates of those kept.
+    pub(crate) fn keep_global_our_protos(
+        &mut self,
+        protos: &rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>,
+    ) {
+        let kept: Vec<Symbol> = {
+            let routines = self.types.routines();
+            if routines.proto_functions.len() <= protos.len() {
+                return;
+            }
+            let fresh = routines.proto_functions.keys().copied();
+            fresh.filter(|key| !protos.contains_key(key)).collect()
+        };
+        for key in kept {
+            let global = crate::qualified::package_parent(key)
+                .is_some_and(crate::qualified::is_global_package);
+            if !global || !self.types.our_scoped_routines.contains(key.as_str()) {
+                continue;
+            }
+            let name = crate::qualified::last_segment(key);
+            if let Some(dispatcher) = self.our_proto_value(key) {
+                self.set_our_var(format!("&{}", name.as_str()), dispatcher);
+            }
+        }
+    }
+
+    /// The code object of the `our proto` registered as `key`, with its
+    /// candidates.
+    // Cost: O(c + e), c = the candidates, e = the proto's captured env.
+    fn our_proto_value(&self, key: Symbol) -> Option<Value> {
+        let routines = self.types.routines();
+        let proto = routines.proto_functions.get(&key).cloned()?;
+        // A plain `sub` of the name is another routine.
+        let plain = routines.functions.get_materialized(key).cloned();
+        drop(routines);
+        let mut candidates = self.resolve_all_multi_candidates(key.as_str());
+        candidates.retain(|def| !plain.as_ref().is_some_and(|plain| Arc::ptr_eq(plain, def)));
+        if candidates.is_empty()
+            && !crate::runtime::lexical_imports::proto_body_only_dispatches(&proto.body)
+        {
+            return Some(self.sub_value_from_function_def((*proto).clone()));
+        }
+        let name = crate::qualified::last_segment(key);
+        let dispatcher = self.sub_value_from_multi_candidates(name.as_str(), candidates);
+        let dispatcher = self.with_declared_proto(dispatcher, &proto);
+        Some(Self::adopt_routine_proto_cell(dispatcher, &proto))
+    }
 }

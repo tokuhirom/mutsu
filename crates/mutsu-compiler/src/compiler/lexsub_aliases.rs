@@ -126,9 +126,10 @@ impl Compiler {
             Self::visit_param_chunks(&cf.param_defs, &mut |chunk| {
                 in_signature.extend_from_slice(&chunk.code.free_var_syms);
             });
-            // So can the string of an `EVAL` in a sub that outlives the block.
-            if !self.is_routine && !self.lexically_in_routine && !cf.code.eval_scopes.is_empty() {
-                in_signature.extend(cf.code.eval_reachable_syms());
+            // So can the string of an `EVAL` in a sub that outlives the block,
+            // or in a closure of such a sub.
+            if !self.is_routine && !self.lexically_in_routine && cf.code.static_name_lookup {
+                in_signature.extend(self.evalled_around(&cf.code));
             }
             let free = cf.code.free_var_syms.iter();
             let called = cf.code.lexsub_refs.iter();

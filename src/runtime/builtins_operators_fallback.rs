@@ -671,6 +671,9 @@ impl Interpreter {
             // P::f()`), so the persistent our-scoped table answers.
             // Another thread's `our sub` was published to the same stash
             // (ADR-17216 slice 4b).
+            if let Some(code) = self.our_code_behind_lexical(Symbol::intern(name)) {
+                return self.vm_call_on_value(code, args.to_vec(), None);
+            }
             let our_def = self.our_scoped_routine(Symbol::intern(name));
             if let Some(def) = our_def {
                 let sub_val = self.sub_value_from_function_def((*def).clone());
@@ -679,6 +682,12 @@ impl Interpreter {
             // A code object a routine or closure assigned to `&Pkg::name`
             // lives in the package stash, the `our` store (#20580).
             if let Some(code) = self.package_code_stash_entry(name) {
+                return self.vm_call_on_value(code, args.to_vec(), None);
+            }
+            // `GLOBAL::f(1)`: an `our proto` of a block that has ended.
+            if crate::qualified::is_global_package(package)
+                && let Some(code) = self.package_code_variable(name, short_name.as_str())
+            {
                 return self.vm_call_on_value(code, args.to_vec(), None);
             }
             return Err(self.types.no_such_qualified_symbol(package.as_str(), short_name.as_str()));

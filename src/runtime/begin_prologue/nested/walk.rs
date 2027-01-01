@@ -312,6 +312,13 @@ pub(super) fn replayed_bindings(body: &[Stmt]) -> Option<(&Expr, &[Stmt])> {
     (!binds.is_empty() && binds.iter().all(bind)).then_some((tail, binds))
 }
 
+/// Whether `body` is what a `BEGIN` of either form that ran at parse time left
+/// behind, with a variable among it.
+// Cost: O(s), s = statements of `body`.
+pub(super) fn is_replay(body: &[Stmt]) -> bool {
+    Stmt::is_begin_bind_replay(body) || replayed_bindings(body).is_some()
+}
+
 /// The value of a `BEGIN` that ran at parse time, in a container of its own
 /// when it is a variable's: the variable takes its initializer before the
 /// declaration reads the value.

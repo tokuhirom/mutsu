@@ -115,6 +115,9 @@ pub struct LightClosureShape {
     pub list_upvalues: Box<[u32]>,
     /// The topic held in a slot is among them.
     pub lists_topic: bool,
+    /// Whether the body's value is its topic's container (`{ $n++; $_ }`),
+    /// which then counts as `lists_topic`.
+    pub answers_topic: bool,
     /// The last parameter, when it is a `|c`, serves for its elements' values
     /// alone (`param_capture_shape`).
     pub computes_with_capture: bool,
@@ -284,6 +287,7 @@ impl LightClosureShape {
         let (mut wraps_slot, mut boxes_slots) = (false, false);
         let (mut list_items, mut list_upvalues) = (Vec::new(), Vec::new());
         let mut lists_topic = false;
+        let mut answers_topic = false;
         let mut written_params = 0u64;
         let (mut makes_closures, mut named_decls) = (false, false);
         // Where the `given` blocks opened so far end.
@@ -552,8 +556,21 @@ impl LightClosureShape {
                 {
                     declared |= 1u64 << slot;
                 }
-                // The topic as the body's value: the argument's own container,
-                // which a topic held in a slot is not.
+                // The topic as the body's value (`{ $n++; $_ }`): the
+                // argument's own container, which the twin finds as it does for
+                // a list it makes of its topic.
+                OpCode::WrapVarRef {
+                    name_idx,
+                    slot: u32::MAX,
+                    ..
+                } if topic_param
+                    && cc.const_sym(*name_idx) == crate::symbol::wk::topic()
+                    && crate::light_list_items::ends_body(cc, ip) =>
+                {
+                    lists_topic = true;
+                    answers_topic = true;
+                    list_items.push(ip as u32);
+                }
                 OpCode::WrapVarRef { name_idx, .. }
                     if topic_param
                         && cc.const_sym(*name_idx) == crate::symbol::wk::topic()
@@ -965,6 +982,7 @@ impl LightClosureShape {
             list_items: list_items.into_boxed_slice(),
             list_upvalues: list_upvalues.into_boxed_slice(),
             lists_topic,
+            answers_topic,
             computes_with_capture: !topic_param
                 && params.checked_sub(1).is_some_and(|last| {
                     cc.locals[last as usize].starts_with('\\')
