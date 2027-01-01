@@ -646,6 +646,12 @@ impl Interpreter {
                         writable |= 1 << param_idx;
                     }
                     self.bind_light_sigilless_arg(pos, bind, caller_code);
+                    // A body that binds the topic's container on gets one: the
+                    // exit write takes its contents back to `$_`.
+                    if bind == LightSigillessBind::TopicValue && cf.code.hands_on_containers() {
+                        let value = std::mem::replace(&mut self.stack[pos], Value::NIL);
+                        self.stack[pos] = value.into_container_ref();
+                    }
                 }
                 None => {
                     return Err(RuntimeError::new(format!(
@@ -704,7 +710,12 @@ impl Interpreter {
                 // The same immediate or the same allocation is identical
                 // without the structural comparison `values_identical` falls
                 // back to for a value type (`Int`, `Str`, ...).
-                if orig.same_binding(&now) || crate::value::identity::values_identical(orig, &now) {
+                // (A body that got a container may have written it under
+                // another name: its contents always go back.)
+                if !orig.is_container_ref()
+                    && (orig.same_binding(&now)
+                        || crate::value::identity::values_identical(orig, &now))
+                {
                     continue;
                 }
                 out.push(now);

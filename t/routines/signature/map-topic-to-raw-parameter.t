@@ -3,7 +3,7 @@ use Test;
 # `$_` of a `.map` block handed to a parameter that binds its argument's
 # container: the parameter is the array's element.
 
-plan 26;
+plan 29;
 
 sub id(\x) { x }
 sub store(\x) { x = 9; x }
@@ -70,4 +70,16 @@ my $o = O.new;
     my $second := @a[1];
     is-deeply @a.map({ same($_) }).List, (7, 7), 'elements that are containers already';
     is-deeply ($first, $second), (7, 7), 'are the ones written';
+}
+# A topic whose container is not the element's own: the parameter still has one
+# to bind on, and what is stored through it reaches the topic.
+for 1..2 {
+    my @a = 1, 2;
+    @a.map({ $_ = 3; same($_) }).eager;
+    is-deeply @a, [7, 7], "an assigned topic, call $_";
+}
+{
+    my @a = 1, 2;
+    @a.map({ given $_ { same($_) } }).eager;
+    is-deeply @a, [7, 7], 'the topic of an inner given';
 }
