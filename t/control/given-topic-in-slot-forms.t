@@ -5,7 +5,7 @@ use Test;
 # `default`, and a plain `-> $x`. Everything runs twice: the first match at a
 # place takes another way than the later ones.
 
-plan 58;
+plan 61;
 
 constant RX = /5/;
 class Named { method ACCEPTS($x) { $x ~~ Int } }
@@ -128,3 +128,13 @@ is ladder-tail(5), 'five', 'a last when below a variable matches the topic';
 is ladder-default(5), 'five', '... and a when before a default';
 is ladder-default(6), 'other', '... and the default';
 is (do { given 5 { my $q = 1; when 5 { 'five' }; default { 'other' } } }), 'five', '... in a do block';
+
+{
+    my $o = 5;
+    is pull(gather { given $o { given $_ + 1 { take $_; take $_ * 10 }; take $_ } }), '6 60 5',
+        'nested topics of a suspended gather stay apart';
+}
+
+sub pushes($o) { given $o -> $x { $x.push(3); $x } }
+dies-ok { pushes(Int) }, 'a push to an undefined parameter is refused';
+is-deeply pushes([1]), [1, 3], 'a push to an array is not';

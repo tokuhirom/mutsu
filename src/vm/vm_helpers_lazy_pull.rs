@@ -505,7 +505,12 @@ impl Interpreter {
             // Each write of a dynamic variable goes to the env, where callees
             // look it up. One whose block is suspended has left the env, and
             // its slot must not put it back there for good.
-            if slot_hides_env_variable(&cc, i) || is_dynamic_name(name) {
+            // The topic of a block with a slot for it has no name at all, and
+            // nested ones would show each other's.
+            if slot_hides_env_variable(&cc, i)
+                || is_dynamic_name(name)
+                || crate::symbol::is_topic_slot_name(name)
+            {
                 continue;
             }
             let value = self.locals[i].clone();
