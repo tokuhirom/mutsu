@@ -620,7 +620,15 @@ impl Interpreter {
                 }
             }
         }
-        matches!(result, Ok(v) if return_value_escapes_routine(v))
+        // An `our sub` is the package's, which keeps it.
+        let of_package = |v: &Value| match v.view() {
+            ValueView::Sub(data) => {
+                let key = crate::qualified::qualified(data.package, data.name);
+                self.our_routine_behind_lexical(key).is_some()
+            }
+            _ => false,
+        };
+        matches!(result, Ok(v) if return_value_escapes_routine(v) && !of_package(v))
     }
 }
 
