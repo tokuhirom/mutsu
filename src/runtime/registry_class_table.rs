@@ -43,6 +43,16 @@ pub(crate) struct ClassTable {
     hidden_gen: u64,
 }
 
+/// Whether two versions of a hidden set are one.
+// Cost: O(1).
+fn same_rows(a: &Option<Arc<FxHashSet<u32>>>, b: &Option<Arc<FxHashSet<u32>>>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        _ => false,
+    }
+}
+
 impl ClassTable {
     /// A table of `overlay` with the built-in catalogue under it.
     // Cost: O(1).
@@ -201,8 +211,9 @@ impl ClassTable {
     /// table, did not: what a module load declared. Unlike diffing two
     /// [`Self::keys`] walks, it reads catalogue rows only where `before` hid
     /// them, so a load neither copies nor hashes every built-in class name.
-    // Cost: O(n + h log h), n = overlay entries, h = rows `before` hid (or
-    // O(n + R log R) when only `self` sees the catalogue).
+    // Cost: O(m + h log h), m = overlay entries of the shards written since
+    // `before`, h = rows `before` hid (or O(m + R log R) when only `self` sees
+    // the catalogue).
     pub(crate) fn keys_added_since<'a>(
         &'a self,
         before: &'a ClassTable,
@@ -225,7 +236,8 @@ impl ClassTable {
         rows.retain(|&index| !before.contains_key(catalogue::name(index)));
         rows.sort_unstable();
         self.overlay
-            .keys()
+            .iter_not_in(&before.overlay)
+            .map(|(name, _)| name)
             .filter(move |name| !before.contains_key(name))
             .chain(
                 rows.into_iter()
@@ -254,11 +266,7 @@ impl ClassTable {
     pub(crate) fn shares_with(&self, other: &Self) -> bool {
         self.overlay.shares_with(&other.overlay)
             && self.catalogue == other.catalogue
-            && match (&self.hidden, &other.hidden) {
-                (None, None) => true,
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                _ => false,
-            }
+            && same_rows(&self.hidden, &other.hidden)
     }
 
     /// Keep the classes whose name satisfies `keep`; a catalogue class that
@@ -277,14 +285,19 @@ impl ClassTable {
 
     /// Restore every class of `snapshot` that `self` no longer has, keeping
     /// the ones it still has (an EVAL rollback).
-    // Cost: O(s + R), s = the snapshot's overlay entries.
+    // Cost: O(m), m = overlay entries of the shards written since the snapshot;
+    // plus O(R) when a catalogue row was hidden since.
     pub(crate) fn refill_from(&mut self, snapshot: &ClassTable) {
-        for (name, entry) in snapshot.overlay.iter() {
-            if !self.contains_key(name) {
-                self.overlay.insert(name.clone(), entry.clone());
-            }
+        let lost: Vec<(String, Entry)> = snapshot
+            .overlay
+            .iter_not_in(&self.overlay)
+            .filter(|(name, _)| !self.contains_key(name))
+            .map(|(name, entry)| (name.clone(), entry.clone()))
+            .collect();
+        for (name, entry) in lost {
+            self.overlay.insert(name, entry);
         }
-        if self.catalogue && snapshot.catalogue {
+        if self.catalogue && snapshot.catalogue && !same_rows(&self.hidden, &snapshot.hidden) {
             for index in 0..catalogue::LEN {
                 if self.is_hidden(index) && !snapshot.is_hidden(index) {
                     self.set_hidden(index, false);

@@ -15,6 +15,7 @@
 //! and the call keeps the general binder exactly as before.
 
 use super::*;
+use crate::param_code::ParamCode;
 
 /// How one sigilless parameter binds its argument on the light path.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,8 +89,40 @@ impl Interpreter {
             let Some(arg) = args.get(i) else {
                 return true;
             };
-            self.light_container_bind(pd, arg, caller_code, &cf.code)
+            self.positional_container_bind(cf, pd, arg, caller_code)
                 .is_some()
+        })
+    }
+
+    /// [`Self::light_container_bind`] for the parameter `pd` of `cf`, where a
+    /// `where` clause or the default of another parameter may write it (`sub f(\x, $b = x++)`).
+    // Cost: as `light_container_bind`, plus O(p) for a topic that is an
+    // element of a `.map`, p = parameters.
+    fn positional_container_bind(
+        &self,
+        cf: &CompiledFunction,
+        pd: &crate::ast::ParamDef,
+        arg: &Value,
+        caller_code: Option<&CompiledCode>,
+    ) -> Option<LightSigillessBind> {
+        let bind = self.light_container_bind(pd, arg, caller_code, &cf.code)?;
+        let promotes = bind == LightSigillessBind::TopicValue
+            && arg.varref_slot() == Some(u32::MAX)
+            && caller_code
+                .or_else(|| self.running_code())
+                .is_some_and(|code| self.topic_is_bound_element(code))
+            && cf.param_defs.iter().any(|pd| {
+                pd.code.chunks().is_some_and(|chunks| {
+                    [&chunks.default_chunk, &chunks.where_chunk]
+                        .into_iter()
+                        .flatten()
+                        .any(|chunk| chunk.code.stores_variables())
+                })
+            });
+        Some(if promotes {
+            LightSigillessBind::Promote
+        } else {
+            bind
         })
     }
 
@@ -641,7 +674,7 @@ impl Interpreter {
                 continue;
             }
             let pos = args_base + param_idx;
-            let bind = self.light_container_bind(pd, &self.stack[pos], caller_code, &cf.code);
+            let bind = self.positional_container_bind(cf, pd, &self.stack[pos], caller_code);
             match bind {
                 Some(bind) => {
                     // A body that hands the topic's container on gets one. It
