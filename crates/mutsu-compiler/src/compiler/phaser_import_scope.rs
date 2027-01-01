@@ -60,18 +60,23 @@ fn declares_lexical_type(body: &[Stmt]) -> bool {
 }
 
 /// Whether `body` declares an `our sub` beside a lexical that the sub can use
-/// after the phaser: the sub holds what a block declares around it.
+/// after the phaser: the sub holds the scalars and routines that a block
+/// declares around it. An array or a hash it finds as the phaser's own only.
 // Cost: O(s), s = statements of `body`.
 fn our_sub_beside_lexicals(body: &[Stmt]) -> bool {
     use crate::ast::SubScope;
     let our_sub =
         |stmt: &Stmt| matches!(stmt, Stmt::SubDecl { scope, .. } if *scope == SubScope::Our);
-    let lexical = |stmt: &Stmt| match stmt {
-        Stmt::VarDecl { is_our, .. } => !is_our,
-        Stmt::SubDecl { scope, .. } => *scope != SubScope::Our,
-        _ => false,
+    let routine =
+        |stmt: &Stmt| matches!(stmt, Stmt::SubDecl { scope, .. } if *scope != SubScope::Our);
+    let variable = |stmt: &Stmt, aggregate: bool| {
+        matches!(stmt, Stmt::VarDecl { name, is_our: false, .. }
+            if name.starts_with(['@', '%']) == aggregate)
     };
-    body.iter().any(our_sub) && body.iter().any(lexical)
+    body.iter().any(our_sub)
+        && (body.iter().any(routine)
+            || body.iter().any(|stmt| variable(stmt, false))
+                && !body.iter().any(|stmt| variable(stmt, true)))
 }
 
 /// Whether one of `body`'s own statements is a `my $*x`: code that runs after

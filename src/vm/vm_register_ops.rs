@@ -1998,6 +1998,11 @@ impl Interpreter {
                 if let Some(held) = self.body_block_value(code, *sym) {
                     return Some(held);
                 }
+                // Nor does the variable of a routine around the running nested
+                // sub, which the sub holds as an alias.
+                if let Some(held) = self.nested_sub_binding(code, *sym) {
+                    return Some(held);
+                }
                 // The variable of the package body that the creating routine is
                 // declared in, as the routine itself reads it: the env may show
                 // the caller's of the name.

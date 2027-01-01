@@ -445,6 +445,7 @@ impl Interpreter {
         // yet stays on the by-name resolution.
         if a.var.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL != 0
             && self.lexsub_alias_slot(&name).is_none()
+            && !(!code.is_routine && code.is_routine_scoped_free(a.var))
             && let Some(own) = self.unit_scope_lexical(&name, Some(a.var))
         {
             return Some(own).filter(Value::is_container_ref);
@@ -463,8 +464,29 @@ impl Interpreter {
         // too (`sub a($p) { my sub t() { my sub u() { $p }; ... } }`).
         // Without it the nested sub resolved `$p` by name, in whatever env
         // its caller had (#18248 shape D).
-        self.lexsub_alias_is_readonly_snapshot(a.var, found)
-            .then(|| found.clone())
+        // So does the value a closure captured: a variable that is assigned
+        // after the capture is in a cell.
+        (self.lexsub_alias_is_readonly_snapshot(a.var, found)
+            || !code.is_routine && !found.is_nil() && code.is_routine_scoped_free(a.var))
+        .then(|| found.clone())
+    }
+
+    /// What the running nested sub `code` holds for the variable `name` of a
+    /// routine around it, for a closure the sub makes: the env can show the
+    /// class's variable of the name (`class C { my $x; method m($x) { my sub h
+    /// { { $x }() } } }`).
+    // Cost: O(1) for other code; else O(f) + the alias lookup, f = the code's
+    // `routine_scoped_free`.
+    pub(super) fn nested_sub_binding(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        if !code.declared_in_routine
+            || !code.is_routine_scoped_free(name)
+            || !code.local_slots_of(name).is_empty()
+            || !self.lexsub_alias_frame_active()
+        {
+            return None;
+        }
+        self.lexsub_alias_slot_sym(name.as_str(), Some(name))
+            .cloned()
     }
 
     /// The cell of the free variable `var` (its text `name`) of the running
