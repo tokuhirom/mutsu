@@ -11,14 +11,15 @@
 //! A ladder flattens when:
 //!
 //! - every `when` and the `default` sit at the body's top level, the last
-//!   statement is a `default`, and no `when` is a statement modifier;
+//!   statement is a `default` or a `when` (whose failed test then is the
+//!   `given`'s value, `WhenTest::keep_falsy`), and no `when` is a statement modifier;
 //! - every matcher is a literal or passes ADR-19613's slot-closed scan;
 //! - every clause body passes the slot-closed scan (which refuses `succeed`,
 //!   `proceed` and a nested `when`) and has no phaser, no `CATCH`/`CONTROL`
 //!   and no placeholder;
 //! - the other top-level statements pass the slot-closed scan.
 //!
-//! A ladder whose matchers are all literals and whose clause bodies call no
+//! A ladder whose matchers are all literals and whose other statements call no
 //! user code (the alias scan of `for_topic_alias`) cannot meet a `succeed` or
 //! `proceed` from a callee: its `GivenEnter` carries nothing, and it may run
 //! natively (D3). Any other ladder's `GivenEnter` carries a [`LadderCatch`]:
@@ -45,7 +46,8 @@ impl super::Compiler {
     /// [`LadderCatch`] (D4).
     // Cost: O(n), n = AST nodes of the body.
     pub(super) fn given_ladder_shape(body: &[Stmt], topic_readonly: bool) -> Option<bool> {
-        if !flatten_enabled() || !matches!(body.last(), Some(Stmt::Default(_))) {
+        if !flatten_enabled() || !matches!(body.last(), Some(Stmt::Default(_) | Stmt::When { .. }))
+        {
             return None;
         }
         let slot_closed = |cb: &[Stmt]| {
@@ -79,10 +81,12 @@ impl super::Compiler {
                     catching |= !call_free(cb);
                     i + 1 == body.len() && slot_closed(cb)
                 }
-                other => super::given_topic_slot::topic_slot_closed(
-                    std::slice::from_ref(other),
-                    topic_readonly,
-                ),
+                other => {
+                    let stmt = std::slice::from_ref(other);
+                    // A `succeed` in a call ahead of the clauses ends the ladder.
+                    catching |= !call_free(stmt);
+                    super::given_topic_slot::topic_slot_closed(stmt, topic_readonly)
+                }
             };
             if !ok {
                 return None;
@@ -104,13 +108,14 @@ impl super::Compiler {
         let mut ends = Vec::new();
         // Each clause body's range and the jump to patch to the next test.
         let mut clauses: Vec<(u32, u32, Option<usize>)> = Vec::new();
-        for s in body {
+        for (i, s) in body.iter().enumerate() {
             match s {
                 Stmt::When { cond, body: cb, .. } => {
                     self.compile_expr(cond);
                     self.code.emit(OpCode::WhenTest {
                         slot,
                         matcher_kind: Self::when_matcher_kind(cond),
+                        keep_falsy: i + 1 == body.len(),
                     });
                     let next = self.code.emit(OpCode::JumpIfFalse(0));
                     let body_start = self.code.current_pos() as u32;

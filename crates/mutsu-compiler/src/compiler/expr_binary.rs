@@ -593,7 +593,13 @@ impl Compiler {
                         }))
                     }
                     Expr::Var(name) => Some(Box::new(crate::opcode::SmartMatchLhs::Var {
-                        name: self.slot_spelling(name).into_owned(),
+                        // A `$_` in a slot of its own (ADR-19613) goes by the
+                        // slot's name: the env's `_` is an enclosing topic,
+                        // which the match has to put back.
+                        name: match self.topic_slot_name(name) {
+                            Some(hidden) => hidden.to_string(),
+                            None => self.slot_spelling(name).into_owned(),
+                        },
                         slot: self.local_map.get(name.as_str()).copied(),
                         implicit_topic: false,
                         match_term: false,
