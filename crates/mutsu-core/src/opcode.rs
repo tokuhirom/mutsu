@@ -9444,6 +9444,11 @@ pub struct CompiledCode {
     /// verdict, and the runtime decides from the receiver's List-vs-Array
     /// identity instead (`MapGrepPlanSlot::immutable_source`).
     pub topic_site_decided: bool,
+    /// The receiver of that call makes a new list (`.rotor`, `.map`, `.kv`,
+    /// `Z`): an item it holds without a container is a value, also in the Seq
+    /// of a routine whose other items are containers. See
+    /// `Compiler::makes_list_of_values`.
+    pub topic_by_item: bool,
     /// The names this block reads as native values, each with its type and
     /// whether it was declared with it: the native variables around it, and
     /// their aliases. The body of a
@@ -11734,6 +11739,7 @@ impl CompiledCode {
             pointy_alias_param: false,
             immutable_topic: false,
             topic_site_decided: false,
+            topic_by_item: false,
             visible_natives: Vec::new(),
             declarator_doc: Default::default(),
             writes_topic: false,

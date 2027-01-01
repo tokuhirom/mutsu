@@ -230,6 +230,9 @@ impl Interpreter {
             .compiled_code
             .as_ref()
             .is_some_and(|cc| cc.topic_site_decided);
+        if data.compiled_code.as_ref().is_some_and(|cc| cc.topic_by_item) {
+            slot.immutable_source = true;
+        }
         // Every closure of a capture-free body has the same plan (#22833).
         if let Some(plan) =
             self.shared_inline_loop_plan(data, kind, slot, lexically_in_routine, site_decided)

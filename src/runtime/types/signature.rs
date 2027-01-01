@@ -1185,6 +1185,17 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                     for (at, item) in (nested_positional_idx..).zip(remaining.iter_mut()) {
                         *item = part_container(interpreter, value, at, item.clone());
                     }
+                } else if sub_pd.elems_exposed {
+                    // The body may write an element: one that was a value in
+                    // the list is immutable.
+                    for (at, item) in (nested_positional_idx..).zip(remaining.iter_mut()) {
+                        let held = part_container(interpreter, value, at, item.clone());
+                        if !held.is_container_ref()
+                            && !matches!(item.view(), ValueView::Array(..) | ValueView::Seq(..))
+                        {
+                            *item = Value::bound_element(held);
+                        }
+                    }
                 }
                 nested_positional_idx = positional.len();
                 // A bare `|c` destructures into a Capture of the leftover

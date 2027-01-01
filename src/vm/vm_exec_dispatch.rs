@@ -3654,7 +3654,9 @@ impl Interpreter {
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 // The cell of a captured read-only parameter stands for its
                 // value, as the parameter's name does.
-                let (sources, value) = if value.is_readonly_cell() {
+                let (sources, value) = if value.is_readonly_cell()
+                    || Self::names_element_without_container(&sources, &value)
+                {
                     (
                         Value::array(vec![Value::str(String::new())]),
                         value.into_deref(),
