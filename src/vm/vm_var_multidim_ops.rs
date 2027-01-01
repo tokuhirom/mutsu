@@ -1042,7 +1042,7 @@ impl Interpreter {
                             self.multi_dim_index_read(&Value::NIL, rest)?
                         }
                     } else {
-                        Value::NIL
+                        negative_index_read(idx, resolved.is_some())
                     };
                     if has_more_multi {
                         if let ValueView::Array(inner, ..) = result.view() {
@@ -1122,7 +1122,7 @@ impl Interpreter {
                                 Value::NIL
                             }
                         } else {
-                            Value::NIL
+                            negative_index_read(idx, resolved.is_some())
                         }
                     };
                 Ok(if wraps_as_slice {
@@ -3263,4 +3263,18 @@ fn open_last_dimension(target: &Value, mut dims: Vec<Value>) -> Result<Vec<Value
         dims.push(Value::WHATEVER);
     }
     Ok(dims)
+}
+
+/// What a read answers for an index that names no element: a `Failure` for a
+/// negative one, else `Nil`. `is_computed` says that the index counts from the
+/// end of its level.
+// Cost: O(1).
+fn negative_index_read(index: &Value, is_computed: bool) -> Value {
+    let Some(index) = index.as_int().filter(|index| *index < 0) else {
+        return Value::NIL;
+    };
+    if is_computed {
+        return super::vm_var_index_ops::make_out_of_range_failure(index);
+    }
+    RuntimeError::out_of_range_failure("Index", Value::int(index), "0..^Inf")
 }

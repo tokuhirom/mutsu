@@ -567,6 +567,12 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                 // A Buf/Blob is Positional but not Iterable: `*@args` keeps it
                 // whole (`Map.new("t", Blob.new(1, 2))` is `t => Blob:0x<01 02>`).
                 flat.push(arg.clone());
+            } else if matches!(
+                arg.view(),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            ) {
+                // Nor is a QuantHash Iterable: `Map.new(set("a"))` lacks a value.
+                flat.push(arg.clone());
             } else if let ValueView::Array(items, crate::value::ArrayKind::Array) = arg.view() {
                 // The elements of an Array are in containers.
                 flat.extend(items.iter().cloned());
@@ -611,7 +617,8 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                             Some(&item),
                         ));
                     };
-                    let value = value.deref_container();
+                    // The entry copies what a `Proxy` reads.
+                    let value = self.fetched_copy(value)?.into_deref();
                     let value = if in_containers && value.is_nil() {
                         // A container holds no `Nil`.
                         Value::package(crate::sym!("Any")).into_container_ref()
@@ -828,6 +835,7 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
 fn is_contained_or_flattened(arg: &Value) -> bool {
     arg.is_container_ref()
         || arg.is_hash_entry_ref_value()
+        || arg.is_proxy_value()
         || arg.is_range()
         || matches!(
             arg.view(),

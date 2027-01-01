@@ -47,10 +47,14 @@ impl Compiler {
     // the scopes open around the site.
     pub(super) fn binds_lexsub_free_vars(&self) -> bool {
         ((self.is_routine || self.lexically_in_routine) && !self.is_mainline)
-            || ((self.lexically_in_block
-                || self.in_block_of_type_body()
-                || self.in_block_of_package_body())
-                && !crate::qualified::is_global_package(Symbol::intern(&self.current_package)))
+            || self.in_block_of_package()
+    }
+
+    /// Whether the site is in a block of a class, role or package body.
+    // Cost: as `binds_lexsub_free_vars`.
+    pub(super) fn in_block_of_package(&self) -> bool {
+        (self.lexically_in_block || self.in_block_of_type_body() || self.in_block_of_package_body())
+            && !crate::qualified::is_global_package(Symbol::intern(&self.current_package))
     }
 
     /// Whether the site is in a block of a class or role body, also in one that

@@ -17,6 +17,7 @@ pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod positional_prologue;
+mod signature_free_vars;
 pub mod subscript_target_sites;
 mod topic_param_code;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
@@ -7189,6 +7190,10 @@ pub struct CompiledSubDeclPlan {
     /// sibling scopes share (`CompiledCode::multi_scope_slots`) may be boxed
     /// from what it holds only then (ADR-12529 §3, slice 23).
     pub own_scope_decl_slots: Vec<u32>,
+    /// Of a sub that a package body declares in no block: the variables around
+    /// the package, and around every package it stands in, that the sub can
+    /// name.
+    pub variables_around_package: Vec<(Symbol, u32)>,
     /// A sub declared inside a routine body: one entry per free variable,
     /// naming the hidden local of the DECLARING frame that each activation
     /// binds to that variable's cell (mutsu#9111; see
@@ -18203,6 +18208,7 @@ impl CompiledCode {
             hoist_seed_slots: Vec::new(),
             static_view_slots: Vec::new(),
             own_scope_decl_slots: Vec::new(),
+            variables_around_package: Vec::new(),
             lexsub_free_aliases: Vec::new(),
             multi: *multi,
             is_rw: *is_rw,
@@ -18356,6 +18362,20 @@ impl CompiledCode {
             panic!("declaration plan is not a sub");
         };
         self.sub_decl_plans[*plan_idx as usize].hoist_seed_slots = slots;
+    }
+
+    /// Set an in-sequence sub plan's
+    /// `CompiledSubDeclPlan::variables_around_package`.
+    // Cost: O(1).
+    pub fn set_sub_decl_variables_around_package(
+        &mut self,
+        decl_idx: u32,
+        variables: Vec<(Symbol, u32)>,
+    ) {
+        let CompiledDeclPlanRef::Sub(plan_idx) = self.decl_plans[decl_idx as usize] else {
+            return;
+        };
+        self.sub_decl_plans[plan_idx as usize].variables_around_package = variables;
     }
 
     /// Set an in-sequence sub plan's `CompiledSubDeclPlan::own_scope_decl_slots`.
