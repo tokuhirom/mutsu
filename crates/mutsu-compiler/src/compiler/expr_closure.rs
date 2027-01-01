@@ -707,6 +707,12 @@ impl Compiler {
                 cur
             }
         };
+        let tmp = format!(
+            "{}{}#{}",
+            crate::compile_shared::LVALUE_ROOT_TEMP_PREFIX,
+            spelling,
+            self.code.constants.len()
+        );
         // `$o.s<a> := $v` with nothing in `$o.s` yet puts a hash there first.
         if single_level_bind
             && sigil == '%'
@@ -729,18 +735,29 @@ impl Compiler {
                 right: Box::new(vivify),
                 form: Default::default(),
             });
+        } else if !binding && Self::may_answer_container(root_expr) {
+            // The container of what the root answers, which an `is rw`
+            // accessor or routine and an element hand on: with nothing in it
+            // yet, the chain puts an Array or a Hash there.
+            self.compile_expr_assign(&tmp, root_expr, true);
+            self.code.emit(OpCode::Pop);
+            return Some(Self::rebuild_index_chain(Expr::Var(tmp), levels));
         } else {
             self.compile_expr(root_expr);
         }
-        let tmp = format!(
-            "{}{}#{}",
-            crate::compile_shared::LVALUE_ROOT_TEMP_PREFIX,
-            spelling,
-            self.code.constants.len()
-        );
         let tmp_idx = self.code.add_constant(Value::str(tmp.clone()));
         self.emit_store_by_name(tmp_idx);
         Some(Self::rebuild_index_chain(Expr::Var(tmp), levels))
+    }
+
+    /// Whether the root of an lvalue chain is a call or an element, whose
+    /// answer may be a container with nothing in it yet.
+    // Cost: O(1).
+    fn may_answer_container(root: &Expr) -> bool {
+        matches!(
+            root.peel_parens(),
+            Expr::MethodCall { .. } | Expr::Call { .. } | Expr::CallOn { .. } | Expr::Index { .. }
+        )
     }
 
     /// Whether `root` is a variable an lvalue chain stores through by name: a

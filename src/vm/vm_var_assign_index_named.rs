@@ -6463,7 +6463,12 @@ impl Interpreter {
         if !var_name.starts_with(crate::runtime::utils::LVALUE_ROOT_TEMP_PREFIX) {
             return None;
         }
-        let mut root = self.env().get(var_name)?.deref_container();
+        let held = self.env().get(var_name)?;
+        let mut root = held.deref_container();
+        // A container with nothing in it gets an Array or a Hash from the walk.
+        if held.is_container_ref() && !crate::runtime::types::value_is_defined(&root) {
+            return None;
+        }
         // An `is rw` accessor hands its container back as a `Proxy` (Red's
         // `has Json $.data is rw is column`): the chain stores through what
         // that FETCHes to, so judge the fetched value.
