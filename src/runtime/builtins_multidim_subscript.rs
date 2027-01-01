@@ -747,15 +747,15 @@ impl Interpreter {
         if subscript_is_positional != Some(false)
             && indices
                 .iter()
-                .any(|i| matches!(i.view(), ValueView::Sub(..)))
+                .any(crate::runtime::utils::holds_code)
         {
             let target_len = match target.view() {
                 ValueView::Array(items, ..) => items.len() as i64,
                 _ => 0,
             };
             for idx in indices.iter_mut() {
-                if matches!(idx.view(), ValueView::Sub(..)) {
-                    *idx = self.call_index_code(idx, target_len)?;
+                if crate::runtime::utils::holds_code(idx) {
+                    *idx = self.call_index_code(&idx.deref_clone(), target_len)?;
                 }
             }
         }

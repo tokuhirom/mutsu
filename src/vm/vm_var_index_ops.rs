@@ -1060,7 +1060,9 @@ impl Interpreter {
     /// (`resolve_whatever_code_index`, which adds numeric coercion around it),
     /// and ADR-0067's subscript-receiver producer.
     pub(crate) fn eval_whatever_code_index(&mut self, idx: &Value, len: i64) -> Option<Value> {
-        let ValueView::Sub(data) = idx.view() else {
+        // An item of a list of indices can be the container of a `&` variable.
+        let held = idx.is_container_ref().then(|| idx.deref_clone());
+        let ValueView::Sub(data) = held.as_ref().unwrap_or(idx).view() else {
             return None;
         };
         Some(self.call_subscript_code(&data, len))

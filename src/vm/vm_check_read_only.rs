@@ -361,7 +361,7 @@ impl Interpreter {
         let name = sym.as_str();
         if name.is_empty()
             || name == "_"
-            || name.starts_with(['@', '%', '&', '!', '.', '*', '?', '\\'])
+            || name.starts_with(['@', '%', '!', '.', '*', '?', '\\'])
             || crate::runtime::term_names::term_spelling(name).is_some()
         {
             return false;

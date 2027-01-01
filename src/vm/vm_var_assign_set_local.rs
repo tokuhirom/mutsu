@@ -3520,12 +3520,17 @@ impl Interpreter {
             // type object LITERAL (`my \x := Int`) is a different shape --
             // no source variable, so `bind_source` is `None` and it never
             // reaches here; it stays correctly immutable.
+            // `my &c := $x` shares the container of `$x`, as `$y := $x` does.
+            let code_bound_to_scalar = name.starts_with('&')
+                && !resolved_source.starts_with(['@', '%', '&', '\\', '!', '.', '*'])
+                && !self.name_is_readonly_binding_for(&resolved_source, None);
             let val_is_simple_scalar = !matches!(
                 val.view(),
                 ValueView::Array(..) | ValueView::Hash(..) | ValueView::Sub(..)
             )
                 // `&c` names a variable here: a routine's name is no source.
-                || resolved_source.starts_with('&');
+                || resolved_source.starts_with('&')
+                || code_bound_to_scalar;
             // A same-scope DECLARATION bind (`my $t := $s`, `my \x := $s`) of a
             // plain scalar used to fall through to the `local_bind_pairs` slot
             // pair above, which is frame-local: it reconciles the two slots
@@ -3597,7 +3602,9 @@ impl Interpreter {
                 || param_alias_cell)
                 && !name.starts_with('@')
                 && !name.starts_with('%')
-                && (!name.starts_with('&') || resolved_source.starts_with('&'))
+                && (!name.starts_with('&')
+                    || resolved_source.starts_with('&')
+                    || code_bound_to_scalar)
             {
                 // Reuse the source's existing cell when it already has one, so a
                 // further bind joins the same cell instead of minting a rival.

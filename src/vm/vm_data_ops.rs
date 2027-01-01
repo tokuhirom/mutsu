@@ -712,6 +712,13 @@ impl Interpreter {
             && crate::value::lookup_container_constraint(&container).is_none()
         {
             if name.starts_with('&') {
+                // The `$x` that `my &c := $x` is bound to takes anything.
+                if container
+                    .descriptor_name()
+                    .is_some_and(|own| !own.starts_with("&"))
+                {
+                    return;
+                }
                 // A `&` variable holds nothing but code.
                 let ty = self.var_type_constraint(name);
                 let ty = ty.as_deref().unwrap_or("Callable");

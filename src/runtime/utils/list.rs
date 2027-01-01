@@ -191,3 +191,11 @@ pub(crate) fn expand_unbounded_range_dim(dim: &Value, len: usize) -> Option<Vec<
     }
     Some((start..len as i64).map(Value::int).collect())
 }
+
+/// Whether an item of a list of indices is code, bare or in the container of
+/// the variable that stands there (`@a[($i, 0)]`, `@a[&i, 0]`).
+// Cost: O(1).
+pub(crate) fn holds_code(item: &Value) -> bool {
+    matches!(item.view(), ValueView::Sub(_))
+        || item.is_container_ref() && matches!(item.deref_clone().view(), ValueView::Sub(_))
+}
