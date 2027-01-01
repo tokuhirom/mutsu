@@ -68,24 +68,9 @@ impl Interpreter {
         let sym = code.const_sym(name_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if let Some(cell) = self.lexsub_frame_cell(code, name_idx) {
-            // A module's sub called through its code object (`my &f = &inc`)
-            // may have captured the caller's variable of the name. The read
-            // answers from the table of the file's variables, and so must this.
-            let of_file = self
-                .lexicals
-                .unit_lexicals
-                .read()
-                .contains_name(name)
-                .then(|| self.unit_lexical_slot(name, Some(sym)))
-                .flatten();
-            return match (of_file.as_ref().map(Value::view), cell.view()) {
-                (Some(ValueView::ContainerRef(file)), ValueView::ContainerRef(captured))
-                    if !crate::gc::Gc::ptr_eq(&file, &captured) =>
-                {
-                    None
-                }
-                _ => Some(cell.clone()),
-            };
+            return self
+                .captured_cell_is_read(code, name, sym, cell)
+                .then(|| cell.clone());
         }
         if name == "_" || !crate::env::is_plain_user_lexical(name) || self.io.is_thread_clone() {
             return None;
@@ -103,10 +88,43 @@ impl Interpreter {
             return None;
         }
         let cell = self.unit_read_cell(name, sym)?;
-        // A `my` of the package's own body comes ahead of the file's.
-        self.package_scope_lexical_in(code, name)
-            .is_none()
-            .then_some(cell)
+        // A `my` or `our` of the package's own body comes ahead of the file's.
+        (self.package_scope_lexical_in(code, name).is_none()
+            && self.our_package_scalar_cell(name).is_none())
+        .then_some(cell)
+    }
+
+    /// Whether a by-name read of `name` in the running `code` answers from
+    /// `cell`, the one its frame holds. A module's sub called through its code
+    /// object (`my &f = &inc`) may have captured a variable of the caller, or
+    /// what a `temp` of another module left behind. The read asks for the
+    /// package's variables and the table of the file's ones first, and so must
+    /// a store.
+    // Cost: as `package_scope_lexical_in`, plus one `unit_lexical_slot` for a
+    // name the table of the file's variables has.
+    fn captured_cell_is_read(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        sym: crate::symbol::Symbol,
+        cell: &Value,
+    ) -> bool {
+        let ValueView::ContainerRef(held) = cell.view() else {
+            return false;
+        };
+        let is_held =
+            |own: &crate::gc::Gc<crate::value::ContainerCell>| crate::gc::Gc::ptr_eq(own, &held);
+        if let Some(own) = self.package_scope_lexical_in(code, name) {
+            return matches!(own.view(), ValueView::ContainerRef(own) if is_held(&own));
+        }
+        if let Some((_, own)) = self.our_package_scalar_cell(name) {
+            return is_held(&own);
+        }
+        if !self.lexicals.unit_lexicals.read().contains_name(name) {
+            return true;
+        }
+        self.unit_lexical_slot(name, Some(sym))
+            .is_none_or(|own| !matches!(own.view(), ValueView::ContainerRef(own) if !is_held(&own)))
     }
 
     /// Refuses a store through `cell`, the variable `name`'s own, when the
