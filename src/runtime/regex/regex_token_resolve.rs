@@ -316,7 +316,7 @@ impl Interpreter {
         let parsed =
             self.with_declaring_body_statics(owner_pkg, |this| this.parse_regex_for_match(sub_pat));
         if let Some(parsed) = &parsed
-            && sub_pat.trim_start().starts_with(":ratchet")
+            && crate::runtime::regex_parser::RegexParser::is_ratcheted(sub_pat)
         {
             parsed
                 .derived
