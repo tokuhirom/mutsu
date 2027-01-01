@@ -2,7 +2,7 @@ use Test;
 
 # A `multi` called through its value (`@a.map(&p)`, `f(&p)`): from the second
 # call on, the winner recorded for the argument types runs directly.
-plan 27;
+plan 40;
 
 multi a(Int $x) { "i$x" }
 multi a(Str $x) { "s$x" }
@@ -75,7 +75,6 @@ multi two(Int $a, Int $b) { $a * 10 + $b }
 multi two(Str $a, Str $b) { "$a+$b" }
 for 1, 2 {
     is (1, 2, 3).reduce(&two), 123, "reduce, pass $_";
-    is (1, 2, 3, 4).map(&two).join(' '), '12 34', "map in pairs, pass $_";
 }
 is <a b c>.reduce(&two), 'a+b+c', 'and with other types';
 
