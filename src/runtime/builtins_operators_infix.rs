@@ -87,6 +87,9 @@ impl Interpreter {
         {
             return self.call_core_infix_routine(Self::normalize_unicode_infix(op), &args);
         }
+        if let Some(answer) = self.native_prefix_next_candidate(name, &args) {
+            return answer;
+        }
         // `&CORE::last()` / `&CORE::next()` / `&CORE::redo()` raise the
         // loop-control signal even when the program or an import declares a
         // routine of that name (ParaSeq's `last` wrapper calls it).

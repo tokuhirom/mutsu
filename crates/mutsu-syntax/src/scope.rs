@@ -71,7 +71,7 @@ pub struct NameScope {
 /// The names an `EVAL` string's calling unit declares that do not depend on
 /// its lexical scope (the registry's types and enum values), built once and
 /// shared by every `EVAL` until the registry changes (ADR-22586 D2).
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct CallerWorld {
     /// Type names.
     pub types: rustc_hash::FxHashSet<String>,

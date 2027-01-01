@@ -807,6 +807,18 @@ impl Interpreter {
             return Err(self.multi_no_match_error(op, args));
         }
 
+        // `sqrt($cool)` is `$cool.Numeric.sqrt`.
+        if let [arg] = args
+            && arg.is_instance_value()
+            && crate::builtins::is_cool_numeric_function(name)
+            && self.type_matches_value("Cool", arg)
+        {
+            let number = self.call_reader(arg, "Numeric")?;
+            if !number.is_instance_value() {
+                return self.call_function(name, vec![number]);
+            }
+        }
+
         let suggestions = self.types.suggest_routine_names(name);
         Err(RuntimeError::undeclared_routine_symbols(
             name,

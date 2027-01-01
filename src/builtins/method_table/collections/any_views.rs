@@ -416,7 +416,7 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
         .into_iter()
         .find(|item| !matches!(item.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
         .unwrap_or(Value::NIL);
-    let got_type = crate::runtime::value_type_name(&got);
+    let got_type = crate::value::what_type_name(&got);
     let hint = if matches!(got.view(), ValueView::Array(..)) {
         ". You have to pass an explicitly typed hash,\nnot one that just might happen to contain elements of the correct type."
     } else {

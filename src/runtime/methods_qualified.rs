@@ -718,7 +718,7 @@ impl Interpreter {
                 // in picking the candidate: `Foo.^lookup('h')($obj, 2)` over
                 // `multi method h(Foo:U: $x)` / `multi method h(Foo:D: $x)`
                 // is the `:D` one.
-                match self.resolve_method_with_owner_invocant(qualifier, actual_method, &args, target)
+                match self.resolve_qualified_candidate(qualifier, actual_method, &args, target)
                 {
                     Ok(resolved) => resolved,
                     Err(e) => {
@@ -1323,7 +1323,7 @@ impl Interpreter {
                 } else {
                     // With the invocant, as in the instance form: a `:U`
                     // candidate is the type object's, a `:D` one is not.
-                    match self.resolve_method_with_owner_invocant(
+                    match self.resolve_qualified_candidate(
                         qualifier,
                         actual_method,
                         &args,
@@ -1470,7 +1470,7 @@ impl Interpreter {
                 if actual_method == "new" && qualifier != pkg_name && !qualifier_has_user_new {
                     None
                 } else {
-                    match self.resolve_method_with_owner_invocant(
+                    match self.resolve_qualified_candidate(
                         qualifier,
                         actual_method,
                         &args,

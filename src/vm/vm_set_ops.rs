@@ -279,6 +279,15 @@ impl Interpreter {
         let operand = operand.into_deref();
         // A `.map`/`.grep` that has not run yet holds no elements to read.
         let operand = self.take_hyper_seq(operand)?;
+        // An object whose class has its own `Set` is the set that makes.
+        let operand = match operand.view() {
+            ValueView::Instance { class_name, .. }
+                if self.has_user_method(class_name.as_str(), "Set") =>
+            {
+                self.try_compiled_method_or_interpret(operand, "Set", Vec::new())?
+            }
+            _ => operand,
+        };
         // An instance of a subclass of a built-in container is the container
         // it holds, unless its class iterates itself. One of a QuantHash stays
         // as it is: a folding operator's result is of its class.

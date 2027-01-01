@@ -404,7 +404,12 @@ impl Interpreter {
         } else {
             None
         };
-        let Some(seed) = seed else {
+        let mut ours = None;
+        let Some(seed) = seed.or_else(|| {
+            let (key, held) = self.own_our_container_behind(code, name, sym)?;
+            ours = Some(key);
+            Some(held)
+        }) else {
             return store(self);
         };
         // The frame's env may bind the name itself (a promoted capture copy):
@@ -414,7 +419,12 @@ impl Interpreter {
         self.env_mut().insert_sym(sym, seed);
         let result = store(self);
         if let Some(stored) = self.env_mut().remove_overlay_sym(sym) {
-            self.store_package_scope_lexical(name, stored);
+            match ours {
+                Some(key) => self.keep_our_container(key, name, stored),
+                None => {
+                    self.store_package_scope_lexical(name, stored);
+                }
+            }
             // TRIR's free-variable cache may hold the replaced value.
             self.lexicals.unit_lexical_gen = self.lexicals.unit_lexical_gen.wrapping_add(1);
         }

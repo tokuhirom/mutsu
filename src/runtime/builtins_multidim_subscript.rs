@@ -157,6 +157,10 @@ impl Interpreter {
         truthy: bool,
         is_positional: bool,
     ) -> Result<Option<Value>, RuntimeError> {
+        // The built-in candidate itself is running.
+        if std::mem::take(&mut self.dispatch.skip_postcircumfix_overload) {
+            return Ok(None);
+        }
         let target = target.deref_container();
         // Rakudo's core `postcircumfix:<[ ]>` has typed `:exists`/`:delete`
         // candidates (`Int:D $pos`, `Iterable:D`, `Whatever`, ...) that beat a
@@ -200,7 +204,7 @@ impl Interpreter {
                         })
                     }) =>
                 {
-                    self.call_routine_def(&def, call_args).map(Some)
+                    self.call_user_subscript(&def, call_args).map(Some)
                 }
                 _ => Ok(None),
             };
@@ -209,7 +213,7 @@ impl Interpreter {
             return result;
         }
         match self.resolve_function_with_types(op_name, &call_args)? {
-            Some(def) => self.call_routine_def(&def, call_args).map(Some),
+            Some(def) => self.call_user_subscript(&def, call_args).map(Some),
             None => Ok(None),
         }
     }
@@ -219,6 +223,10 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Option<Value>, RuntimeError> {
+        // The built-in candidate itself is running.
+        if std::mem::take(&mut self.dispatch.skip_postcircumfix_overload) {
+            return Ok(None);
+        }
         let target = args[0].deref_container();
         if !matches!(
             target.view(),
@@ -249,28 +257,28 @@ impl Interpreter {
             Some(false) => "postcircumfix:<{ }>",
             None => return Ok(None),
         };
-        let call_args = vec![
+        let mut call_args = vec![
             target,
             args[1].clone(),
             Value::pair(name.to_string(), Value::truth(truthy)),
         ];
+        // `:delete` beside it is an argument too.
+        call_args.extend(
+            args.iter()
+                .skip(4)
+                .filter(|a| matches!(a.view(), ValueView::Pair(key, _) if key == "delete"))
+                .cloned(),
+        );
         // The candidates a `use` of the enclosing blocks (or the unit) imported
         // come first, as for the plain subscript (ADR-8751 stage 2).
-        let chain_idx = args.iter().skip(4).find_map(|a| match a.view() {
-            ValueView::Str(s) => s
-                .strip_prefix(crate::ast::SUBSCRIPT_LEXICAL_CHAIN_MARKER)?
-                .parse::<u32>()
-                .ok(),
-            _ => None,
-        });
-        if let Some(chain_idx) = chain_idx
+        if let Some(chain_idx) = lexical_chain_of_subscript(args)
             && let Some(result) = self.try_lexical_import_operator_at(chain_idx, op_name, call_args.clone())
             && let Some(value) = result?
         {
             return Ok(Some(value));
         }
         match self.resolve_function_with_types(op_name, &call_args)? {
-            Some(def) => self.call_routine_def(&def, call_args).map(Some),
+            Some(def) => self.call_user_subscript(&def, call_args).map(Some),
             None => Ok(None),
         }
     }
@@ -1347,6 +1355,19 @@ impl Interpreter {
             out.push(leaf_position(idx));
         }
     }
+}
+
+/// The import-set chain the compiler noted in the arguments `args` of a
+/// subscript with adverbs.
+// Cost: O(a), a = arguments.
+pub(super) fn lexical_chain_of_subscript(args: &[Value]) -> Option<u32> {
+    args.iter().skip(4).find_map(|a| match a.view() {
+        ValueView::Str(s) => s
+            .strip_prefix(crate::ast::SUBSCRIPT_LEXICAL_CHAIN_MARKER)?
+            .parse::<u32>()
+            .ok(),
+        _ => None,
+    })
 }
 
 /// Throw X::Adverb for conflicting/unknown subscript adverbs.

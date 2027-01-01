@@ -679,7 +679,7 @@ impl Interpreter {
                                     if !keeps_outer_topic {
                                         vm.env_mut().insert_sym(topic_source_key, first.clone());
                                         vm.seat_topic_element(
-                                            element.filter(|_| !first.is_container_ref()),
+                                            element.filter(|_| !immutable_topic && !first.is_container_ref()),
                                             code,
                                         );
                                     }

@@ -148,10 +148,10 @@ impl Interpreter {
     }
 
     /// Assign `val` to the `our` container `name` that `code` means although a
-    /// `my` of the name is around, and report whether there is one: the by-name
-    /// stores would find that `my`.
+    /// `my` of the name is around, its own or the caller's, and report whether
+    /// there is one: the by-name stores would find that `my`.
     // Cost: O(m), m = the names the chunk records (none for most code); then as
-    // `our_package_container_key`, plus the copy of the elements.
+    // `own_our_container_behind`, plus the copy of the elements.
     pub(super) fn our_container_write_over_my(
         &mut self,
         code: &CompiledCode,
@@ -159,16 +159,28 @@ impl Interpreter {
         sym: Symbol,
         val: &Value,
     ) -> bool {
+        if !name.starts_with(['@', '%']) {
+            return false;
+        }
+        let key = if code.our_over_my.contains(&sym) {
+            self.our_package_container_key(name)
+                .map(|key| Symbol::intern(&key))
+        } else {
+            self.own_our_container_behind(code, name, sym)
+                .map(|(key, _)| key)
+        };
+        key.is_some_and(|key| self.refill_our_container(key, name, val))
+    }
+
+    /// Put the elements of `val` into the `our` container of `key` (the code
+    /// names it `name`), which stays the same one for its other holders. False
+    /// when either is no plain container of that kind.
+    // Cost: O(1) for the container itself; else the copy of the elements.
+    pub(super) fn refill_our_container(&mut self, key: Symbol, name: &str, val: &Value) -> bool {
         use crate::vm::vm_var_assign_ops::{
             array_inplace_reassign, cell_store_preserving_container_identity, hash_inplace_refill,
         };
-        if !code.our_over_my.contains(&sym) {
-            return false;
-        }
-        let Some(key) = self.our_package_container_key(name) else {
-            return false;
-        };
-        let Some(held) = self.get_our_var(&key) else {
+        let Some(held) = self.get_our_var_sym(key) else {
             return false;
         };
         let stored = match (held.view(), val.view()) {
@@ -190,7 +202,7 @@ impl Interpreter {
             }
             _ => return false,
         };
-        self.set_our_var(key, stored);
+        self.set_our_var(key.as_str().to_string(), stored);
         true
     }
 
@@ -220,7 +232,7 @@ impl Interpreter {
     // Cost: O(1) amortized, plus the names `code` records as another scope's.
     pub(super) fn package_routine_our(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
         if !code.is_routine
-            || name.as_str().starts_with(['@', '%', '&'])
+            || name.as_str().starts_with('&')
             || (code.is_routine_scoped_free(name) && !code.our_over_my.contains(&name))
             || code.my_over_our.contains(&name)
             || code.means_block_in_package_body(name)
@@ -232,8 +244,10 @@ impl Interpreter {
             name,
             self.current_package_sym(),
         )?;
+        // An array or a hash is shared through its node, cell or no cell.
+        let container = name.as_str().starts_with(['@', '%']);
         self.get_our_var(key.as_str())
-            .filter(|held| held.is_container_ref())
+            .filter(|held| container || held.is_container_ref())
     }
 
     /// Whether the running code means an enclosing `my` by `name`, although the
@@ -746,12 +760,12 @@ impl Interpreter {
         // stage B (`OpCode::SetUpvalue`), but the slot proves nothing about
         // it: the capture record below decides it, as before.
         if !self.upvalues.is_empty()
-            && code
+            && let Some(at) = code
                 .upvalue_syms
                 .iter()
-                .any(|sym| !code.free_var_writes.contains(sym) && sym.with_str(|n| n == name))
+                .position(|sym| !code.free_var_writes.contains(sym) && sym.with_str(|n| n == name))
         {
-            return true;
+            return !self.upvalue_is_package_container(at, code.upvalue_syms[at]);
         }
         // `compute_upvalues` only rewrites *pure reads*, so a closure that
         // assigns its captured variable (`sub { $x ~= '!' }`) gets no upvalue
@@ -765,5 +779,22 @@ impl Interpreter {
             .iter()
             .zip(code.free_var_parent_slots.iter())
             .any(|(sym, parent)| parent.is_some() && sym.with_str(|n| n == name))
+    }
+
+    /// Whether the running closure's upvalue `at`, of the variable `name`, is
+    /// the container of the package's `our` of the name, which the routine that
+    /// made the closure reads (`capture_upvalues`), and no lexical.
+    // Cost: O(1).
+    fn upvalue_is_package_container(&self, at: usize, name: Symbol) -> bool {
+        let Some(Some(held)) = self.upvalues.get(at) else {
+            return false;
+        };
+        name.as_str().starts_with(['@', '%'])
+            && crate::vm::vm_env_helpers::package_qualified_candidate(
+                name,
+                self.current_package_sym(),
+            )
+            .and_then(|key| self.get_our_var_sym(key))
+            .is_some_and(|ours| ours.same_binding(held))
     }
 }

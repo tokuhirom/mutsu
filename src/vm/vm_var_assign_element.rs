@@ -695,7 +695,7 @@ impl Interpreter {
         // process stash, as a whole `%*ENV = ...` is (#16559).
         let process_env =
             self.process_hash_store_begin(crate::vm::vm_value_helpers::const_str(code, name_idx));
-        let result = self.with_package_lexical_seeded(code, name_idx, |vm| {
+        let result = self.with_own_lexical_seeded(code, name_idx, |vm| {
             vm.exec_index_assign_expr_named_op_unseeded(
                 code,
                 name_idx,
