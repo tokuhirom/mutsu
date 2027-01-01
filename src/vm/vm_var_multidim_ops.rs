@@ -97,6 +97,11 @@ impl Interpreter {
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
         let ndims = ndims as usize;
+        if is_positional && let Some(value) = self.multi_dim_plain_read(ndims) {
+            self.stack.truncate(self.stack.len() - ndims - 1);
+            self.stack.push(value);
+            return Ok(());
+        }
         let mut dims = Vec::with_capacity(ndims);
         for _ in 0..ndims {
             dims.push(self.stack.pop().unwrap_or(Value::NIL));

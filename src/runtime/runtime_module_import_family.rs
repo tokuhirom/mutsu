@@ -261,6 +261,12 @@ impl Interpreter {
                     })
                     .flatten()
             });
+        if let Some(proto) = &proto_def
+            && imported_real_proto
+        {
+            self.module.record_imported_proto(target_pkg, name, module, proto, symbol_tags);
+            self.add_joined_candidates(name, proto, &target_single, &mut function_entries);
+        }
         // A proto with no candidates whose body answers the call itself is
         // an ordinary routine (#10696): it imports as one (#13994).
         let bodied_proto = function_entries.is_empty()
@@ -463,7 +469,6 @@ impl Interpreter {
                 ));
             }
             self.types.routines_mut().proto_subs_insert(target_single.clone());
-            self.module.record_imported_exported_proto(target_pkg, name, symbol_tags.iter().cloned());
         }
 
         // A `token`/`rule`/`regex` marked `is export` lives in

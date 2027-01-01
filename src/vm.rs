@@ -618,7 +618,7 @@ mod vm_kernel_strv;
 mod vm_kernel_strv_cmp;
 #[cfg(feature = "jit")]
 mod vm_kernel_upvalue;
-mod vm_lazy_index_prefix;
+pub(crate) mod vm_lazy_index_prefix;
 mod vm_lazy_slip;
 mod vm_lazy_strict_force;
 mod vm_let_save_elem;
@@ -921,6 +921,7 @@ mod vm_method_value;
 mod vm_mixin_type_new;
 mod vm_mu_operands;
 pub(crate) mod vm_multidim_level_read;
+mod vm_multidim_plain_lane;
 mod vm_multidim_user_at_pos;
 mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;
