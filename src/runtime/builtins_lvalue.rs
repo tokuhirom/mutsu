@@ -681,6 +681,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let name = match target.view() {
             ValueView::Array(data, _) => data.descriptor_name.as_deref().map(str::to_string),
+            ValueView::Hash(data) => data.descriptor_name.as_deref().map(str::to_string),
             _ => None,
         };
         self.check_named_array_element_types(target, values, name.as_deref().unwrap_or("@_"))

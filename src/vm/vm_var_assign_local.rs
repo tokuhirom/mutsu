@@ -1033,6 +1033,9 @@ impl Interpreter {
         {
             return Some(v);
         }
+        if name.starts_with('\\') {
+            return self.term_of_left_scope(name).filter(is_tie_bindable);
+        }
         self.read_self_attr_cell(name).filter(|v| {
             is_tie_bindable(v)
                 || crate::vm::vm_var_bind_container::array_quanthash_type(name, v).is_some()
@@ -1069,6 +1072,7 @@ impl Interpreter {
         if checked_sigilless
             && self
                 .get_env_with_main_alias(name)
+                .or_else(|| self.term_of_left_scope(name))
                 .is_some_and(|v| Self::sigilless_store_goes_into(&v.deref_container()))
         {
             return Ok(Some(()));

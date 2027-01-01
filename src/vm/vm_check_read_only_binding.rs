@@ -175,9 +175,22 @@ impl Interpreter {
                     .starts_with('\\')
                     .then(|| self.package_scope_lexical_in(self.running_code()?, name))
                     .flatten()
-                    .or_else(|| self.env().get_sym(sym).cloned()),
+                    .or_else(|| self.env().get_sym(sym).cloned())
+                    .or_else(|| self.term_of_left_scope(name)),
             },
         }
+    }
+
+    /// What the sigilless term `name` of a package or module block that has
+    /// ended stands for (`module K { constant B = 4; our sub f { B = 5 } }`).
+    // Cost: O(1) for a variable, else as `term_binding`.
+    pub(super) fn term_of_left_scope(&self, name: &str) -> Option<Value> {
+        let spelling = crate::runtime::term_names::term_spelling(name)?;
+        // `Int = 5` beside `{ constant Int = 5 }` means the type.
+        if self.has_type(spelling) {
+            return None;
+        }
+        self.term_binding(spelling)
     }
 
     /// The cell the local `name` in `slot` shares with the routines that

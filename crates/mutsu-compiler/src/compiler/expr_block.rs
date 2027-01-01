@@ -489,6 +489,11 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 self.emit_tail_var_stmt_value(stmt, name, true);
             }
+            // `do @a = 1, 2` is the array, not the list assigned to it.
+            Stmt::Assign { name, .. } if name.starts_with(['@', '%']) => {
+                self.compile_stmt(stmt);
+                self.emit_tail_var_stmt_value(stmt, name, true);
+            }
             Stmt::Assign { name, expr, .. } => {
                 // do $var = expr -> returns the assigned value
                 self.compile_expr(expr);
@@ -1917,7 +1922,17 @@ impl Compiler {
                         .all(|decl| matches!(decl, Stmt::VarDecl { .. }))
                     && (matches!(
                         run,
-                        Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }
+                        Stmt::For { .. }
+                            | Stmt::While { .. }
+                            | Stmt::Given { .. }
+                            // `do my $x = 1, 2`, `do my @a .= new`,
+                            // `do my @a = 1, 2 if $c`.
+                            | Stmt::Expr(_)
+                            | Stmt::Assign { .. }
+                            | Stmt::If {
+                                is_statement_modifier: true,
+                                ..
+                            }
                     ) || matches!(stmt, Stmt::LoopCondDeclGroup(_)))
                 {
                     for declaration in declarations {

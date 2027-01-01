@@ -17,7 +17,7 @@ impl Interpreter {
     // Cost: O(1) for a name without a slot; else O(h + b), h = the body's
     // locals that hide an outer variable, b = the blocks and loops open in the
     // frame, and the value blocks open anywhere.
-    pub(super) fn local_in_scope(&self, code: &CompiledCode, sym: Symbol) -> bool {
+    pub(crate) fn local_in_scope(&self, code: &CompiledCode, sym: Symbol) -> bool {
         !code.local_slots_of(sym).is_empty()
             && (!code.local_hides_outer(sym)
                 || self
