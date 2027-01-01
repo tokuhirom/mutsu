@@ -102,13 +102,6 @@ impl Interpreter {
             return Ok(false);
         }
         let name = name_sym.as_str();
-        if code
-            .our_locals
-            .iter()
-            .any(|(_, qualified)| qualified == name)
-        {
-            return Ok(false);
-        }
         let bare = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name);
         if bare.as_deref().is_some_and(|b| b[1..].starts_with('*')) {
             return Ok(false);
@@ -134,6 +127,10 @@ impl Interpreter {
             let rhs = self.stack.pop().unwrap_or(Value::NIL);
             self.assign_to_expression_value(declared, rhs)?;
             return Ok(true);
+        }
+        let declares = |(_, qualified): &(_, String)| qualified == name;
+        if code.our_locals.iter().any(declares) {
+            return Ok(false);
         }
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
         let stored = Self::itemize_scalar_store_value(rhs);
