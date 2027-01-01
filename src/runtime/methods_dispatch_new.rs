@@ -268,6 +268,8 @@ impl Interpreter {
             ));
         }
         let match_args = self.match_class_args(target, &args);
+        let mut args = args;
+        let proc_streams = self.take_proc_stream_options(target, &mut args, true)?;
         let mut instance =
             self.constructing(|this| this.dispatch_bless_unallocated(target, args, into))?;
         // `self.bless` inside a role's method, called on the role's type
@@ -293,6 +295,7 @@ impl Interpreter {
         self.install_carray_storage(target, &instance)?;
         self.install_cstruct_storage(&instance);
         self.complete_match_instance(&instance, match_args);
+        Self::complete_proc_instance(&instance, proc_streams);
         Ok(instance)
     }
 

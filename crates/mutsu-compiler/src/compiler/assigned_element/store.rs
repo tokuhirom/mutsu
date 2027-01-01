@@ -336,7 +336,9 @@ impl Compiler {
                 let target = Box::new(holder.clone());
                 // A literal type object can itself run .Str or warn (#24736).
                 let index = Box::new(
-                    if !*is_positional
+                    if *is_positional && crate::rakuast::compound::is_position_block(index) {
+                        self.held_block_position(&holder, index)
+                    } else if !*is_positional
                         && matches!(index.peel_parens(),
                     Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Package(_)) || v.is_nil())
                     {
@@ -407,12 +409,21 @@ impl Compiler {
                 index,
                 is_positional,
                 spelling,
-            } => Expr::Index {
-                target: Box::new(self.held_chain(target)),
-                index: Box::new(self.held_subscript(index)),
-                is_positional: *is_positional,
-                spelling: *spelling,
-            },
+            } => {
+                let target = self.held_chain(target);
+                let index = if *is_positional && crate::rakuast::compound::is_position_block(index)
+                {
+                    self.held_block_position(&target, index)
+                } else {
+                    self.held_subscript(index)
+                };
+                Expr::Index {
+                    target: Box::new(target),
+                    index: Box::new(index),
+                    is_positional: *is_positional,
+                    spelling: *spelling,
+                }
+            }
             Expr::MultiDimIndex {
                 target,
                 dimensions,
@@ -429,6 +440,14 @@ impl Compiler {
             }
             root => root.clone(),
         }
+    }
+
+    /// The variable that keeps the position the block `index` of a subscript
+    /// answers for the length of `holder`, so that the block runs once.
+    // Cost: O(n), n = nodes of both operands.
+    fn held_block_position(&mut self, holder: &Expr, index: &Expr) -> Expr {
+        let position = crate::rakuast::compound::block_position(holder, index);
+        self.hold_stash_key(&position).1
     }
 
     /// `index`, or the variable that keeps its value. A literal needs none, and

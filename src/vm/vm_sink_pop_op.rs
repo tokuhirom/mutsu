@@ -35,7 +35,7 @@ impl Interpreter {
         // `Failure`, which the op may throw for. The common case is a sunk
         // fluent call (`$o.setKey($k);` hands back `self`).
         val.plain_instance_class().is_some_and(|class| {
-            class != crate::sym!("Proc")
+            !crate::runtime::native_methods::is_proc_object(val, class)
                 && !crate::value::failure_class::is_failure_class(class)
                 && (!user_sink
                     || (!self.has_user_method_of(class, crate::sym!("sink"))
