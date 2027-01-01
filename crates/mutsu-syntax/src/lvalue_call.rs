@@ -183,7 +183,8 @@ pub fn index_assign_method(
         Expr::Literal(crate::ast::Literal::str(method.to_string())),
     ];
     if !method_args.is_empty() {
-        args.push(Expr::BracketArray(method_args.to_vec(), false));
+        // `[@a,]`: a lone array is one argument, not the arguments.
+        args.push(Expr::BracketArray(method_args.to_vec(), true));
     }
     args.extend([
         index,

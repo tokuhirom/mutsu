@@ -637,14 +637,15 @@ impl Compiler {
                 modifier,
                 ..
             } => {
-                // Only a no-argument accessor-style call yields a container to
-                // store through; a call with arguments (or an adverb) can
-                // compute a fresh value, and writing into that must keep its
-                // existing behaviour.
-                if !args.is_empty() || modifier.is_some() {
+                if modifier.is_some() || binding && !args.is_empty() {
                     return None;
                 }
-                format!("{sigil}{}", method_name.resolve())
+                if args.is_empty() {
+                    format!("{sigil}{}", method_name.resolve())
+                } else {
+                    // A call with arguments is no accessor.
+                    format!("={sigil}")
+                }
             }
             // A parenthesized variable is the variable: subscript it directly,
             // so the by-name store (and its autovivification) applies (#10900).
@@ -1160,18 +1161,11 @@ impl Compiler {
             // `$t.WHO<k> = v` stores into the stash the type object names, as
             // `Foo.WHO<k> = v` does: `.WHO` is not an rw accessor of `$t`.
             && method_name.resolve() != "WHO"
-            && ((method_args.is_empty() && matches!(method_target.as_ref(), Expr::Var(_)))
-                || (!method_args.is_empty() && matches!(method_target.as_ref(), Expr::BareWord(_))))
+            // With arguments the generic store below asks the method.
+            && method_args.is_empty()
+            && matches!(method_target.as_ref(), Expr::Var(_))
             && let Some(var_name) = Self::method_call_target_var_name(method_target)
         {
-            let writeback_name = if var_name.is_empty() {
-                method_args
-                    .first()
-                    .and_then(|t| self.index_assign_target_name(t))
-                    .unwrap_or_default()
-            } else {
-                var_name
-            };
             let rewritten = crate::lvalue_call::index_assign_method(
                 (**method_target).clone(),
                 &method_name.resolve(),
@@ -1179,7 +1173,7 @@ impl Compiler {
                 index.clone(),
                 outer_positional,
                 value.clone(),
-                writeback_name,
+                var_name,
             );
             self.compile_expr(&rewritten);
         } else if let Some(arr_name) = self.map_rw_identity_target_name(target) {
