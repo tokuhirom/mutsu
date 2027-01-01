@@ -10,3 +10,9 @@
   `@a.push("x")` died.
 - A routine of a file without a package read `Nil` for the file's `our` variable
   when a routine of the program imported the file and assigned the variable.
+- In a module file without a package, the methods of a class with `our @v`, `our
+  %v` or `our $v` used the file's `my` of that name. A `my Int @v` in a role's
+  body no longer types the file's or the class's `@v`, an `EVAL` in a role's
+  method uses the role's variables.
+- A routine's own `my $v`, handed to an `is rw` parameter or assigned in a list
+  (`($v, my $q) = 8, 9`), changed the module's `$v` too, from the second call on.
