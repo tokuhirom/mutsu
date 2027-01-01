@@ -88,9 +88,10 @@ impl Interpreter {
             return None;
         }
         let cell = self.unit_read_cell(name, sym)?;
-        // A `my` or `our` of the package's own body comes ahead of the file's.
+        // A `my` or `our` of the package's own body comes ahead of the file's,
+        // and so does an imported variable.
         (self.package_scope_lexical_in(code, name).is_none()
-            && self.our_package_scalar_cell(name).is_none())
+            && self.env_read_frame_probes_miss(name, sym))
         .then_some(cell)
     }
 
