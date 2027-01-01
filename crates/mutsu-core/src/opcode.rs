@@ -16066,7 +16066,15 @@ impl CompiledCode {
         for sym in self.rebound_free_names.iter().chain(
             self.closure_compiled_codes
                 .iter()
-                .flat_map(|n| n.free_var_rebinds.iter()),
+                .flat_map(|n| n.free_var_rebinds.iter())
+                // A type's body binds too: a `BEGIN` in it that ran at parse
+                // time leaves the containers it used, which the variables of
+                // this code adopt after an earlier type's methods captured
+                // them (#25999).
+                .chain(
+                    self.type_body_chunk_codes()
+                        .flat_map(|chunk| chunk.free_var_rebinds.iter()),
+                ),
         ) {
             if sym.with_str(|s| own.contains(s)) {
                 own_rebinds.push(*sym);
