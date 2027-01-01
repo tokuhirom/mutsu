@@ -1307,7 +1307,7 @@ impl Interpreter {
             _ => idx,
         };
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
-        let (val, bind_mode, mut bind_sources) =
+        let (mut val, mut bind_mode, mut bind_sources) =
             match crate::vm::vm_var_assign_ops::split_bind_index_marker(raw_val) {
                 Ok((value, sources)) => (value, true, sources),
                 Err(raw_val) => (raw_val, false, Vec::new()),
@@ -1335,10 +1335,17 @@ impl Interpreter {
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
                 .or_else(|| self.place_env_get_sym(place, var_sym))
-            && let Some(refusal) =
-                crate::vm::vm_element_reference::element_bind_refusal(target, is_positional)
         {
-            return Err(refusal);
+            let refusal =
+                crate::vm::vm_element_reference::element_bind_refusal(target, is_positional);
+            if element_share && (refusal.is_some() || target.with_deref(holds_fixed_elements)) {
+                // `@t[0] = @a` over a List stores into the container it holds.
+                bind_mode = false;
+                bind_sources.clear();
+                val = val.into_deref();
+            } else if let Some(refusal) = refusal {
+                return Err(refusal);
+            }
         }
         // `$a[i] := v` on a `$` holding a type object: `Any.BIND-POS` wants a
         // defined invocant, so rakudo dies instead of vivifying an Array
@@ -1939,17 +1946,7 @@ impl Interpreter {
             .place_env_get_sym(place, var_sym)
             .map(Value::deref_container)
         {
-            let is_immutable = matches!(
-                target_val.view(),
-                ValueView::Array(_, crate::value::ArrayKind::List)
-                    | ValueView::Array(_, crate::value::ArrayKind::ItemList)
-                    | ValueView::Range(..)
-                    | ValueView::RangeExcl(..)
-                    | ValueView::RangeExclStart(..)
-                    | ValueView::RangeExclBoth(..)
-                    | ValueView::GenericRange { .. }
-            );
-            if is_immutable {
+            if holds_fixed_elements(&target_val) {
                 if bind_mode {
                     // rakudo's List/Range have no BIND-POS slot, so the bind
                     // dies with a target-less X::Bind ("Cannot use bind
@@ -1993,6 +1990,8 @@ impl Interpreter {
                         self.stack.push(cell.load());
                         return Ok(());
                     }
+                    // A Scalar holds a list as an item.
+                    let val = val.itemize_for_element_store();
                     // Write through the element's container in place.
                     // SAFETY: aliased in-place mutation of a shared list backing;
                     // see `gc_contents_mut`. No borrow into the items is live
@@ -9682,4 +9681,17 @@ fn row_without_containers(row: &Value) -> Option<Value> {
             _ => false,
         };
     refuses.then_some(row)
+}
+
+/// Whether `target` is a List or a Range: its elements cannot be replaced, only
+/// stored into where they are containers.
+// Cost: O(1).
+fn holds_fixed_elements(target: &Value) -> bool {
+    matches!(
+        target.view(),
+        ValueView::Array(
+            _,
+            crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+        )
+    ) || target.is_range()
 }
