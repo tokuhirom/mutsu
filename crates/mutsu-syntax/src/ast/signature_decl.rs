@@ -234,6 +234,10 @@ pub fn reads_declared(expr: &Expr, name: &str) -> bool {
 // Cost: O(n), n = size of the result.
 fn declaration_value(stmt: &Stmt) -> Option<Expr> {
     let read = |stmt: &Stmt| match stmt {
+        // `my \s = 7` declares a term.
+        Stmt::VarDecl { name, marks, .. } if marks.sigilless_decl => {
+            Some(Expr::BareWord(name.clone()))
+        }
         Stmt::VarDecl { name, .. } => Some(declared_var_read(name)),
         _ => None,
     };
