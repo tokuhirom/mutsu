@@ -457,6 +457,8 @@ impl Compiler {
             homes.extend(own.map(|(name, _)| (name.clone(), home)));
         }
         let around = (!homes.is_empty()).then(|| self.enter_shell_homes(homes));
+        // The declaration is written in a block, whatever is open here.
+        let in_block = std::mem::replace(&mut self.package_in_block, true);
         let ours = (self.local_scopes.len(), shell.ours.clone());
         let ours = std::mem::replace(&mut self.shell_ours, ours);
         if let Some(package) = package {
@@ -483,6 +485,7 @@ impl Compiler {
         }
         (self.current_package, self.in_unit_package) = saved;
         self.shell_ours = ours;
+        self.package_in_block = in_block;
         if let Some(around) = around {
             self.leave_package_homes(around);
         }

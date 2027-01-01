@@ -394,6 +394,7 @@ impl Interpreter {
             hoist_seed_slots,
             static_view_slots: _,
             own_scope_decl_slots,
+            variables_around_package,
             lexsub_free_aliases: _,
             multi,
             is_rw,
@@ -561,6 +562,12 @@ impl Interpreter {
                                 code,
                                 &resolved_name,
                                 compiled.get(),
+                            );
+                            self.capture_around_package(
+                                code,
+                                &resolved_name,
+                                compiled,
+                                variables_around_package,
                             );
                         }
                     }
@@ -1119,6 +1126,16 @@ impl Interpreter {
                     if let Some(compiled) = plan_compiled(slot) {
                         self.inherit_type_sub_captures(code, &resolved_name, compiled);
                     }
+                }
+            }
+            for slot in 0..=signature_alternates.len() {
+                if let Some(compiled) = plan_compiled(slot) {
+                    self.capture_around_package(
+                        code,
+                        &resolved_name,
+                        compiled,
+                        variables_around_package,
+                    );
                 }
             }
             // ADR-0024: a mainline named sub whose body reads a free variable
