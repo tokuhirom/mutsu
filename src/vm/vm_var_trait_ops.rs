@@ -423,7 +423,8 @@ impl Interpreter {
             let name = name.to_string();
             // A later run of an `our` declaration keeps a type object the
             // program stored; the first one finds the unassigned variable.
-            let first_default = self.var_default(&name).is_none();
+            let mut first_default = self.var_default(&name).is_none();
+            let mut has_own_cell = false;
             self.set_var_default(&name, default_value.clone());
             // A scalar that nested code captures has its cell already: a `Nil`
             // stored through another name of it asks the cell.
@@ -433,7 +434,13 @@ impl Interpreter {
                     .map(Value::view)
             {
                 // (The value's own cell, when the program binds the name again.)
-                Self::value_cell_of(&cell).set_default(default_value.clone());
+                let own = Self::value_cell_of(&cell);
+                // The variables of two packages share the bare name.
+                if scope == crate::opcode::VarDeclScope::OurBare {
+                    first_default = own.default_value().is_none();
+                    has_own_cell = true;
+                }
+                own.set_default(default_value.clone());
             }
             // For array/hash variables, also register the container default
             // so that element access on missing indices returns the default.
@@ -536,7 +543,7 @@ impl Interpreter {
                         // `my Int &c is default(…)` starts as `Callable[Int]`.
                         name.starts_with('&') && first_default
                             || scope == crate::opcode::VarDeclScope::OurBare
-                                && (first_default || n == crate::symbol::wk::any())
+                                && (first_default || !has_own_cell && n == crate::symbol::wk::any())
                     }
                     _ => false,
                 };
