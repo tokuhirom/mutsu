@@ -367,6 +367,17 @@ impl Interpreter {
             .or(shadowing_val)
             .or_else(|| self.package_scope_lexical_in(code, name))
             .or(slot_val)
+            // A variable that a routine bound to another container (`sub g(\x)
+            // { $b := x }`): the step goes to that container, where the store
+            // by name also follows what the variable was bound to before.
+            .or_else(|| {
+                self.unit_lexical_slot(name, Some(name_sym))
+                    .filter(Value::is_container_ref)
+                    .or_else(|| {
+                        let held = self.env().get_sym(name_sym)?;
+                        Self::binding_cell_of(held).map(|_| held.clone())
+                    })
+            })
             .or_else(|| self.get_env_with_main_alias_sym(name, name_sym))
             .or_else(|| self.read_package_scope_var(name_sym))
             .or_else(|| self.qualified_our_var_read(name_sym))

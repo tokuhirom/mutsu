@@ -85,6 +85,9 @@ pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
             let runtime = match split_body(std::mem::take(body)) {
                 Ok((decls, runtime)) => {
                     *body = decls;
+                    if matches!(decl, PackageRuntimeDecl::Class { .. }) {
+                        declare_attributes_of(&runtime, body);
+                    }
                     runtime
                 }
                 Err(unchanged) => {
@@ -134,6 +137,16 @@ pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
         }
         other => (other, None),
     }
+}
+
+/// A `has` in a block of a class body declares its attribute with the class,
+/// whether the block runs or not: give the declaration `body` those of the
+/// run-time part. The block's own statement then finds it declared.
+// Cost: O(n), n = size of `runtime`.
+fn declare_attributes_of(runtime: &[Stmt], body: &mut Vec<Stmt>) {
+    let mut nested = Vec::new();
+    crate::opcode::collect_nested_has_decl_stmts(runtime, &mut nested);
+    body.extend(nested.into_iter().cloned());
 }
 
 /// A stub body (`class A { ... }`) is a declaration only.
