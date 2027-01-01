@@ -778,7 +778,9 @@ impl Interpreter {
                     // What the block captured is nearer than the class: a
                     // variable around the class has no say in it.
                     if let Some(block) = &def.captured_env {
-                        for &name in &method_code.body_block_free {
+                        // (`EVAL` in the method may mean any of them.)
+                        let evalled = &method_code.eval_routine_scoped_names;
+                        for &name in method_code.body_block_free.iter().chain(evalled) {
                             if let Some(own) = block.get_sym(name) {
                                 env.insert_sym(name, own.clone());
                             }
