@@ -71,7 +71,7 @@ impl Interpreter {
         let captured = self.capture_attr_decl_lexicals(decl.default.as_ref(), &spec.routines);
         let mut registry = self.types.registry_mut();
         for class_name in classes {
-            let Some(attribute) = registry.classes.get_mut(*class_name).and_then(|class_def| {
+            let Some(attribute) = registry.classes.get_mut(class_name).and_then(|class_def| {
                 class_def
                     .attributes
                     .iter_mut()
