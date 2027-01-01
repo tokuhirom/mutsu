@@ -436,6 +436,7 @@ impl Compiler {
         // `my &g` of a nearer scope is what the name means here.
         names.retain(|name| {
             name.with_str(|n| self.amp_binding_state(n) != super::AmpBinding::Visible)
+                && !self.import_hides_operator(*name)
         });
         names
     }
