@@ -68,7 +68,8 @@ impl Interpreter {
         item: &Value,
         matcher: &Value,
     ) -> Result<bool, RuntimeError> {
-        self.match_elements(matcher, |interp| interp.try_smart_match(item, matcher))
+        let item = self.fetched_element(item)?;
+        self.match_elements(matcher, |interp| interp.try_smart_match(&item, matcher))
     }
 
     /// [`Self::try_match_element`] for `.first` and a plain `.grep`, where a
@@ -95,10 +96,25 @@ impl Interpreter {
         if let Some(answer) = literal_element_match(item, matcher) {
             return Ok(answer);
         }
+        let item = &*self.fetched_element(item)?;
         match self.text_of_element(item, matcher)? {
             Some(text) => self.try_smart_match(&text, matcher),
             None => self.try_smart_match(item, matcher),
         }
+    }
+
+    /// The element `item` as a matcher or a comparison sees it: what a `Proxy`
+    /// fetches.
+    // Cost: O(1), plus the `FETCH` of a Proxy.
+    pub(crate) fn fetched_element<'a>(
+        &mut self,
+        item: &'a Value,
+    ) -> Result<std::borrow::Cow<'a, Value>, RuntimeError> {
+        if !item.with_deref(Value::is_proxy_value) {
+            return Ok(std::borrow::Cow::Borrowed(item));
+        }
+        let held = item.deref_container();
+        self.auto_fetch_proxy(&held).map(std::borrow::Cow::Owned)
     }
 
     /// The text a regex `matcher` searches for the element `item`; `None` when

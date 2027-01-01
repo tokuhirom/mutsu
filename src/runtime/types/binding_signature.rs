@@ -3137,6 +3137,9 @@ impl Interpreter {
                                     where_checked = true;
                                 }
                                 self.bind_param_parts(pd, sub_params, &bound_value)?;
+                            } else if coerced_from_variable {
+                                // The converted value, read-only (#26092).
+                                bind_named_rename_sub_signature(self, sub_params, &bound_value, &[])?;
                             } else {
                                 bind_named_rename_sub_signature(self, sub_params, val, &pd.traits)?;
                             }
@@ -3185,6 +3188,16 @@ impl Interpreter {
                                 if !pd.binds_caller_container() {
                                     inner_val = inner_val.into_deref();
                                 }
+                                // What a coercion converts is bound as the
+                                // new value, read-only (#26092).
+                                let converts = pd
+                                    .type_constraint
+                                    .as_deref()
+                                    .and_then(parse_coercion_type)
+                                    .is_some_and(|(target, _)| {
+                                        !self.type_matches_value(target, &inner_val.deref_container())
+                                    });
+                                let leaf_traits: &[String] = if converts { &[] } else { &pd.traits };
                                 // The alias's declared type applies whichever
                                 // of its names the caller used: `Int :l(:$level)`
                                 // rejects `level => "foo"` as it does `l => "foo"`.
@@ -3200,7 +3213,7 @@ impl Interpreter {
                                 // the param's own name (see the primary-match
                                 // branch above).
                                 bind_named_rename_sub_signature(
-                                    self, sub_params, &inner_val, &pd.traits,
+                                    self, sub_params, &inner_val, leaf_traits,
                                 )?;
                                 found = true;
                                 break 'alias;
