@@ -246,7 +246,13 @@ impl Interpreter {
         if op.is_some_and(|op| adds_lists_whole(op, &left, &right)) {
             return Ok((left, right));
         }
-        Ok((self.flat_set_operand(left)?, self.flat_set_operand(right)?))
+        let whole = op.is_some_and(|op| runtime::takes_items_whole(op, &left));
+        let right = if whole {
+            right
+        } else {
+            self.flat_set_operand(right)?
+        };
+        Ok((self.flat_set_operand(left)?, right))
     }
 
     /// The elements a set operator folds of the list `operand`: a list inside

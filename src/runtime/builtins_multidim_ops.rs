@@ -125,9 +125,16 @@ pub(super) fn refuse_text_index(target: &Value, dims: &[Value]) -> Result<(), Ru
     }
     let read = match target.descalarize().view() {
         ValueView::Array(items, _) if items.is_empty() => dims.len().min(1),
-        _ => dims.len(),
+        // Nothing is read below a dimension that selects nothing.
+        _ => dims.iter().position(selects_nothing).unwrap_or(dims.len()),
     };
     refuse_text_dimension(&dims[..read])
+}
+
+/// Whether the dimension `dim` is a list without elements.
+// Cost: O(1).
+fn selects_nothing(dim: &Value) -> bool {
+    dim.as_list_items().is_some_and(|items| items.is_empty())
 }
 
 // Cost: as `refuse_text_index`.
@@ -296,6 +303,9 @@ impl Interpreter {
             return self.try_compiled_method_or_interpret(held, "DELETE-POS", raw_indices);
         }
         if (!may_be_keyed || held.is_one_element_scalar()) && self.holds_one_item(&held) {
+            if raw_indices.first().is_some_and(selects_nothing) {
+                return Ok(multidim_empty_list());
+            }
             return Err(one_item_removal_error(&held));
         }
         let indices = self.resolve_multidim_indices(&target_val, &raw_indices)?;

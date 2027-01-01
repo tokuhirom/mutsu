@@ -62,7 +62,8 @@ impl Interpreter {
             if let Some(op) = crate::runtime::SetOp::from_op(name)
                 && !crate::vm::vm_set_ops::adds_lists_whole(op, &walked[0], &walked[1])
             {
-                for arg in &mut walked {
+                let whole = crate::runtime::takes_items_whole(op, &walked[0]);
+                for arg in walked.iter_mut().take(if whole { 1 } else { 2 }) {
                     *arg = self.flat_set_operand(std::mem::replace(arg, Value::NIL))?;
                 }
             }
