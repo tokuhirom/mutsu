@@ -5963,10 +5963,12 @@ impl Interpreter {
                 if mark.is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
-                let wants_container = self.index_arg_callee_binds_container(code, mark);
-                if self.answer_user_subscript_on_top(mark.is_positional, wants_container)? {
-                    *ip += 1;
-                    return Ok(());
+                if self.user_subscript_routine_may_answer(mark.is_positional) {
+                    let wants_container = self.index_arg_callee_binds_container(code, mark);
+                    if self.answer_user_subscript_on_top(mark.is_positional, wants_container)? {
+                        *ip += 1;
+                        return Ok(());
+                    }
                 }
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_arg_ref_op(code, mark, (*ip, compiled_fns))
@@ -5992,7 +5994,9 @@ impl Interpreter {
                 raw_list_elem,
             } => {
                 self.view_composed_aggregate_operand(1);
-                if self.answer_user_subscript_on_top(*is_positional, false)? {
+                if self.user_subscript_routine_may_answer(*is_positional)
+                    && self.answer_user_subscript_on_top(*is_positional, false)?
+                {
                     *ip += 1;
                     return Ok(());
                 }

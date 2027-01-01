@@ -685,12 +685,6 @@ impl Interpreter {
         is_positional: bool,
         wants_container: bool,
     ) -> Result<bool, RuntimeError> {
-        if !self.user_subscript_candidate_possible(
-            crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional),
-            is_positional,
-        ) {
-            return Ok(false);
-        }
         let [.., target, index] = self.stack.as_slice() else {
             return Ok(false);
         };
