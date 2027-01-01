@@ -1413,6 +1413,11 @@ impl Interpreter {
             }) {
                 continue;
             }
+            // The unit reads its file's variable, and the env has the one of
+            // that name a caller declared.
+            if sym.with_str(|name| self.unit_lexical_container(name).is_some()) {
+                continue;
+            }
             if let Some(value) = self.env.get_sym(*sym).cloned()
                 && !value.is_container_ref()
             {

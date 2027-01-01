@@ -7880,8 +7880,13 @@ impl Compiler {
                             let compile = |c: &mut Self| {
                                 c.with_escape(true, |c| c.compile_routine_tail_expr(expr));
                             };
-                            // A constant is its value (`constant c = 4`).
-                            if matches!(expr, Expr::BareWord(name)
+                            // A constant is its value (`constant c = 4`), and
+                            // `Array.[0]` reads a type object.
+                            let named = match expr {
+                                Expr::Index { target, .. } => target.as_ref(),
+                                _ => expr,
+                            };
+                            if matches!(named, Expr::BareWord(name)
                                 if !self.sigilless_locals.contains(name.as_str())
                                     && !self.enclosing_sigilless.contains(name.as_str()))
                             {

@@ -1703,72 +1703,11 @@ impl Interpreter {
         // `prefix:<~>`/`infix:<...>` operator overloads are checked ahead of
         // their native fallback (`vm_misc_coerce.rs`, `builtins_operators_infix.rs`).
         // See todo/deep/user-postcircumfix-index-not-dispatched-for-instances.md.
-        if matches!(
-            target.view(),
-            ValueView::Instance { .. }
-                | ValueView::Mixin(..)
-                | ValueView::Array(..)
-                | ValueView::Hash(_)
-        ) && !core_subscript_call
-            // A typed array can carry a user-defined postcircumfix overload
-            // (`DataSlice @rows, Whatever`) that turns `rows[*]` into a new
-            // object.  The Whatever-specific mixin path below must retain its
-            // own handling, but ordinary arrays and instances (`DataFrame:D $df,
-            // Whatever`) need overload resolution here.
-            && (!matches!(index.view(), ValueView::Whatever)
-                || matches!(target.view(), ValueView::Array(..) | ValueView::Instance { .. })
-                // A punned role instance is a mixin over an `Instance`.
-                || matches!(target.view(), ValueView::Mixin(inner, _)
-                    if matches!(inner.view(), ValueView::Instance { .. })))
-            // No user routine named so in scope (the three places below look):
-            // skip the argument vectors and the resolution of every plain
-            // `@a[$i]` read (#15394).
-            && self.user_subscript_candidate_possible(
-                crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional),
-                is_positional,
-            )
-            // A plain list that no user candidate in the table can take by
-            // type (#21074).
-            && !(is_positional && self.plain_list_skips_user_subscript_filled(&target))
+        if !core_subscript_call
+            && let Some(answer) = self.user_subscript_answer(&target, &index, is_positional)?
         {
-            // A typed `CArray` element read through NativeCall's imported
-            // family, answered by the VM (ADR-22471 D2).
-            if is_positional && let Some(elem) = self.try_carray_read_intrinsic(&target, &index) {
-                self.stack.push(elem?);
-                return Ok(());
-            }
-            let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
-            let args = vec![target.clone(), index.clone()];
-            // The candidates a block-scoped `use` imported come first; none
-            // accepting the operands leaves the subscript to the built-in
-            // (ADR-8751 stage 2).
-            if let Some(result) = self.try_lexical_operator_candidates(op_name, args.clone()) {
-                if let Some(value) = result? {
-                    self.stack.push(value);
-                    return Ok(());
-                }
-            } else if let Some(value) = self.try_exported_captured_family(op_name, args.clone())? {
-                // A `sub EXPORT` hook handed the family out as `&postcircumfix:<[ ]>`:
-                // its candidates are private to the exporter, so the registry
-                // below never holds them (Red's JSON-column subscripts).
-                self.stack.push(value);
-                return Ok(());
-            } else if let Some(def) = self
-                .resolve_function_with_types(op_name, &args)
-                .ok()
-                .flatten()
-                // Without a user `proto`, CORE's read candidates join the
-                // family and outrank a user candidate with a capture or a
-                // slurpy unless it is narrower than them (#21928).
-                .filter(|def| {
-                    !self.core_subscript_candidates_compete(op_name)
-                        || !self.core_read_candidate_outranks(def, &index)
-                })
-            {
-                let result = self.call_user_subscript(&def, args)?;
-                self.stack.push(result);
-                return Ok(());
-            }
+            self.stack.push(answer);
+            return Ok(());
         }
         // An object used as a positional subscript is its `Int`, in a program
         // whose own `postcircumfix:<[ ]>` was asked first just above.

@@ -5963,6 +5963,11 @@ impl Interpreter {
                 if mark.is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
+                let wants_container = self.index_arg_callee_binds_container(code, mark);
+                if self.answer_user_subscript_on_top(mark.is_positional, wants_container)? {
+                    *ip += 1;
+                    return Ok(());
+                }
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_arg_ref_op(code, mark, (*ip, compiled_fns))
                 })?;
@@ -5987,6 +5992,19 @@ impl Interpreter {
                 raw_list_elem,
             } => {
                 self.view_composed_aggregate_operand(1);
+                if self.answer_user_subscript_on_top(*is_positional, false)? {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if *is_positional
+                    && let Some(index) = self.stack.last()
+                    && crate::vm::vm_var_ops::is_type_object_index(index)
+                {
+                    let index = index.clone();
+                    let target = self.stack.iter().nth_back(1).cloned();
+                    // No user candidate took it, just above.
+                    return Err(self.type_object_index_error(&index, target.as_ref(), None));
+                }
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_autovivify_lazy_op_raw_list_elem(
                         true,

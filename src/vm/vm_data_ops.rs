@@ -1002,7 +1002,16 @@ impl Interpreter {
         // the alias. `flush_local_to_env` only flushes "simple" locals, so set env
         // directly here.
         let sym = code.locals_sym.get(idx).copied();
-        self.set_env_with_main_alias_sym(name, sym, cell.clone());
+        // `my $x = 3; $x` in an `EVAL`: the file's `$x` is another variable.
+        let hides_unit = self.captured_scalar_container(name).is_some_and(|unit| {
+            !unit.with_deref(|held| held.same_binding(&cell.clone().into_deref()))
+        });
+        match sym {
+            Some(sym) if hides_unit => {
+                self.env_mut().insert_sym(sym, cell.clone());
+            }
+            _ => self.set_env_with_main_alias_sym(name, sym, cell.clone()),
+        }
         // A BEGIN-time capture of a unit-mainline scalar is the container its
         // declaration fills when the mainline runs (ADR-19885).
         // Only a scalar still in its static state (its declaration has not run)
