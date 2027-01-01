@@ -273,6 +273,35 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
     }
 }
 
+/// What `(-)` takes from a Set: each item of the list `taken` is one element,
+/// so a nested list takes nothing but itself (`(1, 2, 3) (-) (1, (2, 3))` is
+/// `Set(2 3)`). A Pair still selects its key by its value. `None` for an
+/// operand that is no list.
+// Cost: O(e), e = items of the list.
+pub(super) fn items_taken_from_set(taken: &Value, originals: &mut ValueMap) -> Option<HashSet<String>> {
+    let items = taken.as_list_items()?;
+    let mut elems = HashSet::new();
+    for item in items.iter() {
+        let item = held_pair(item);
+        match item.descalarize().view() {
+            ValueView::Pair(key, weight) => {
+                if weight.truthy() || weight.is_nil() {
+                    elems.insert(str_elem_key(key));
+                }
+            }
+            ValueView::ValuePair(key, weight) => {
+                if weight.truthy() || weight.is_nil() {
+                    quanthash_insert_set(&mut elems, originals, key);
+                }
+            }
+            _ => {
+                elems.insert(quanthash_elem_entry(strip_quanthash_mixin(&item)).0);
+            }
+        }
+    }
+    Some(elems)
+}
+
 /// The QuantHash a single operand of a set operator stands for: a Set, Bag or
 /// Mix is itself, any other value the Set of its elements
 /// ([`coerce_to_set`]).

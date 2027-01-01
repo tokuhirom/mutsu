@@ -1238,6 +1238,9 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
     let right_norm = normalize_bool(right);
     let left = left_norm.as_ref().unwrap_or(left);
     let right = right_norm.as_ref().unwrap_or(right);
+    if let Some(order) = crate::value::compare::complex_order(left, right) {
+        return order;
+    }
     match (left.view(), right.view()) {
         (ValueView::Int(a), ValueView::Int(b)) => a.cmp(&b),
         (_, _)
@@ -1319,46 +1322,6 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
             value_to_f64(left)
                 .partial_cmp(&value_to_f64(right))
                 .unwrap_or(std::cmp::Ordering::Equal)
-        }
-        // Complex cmp: compare real parts first, then imaginary parts
-        // NaN sorts as Greater (More) in Raku
-        (ValueView::Complex(ar, ai), ValueView::Complex(br, bi)) => {
-            if ar.is_nan() || ai.is_nan() {
-                return std::cmp::Ordering::Greater;
-            }
-            match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
-                std::cmp::Ordering::Equal => {
-                    ai.partial_cmp(&bi).unwrap_or(std::cmp::Ordering::Greater)
-                }
-                ord => ord,
-            }
-        }
-        // Complex vs Real: treat Real as Complex with im=0. Anything else
-        // (a Str, say) falls to the Stringy comparison below, like Rakudo's
-        // `infix:<cmp>(\a, \b)` candidate: `"0+NaNi" cmp 0i` is More.
-        (ValueView::Complex(ar, ai), _) if is_real_value(right) => {
-            if ar.is_nan() || ai.is_nan() {
-                return std::cmp::Ordering::Greater;
-            }
-            let br = value_to_f64(right);
-            match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
-                std::cmp::Ordering::Equal => {
-                    ai.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Greater)
-                }
-                ord => ord,
-            }
-        }
-        (_, ValueView::Complex(br, bi)) if is_real_value(left) => {
-            if br.is_nan() || bi.is_nan() {
-                return std::cmp::Ordering::Greater;
-            }
-            let ar = value_to_f64(left);
-            match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
-                std::cmp::Ordering::Equal => 0.0f64
-                    .partial_cmp(&bi)
-                    .unwrap_or(std::cmp::Ordering::Greater),
-                ord => ord,
-            }
         }
         (
             ValueView::Version {
@@ -1484,20 +1447,6 @@ fn iterable_eqv_type(v: &Value) -> Option<&'static str> {
         ValueView::Hash(..) => Some("Hash"),
         _ => None,
     }
-}
-
-/// Whether `v` is a `Real` numeric value (the operand kinds a `Complex`
-/// compares against numerically).
-fn is_real_value(v: &Value) -> bool {
-    matches!(
-        v.view(),
-        ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Rat(_, _)
-            | ValueView::FatRat(_, _)
-            | ValueView::BigRat(_, _)
-    )
 }
 
 impl crate::runtime::type_state::TypeState {
