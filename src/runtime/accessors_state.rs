@@ -1214,6 +1214,11 @@ impl Interpreter {
             .routine_stack
             .last()
             .filter(|frame| candidate != 0 && !frame.is_block && frame.name != crate::sym!(""))
+            // Each clone of an `our sub` has the id of its code object.
+            .filter(|frame| {
+                let key = crate::qualified::qualified(frame.package, frame.name);
+                self.our_scoped_routine(key).is_none()
+            })
             .and_then(|frame| {
                 let key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
                     frame.package,

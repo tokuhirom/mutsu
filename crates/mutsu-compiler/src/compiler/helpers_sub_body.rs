@@ -999,7 +999,7 @@ impl Compiler {
             // Those of a package body and of the code around it are found
             // through the package's store: only the blocks of the body count.
             let blocks = self.package_body_frames().map_or(0, |body| body.end);
-            let evalled = cf.code.eval_reachable_syms();
+            let evalled = self.evalled_around(&cf.code).into_iter();
             esc.extend(evalled.filter(|name| {
                 let declares = |n: &str| self.local_scopes[blocks..].iter().any(|f| f.declares(n));
                 cf.code.package_home(*name).is_none() && name.with_str(declares)

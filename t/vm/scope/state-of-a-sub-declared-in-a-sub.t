@@ -3,7 +3,7 @@ use Test;
 # A `my sub` is a new closure in each call of the routine that declares it, and
 # so are its `state` variables, by whatever name it is called.
 
-plan 15;
+plan 16;
 
 sub own($x) { my sub h { state $n = 0; $n += $x }; h(); &h }
 {
@@ -94,4 +94,12 @@ sub once-only { my sub h { once { $runs++ }; $runs }; -> $threaded { $threaded ?
     is (f(True), f(True), f(False)).join(' '), '1 1 1', 'a once runs once for all threads';
     my &g = once-only();
     is (g(False), f(True), g(True)).join(' '), '2 2 2', 'and again for another call of the routine around it';
+}
+
+my $ours = 0;
+sub declares-our { our sub counted { once $ours++; $ours }; &counted }
+{
+    my $a = declares-our();
+    my $b = declares-our();
+    is ($a(), $a(), $b()).join(' '), '1 1 2', 'each clone of an our sub runs its once';
 }

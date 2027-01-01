@@ -5,7 +5,7 @@ use MONKEY-SEE-NO-EVAL;
 # routines it declares. An `EVAL` in a closure means them as the closure does,
 # and the `&name` of an `our proto` stays in the package (#25850).
 
-plan 25;
+plan 32;
 
 my $z = 9;
 
@@ -85,3 +85,23 @@ sub beside($x) { "other" }
     multi sub beside(Int $x) { "block" }
 }
 is beside(1) ~ &OUR::beside(1), 'otherblock', 'the bare name means the routine beside the block';
+
+class Hides {
+    {
+        my $x = "B";
+        our sub parameter($x) { my $c = { EVAL(q[$x]) ~ $x }; $c() }
+        our sub own() { my $x = "A"; { EVAL(q[$x]) ~ $x }() }
+        our sub written($x is copy) { { EVAL(q[$x ~= 2]); $x }() ~ $x }
+        our sub nested($x) { { my $x = "C"; { EVAL(q[$x]) ~ $x }() } }
+        our sub mapped($x) { (1,).map({ EVAL(q[$x]) ~ $x }).join }
+        our sub elsewhere() { { my $x = "C" }; { EVAL(q[$x]) }() }
+        our sub direct() { { my $x = "C" }; EVAL(q[$x]) }
+    }
+}
+is Hides::parameter("A"), 'AA', 'a parameter of the sub hides the variable of the block';
+is Hides::own(), 'AA', 'so does a variable of the sub';
+is Hides::written("A"), 'A2A2', 'and a write reaches the one of the sub';
+is Hides::nested("A"), 'CC', 'so does one of a block in the sub';
+is Hides::mapped("A"), 'AA', 'in the block of a map too';
+is Hides::elsewhere(), 'B', 'one of another block in the sub does not';
+is Hides::direct(), 'B', 'nor for an EVAL of the sub itself';

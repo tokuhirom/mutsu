@@ -909,6 +909,31 @@ impl Compiler {
             .collect()
     }
 
+    /// The names that an `EVAL` in `code`, a routine body declared here, or in
+    /// a closure of it can mean around the routine: not those that a scope of
+    /// the routine around the call declares.
+    // Cost: O(e * n log s), e = those calls, n = the names each can use, s =
+    // the names a scope declares; O(1) without any.
+    pub(super) fn evalled_around(&self, code: &CompiledCode) -> Vec<Symbol> {
+        if !code.static_name_lookup {
+            return Vec::new();
+        }
+        let around = self.full_scope_chain().len();
+        let of_routine = |scope: &crate::opcode::EvalScope, name: &String| {
+            scope.scopes.iter().skip(around).any(|frame| {
+                let at = frame.names.binary_search_by(|(known, _)| known.cmp(name));
+                at.is_ok()
+            })
+        };
+        code.eval_reachable_scopes()
+            .flat_map(|scope| {
+                let names = scope.names.iter();
+                names.filter(move |name| !of_routine(scope, name))
+            })
+            .map(|name| Symbol::intern(name))
+            .collect()
+    }
+
     /// `hoisted_from_names` for code nested in this one.
     // Cost: O(n * s), n = those names, s = open scopes; O(1) without any.
     pub(super) fn evalled_names_of_hoisting_blocks(&self) -> std::rc::Rc<[String]> {

@@ -129,7 +129,7 @@ impl Compiler {
             // So can the string of an `EVAL` in a sub that outlives the block,
             // or in a closure of such a sub.
             if !self.is_routine && !self.lexically_in_routine && cf.code.static_name_lookup {
-                in_signature.extend(cf.code.eval_reachable_syms());
+                in_signature.extend(self.evalled_around(&cf.code));
             }
             let free = cf.code.free_var_syms.iter();
             let called = cf.code.lexsub_refs.iter();
