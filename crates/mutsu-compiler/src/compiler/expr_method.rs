@@ -773,10 +773,27 @@ impl Compiler {
                         || Self::list_literal_has_bare_items(target)))
     }
 
+    /// Whether the callback `code` answers a value that its last expression
+    /// computes (`{ $_ + 1 }`, `* + 1`).
+    // Cost: O(d), d = nesting of that expression.
+    fn computes_value(code: &Expr) -> bool {
+        match code {
+            Expr::AnonSub { body, .. }
+            | Expr::AnonSubParams { body, .. }
+            | Expr::Lambda { body, .. } => matches!(
+                crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers),
+                Some(Stmt::Expr(value)) if Self::expr_yields_container_less_value(value)
+            ),
+            Expr::WhateverCurry(value, _) => Self::expr_yields_container_less_value(value),
+            _ => false,
+        }
+    }
+
     /// Whether `target` makes a new list whose items are values, save for the
-    /// containers it hands on (`@a.kv`, a `.map` block that answers a
-    /// variable): what it holds without a container is immutable.
-    // Cost: O(1).
+    /// containers it hands on (`@a.kv`): what it holds without a container is
+    /// immutable. Of the `.map` blocks only one that plainly computes its
+    /// value counts: the container that another one answers may be lost here.
+    // Cost: O(1), plus the nesting of a `.map` block's last expression.
     fn makes_list_of_values(target: &Expr) -> bool {
         match target.peel_parens() {
             // The pairs of a hash.
@@ -784,6 +801,9 @@ impl Compiler {
                 if matches!(name.as_str(), "sort" | "list" | "List" | "Seq") =>
             {
                 matches!(target.peel_parens(), Expr::HashVar(_))
+            }
+            Expr::MethodCall { name, args, .. } if name.as_str() == "map" => {
+                args.first().is_some_and(Self::computes_value)
             }
             Expr::MethodCall { name, .. } => matches!(
                 name.as_str(),
@@ -795,7 +815,6 @@ impl Compiler {
                     | "invert"
                     | "keys"
                     | "kv"
-                    | "map"
                     | "maxpairs"
                     | "minpairs"
                     | "pairup"
@@ -805,7 +824,9 @@ impl Compiler {
                     | "rotor"
                     | "snip"
             ),
-            Expr::Call { name, .. } => name.as_str() == "map",
+            Expr::Call { name, args, .. } => {
+                name.as_str() == "map" && args.first().is_some_and(Self::computes_value)
+            }
             Expr::MetaOp { meta, .. } => matches!(meta.as_str(), "Z" | "X"),
             Expr::Gather(_) | Expr::HyperOp { .. } | Expr::HyperMethodCall { .. } => true,
             Expr::Binary { op, .. } => {

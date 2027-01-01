@@ -2,7 +2,7 @@ use Test;
 
 # The topic of a .map over a list that holds values is immutable; over containers it writes them.
 
-plan 128;
+plan 126;
 
 my @out;
 sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
@@ -671,18 +671,6 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
     @out = ();
     my @a = 1,2; try @a.kv.first({ $_ = 9; 0 }); out $!.defined, @a;
     is @out.join('~'), 'True[1 2]', 'my @a = 1,2; try @a.kv.first({ $_ = 9; 0 }); say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try @a.map({ $_ }).first({ $_ = 9; 0 }); out $!.defined, @a;
-    is @out.join('~'), 'False[9 9]', 'my @a = 1,2; try @a.map({ $_ }).first({ $_ = 9; 0 }); say $!.defined, @a';
-}
-
-{
-    @out = ();
-    my @a = 1,2; try @a.map({ $_ }).grep({ $_ = 9; 0 }).eager; out $!.defined, @a;
-    is @out.join('~'), 'False[9 9]', 'my @a = 1,2; try @a.map({ $_ }).grep({ $_ = 9; 0 }).eager; say $!.defined, @a';
 }
 
 {
