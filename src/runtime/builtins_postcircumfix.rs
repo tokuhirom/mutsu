@@ -8,6 +8,22 @@ fn is_builtin_subscript_adverb(name: &str) -> bool {
     matches!(name, "k" | "v" | "kv" | "p" | "exists" | "delete")
 }
 
+/// The bits of an [`crate::opcode::OpCode::ExistsIndexAdv`] flag word for the
+/// adverb `name` beside an `:exists`, as the compiler writes them.
+// Cost: O(1).
+fn exists_adverb_bits(name: &str, truthy: bool) -> u32 {
+    match (name, truthy) {
+        ("kv", true) => 1,
+        ("kv", false) => 2,
+        ("p", true) => 3,
+        ("p", false) => 4,
+        ("v", false) => 5,
+        ("k", true) => 6,
+        ("k", false) => 7,
+        _ => 8,
+    }
+}
+
 impl Interpreter {
     /// The CORE `postcircumfix:<[ ]>` / `postcircumfix:<{ }>` routines.
     ///
@@ -211,46 +227,132 @@ impl Interpreter {
             );
             return self.builtin_subscript_named_adverbs(&args);
         }
-        let ([_, index], [(key, val)]) = (positional, adverbs) else {
+        let [_, index] = positional else {
             return Err(self.multi_no_match_error(op, raw_args));
         };
-        let index = index.clone();
-        match key.as_str() {
-            "exists" => {
-                let method = if is_positional {
-                    "EXISTS-POS"
-                } else {
-                    "EXISTS-KEY"
-                };
-                // The adverb asks the result for its `Bool`, so a user
-                // `EXISTS-KEY` answering an object (Red's AST node) has its own
-                // `Bool` run -- and any control exception it throws unwinds.
-                let found = self.try_compiled_method_or_interpret(target, method, vec![index])?;
-                let exists = self.eval_truthy_result(&found)?;
-                Ok(Value::truth(exists ^ !val.truthy()))
+        // The opcodes and the routine the syntax lowers to answer, with the
+        // probe for a user candidate left out: this IS the core candidate.
+        self.dispatch.skip_postcircumfix_overload = true;
+        let answer = self.core_subscript_adverbs(&target, index, adverbs, is_positional);
+        self.dispatch.skip_postcircumfix_overload = false;
+        match answer? {
+            Some(value) => Ok(value),
+            None => Err(self.multi_no_match_error(op, raw_args)),
+        }
+    }
+
+    /// What `target[index]` answers with the built-in `adverbs`, as the
+    /// subscript written with them does. `None` for two adverbs that exclude
+    /// each other (`:k:v`).
+    // Cost: that of the subscript, a name compare per adverb beside it.
+    fn core_subscript_adverbs(
+        &mut self,
+        target: &Value,
+        index: &Value,
+        adverbs: &[(String, Value)],
+        is_positional: bool,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let given = |wanted: &str| {
+            adverbs
+                .iter()
+                .find(|(name, _)| name == wanted)
+                .map(|(_, value)| value.truthy())
+        };
+        let mut shown = adverbs
+            .iter()
+            .filter(|(name, _)| matches!(name.as_str(), "k" | "v" | "kv" | "p"));
+        let show = shown.next();
+        if shown.next().is_some() {
+            return Ok(None);
+        }
+        let deletes = given("delete") == Some(true);
+        let kind = crate::opcode::SubscriptKind::from_is_positional(is_positional);
+        if let Some(exists) = given("exists") {
+            let bits = match show {
+                None => 0,
+                Some((name, value)) => exists_adverb_bits(name, value.truthy()),
+            };
+            self.stack.push(target.clone());
+            self.stack.push(index.clone());
+            let flags = u32::from(!exists) | bits << 4 | kind.to_flag_bits();
+            self.exec_exists_index_adv_op(flags, None)?;
+        } else if let Some((name, value)) = show {
+            let mode = if value.truthy() {
+                name.clone()
+            } else {
+                format!("not-{name}")
+            };
+            let marker = if is_positional {
+                crate::ast::SUBSCRIPT_POSITIONAL_MARKER
+            } else {
+                crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER
+            };
+            let mut args = vec![
+                target.clone(),
+                index.clone(),
+                Value::str(mode),
+                Value::NIL,
+                Value::str_from(marker),
+            ];
+            if deletes {
+                args.push(Value::pair("delete".to_string(), Value::TRUE));
             }
-            "delete" if val.truthy() => {
-                let method = if is_positional {
-                    "DELETE-POS"
-                } else {
-                    "DELETE-KEY"
-                };
-                self.try_compiled_method_or_interpret(target, method, vec![index])
+            return self.builtin_subscript_adverb(&args).map(Some);
+        } else if !deletes {
+            return self
+                .core_subscript(target.clone(), index.clone(), is_positional)
+                .map(Some);
+        }
+        if deletes {
+            self.dispatch.skip_postcircumfix_overload = true;
+            self.stack.push(target.clone());
+            self.stack.push(index.clone());
+            self.exec_delete_index_expr_op(kind)?;
+            if given("exists").is_some() {
+                self.stack.pop();
             }
-            "delete" => self.core_subscript(target, index, is_positional),
-            "k" => Ok(index),
-            "v" => self.core_subscript(target, index, is_positional),
-            "kv" => {
-                let value = self.core_subscript(target, index.clone(), is_positional)?;
-                Ok(Value::array(vec![index, value]))
-            }
-            "p" => {
-                let value = self.core_subscript(target, index.clone(), is_positional)?;
-                Ok(Value::value_pair(index, value))
-            }
-            // Only a built-in adverb reaches this match (an unknown one was
-            // classified above), so this arm is the lone-adverb-name guard.
-            _ => Err(self.multi_no_match_error(op, raw_args)),
+        }
+        Ok(Some(self.stack.pop().unwrap_or(Value::NIL)))
+    }
+
+    /// Call `def`, the user candidate that answers a subscript, as the winner
+    /// of its family: `nextsame` and its kind go on to the next user
+    /// candidate, and past the last one to the built-in subscript (#26048).
+    // Cost: the callee's call, plus one copy of the arguments.
+    pub(crate) fn call_user_subscript(
+        &mut self,
+        def: &FunctionDef,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        self.dispatch.push_samewith_context(def.name.as_str(), None, None);
+        let pushed = self.push_multi_dispatch_frame_with_winner_sym(
+            def.name.as_str(),
+            def.name,
+            &args,
+            Some(def),
+            &crate::runtime::call_site::CallSite::none(),
+        );
+        let result = self.call_routine_def(def, args);
+        self.dispatch.pop_samewith_context();
+        if pushed {
+            self.dispatch.pop_multi_dispatch();
+        }
+        result
+    }
+
+    /// The built-in subscript as the candidate behind the last user one of the
+    /// family `name`. `None` when `name` is no subscript operator.
+    // Cost: O(1) plus the subscript.
+    pub(crate) fn native_subscript_next_candidate(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        match name {
+            "postcircumfix:<[ ]>" => Some(self.builtin_postcircumfix_subscript(args, true)),
+            "postcircumfix:<{ }>" => Some(self.builtin_postcircumfix_subscript(args, false)),
+            "postcircumfix:<[; ]>" => Some(self.builtin_postcircumfix_multidim(args)),
+            _ => None,
         }
     }
 
@@ -290,9 +392,20 @@ impl Interpreter {
             "[; ]" => "postcircumfix:<[; ]>",
             _ => "postcircumfix:<{; }>",
         };
+        // A candidate a block's `use` imported takes the adverb: the parser
+        // does not see it.
+        if let Some(chain) = super::builtins_multidim_subscript::lexical_chain_of_subscript(args) {
+            let mut call_args = vec![target.deref_container(), index.clone()];
+            call_args.extend(adverbs.iter().filter(|a| matches!(a.view(), ValueView::Pair(..))).cloned());
+            if let Some(result) = self.try_lexical_import_operator_at(chain, op, call_args)
+                && let Some(value) = result?
+            {
+                return Ok(value);
+            }
+        }
         let no_match = |this: &mut Self| {
             let mut call_args = vec![target.clone(), index.clone()];
-            call_args.extend(adverbs.iter().cloned());
+            call_args.extend(adverbs.iter().filter(|a| matches!(a.view(), ValueView::Pair(..))).cloned());
             this.multi_no_match_error(op, &call_args)
         };
         if shape.starts_with("[;") || shape.starts_with("{;") {

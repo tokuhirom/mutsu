@@ -136,7 +136,7 @@ impl Interpreter {
     /// The `:exists` half of a subscript. When a `:delete` follows and one of
     /// the elements asked about is there, a target that gives up none refuses.
     // Cost: as `exists_index_adv`, plus O(k) for the answers of a `:delete`.
-    pub(super) fn exec_exists_index_adv_op(
+    pub(crate) fn exec_exists_index_adv_op(
         &mut self,
         flags: u32,
         array_var_name: Option<String>,
