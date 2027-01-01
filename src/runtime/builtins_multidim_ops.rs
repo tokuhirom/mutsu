@@ -364,7 +364,7 @@ impl Interpreter {
                     resolved.push(result);
                 }
                 ValueView::Array(items, ..)
-                    if items.iter().any(|i| matches!(i.view(), ValueView::Sub(..))) =>
+                    if items.iter().any(crate::runtime::utils::holds_code) =>
                 {
                     // `@a[0, *-1; 0]:exists`: elements that count from the end
                     // of this level. Later dimensions are measured on the
@@ -375,11 +375,10 @@ impl Interpreter {
                     };
                     let mut list = Vec::with_capacity(items.len());
                     for item in items.iter() {
-                        list.push(match item.view() {
-                            ValueView::Sub(..) => {
-                                self.call_sub_value(item.clone(), vec![len.clone()])?
-                            }
-                            _ => item.clone(),
+                        list.push(if crate::runtime::utils::holds_code(item) {
+                            self.call_sub_value(item.deref_clone(), vec![len.clone()])?
+                        } else {
+                            item.clone()
                         });
                     }
                     current = multidim_index(&current, &list[..1]);

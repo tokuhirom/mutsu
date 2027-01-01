@@ -379,6 +379,19 @@ impl Interpreter {
         table.routines.get(&key).cloned()
     }
 
+    /// The `our sub` `key` of a block, where the code around the block has a
+    /// `my sub` of that name: the routine table answers with the lexical one.
+    // Cost: O(1), three hash probes.
+    pub(crate) fn our_routine_behind_lexical(
+        &self,
+        key: Symbol,
+    ) -> Option<Arc<crate::ast::FunctionDef>> {
+        if !self.types.is_my_scoped_routine(key.as_str()) {
+            return None;
+        }
+        self.our_scoped_routine(key)
+    }
+
     /// The `our`-scoped routines another thread published that this thread's
     /// own routine table does not hold: for a package stash (`Pkg::<&f>`,
     /// `OUR::<&f>`), which lists the routines of the thread that builds it

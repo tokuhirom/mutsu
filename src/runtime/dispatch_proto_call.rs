@@ -731,11 +731,14 @@ pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
         .filter(|arg| !is_named(arg))
         .chain(args.iter().filter(is_named))
         .map(|a| {
+            let named = is_named(&a);
             let arg = match a.view() {
                 ValueView::VarRef { value, .. } => value,
                 _ => a,
             };
             arg.with_deref(|arg| match arg.view() {
+                // A pair in a variable is a positional argument.
+                ValueView::Pair(..) if !named => "Pair:D".to_string(),
                 // A `Bool` named argument reads as its colonpair (`:k`, `:!k`).
                 ValueView::Pair(key, value) if matches!(value.view(), ValueView::Bool(_)) => {
                     format!(":{}{}", if value.truthy() { "" } else { "!" }, key)

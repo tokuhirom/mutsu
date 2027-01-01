@@ -253,6 +253,9 @@ impl Interpreter {
     fn operand_denotes_scalar_container(&self, code: &CompiledCode, name: &str) -> bool {
         if crate::runtime::term_names::term_spelling(name).is_some() {
             self.sigilless_denotes_scalar_container(code, name)
+        } else if name.starts_with('&') {
+            // `my &d = &c`; but `my &d := { 1 }` has none.
+            !self.scalar_name_has_no_container(&self.resolve_alias_root(name))
         } else {
             self.name_denotes_scalar_container(name)
         }

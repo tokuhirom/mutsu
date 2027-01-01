@@ -361,7 +361,7 @@ impl Interpreter {
         let name = sym.as_str();
         if name.is_empty()
             || name == "_"
-            || name.starts_with(['@', '%', '&', '!', '.', '*', '?', '\\'])
+            || name.starts_with(['@', '%', '!', '.', '*', '?', '\\'])
             || crate::runtime::term_names::term_spelling(name).is_some()
         {
             return false;
@@ -465,19 +465,25 @@ impl Interpreter {
     /// "Cannot modify an immutable Int (5)" for the readonly term `name`,
     /// worded from the value its slot holds: a lean term has no env entry for
     /// [`Self::immutable_value_error`] to read it from.
-    // Cost: O(1).
+    // Cost: O(1), or that of the `.gist` of a code object.
     pub(super) fn readonly_term_error(
-        &self,
+        &mut self,
         code: &CompiledCode,
         name_sym: crate::symbol::Symbol,
         name: &str,
     ) -> RuntimeError {
-        match code.local_slots_of(name_sym) {
-            [slot] => match self.locals.get(*slot as usize) {
-                Some(value) => RuntimeError::assignment_to_bound_value(value.deref_container()),
-                None => self.immutable_value_error(name),
-            },
-            _ => self.immutable_value_error(name),
+        let held = match code.local_slots_of(name_sym) {
+            [slot] => self
+                .locals
+                .get(*slot as usize)
+                .map(|held| held.deref_container()),
+            _ => None,
+        };
+        match held {
+            // Only the interpreter can write the signature of a code object.
+            Some(value) if value.is_sub_value() => self.assignment_ro_error_for(value),
+            Some(value) => RuntimeError::assignment_to_bound_value(value),
+            None => self.immutable_value_error(name),
         }
     }
 
@@ -572,7 +578,7 @@ impl Interpreter {
     /// assignment raises, not the `postfix:<++>` dispatch failure.
     // Cost: as `check_named_incdec_readonly`.
     pub(super) fn check_named_compound_readonly(
-        &self,
+        &mut self,
         code: &CompiledCode,
         name: &str,
         name_sym: crate::symbol::Symbol,

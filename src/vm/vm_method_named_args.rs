@@ -62,7 +62,7 @@ impl Interpreter {
                         .as_str()
                         .as_bytes()
                         .first()
-                        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_');
+                        .is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'_' | b'&'));
                     if !plain_scalar || self.name_is_readonly_binding(name.as_str()) {
                         inner.clone()
                     } else {

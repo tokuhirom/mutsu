@@ -148,6 +148,16 @@ impl Compiler {
             ) if Self::is_plain_lexical_name(name) => {
                 Some((*name_idx, *slot, crate::opcode::NOT_A_LOCAL))
             }
+            (
+                Expr::CodeVar(_),
+                Some(
+                    [
+                        _,
+                        OpCode::ContainerizePair,
+                        OpCode::WrapVarRef { name_idx, slot, .. },
+                    ],
+                ),
+            ) => Some((*name_idx, *slot, crate::opcode::NOT_A_LOCAL)),
             (Expr::Literal(v), Some([OpCode::LoadConst(_), OpCode::ContainerizePair]))
                 if !v.to_value().is_any_pair_value() =>
             {

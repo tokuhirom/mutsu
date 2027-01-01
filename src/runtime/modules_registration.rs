@@ -82,7 +82,7 @@ mod resolution_call_by_name;
 mod resolution_call_sub;
 pub(crate) mod assumed_args;
 mod lexical_family_dispatcher;
-mod proto_arity_refusal;
+pub(crate) mod proto_arity_refusal;
 mod resolution_deferral;
 mod resolution_eval;
 pub(crate) mod resolution_grep_loop;
