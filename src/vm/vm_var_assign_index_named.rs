@@ -251,6 +251,7 @@ impl Interpreter {
                 // The tag of a bound element (`my $x := %h<k>`) is no variable:
                 // it keeps what the bind saw, and `$x` holds the container.
                 && !target.starts_with("__mutsu_bind_index_ref_")
+                && !self.bound_elsewhere_since(original_var_sym, target)
                 && (self.env().get(target).is_some()
                     || self.find_local_slot(code, target).is_some()
                     || self.module_scope_lexical(target).is_some())
@@ -4615,6 +4616,19 @@ impl Interpreter {
             outer_idx
         };
         if let Some(root) = self.place_env_get_sym(place, var_sym) {
+            // Another thread may resize the row that is measured here.
+            let _structure = crate::value::container_lock::ContainerRowGuard::acquire(
+                || crate::vm::vm_var_deferred_token::chain_read_guard(root),
+                || {
+                    root.with_deref(|held| {
+                        crate::vm::vm_var_deferred_token::row_guard_key(
+                            held,
+                            &inner_idx.to_string_value(),
+                            inner_positional,
+                        )
+                    })
+                },
+            );
             super::vm_shaped_bounds::refuse_store_past_list(
                 root,
                 &[&inner_idx, &outer_idx],
@@ -5501,9 +5515,22 @@ impl Interpreter {
                     inner_positional,
                 );
                 let container = storage.as_mut().unwrap_or(container);
-                let _struct_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
-                    nested_cell_addr,
-                    container,
+                // The row's stripe as well: `try_fast_nested_element_assign`
+                // writes a row under that one alone.
+                let _struct_guard = crate::value::container_lock::ContainerRowGuard::acquire(
+                    || {
+                        crate::value::container_lock::ContainerStructGuard::acquire_for(
+                            nested_cell_addr,
+                            container,
+                        )
+                    },
+                    || {
+                        crate::vm::vm_var_deferred_token::row_guard_key(
+                            container,
+                            &inner_key,
+                            inner_positional,
+                        )
+                    },
                 );
                 container.with_array_mut(|outer_arr, _| -> Result<bool, RuntimeError> {
                     let Ok(inner_i) = inner_key.parse::<usize>() else {
@@ -5733,9 +5760,22 @@ impl Interpreter {
                     inner_positional,
                 );
                 let container = storage.as_mut().unwrap_or(container);
-                let _struct_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
-                    nested_cell_addr,
-                    container,
+                // The row's stripe as well: `try_fast_nested_element_assign`
+                // writes a row under that one alone.
+                let _struct_guard = crate::value::container_lock::ContainerRowGuard::acquire(
+                    || {
+                        crate::value::container_lock::ContainerStructGuard::acquire_for(
+                            nested_cell_addr,
+                            container,
+                        )
+                    },
+                    || {
+                        crate::vm::vm_var_deferred_token::row_guard_key(
+                            container,
+                            &inner_key,
+                            inner_positional,
+                        )
+                    },
                 );
                 container.with_hash_mut(|outer_hash| -> Result<(), RuntimeError> {
                     // Container identity (§3): write in place via the raw
@@ -6324,6 +6364,34 @@ impl Interpreter {
             return self.env_mut().get_mut(real);
         }
         self.get_our_var_mut(real)
+    }
+
+    /// Whether the env binds `sym` to a cell that holds another Array or Hash
+    /// than the variable `target`: a closure keeps the name that the variable
+    /// was bound to when it was captured (`my @b := @a`), and a later
+    /// `@b := @c` reseats the cell only.
+    // Cost: O(d), d = env tiers probed, plus the cells chained.
+    fn bound_elsewhere_since(&self, sym: Symbol, target: &str) -> bool {
+        let Some(held) = self
+            .env()
+            .get_sym(sym)
+            .filter(|held| held.is_container_ref())
+        else {
+            return false;
+        };
+        let Some(source) = self.env().get(target) else {
+            return false;
+        };
+        let (held, source) = (held.deref_container(), source.deref_container());
+        match (held.view(), source.view()) {
+            (ValueView::Array(held, _), ValueView::Array(source, _)) => {
+                !crate::gc::Gc::ptr_eq(&held, &source)
+            }
+            (ValueView::Hash(held), ValueView::Hash(source)) => {
+                !crate::gc::Gc::ptr_eq(&held, &source)
+            }
+            _ => false,
+        }
     }
 
     /// Deep nested index assignment (3+ levels): `@a[i][j][k]... = val`

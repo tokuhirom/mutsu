@@ -952,6 +952,16 @@ impl Interpreter {
             return Ok(Ok(AssignedCall::of_routine(result?, true, false)));
         }
 
+        // The routine of an enclosing scope that the running code holds
+        // (an `our sub` of a block, called after the block's end).
+        if let Some(code) = self.running_code()
+            && !code.lexsub_refs.is_empty()
+            && let Some(held) = self.enclosing_lexsub_binding(code, Symbol::intern(name))
+            && matches!(held.view(), ValueView::Sub(_))
+        {
+            return self.run_assigned_sub_value(held, call_args).map(Ok);
+        }
+
         let site = CallSite::with_static(crate::runtime::StaticCallSite {
             bare_args: std::mem::take(&mut self.dispatch.value_call_bare_args),
             ..Default::default()

@@ -21,7 +21,9 @@ pub(super) struct DeleteHome {
     saved_env_entry: Option<Option<Value>>,
     our_key: Option<String>,
     saved_our_env_entry: Option<Option<Value>>,
-    bound_cell: Option<crate::gc::Gc<ContainerCell>>,
+    /// What a bound variable holds, and the cell at the end of its chain: a
+    /// variable that a closure rebinds holds a cell around the container's.
+    bound_cell: Option<(Value, crate::gc::Gc<ContainerCell>)>,
     mixin_overrides: Option<crate::value::MixinOverrides>,
 }
 
@@ -110,11 +112,18 @@ impl Interpreter {
             self.env_mut().insert(var_name.clone(), inner);
             saved
         });
-        let bound_cell = match self.place_env_get(place, &var_name).map(Value::view) {
-            Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),
-            _ => None,
-        };
-        if let Some(ref cell) = bound_cell {
+        let bound_cell = self
+            .place_env_get(place, &var_name)
+            .cloned()
+            .and_then(|held| {
+                let innermost =
+                    crate::vm::vm_var_assign_set_local::innermost_container(held.clone());
+                match innermost.view() {
+                    ValueView::ContainerRef(cell) => Some((held, cell.clone())),
+                    _ => None,
+                }
+            });
+        if let Some((_, ref cell)) = bound_cell {
             let inner = cell.load();
             self.place_env_insert(place, &var_name, inner);
         }
@@ -214,11 +223,10 @@ impl Interpreter {
             self.place_env_insert(place, &var_name, rewrapped.clone());
             self.place_write_slot(place, code, slot, &var_name, rewrapped);
         }
-        if let Some(cell) = bound_cell {
+        if let Some((cell_val, cell)) = bound_cell {
             if let Some(mutated) = self.place_env_get(place, &var_name).cloned() {
                 cell.store(mutated);
             }
-            let cell_val = Value::container_ref(cell);
             self.place_env_insert(place, &var_name, cell_val.clone());
             self.place_write_slot(place, code, slot, &var_name, cell_val);
         }

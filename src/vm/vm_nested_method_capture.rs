@@ -40,6 +40,8 @@ impl Interpreter {
             // A variable the body only writes (`$n++`, `$n = 5`) is just as
             // much the block's variable as one it reads.
             reads.extend(code.free_var_writes.iter().copied());
+            // `EVAL` in the body may mean any variable around it.
+            reads.extend(code.eval_routine_scoped_names.iter().copied());
             let compiler = crate::compiler::Compiler::new();
             reads.extend(compiler.decl_time_param_free_var_syms(&data.param_defs));
             // A typed lexical's `__mutsu_type::<name>` constraint travels with

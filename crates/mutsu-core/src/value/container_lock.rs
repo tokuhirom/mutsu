@@ -317,6 +317,65 @@ impl ContainerStructGuard {
     }
 }
 
+/// A [`ContainerStructGuard`] over a container, and the stripe of one row in
+/// it: what a chained store (`@a[$i][$j] = v`) changes. A lane that writes the
+/// row alone holds only the row's stripe, so the container's own stripes do not
+/// keep it out while the row is resized in place.
+///
+/// [`ContainerStructGuard::held_covers`] does not know the row's stripe: a lane
+/// nested in this guard declines the row and leaves it to the holder.
+pub struct ContainerRowGuard {
+    _row: Option<StripeGuard>,
+    _container: ContainerStructGuard,
+}
+
+impl ContainerRowGuard {
+    /// Take `container`, then the stripe of the row that `row_key` finds while
+    /// it is held. `None` when `container` gives none (no second mutator
+    /// thread, or this thread already holds a guard).
+    // Cost: O(1) expected, plus one call of each closure per try; one more try
+    // each time another thread holds the row.
+    pub fn acquire(
+        mut container: impl FnMut() -> Option<ContainerStructGuard>,
+        row_key: impl Fn() -> Option<usize>,
+    ) -> Option<Self> {
+        loop {
+            let held = container()?;
+            let done = |row| {
+                Some(Self {
+                    _row: row,
+                    _container: held,
+                })
+            };
+            let Some(row) = row_key().map(stripe_index) else {
+                return done(None);
+            };
+            let (a, b) = HELD_STRIPES.with(Cell::get);
+            if row == a || row == b {
+                return done(None);
+            }
+            let lock = &STRIPE_LOCKS[row].0;
+            // Waiting is safe in stripe order only, like for every pair.
+            if row > a && (b == NO_STRIPE || row > b) {
+                let held = lock.write().unwrap_or_else(|p| p.into_inner());
+                return done(Some(StripeGuard::Exclusive { _held: held }));
+            }
+            match lock.try_write() {
+                Ok(held) => return done(Some(StripeGuard::Exclusive { _held: held })),
+                Err(std::sync::TryLockError::Poisoned(p)) => {
+                    return done(Some(StripeGuard::Exclusive {
+                        _held: p.into_inner(),
+                    }));
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
+            // Let go of everything, wait until the row is free, start over.
+            drop(done);
+            drop(lock.write().unwrap_or_else(|p| p.into_inner()));
+        }
+    }
+}
+
 /// One held stripe, on either side of ADR-18752 D1's reader/writer lock.
 /// The roles are inverted from the usual read/write meaning: the *shared*
 /// side is an in-range element store, which excludes no other such store; the
@@ -464,6 +523,25 @@ pub fn container_node_addr(container: &crate::value::Value) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_guard_keeps_others_out_of_both_containers() {
+        note_mutator_thread_spawned();
+        // Every order of the two stripes, and one stripe for both.
+        for (outer, row) in [(0x10, 0x20), (0x20, 0x10), (0x10, 0x10)] {
+            let guard =
+                ContainerRowGuard::acquire(|| ContainerStructGuard::acquire(outer), || Some(row));
+            assert!(guard.is_some());
+            for key in [outer, row] {
+                let free = std::thread::spawn(move || stripe_for(key).try_write().is_ok());
+                assert!(!free.join().expect("the probe ends"));
+            }
+            assert!(ContainerStructGuard::acquire(0x30).is_none());
+            drop(guard);
+            assert!(stripe_for(outer).try_write().is_ok());
+            assert!(stripe_for(row).try_write().is_ok());
+        }
+    }
 
     #[test]
     fn a_thread_takes_at_most_one_structure_lock() {

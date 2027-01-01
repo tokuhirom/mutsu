@@ -315,7 +315,21 @@ fn hash_entries_to_share(
 /// Convert a slice of items to a Hash, optionally checking for odd element
 /// count. With `share` (`.Map`) an entry keeps the container its Pair holds; a
 /// Hash has element containers of its own.
+// Cost: as `items_to_hash_with`.
 fn items_to_hash(items: &[Value], check_odd: bool, share: bool) -> Result<Value, RuntimeError> {
+    items_to_hash_with(items, check_odd, share, |_, value| value.deref_container())
+}
+
+/// [`items_to_hash`], where `listed_value` gives the entry for a value that
+/// follows its key in the list, from its index and the item.
+// Cost: O(n + k), n = items, k = total key bytes; plus `listed_value` for each
+// value that follows a key.
+pub(crate) fn items_to_hash_with(
+    items: &[Value],
+    check_odd: bool,
+    share: bool,
+    listed_value: impl Fn(usize, &Value) -> Value,
+) -> Result<Value, RuntimeError> {
     // An itemized Pair (`$(:a(1))` = `Scalar`) or a Pair held in a `:=` element
     // cell (`ContainerRef`, e.g. a classify bucket element) still counts as a
     // hash initializer pair; an itemized *hash* stays opaque (raku dies "Odd
@@ -334,8 +348,8 @@ fn items_to_hash(items: &[Value], check_odd: bool, share: bool) -> Result<Value,
         pair_value_for_new_hash
     };
     let mut map = ValueMap::default();
-    let mut iter = items.iter();
-    while let Some(item) = iter.next() {
+    let mut iter = items.iter().enumerate();
+    while let Some((_, item)) = iter.next() {
         match item.view() {
             // A routine's read-only parameter cell (`sub id($v) { $v }`) is a
             // value, not a container the new Hash may share.
@@ -359,8 +373,10 @@ fn items_to_hash(items: &[Value], check_odd: bool, share: bool) -> Result<Value,
             }
             _ => {
                 let key = item.to_string_value();
-                let value = iter.next().cloned().unwrap_or(Value::NIL);
-                map.insert(key, value.deref_container());
+                let value = iter
+                    .next()
+                    .map_or(Value::NIL, |(at, value)| listed_value(at, value));
+                map.insert(key, value);
             }
         }
     }
