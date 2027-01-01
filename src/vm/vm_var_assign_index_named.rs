@@ -1421,7 +1421,11 @@ impl Interpreter {
         // container, ADR-0036), and storing that cell would make every later
         // write to the source rewrite this element. Pinned by
         // `t/pairs-element-container.t`.
-        let val = if bind_mode { val } else { val.into_deref() };
+        let val = if bind_mode {
+            val
+        } else {
+            val.into_copied_element()
+        };
         // Assigning Nil to a container element resets it to its default:
         // ADR-0049 slice 4 -- routed through the same `assign_store_nil_default`
         // helper slice 3 uses for whole-container (list-)assignment, so an
@@ -2324,7 +2328,7 @@ impl Interpreter {
                 let vals = if bind_mode {
                     vals
                 } else {
-                    vals.into_iter().map(Value::into_deref).collect()
+                    vals.into_iter().map(Value::into_copied_element).collect()
                 };
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above
@@ -4294,6 +4298,21 @@ impl Interpreter {
         }
     }
 
+    /// What the variable `name_idx` of an element store holds now.
+    // Cost: O(1) expected.
+    pub(super) fn store_root(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Value {
+        target_slot
+            .and_then(|slot| self.locals.get(slot as usize))
+            .or_else(|| self.env().get_sym(code.const_sym(name_idx)))
+            .cloned()
+            .unwrap_or(Value::NIL)
+    }
+
     pub(super) fn exec_index_assign_expr_nested_op(
         &mut self,
         code: &CompiledCode,
@@ -4302,6 +4321,13 @@ impl Interpreter {
         inner_positional: bool,
         target_slot: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        if self.lazy_store_path(
+            |vm| vm.store_root(code, name_idx, target_slot),
+            &[inner_positional, outer_positional],
+        )? {
+            self.finish_store_of_nothing(3);
+            return Ok(());
+        }
         if self.stack.iter().rev().take(2).any(Value::is_sub_value) {
             self.resolve_from_end_store_keys(
                 code,
@@ -4591,7 +4617,7 @@ impl Interpreter {
         } else {
             // What a container holds is stored, not the container
             // (`%h<a><b> = @a.head`).
-            self.fetch_proxy_for_store(val.into_deref())?
+            self.fetch_proxy_for_store(val.into_copied_element())?
         };
 
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned()
@@ -6527,6 +6553,13 @@ impl Interpreter {
             ValueView::Array(arr, _) => arr.items().iter().map(|v| v.truthy()).collect(),
             _ => Vec::new(),
         };
+        if self.lazy_store_path(
+            |vm| vm.store_root(code, name_idx, target_slot),
+            &flags_for_token,
+        )? {
+            self.finish_store_of_nothing(flags_for_token.len() + 1);
+            return Ok(());
+        }
         if !flags_for_token.is_empty()
             && let Some(result) =
                 self.try_deferred_token_index_assign(code, name_idx, target_slot, &flags_for_token)
@@ -7647,6 +7680,13 @@ hash.insert(
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
         // ADR-0040's store boundary, Proxy half — see the named op.
         let raw_val = self.fetch_proxy_for_store(raw_val)?;
+        if self.lazy_index_on_top(
+            |vm| vm.stack[vm.stack.len() - 2].clone(),
+            !is_positional || Self::is_bind_index_value(&raw_val),
+        )? {
+            self.finish_store_of_nothing(2);
+            return Ok(());
+        }
         if is_positional {
             self.positional_store_index_on_top(None)?;
         } else {

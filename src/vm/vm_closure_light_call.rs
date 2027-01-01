@@ -1280,6 +1280,35 @@ impl Interpreter {
         true
     }
 
+    /// [`crate::opcode::OpCode::GetLocalAsPassValue`] for a plain value: put it
+    /// on the stack in a container of its own and go on after the
+    /// `WrapVarRef; CaptureVarCell` behind the op. `false`, with nothing
+    /// touched, for any other value.
+    // Cost: O(1).
+    pub(super) fn hand_out_pass_value(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        name_idx: u32,
+        ip: &mut usize,
+    ) -> bool {
+        let Some(value) = self
+            .locals
+            .get(slot as usize)
+            .filter(|value| value.is_inert_scalar_store_payload())
+        else {
+            return false;
+        };
+        let cell = value.clone().into_container_ref();
+        if let ValueView::ContainerRef(cell) = cell.view() {
+            cell.mark_declared_untyped();
+            cell.name_once(code.const_sym(name_idx));
+        }
+        self.stack.push(cell);
+        *ip += 3;
+        true
+    }
+
     /// Drop the env tier a body with a `my` ran in, as `finish_light_env`
     /// drops a light routine call's: only a runtime-named write is carried on.
     // Cost: O(1); O(w), w = pending runtime-named writes, when there are any.

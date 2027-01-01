@@ -742,6 +742,18 @@ impl Interpreter {
         // The subscript is a value: a `Proxy` key (`%h{$p} = v`) addresses
         // the element its FETCH answers, as the read side already does.
         self.fetch_proxy_on_top()?;
+        let whole = !is_positional
+            || self.stack.len() >= 2
+                && Self::is_bind_index_value(&self.stack[self.stack.len() - 2]);
+        let own_lane = is_positional
+            && super::vm_value_helpers::const_str(code, name_idx).starts_with('@')
+            && self.binds_through_lazy_lists(|vm| vm.store_root(code, name_idx, target_slot));
+        if own_lane {
+            self.reify_for_lazy_bind(&self.store_root(code, name_idx, target_slot))?;
+        } else if self.lazy_index_on_top(|vm| vm.store_root(code, name_idx, target_slot), whole)? {
+            self.finish_store_of_nothing(2);
+            return Ok(());
+        }
         self.seq_subscript_on_top()?;
         if self.stack.len() >= 2
             && Self::is_bind_index_value(&self.stack[self.stack.len() - 2])
@@ -1329,7 +1341,7 @@ impl Interpreter {
                 // a method return, most visibly `.value` on a Pair carrying an
                 // element container (ADR-0036). Storing that cell would make
                 // every later write to the source rewrite this element.
-                let old = old.into_deref();
+                let old = old.into_copied_element();
                 // `$seq[0] = 1, 2` with an Array in `$seq[0]` is a list
                 // assignment: `try_seq_element_cell_assign` decides.
                 let deals_out = is_positional

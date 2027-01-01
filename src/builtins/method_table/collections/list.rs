@@ -786,6 +786,9 @@ pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
                     | ValueView::Nil
                     | ValueView::Package(_)
             ) || inner.is_regex_shape()
+                // The place of an element that does not exist yet reads as
+                // undefined.
+                || inner.is_hash_entry_ref_value()
                 || inner
                     .seq_body_of()
                     .is_some_and(|body| body.awaits_vm_reify())

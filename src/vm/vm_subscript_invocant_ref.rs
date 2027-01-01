@@ -889,6 +889,10 @@ impl Interpreter {
                 self.reify_array_to(&target, reach)?;
             }
         }
+        self.lazy_index_on_top(
+            |vm| vm.stack[vm.stack.len() - 2].clone(),
+            bound || !is_positional,
+        )?;
         if is_positional && !bound {
             self.list_index_on_top()?;
         }
