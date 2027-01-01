@@ -308,7 +308,9 @@ impl Interpreter {
             || !(crate::env::is_plain_user_lexical(name)
                 || crate::runtime::term_names::term_spelling(name).is_some())
             || name.starts_with(['@', '%', '&'])
-            || !code.local_slots_of(sym).is_empty()
+            // An inner block's own of the name has the slot; stores to that one
+            // name it.
+            || (!code.local_slots_of(sym).is_empty() && !code.free_var_syms.contains(&sym))
             || self.escaping_our_write_cell(code, name).is_some()
         {
             return None;

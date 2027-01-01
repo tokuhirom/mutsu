@@ -538,6 +538,8 @@ impl Interpreter {
         // `active_loop_param_names` below — its own closures must not
         // inherit an unrelated enclosing loop's frozen-capture vouch.
         let saved_frame_owned = std::mem::take(&mut self.frame_owned);
+        // A `.map`/`.grep` loop sets its block's own (`frame_authoritative_set`).
+        let saved_frame_authoritative = self.frame_authoritative.clone();
         // ADR-0023: a routine called from a loop body starts with an empty
         // active-loop-param stack, so a spawn inside the callee whose free
         // variable merely shares an OUTER loop's parameter name is not
@@ -650,6 +652,7 @@ impl Interpreter {
             .loop_local_saved_env
             .pop_frame(saved_loop_local_saved_env);
         self.frame_owned = saved_frame_owned;
+        self.frame_authoritative = saved_frame_authoritative;
         self.topic_state
             .active_loop_param_names
             .pop_frame(saved_active_loop_param_names);

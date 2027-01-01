@@ -925,6 +925,25 @@ impl Interpreter {
                 .insert_sym_noting(MetaNs::SigillessReadonly.key(name_sym), Value::FALSE);
             self.lexicals.mark_sigilless_alias_seen();
         }
+        // A variable this closure holds: the name can also mean one around the
+        // routine that made the closure.
+        if !binds
+            && !self.vardecl_context().get()
+            && Self::is_dollar_variable_name(&name)
+            && let Some(held) = self.held_scalar_cell(code, name_sym)
+            && !self.is_value_share_slot(&name, Some(&held))
+            && let ValueView::ContainerRef(cell) = held.view()
+            && !cell.load().is_proxy_value()
+        {
+            let val = if converted_to_failure {
+                val
+            } else {
+                self.coerce_container_cell_store(&cell, val)?
+            };
+            Value::store_through_cell(&cell, &val);
+            self.stack.push(val);
+            return Ok(());
+        }
         // A package block's own `my`, as `SetGlobal` stores it: the env may show
         // a caller's variable of the name.
         if !binds
@@ -959,12 +978,14 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
+        // A slot of the name can be an inner block's own, which this is not.
+        let names_outer = Self::names_outer_variable(code, &name);
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {
             let current_proxy = code
                 .locals
                 .iter()
-                .position(|n| n == &name)
+                .position(|n| n == &name && !names_outer)
                 .and_then(|idx| {
                     if idx < self.locals.len() {
                         crate::vm::vm_call_helpers::bound_proxy(&self.locals[idx])
@@ -1013,12 +1034,21 @@ impl Interpreter {
         // so an expression-context assignment mutates the shared cell instead of
         // detaching the alias. Mirrors the SetLocal / AssignExprLocal write-through.
         {
-            let current = code
-                .locals
-                .iter()
-                .position(|n| n == &name)
-                .and_then(|idx| self.locals.get(idx).cloned())
-                .or_else(|| self.get_env_with_main_alias(&name));
+            // A package's variable that is in no cell: a cell the env shows
+            // under its name is the inner block's.
+            let package_value = names_outer
+                && self
+                    .package_scope_lexical_in(code, &name)
+                    .is_some_and(|held| !matches!(held.view(), ValueView::ContainerRef(_)));
+            let current = if package_value {
+                None
+            } else {
+                code.locals
+                    .iter()
+                    .position(|n| n == &name && !names_outer)
+                    .and_then(|idx| self.locals.get(idx).cloned())
+                    .or_else(|| self.get_env_with_main_alias(&name))
+            };
             if let Some(ValueView::ContainerRef(arc)) = current.as_ref().map(Value::view) {
                 // Restrict to scalar (sigilless `\target` / `$`) names: `@`/`%`
                 // vars have their own ContainerRef handling and must keep their
@@ -1175,7 +1205,7 @@ impl Interpreter {
             // `@!ahead` corruption after a skip_empty_rows recursion).
             val = crate::vm::vm_var_assign_ops::detach_shared_container(val);
         }
-        self.update_local_if_exists(code, &name, &val);
+        self.update_resolved_local(code, None, &name, &val);
         // NB: when `name` is a file-scope `my` of the running routine's own
         // compunit, this writes the compunit's shared cell and NOT the bare env
         // key, which belongs to the scope that loaded the module (`unit_lexicals`).
@@ -1819,11 +1849,9 @@ impl Interpreter {
         // also mean one around the routine that made the closure.
         if slot_hint.is_none()
             && Self::is_dollar_variable_name(&source_name)
-            && let Some(at) = code.upvalue_syms.iter().position(|sym| *sym == name)
-            && let Some(Some(held)) = self.upvalues.get(at)
-            && held.is_container_ref()
+            && let Some(held) = self.held_scalar_cell(code, name)
         {
-            let held = Self::bound_container(held.clone());
+            let held = Self::bound_container(held);
             self.type_captured_cell(code, slot_hint, &source_name, &held);
             self.stack.push(held);
             return;
@@ -1933,6 +1961,19 @@ impl Interpreter {
             let ty = self.bind_source_scalar_type(code, slot_hint, name);
             self.seed_container_cell_constraint(&cell, name, ty);
         }
+    }
+
+    /// The container of the `$` variable `sym` that the running closure holds:
+    /// its upvalue, or in a `.map`/`.grep` block, which is compiled again, the
+    /// one its env brought.
+    // Cost: O(u + a), u = the closure's upvalues, a = its vouched names.
+    fn held_scalar_cell(&self, code: &CompiledCode, sym: Symbol) -> Option<Value> {
+        code.upvalue_syms
+            .iter()
+            .position(|held| *held == sym)
+            .and_then(|at| self.upvalues.get(at)?.clone())
+            .filter(|held| held.is_container_ref())
+            .or_else(|| self.frame_held_cell(sym))
     }
 
     /// Whether the storage name `name` is a plain `$` variable's: the `$` is
