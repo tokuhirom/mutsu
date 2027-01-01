@@ -26,6 +26,9 @@ pub(super) struct LightCallerScopes {
     /// pairs must neither see the caller's nor outlive the call (they
     /// accumulated once per call and made every later store scan them).
     local_bind_pairs: Vec<(usize, usize)>,
+    /// The names a running closure holds (`frame_authoritative`): in the callee
+    /// they mean other variables.
+    frame_authoritative: Vec<crate::symbol::Symbol>,
 }
 
 impl Interpreter {
@@ -71,6 +74,7 @@ impl Interpreter {
         LightCallerScopes {
             declarations: self.enter_declaration_scopes(),
             local_bind_pairs: std::mem::take(&mut self.local_bind_pairs),
+            frame_authoritative: std::mem::take(&mut self.frame_authoritative),
         }
     }
 
@@ -79,5 +83,6 @@ impl Interpreter {
     pub(super) fn leave_light_scopes(&mut self, caller: LightCallerScopes) {
         self.leave_declaration_scopes(caller.declarations);
         self.local_bind_pairs = caller.local_bind_pairs;
+        self.frame_authoritative = caller.frame_authoritative;
     }
 }

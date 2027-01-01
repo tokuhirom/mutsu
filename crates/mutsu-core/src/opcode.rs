@@ -16333,6 +16333,8 @@ impl CompiledCode {
         // produce `needs_cell_unvouched_locals` — see that field's doc comment.
         let mut escaping_captured_own: rustc_hash::FxHashSet<Symbol> =
             rustc_hash::FxHashSet::default();
+        // Every own local a child closure captures, escaping or not.
+        let mut captured_own: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         for (i, nested) in self.closure_compiled_codes.iter().enumerate() {
             let escapes = self.closure_escapes.get(i).copied().unwrap_or(false);
             for (fv_i, sym) in nested.free_var_syms.iter().enumerate() {
@@ -16374,6 +16376,9 @@ impl CompiledCode {
                         .free_var_parent_slots
                         .get(fv_i)
                         .is_none_or(Option::is_some);
+                if is_own && declared_at_emit {
+                    captured_own.insert(*sym);
+                }
                 // A non-escaping closure (a `xx` thunk, a call-argument block)
                 // that holds an escaping closure capturing the name hands the
                 // capture on: the escape happens one level down, but the owner
@@ -16760,6 +16765,14 @@ impl CompiledCode {
             }
         }
         vouched.extend(type_capture_syms);
+        // A name that is both a variable of a block here and, outside that
+        // block, one of an enclosing scope (`{ my $n = 5; { $n }() }; $n`): a
+        // capture by name finds the enclosing one, so the block's takes a cell.
+        for sym in &self.free_var_syms {
+            if captured_own.contains(sym) && vouched.remove(sym) {
+                escaping_captured_own.insert(*sym);
+            }
+        }
         // ADR-0055 §7.3 / ADR-0025 slice 2: the dichotomy "an escaping-captured
         // plain scalar is either authoritative or a shared cell" is only
         // exhaustive if the complement of the vouch also gets a cell. Compute it
