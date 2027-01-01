@@ -624,7 +624,14 @@ impl Interpreter {
                 let mut refused = None;
                 for attr in &role.attributes {
                     let attr_name = &attr.name;
-                    let default_expr = &attr.default;
+                    // The mixin type's attribute has the default in the scope
+                    // that the body ran in for this type.
+                    let composed = self.types.registry().classes.get(mixin_class).and_then(|class| {
+                        let mut own = class.attributes.iter();
+                        own.find(|a| a.name == *attr_name && a.sigil == attr.sigil)
+                            .cloned()
+                    });
+                    let composed = composed.unwrap_or_else(|| attr.clone());
                     let sigil = &attr.sigil;
                     // An attribute of the same name a class below the mixin
                     // declares is a separate attribute (#17890): as for a
@@ -659,9 +666,17 @@ impl Interpreter {
                     }
                     let constraint = self.get_attr_type_constraint(mixin_class, attr_name);
                     let unset = self.unset_attr_value(*sigil, constraint.as_deref());
-                    let given = match default_expr {
+                    let given = match &composed.default {
                         Some(arg) => {
-                            self.with_attr_topic(unset, |interp| interp.eval_decl_trait_arg(arg))
+                            let held = attributes.as_map().clone();
+                            self.eval_attr_default_expr(
+                                mixin_class,
+                                Symbol::intern(mixin_class),
+                                arg,
+                                target,
+                                &held,
+                                crate::runtime::attr_build_defaults::AttrDeclScope::of(&composed),
+                            )
                         }
                         None => Ok(unset),
                     };

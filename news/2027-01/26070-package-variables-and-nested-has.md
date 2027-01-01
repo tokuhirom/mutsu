@@ -8,3 +8,8 @@ An attribute declared in a block of a role body (`role R { { my $n = 3; has $.a
 = $n } }`) did not exist. The role has it now, its default reads the variables
 of the block, and a default in a block may use the other attributes (`{ has $.b
 = $!a + 1 }`), which was refused.
+
+`C.new but R` and `$obj does R` gave an attribute of `R` whose default reads a
+variable of the role's body (`role R { my $v = 3; has $.a = $v }`) the value
+`Any`. The default now runs in the scope of the body, as it does for a class
+that composes the role.

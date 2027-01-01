@@ -615,7 +615,26 @@ impl Interpreter {
                 // mixin's: rakudo raises it only when the pun is used
                 // (`P[Int].new`). Test::Fuzz's `Fuzzed[...]` role.
                 match self.ensure_parametric_role_pun_class(role_name, role_args) {
-                    Ok(pun) => body_home = pun,
+                    Ok(pun) => {
+                        // A default in a block of the body reads the run of
+                        // the body for these arguments.
+                        if let Some(role) = &mut role
+                            && let Some(class) =
+                                pun.as_ref().and_then(|pun| self.types.registry().classes.get(pun).cloned())
+                        {
+                            for own in &mut role.attributes {
+                                if let Some(bound) = class
+                                    .attributes
+                                    .iter()
+                                    .find(|a| a.name == own.name && a.sigil == own.sigil)
+                                {
+                                    own.default.clone_from(&bound.default);
+                                    own.captured_env.clone_from(&bound.captured_env);
+                                }
+                            }
+                        }
+                        body_home = pun;
+                    }
                     Err(err) if err.is_role_stub_unimplemented() => {}
                     Err(err) => return Err(err),
                 }
@@ -1016,6 +1035,7 @@ impl Interpreter {
                         }
                     };
                     if matches!(sigil, '@' | '%') {
+                        let raw = raw.detach_shared_container();
                         match self.role_default_container(role_name, attr, constraint, raw) {
                             Ok(value) => value,
                             Err(e) => {
