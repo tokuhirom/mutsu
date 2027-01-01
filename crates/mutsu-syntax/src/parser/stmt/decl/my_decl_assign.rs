@@ -539,7 +539,8 @@ pub(super) fn unreadable_value(what: &str, err: PError, rhs_input: &str) -> PErr
 fn handle_simple_assign(input: &str, s: MyDeclState, item: bool) -> PResult<'_, Stmt> {
     let (rest, _) = ws(input)?;
     // Save flags before `s` is partially moved.
-    let is_scalar = item || !s.is_array && !s.is_hash;
+    // `my &f = A, B` assigns the list, as for an array.
+    let is_scalar = item || !s.is_array && !s.is_hash && !s.name.starts_with('&');
     let var_name_for_leave = s.name.clone();
     // Scalar declarations stop at comma; array/hash consume the full comma list.
     // The RHS is parsed at a precedence that stops before the loose
@@ -749,6 +750,16 @@ fn handle_simple_assign(input: &str, s: MyDeclState, item: bool) -> PResult<'_, 
     Ok((rest, stmt))
 }
 
+/// Whether an infix other than a comma or a feed continues the expression after
+/// the call of a `.=` declaration.
+// Cost: O(w), w = the whitespace before the next token.
+fn infix_follows_method_assign(rest: &str) -> Result<bool, PError> {
+    let (after, _) = ws(rest)?;
+    Ok(crate::parser::expr::starts_with_loose_word_logical(after)
+        || crate::parser::stmt::simple_expr_stmt::infix_follows_call(rest)
+            && !crate::parser::expr::starts_with_feed(after))
+}
+
 /// Handle method-call-assign `.=` in declaration: `my Type $var .= method(args)`
 fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     let (rest, _) = ws(input)?;
@@ -860,7 +871,8 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     // `my DateTime $d .= new($s).later: :days(2)`) applies to the declared
     // variable's new value and is sunk, as in Rakudo: `.=` binds tighter than
     // the chain, so the variable keeps the `.=` result.
-    let chain_base = (rest.starts_with('.') && !rest.starts_with(".."))
+    // In an expression the declaration is a term, and the chain its postfixes.
+    let chain_base = (s.apply_modifier && rest.starts_with('.') && !rest.starts_with(".."))
         .then(|| Expr::Var(s.name.clone()))
         .filter(|_| !s.name.starts_with(['@', '%', '&']));
     let (after_ws, _) = ws(rest)?;
@@ -872,6 +884,14 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         }
         None => (rest, None),
     };
+    // An infix after the call applies to the declared variable
+    // (`my $d .= new(1) or die`, `my @a .= new && f`): the expression parser
+    // reads the declaration as a term, as it does inside parentheses.
+    if s.apply_modifier && infix_follows_method_assign(rest)? {
+        return Err(PError::expected(
+            "statement (infix operator on declarator requires expression context)",
+        ));
+    }
     let stmt = if s.apply_modifier && !has_trailing_comma {
         crate::parser::stmt::control::parsed_block::finish_total(
             crate::ast::parsed::ParsedStmt::MethodAssignDecl(Box::new(
@@ -918,7 +938,7 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         } else {
             expr
         };
-        let declaration = Stmt::VarDecl {
+        Stmt::VarDecl {
             anonymous: s.anonymous,
             name: s.name,
             expr,
@@ -934,12 +954,6 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
             constant: None,
             bind: None,
             where_constraint: s.where_constraint.clone(),
-        };
-        match chain.clone() {
-            Some(chained) => {
-                crate::parser::stmt::word_logical_split::tail_stmt(declaration, chained)
-            }
-            None => declaration,
         }
     };
     if chain.is_some() {
@@ -954,7 +968,7 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         let (r, _) = parse_char(rest, ',')?;
         let (r, _) = ws(r)?;
         let mut sink_stmts = vec![stmt];
-        if !r.starts_with(';') && !r.is_empty() && !r.starts_with('}') {
+        if !r.starts_with([';', '}', ')', ']']) && !r.is_empty() {
             let (mut r_inner, first_sink) = expression(r)?;
             sink_stmts.push(Stmt::Expr(first_sink));
             loop {
@@ -965,7 +979,7 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
                 }
                 let (r2, _) = parse_char(r2, ',')?;
                 let (r2, _) = ws(r2)?;
-                if r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') {
+                if r2.starts_with([';', '}', ')', ']']) || r2.is_empty() {
                     r_inner = r2;
                     break;
                 }

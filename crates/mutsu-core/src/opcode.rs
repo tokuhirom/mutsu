@@ -10215,6 +10215,11 @@ pub struct CompiledCode {
     /// declares while the body has one of the name too: the package store,
     /// which holds the body's, does not answer for them.
     pub body_block_free: Vec<Symbol>,
+    /// For the unit of an `EVAL`, or a code block of a regex, which runs in the
+    /// frame of the routine it stands in: the variables that the routine
+    /// declares around it. The unit means them, and not an outer variable of
+    /// the same name that the routine holds.
+    pub hides_held: Vec<Symbol>,
     /// The free variables of this code whose declaration, in a scope around
     /// it, is a `my $x` that nothing rebinds. A read-only mark under such a
     /// name is that of another variable: a parameter of a calling routine
@@ -11901,6 +11906,7 @@ impl CompiledCode {
             authoritative_free_vars: Vec::new(),
             routine_scoped_free: Vec::new(),
             body_block_free: Vec::new(),
+            hides_held: Vec::new(),
             writable_free_scalars: Vec::new(),
             my_over_our: Vec::new(),
             our_over_my: Vec::new(),
