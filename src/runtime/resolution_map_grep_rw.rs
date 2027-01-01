@@ -493,7 +493,7 @@ impl Interpreter {
                                 );
                                 if !keeps_outer_topic && rw_param.is_none() {
                                     bound_topic = Some(item.clone());
-                                    vm.topic_state.set_topic_element(
+                                    vm.seat_topic_element(
                                         elements.as_ref().map(|(array, first)| (array, first + i)),
                                         code,
                                     );
@@ -530,14 +530,13 @@ impl Interpreter {
                             // every write already.
                             return;
                         }
-                        let topic = vm.env().get_sym(crate::symbol::wk::topic());
-                        if let Some(cell) = topic.filter(|now| now.is_container_ref())
-                            && bound_topic.is_some()
-                            && vm.topic_state.topic_element.is_none()
+                        let element = elements.as_ref().map(|(array, first)| (array, first + i));
+                        if bound_topic.is_some()
+                            && let Some(cell) = vm.captured_topic_cell(element)
                         {
                             // The body captured the topic, which made the
                             // element a cell; a later write-back keeps it.
-                            list_items[i] = cell.clone();
+                            list_items[i] = cell;
                             return;
                         }
                         if let Some(cell) = &rw_cell {

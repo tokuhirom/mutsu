@@ -553,6 +553,18 @@ impl Value {
     /// still grows eagerly — the intermediate level must exist for the next
     /// subscript to descend it (the analogue of `hash_autovivify_cell`).
     pub fn array_slot_ref(&self, idx: usize, terminal: bool) -> Option<Value> {
+        self.array_slot_cell(idx, terminal, None)
+    }
+
+    /// [`Self::array_slot_ref`] where an element that is no container yet
+    /// becomes `made`, a cell that something else shares already.
+    // Cost: O(1).
+    pub fn array_slot_cell(
+        &self,
+        idx: usize,
+        terminal: bool,
+        made: Option<Gc<ContainerCell>>,
+    ) -> Option<Value> {
         if let ValueView::Array(arc, kind) = self.view() {
             // The bounds check and the promotion below write the node in place;
             // another thread's `push`/`shift` restructures it under the node's
@@ -636,9 +648,11 @@ impl Value {
             // `mem::replace(elem, Nil)` left a window in which a lock-free reader on
             // another thread (`@a[1;1]` beside a `cas(@a[1;1], ..)`) saw `Nil` in
             // the slot (#17781).
-            let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
-                null_read.unwrap_or_else(|| elem.clone()),
-            ));
+            let cell = made.unwrap_or_else(|| {
+                Gc::new(ContainerCell::new(
+                    null_read.unwrap_or_else(|| elem.clone()),
+                ))
+            });
             // The owner name defaults to the bare sigil, which is what raku
             // prints for an anonymous container; a promotion site that knows
             // the source variable retags it (`retag_element_owner`), so the
