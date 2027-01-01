@@ -137,6 +137,14 @@ impl crate::runtime::type_state::TypeState {
         self.is_user_class_over(cn, &["Cool", "Any", "Mu"])
     }
 
+    /// [`Self::is_plain_user_class_or_cool`], where the class may also compose
+    /// the built-in roles of a container.
+    // Cost: O(d), d = MRO depth.
+    pub(crate) fn is_user_class_with_built_in_roles(&mut self, cn: &str) -> bool {
+        const PARENTS: &[&str] = &["Associative", "Positional", "Iterable", "Cool", "Any", "Mu"];
+        self.is_user_class_over(cn, PARENTS)
+    }
+
     // Cost: O(d), d = MRO depth.
     fn is_user_class_over(&mut self, cn: &str, built_in: &[&str]) -> bool {
         let mro = self.class_mro(cn);

@@ -55,6 +55,7 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
         let shell = Stmt::NestedTypeShells(vec![crate::ast::NestedTypeShell {
             homes: Vec::new(),
             ours: Vec::new(),
+            body_types: Vec::new(),
             packages: Vec::new(),
             decl: stmt.clone(),
         }]);

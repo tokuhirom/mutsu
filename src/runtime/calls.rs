@@ -203,6 +203,14 @@ pub(crate) fn enhance_binding_error(
     }) {
         return err;
     }
+    // An operand that an operator refuses is the binder's to report, however
+    // much of it was known at compile time.
+    if ["prefix:<", "postfix:<", "circumfix:<", "postcircumfix:<"]
+        .iter()
+        .any(|category| func_name.starts_with(category))
+    {
+        return err;
+    }
     // So is a value that the parts of a parameter do not take (`|c ($x, $y)`).
     if !static_site
         || err.message.contains(" in sub-signature")

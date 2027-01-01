@@ -42,14 +42,16 @@ impl Interpreter {
     /// The plain-Hash view of `inst` that a slice adverb with `index` reads.
     /// Also returns the instance's own key order when `index` is a zen or
     /// Whatever slice, which expands to those keys. `with_missing`: a key that
-    /// `EXISTS-KEY` denies is read too (`:!p`).
+    /// `EXISTS-KEY` denies is read too (`:!p`). Without `with_values` (`:k`)
+    /// no element is read, and the view holds the keys only.
     // Cost: O(k), k = keys requested (or all keys, for a zen/Whatever slice);
-    // one EXISTS-KEY and one AT-KEY call per key.
+    // one EXISTS-KEY and, with values, one AT-KEY call per key.
     pub(super) fn assoc_instance_adverb_view(
         &mut self,
         inst: &Value,
         index: &Value,
         with_missing: bool,
+        with_values: bool,
     ) -> Result<(Value, Option<Vec<Value>>), RuntimeError> {
         let whole = matches!(index.view(), ValueView::Whatever)
             || matches!(index.view(), ValueView::Num(f) if f.is_infinite() && f > 0.0);
@@ -95,8 +97,9 @@ impl Interpreter {
         let mut map = ValueMap::default();
         for key in keys {
             // Keys `keys` itself listed exist by definition; a requested key
-            // is asked of `EXISTS-KEY` when the class has one.
-            if !whole && asks_exists && !with_missing {
+            // is asked of `EXISTS-KEY` when the class has one, and `:k` asks
+            // for each.
+            if (!whole || !with_values) && asks_exists && !with_missing {
                 let exists = self.try_compiled_method_or_interpret(
                     inst.clone(),
                     "EXISTS-KEY",
@@ -105,6 +108,10 @@ impl Interpreter {
                 if !exists.truthy() {
                     continue;
                 }
+            }
+            if !with_values {
+                map.insert(key.to_string_value(), Value::package(crate::sym!("Any")));
+                continue;
             }
             let value =
                 self.try_compiled_method_or_interpret(inst.clone(), "AT-KEY", vec![key.clone()])?;

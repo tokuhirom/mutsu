@@ -1305,9 +1305,13 @@ impl Interpreter {
         for f in self.routine_stack.iter().rev() {
             if f.is_block {
                 // A block that was called has its own package, which is not
-                // that of a method calling it.
+                // that of a method calling it. The call entered it, and a
+                // class body that runs in the block its own.
                 if f.callable_id != 0 {
-                    return f.package;
+                    return match crate::qualified::is_routine_scoped_package(f.package) {
+                        true => f.package,
+                        false => self.current_package_sym(),
+                    };
                 }
                 continue;
             }
