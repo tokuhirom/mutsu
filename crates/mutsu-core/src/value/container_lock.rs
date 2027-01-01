@@ -317,62 +317,93 @@ impl ContainerStructGuard {
     }
 }
 
-/// A [`ContainerStructGuard`] over a container, and the stripe of one row in
-/// it: what a chained store (`@a[$i][$j] = v`) changes. A lane that writes the
-/// row alone holds only the row's stripe, so the container's own stripes do not
-/// keep it out while the row is resized in place.
+/// A [`ContainerStructGuard`] over a container, and the stripes of the rows a
+/// chained store (`@a[$i][$j] = v`) passes below it. A lane that writes a row
+/// alone (an element store, `@a[$i].push(v)`) holds only the row's stripe, so
+/// the container's own stripes do not keep it out while the row is resized in
+/// place.
 ///
-/// [`ContainerStructGuard::held_covers`] does not know the row's stripe: a lane
-/// nested in this guard declines the row and leaves it to the holder.
+/// [`ContainerStructGuard::held_covers`] does not know the rows' stripes: a lane
+/// nested in this guard declines a row and leaves it to the holder.
 pub struct ContainerRowGuard {
-    _row: Option<StripeGuard>,
+    _rows: Vec<StripeGuard>,
     _container: ContainerStructGuard,
 }
 
+/// What the guards over one row are keyed on: its cell, when it has one, and
+/// its node (`ContainerStructGuard::acquire_for`).
+pub type RowKeys = [Option<usize>; 2];
+
 impl ContainerRowGuard {
-    /// Take `container`, then the stripe of the row that `row_key` finds while
-    /// it is held. `None` when `container` gives none (no second mutator
-    /// thread, or this thread already holds a guard).
-    // Cost: O(1) expected, plus one call of each closure per try; one more try
-    // each time another thread holds the row.
+    /// Take `container`, then the stripes of each row that `row_keys` finds: it
+    /// is asked for the row 0, 1, ... levels below the container while the
+    /// stripes of all the levels above are held, until it answers `None`.
+    /// `None` when `container` gives none (no second mutator thread, or this
+    /// thread already holds a guard).
+    // Cost: O(r^2) expected, r = rows, plus 2r + 1 calls of `row_keys` per try;
+    // one more try each time another thread holds a row or re-seats its cell.
     pub fn acquire(
         mut container: impl FnMut() -> Option<ContainerStructGuard>,
-        row_key: impl Fn() -> Option<usize>,
+        row_keys: impl Fn(usize) -> Option<RowKeys>,
     ) -> Option<Self> {
-        loop {
+        'retry: loop {
             let held = container()?;
-            let done = |row| {
-                Some(Self {
-                    _row: row,
-                    _container: held,
-                })
-            };
-            let Some(row) = row_key().map(stripe_index) else {
-                return done(None);
-            };
             let (a, b) = HELD_STRIPES.with(Cell::get);
-            if row == a || row == b {
-                return done(None);
-            }
-            let lock = &STRIPE_LOCKS[row].0;
-            // Waiting is safe in stripe order only, like for every pair.
-            if row > a && (b == NO_STRIPE || row > b) {
-                let held = lock.write().unwrap_or_else(|p| p.into_inner());
-                return done(Some(StripeGuard::Exclusive { _held: held }));
-            }
-            match lock.try_write() {
-                Ok(held) => return done(Some(StripeGuard::Exclusive { _held: held })),
-                Err(std::sync::TryLockError::Poisoned(p)) => {
-                    return done(Some(StripeGuard::Exclusive {
-                        _held: p.into_inner(),
-                    }));
+            let mut stripes = vec![a];
+            stripes.extend((b != NO_STRIPE).then_some(b));
+            let mut rows = Vec::new();
+            for level in 0.. {
+                let Some(keys) = row_keys(level) else {
+                    break;
+                };
+                for row in keys.into_iter().flatten().map(stripe_index) {
+                    if stripes.contains(&row) {
+                        continue;
+                    }
+                    let Some(guard) = Self::take_row(row, &stripes) else {
+                        // Let go of everything, wait until the row is free,
+                        // start over.
+                        drop(rows);
+                        drop(held);
+                        drop(
+                            STRIPE_LOCKS[row]
+                                .0
+                                .write()
+                                .unwrap_or_else(|p| p.into_inner()),
+                        );
+                        continue 'retry;
+                    };
+                    stripes.push(row);
+                    rows.push(guard);
                 }
-                Err(std::sync::TryLockError::WouldBlock) => {}
+                // The node was read before its stripe was held.
+                if row_keys(level) != Some(keys) {
+                    continue 'retry;
+                }
             }
-            // Let go of everything, wait until the row is free, start over.
-            drop(done);
-            drop(lock.write().unwrap_or_else(|p| p.into_inner()));
+            return Some(Self {
+                _rows: rows,
+                _container: held,
+            });
         }
+    }
+
+    /// The stripe `row`, beside the `held` ones: waiting for it is safe in
+    /// stripe order only, like for every pair, so `None` when another thread
+    /// has it and it comes before one of them.
+    // Cost: O(h), h = `held`.
+    fn take_row(row: usize, held: &[usize]) -> Option<StripeGuard> {
+        let lock = &STRIPE_LOCKS[row].0;
+        let guard = if held.iter().all(|held| row > *held) {
+            lock.write().unwrap_or_else(|p| p.into_inner())
+        } else {
+            match lock.try_write() {
+                Ok(guard) => guard,
+                Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => return None,
+            }
+        };
+        Some(StripeGuard::Exclusive { _held: guard })
     }
 }
 
