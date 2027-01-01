@@ -61,7 +61,7 @@ impl Interpreter {
             && emitter
                 .as_ref()
                 .and_then(emitter_supplier_id_of)
-                .is_some_and(crate::runtime::native_methods::supplier_block_is_closed)
+                .is_some_and(crate::runtime::whenever_end::block_is_over)
         {
             return Ok(Value::NIL);
         }

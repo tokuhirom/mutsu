@@ -139,6 +139,11 @@ impl Interpreter {
         // from a nested `sub emit-reset`).
         let (own_emitter, stamped) = Self::whenever_tap_emitter(tap_cb);
         let own_emitter = own_emitter.filter(|_| stamped);
+        // `done` in the body ended the block, and with it this tap.
+        let block = own_emitter.as_ref().and_then(super::supply_promise::emitter_supplier_id_of);
+        if block.is_some_and(crate::runtime::whenever_end::block_is_over) {
+            return Ok(TapStep::Stop);
+        }
         if let Some(ref e) = own_emitter {
             self.async_state.active_supply_emitters.push(e.clone());
         }

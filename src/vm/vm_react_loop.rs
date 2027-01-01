@@ -540,24 +540,13 @@ impl Interpreter {
                                     .truncate(stream_base.unwrap_or(stream_idx));
                                 return Err(self.wrap_react_died(od_err));
                             }
-                            // If the streaming consumer signalled `done`, the
-                            // whole react has been satisfied by this supply — fire
-                            // its LAST callbacks and stop (don't set up the inner
-                            // subscriptions or keep polling).
+                            // The streaming consumer ran `done`: the react is
+                            // over. Its `LAST` phasers do not run, for the
+                            // source did not end.
                             if streamed_done {
                                 self.async_state
                                     .supply_stream_consumers
                                     .truncate(stream_base.unwrap_or(stream_idx));
-                                let last_cbs = items
-                                    .get(2)
-                                    .and_then(crate::runtime::react_whenever::value_array_items)
-                                    .unwrap_or_default();
-                                for last_cb in &last_cbs {
-                                    match self.call_react_callback(&last_cb.clone(), Vec::new()) {
-                                        Err(e) if e.is_react_done() => return Ok(true),
-                                        _ => {}
-                                    }
-                                }
                                 return Ok(true);
                             }
                             // The body's own `whenever`s are wired now. One over a
