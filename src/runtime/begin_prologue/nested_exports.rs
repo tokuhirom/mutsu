@@ -222,7 +222,7 @@ impl<'ast> Visit<'ast> for ExportedDecls<'ast> {
 
 /// A name position that declares a name.
 // Cost: O(1).
-fn is_declaration(kind: NameKind) -> bool {
+pub(super) fn is_declaration(kind: NameKind) -> bool {
     matches!(
         kind,
         NameKind::VarDecl

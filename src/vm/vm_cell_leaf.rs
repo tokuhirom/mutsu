@@ -1,5 +1,5 @@
-//! Calls of small closure bodies that write captured scalars, without a frame
-//! ([`crate::opcode::cell_leaf`]): `{ $n++ }`, `{ $sum += $_ }`.
+//! Calls of small closure bodies over captured scalars, without a frame
+//! ([`crate::opcode::cell_leaf`]): `{ $n++ }`, `{ $sum += $_ }`, `{ $_ + $k }`.
 //!
 //! The light closure call gives such a body an env tier, because it stores by
 //! name: some 9,000 instructions around an addition. Here the variables are
@@ -28,7 +28,7 @@ const DEPTH: usize = 6;
 /// A variable of the running body.
 #[derive(Default)]
 struct Var {
-    /// Its cell; `None` for one captured by value.
+    /// Its cell; `None` for one captured by value or declared by the body.
     cell: Option<Cell>,
     /// What it held when the body first read it.
     seen: Option<Value>,
@@ -48,6 +48,14 @@ impl Var {
         }
         self.seen.clone().filter(is_inert_cell_payload)
     }
+}
+
+/// What a run answered.
+pub(super) struct LeafAnswer {
+    pub(super) value: Value,
+    /// The run ended in the container of the topic. Another run of the same
+    /// body may take the branch that computes a value.
+    topic: bool,
 }
 
 /// The operand stack of a run.
@@ -140,9 +148,10 @@ fn are_apart(vars: &[Var]) -> bool {
         })
 }
 
-/// Run `leaf` over `args` and `vars`: the body's value. Only `vars` changes.
+/// Run `leaf` over `args` and `vars`: what the body answers. Only `vars` changes.
 // Cost: O(n), n = ops of the leaf.
-fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> Option<Value> {
+fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> Option<LeafAnswer> {
+    let mut topic = false;
     let mut stack = Operands {
         values: [const { Value::NIL }; DEPTH],
         top: 0,
@@ -153,6 +162,10 @@ fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> 
         match *op {
             CellLeafOp::Nop => {}
             CellLeafOp::Param(n) => stack.push(args.get(usize::from(n))?.clone())?,
+            CellLeafOp::AnswerParam(n) => {
+                let value = args.get(usize::from(n))?.clone();
+                stack.push(Interpreter::readonly_param_cell(value))?;
+            }
             CellLeafOp::Const(i) => stack.push(cc.constants.get(i as usize)?.clone())?,
             CellLeafOp::Bool(b) => stack.push(Value::truth(b))?,
             CellLeafOp::Cell(n) => {
@@ -218,11 +231,27 @@ fn run(leaf: &CellLeaf, cc: &CompiledCode, args: &[Value], vars: &mut [Var]) -> 
                 }
                 stack.push(Value::container_ref(var.cell.clone()?))?;
             }
-            CellLeafOp::AnswerTopic => stack.push(args.first()?.clone())?,
+            CellLeafOp::AnswerOwn { cell, name_idx } => {
+                let value = vars.get_mut(usize::from(cell))?.read()?;
+                if !value.is_inert_scalar_store_payload() {
+                    return None;
+                }
+                let held = value.into_container_ref();
+                if let ValueView::ContainerRef(cell) = held.view() {
+                    cell.mark_declared_untyped();
+                }
+                let name = crate::vm::vm_value_helpers::const_str(cc, name_idx);
+                crate::value::name_container_cell(&held, name);
+                stack.push(held)?;
+            }
+            CellLeafOp::AnswerTopic => {
+                topic = true;
+                stack.push(args.first()?.clone())?;
+            }
         }
     }
     let value = stack.pop()?;
-    (stack.top == 0).then_some(value)
+    (stack.top == 0).then_some(LeafAnswer { value, topic })
 }
 
 impl Interpreter {
@@ -239,7 +268,7 @@ impl Interpreter {
         cc: &CompiledCode,
         shape: &LightClosureShape,
         (args, in_loop): (&[Value], bool),
-    ) -> Option<Value> {
+    ) -> Option<LeafAnswer> {
         let leaf = cc
             .jit
             .leaf
@@ -254,6 +283,24 @@ impl Interpreter {
                 CellLeaf::of(cc, |slot| shape.arg_of_slot(slot)).map(Box::new)
             })
             .as_deref()?;
+        if !leaf.is_live() {
+            return None;
+        }
+        let answer = self.run_cell_leaf(leaf, data, cc, shape, (args, in_loop));
+        leaf.note_run(answer.is_some());
+        answer
+    }
+
+    /// Run `leaf` as [`Self::try_cell_leaf`] says.
+    // Cost: O(a + n + v), as there.
+    fn run_cell_leaf(
+        &self,
+        leaf: &CellLeaf,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+        shape: &LightClosureShape,
+        (args, in_loop): (&[Value], bool),
+    ) -> Option<LeafAnswer> {
         if (leaf.answers_topic && !in_loop)
             || args.len() != shape.params as usize
             || (shape.bare && !data.is_bare_block)
@@ -293,17 +340,17 @@ impl Interpreter {
         }
         let mut vars: [Var; MAX_CELL_LEAF_CELLS] = Default::default();
         for (var, of) in vars.iter_mut().zip(&leaf.vars) {
-            *var = self.cell_leaf_var(data, cc, of)?;
+            *var = self.cell_leaf_var(data, cc, shape, of)?;
         }
         if leaf.vars.iter().any(|of| of.written) && !are_apart(&vars[..leaf.vars.len()]) {
             return None;
         }
-        let value = run(leaf, cc, &params[..args.len()], &mut vars)?;
+        let answer = run(leaf, cc, &params[..args.len()], &mut vars)?;
         if !self.commit_cell_leaf(&leaf.vars, &vars) {
             return None;
         }
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
-        Some(value)
+        Some(answer)
     }
 
     /// The value of a built-in's call of `callee` on `args` as its cell leaf,
@@ -330,7 +377,7 @@ impl Interpreter {
         }
         let shape = cc.light_closure_shape.get()?.as_ref()?;
         self.try_cell_leaf(&data, &cc, shape, (args, true))
-            .map(|value| value.deref_container())
+            .map(|answer| answer.value.deref_container())
     }
 
     /// The captured variable `of` of closure `data`, when nothing but its cell
@@ -341,6 +388,7 @@ impl Interpreter {
         &self,
         data: &crate::value::SubData,
         cc: &CompiledCode,
+        shape: &LightClosureShape,
         of: &CellLeafVar,
     ) -> Option<Var> {
         let held = data.env.get_sym(of.sym)?;
@@ -351,9 +399,19 @@ impl Interpreter {
         // The body reads the variable from the upvalue array: it must be the
         // same one (a module's `my $z` beside the main file's).
         if let Some(index) = of.upvalue {
-            let captured = data.upvalues.get(index as usize)?.as_ref()?;
-            if !captured.same_binding(held) {
-                return None;
+            match data.upvalues.get(index as usize)? {
+                Some(captured) if captured.same_binding(held) => {}
+                // One nothing seems to write is captured by value.
+                None if !of.written && !cc.declared_in_routine => {
+                    return self
+                        .unrecorded_capture(data, cc, shape, of.sym)
+                        .filter(is_inert_cell_payload)
+                        .map(|value| Var {
+                            seen: Some(value),
+                            ..Var::default()
+                        });
+                }
+                _ => return None,
             }
         }
         let ValueView::ContainerRef(cell) = held.view() else {
@@ -438,13 +496,12 @@ impl Interpreter {
         true
     }
 
-    /// What a loop gets of the value `value` a cell leaf answered for its
-    /// element: the element's container when the body ends in the topic.
+    /// What a loop gets of the `answer` a cell leaf gave for its element: the
+    /// element's container when the run ended in the topic.
     // Cost: O(1).
-    pub(super) fn cell_leaf_item(&mut self, cc: &CompiledCode, value: Value) -> Value {
-        let answers_topic =
-            matches!(cc.jit.leaf.cell.get(), Some(Some(leaf)) if leaf.answers_topic);
-        if answers_topic && self.topic_is_bound_element(cc) {
+    pub(super) fn cell_leaf_item(&mut self, cc: &CompiledCode, answer: LeafAnswer) -> Value {
+        let LeafAnswer { value, topic } = answer;
+        if topic && self.topic_is_bound_element(cc) {
             return self.promote_topic_element(value.clone()).unwrap_or(value);
         }
         value

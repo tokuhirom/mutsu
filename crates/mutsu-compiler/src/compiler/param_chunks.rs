@@ -811,8 +811,10 @@ impl Compiler {
         if let Some(line) = self.last_source_line {
             chunk_compiler.code.set_emit_line(line);
         }
-        // The parameters are nearer than a variable of the module's with the
-        // same name, which a by-name read would find first.
+        // The parameters, and the variables of the routines around the code,
+        // are nearer than a variable of the module's with the same name, which
+        // a by-name read would find first.
+        self.hand_down_routine_scoped_names(&mut chunk_compiler);
         chunk_compiler
             .routine_scoped_names
             .extend(package.bound.iter().cloned());
@@ -825,6 +827,7 @@ impl Compiler {
         let hands_out_container = chunk_compiler.raw_default_tail;
         let my_over_our = sorted_symbols(&chunk_compiler.my_over_our);
         let our_over_my = sorted_symbols(&chunk_compiler.our_over_my);
+        let routine_names = chunk_compiler.routine_scoped_names.clone();
         let (mut code, fns) = chunk_compiler.compile(body);
         code.my_over_our = my_over_our;
         code.our_over_my = our_over_my;
@@ -841,12 +844,7 @@ impl Compiler {
                 }
             }
         }
-        code.routine_scoped_free = code
-            .free_var_syms
-            .iter()
-            .filter(|sym| sym.with_str(|name| package.bound.iter().any(|bound| bound == name)))
-            .copied()
-            .collect();
+        Self::note_routine_scoped_free(&mut code, &routine_names);
         code.body_block_free = code
             .free_var_syms
             .iter()

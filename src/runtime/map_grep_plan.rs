@@ -209,6 +209,19 @@ impl MapGrepPlanSlotMapGrepPlanExt for MapGrepPlanSlot {
     }
 }
 
+/// Whether the block's `$_` is a parameter of its own that reads the element
+/// only: `-> $_ { … }`, without `is rw`, `is raw` or `is copy`.
+// Cost: O(p), p = parameters.
+fn topic_is_readonly_param(data: &SubData) -> bool {
+    !data.is_rw
+        && data.params.iter().any(|name| name == "_")
+        && data
+            .param_defs
+            .iter()
+            .all(|pd| pd.name != "_" || !pd.sigilless && pd.traits.is_empty())
+        && !super::resolution_map_grep::sub_is_whatever_code(data)
+}
+
 impl Interpreter {
     /// The plan for running `data` through the inline loop `kind`: the one in
     /// `slot` when it was built for this callback in this compile context,
@@ -490,10 +503,11 @@ impl Interpreter {
             keeps_outer_topic,
             has_block_frame: !super::resolution_map_grep::sub_is_whatever_code(data),
             immutable_topic: !keeps_outer_topic
-                && data
+                && (data
                     .compiled_code
                     .as_ref()
-                    .is_some_and(|cc| cc.immutable_topic),
+                    .is_some_and(|cc| cc.immutable_topic)
+                    || topic_is_readonly_param(data)),
             topic_per_element: false,
             topic_unobservable,
             topic_slot,

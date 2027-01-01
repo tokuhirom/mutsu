@@ -33,7 +33,7 @@ const DEFAULT: &str = "default";
 /// A declaration's `custom_traits` entries.
 type CustomTraits = Vec<(String, Option<Expr>)>;
 
-/// The same entries as the source wrote them ([`written`]).
+/// The same entries as the source wrote them ([`split`]).
 type WrittenTraits<'a> = std::borrow::Cow<'a, [(String, Option<Expr>)]>;
 
 /// The trait name of `is dynamic`.

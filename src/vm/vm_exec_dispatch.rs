@@ -2416,6 +2416,8 @@ impl Interpreter {
                             self.topic_state.topic_owner = None;
                             self.topic_state.topic_element = None;
                             self.topic_state.topic_container_source = None;
+                        } else if is_rebind && name == "_" {
+                            self.topic_state.note_topic_rebound();
                         }
                         *ip += 1;
                         return Ok(());
@@ -3082,7 +3084,7 @@ impl Interpreter {
                     self.writeback_package_scope_var(&name, &val);
                 }
                 // Track topic mutations for map rw writeback
-                if name == "_" {
+                if name == "_" && !is_rebind {
                     self.note_rw_map_topic(&val);
                 }
                 // Sync to shared_vars for cross-thread visibility.
@@ -3181,10 +3183,7 @@ impl Interpreter {
                     } else if is_rebind {
                         // The topic of a `for` that names its source: the
                         // rebound `$_` is no longer that container.
-                        self.topic_state.topic_source_var = None;
-                        self.topic_state.topic_owner = None;
-                        self.topic_state.topic_element = None;
-                        self.topic_state.topic_container_source = None;
+                        self.topic_state.note_topic_rebound();
                     } else {
                         self.write_topic_to_source_var(code, &val);
                     }
@@ -6018,7 +6017,7 @@ impl Interpreter {
                         .stack
                         .last()
                         .and_then(super::vm_one_item_subscript::slice_length);
-                    let deleted = self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    let deleted = self.with_own_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
@@ -6066,13 +6065,15 @@ impl Interpreter {
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let stored = self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
-                    vm.exec_multi_dim_index_assign_op(
-                        code,
-                        *name_idx,
-                        *target_slot,
-                        *ndims,
-                        *is_positional,
-                    )
+                    vm.with_own_lexical_seeded(code, *name_idx, |vm| {
+                        vm.exec_multi_dim_index_assign_op(
+                            code,
+                            *name_idx,
+                            *target_slot,
+                            *ndims,
+                            *is_positional,
+                        )
+                    })
                 });
                 self.settle_vivified(code, *name_idx, *target_slot, vivified, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
@@ -6095,14 +6096,16 @@ impl Interpreter {
                     self.vivify_typed_scalar(code, *name_idx, *target_slot, positional, None)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                let stored = self.exec_multi_dim_index_assign_nested_op(
-                    code,
-                    (*name_idx, *target_slot),
-                    *prefix_depth,
-                    *prefix_flags_idx,
-                    *ndims,
-                    *is_positional,
-                );
+                let stored = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    vm.exec_multi_dim_index_assign_nested_op(
+                        code,
+                        (*name_idx, *target_slot),
+                        *prefix_depth,
+                        *prefix_flags_idx,
+                        *ndims,
+                        *is_positional,
+                    )
+                });
                 self.settle_vivified(code, *name_idx, *target_slot, vivified, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 *ip += 1;
@@ -7296,6 +7299,13 @@ impl Interpreter {
                     })
                     || self.package_body_accepts_attributes()
                 {
+                    // A lexical or nested class is stored under a name of
+                    // its own, which its running code knows.
+                    let running = self.lexical_closure_package_sym();
+                    self.bind_nested_attribute_default(
+                        &[running.as_str(), &spec.enclosing_class],
+                        spec,
+                    );
                     *ip += 1;
                 } else {
                     let val = spec.error.clone();

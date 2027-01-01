@@ -561,20 +561,12 @@ impl Interpreter {
     /// all, which is why it never sees the duplicate.) Drop the role's own copy
     /// whenever a class level already carries the flattened one.
     ///
-    /// A role's raw entry must ALSO be dropped when a class level shadows it
-    /// with an independently-authored override of the same name — not just a
-    /// flattened copy. `resolve_class_stub_requirements` (`registration.rs`)
-    /// already removes the flattened copy from `class_def.methods` whenever the
-    /// class provides its own same-signature method, so in that case `matches`
-    /// never carries a `role_origin`-tagged entry at all and the `flattened`-set
-    /// check above stays silent. Ground truth (raku, `t/role-shadowed-method-
-    /// in-defer-chain.t`): a `does`-composed role method is NEVER a
-    /// `nextsame`/`callsame` chain entry once a class overrides it by name and
-    /// matching signature — whether that override arrived via flattening or was
-    /// written directly in the class body. Compare by signature, not identity,
-    /// so a role candidate with a genuinely different (narrower) signature
-    /// keeps participating normally. The role's method may itself come from a
-    /// role it does (`class C does R2`, `role R2 does R0`).
+    /// A role's own entry must also be dropped when a class level has a method
+    /// of the name that is no copy: composition left the role's out, because the
+    /// class overrides it, whatever the signatures are. A `multi` of the role
+    /// that is not overridden was copied, and the entry is then the duplicate
+    /// above. The role's method may itself come from a role it does
+    /// (`class C does R2`, `role R2 does R0`).
     ///
     /// This must NOT apply to a role used as a punned parent (`class Foo is
     /// R1`, `t/callsame-punned-role-and-hyper-infix-sub.t`): raku's own
@@ -596,19 +588,13 @@ impl Interpreter {
         let owner_is_unpunned_role = |owner: &str| {
             registry.roles.contains_key(owner) && !registry.classes.contains_key(owner)
         };
-        let class_owned: Vec<MethodDef> = matches
-            .iter()
-            .filter(|(owner, _)| !owner_is_unpunned_role(owner.as_str()))
-            .map(|(_, def)| def.clone())
-            .collect();
+        let class_owned =
+            matches.iter().any(|(owner, _)| !owner_is_unpunned_role(owner.as_str()));
         let doomed: Vec<Symbol> = matches
             .iter()
-            .filter(|(owner, def)| {
+            .filter(|(owner, _)| {
                 flattened.contains(owner.as_str())
-                    || (owner_is_unpunned_role(owner.as_str())
-                        && class_owned
-                            .iter()
-                            .any(|cm| crate::runtime::registration::method_signatures_match(def, cm)))
+                    || (class_owned && owner_is_unpunned_role(owner.as_str()))
             })
             .map(|(owner, _)| *owner)
             .collect();
