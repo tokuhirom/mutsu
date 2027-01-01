@@ -618,7 +618,7 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                         ));
                     };
                     // The entry copies what a `Proxy` reads.
-                    let value = self.fetched_copy(value)?.into_deref();
+                    let value = self.fetched_copy(value)?.into_copied_element();
                     let value = if in_containers && value.is_nil() {
                         // A container holds no `Nil`.
                         Value::package(crate::sym!("Any")).into_container_ref()

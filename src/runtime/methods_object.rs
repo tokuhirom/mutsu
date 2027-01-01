@@ -1027,8 +1027,9 @@ impl Interpreter {
             if is_map {
                 return Ok(given);
             }
-            let class = Value::package(crate::sym!("Map"));
-            return self.call_method_with_values(class, "new", vec![crate::runtime::utils::pair_as_positional(&given)]);
+            if !given.is_nil() {
+                return self.map_of_assigned(given);
+            }
         }
         // A parameterized `Array[T]` is handled below even when the provided
         // value leniently matches (an untyped array whose current elements
@@ -1157,8 +1158,16 @@ impl Interpreter {
             // A non-Array container type (Buf, BagHash, ...): dispatch to its
             // `.new` with the provided (sigil-coerced) value, just like the
             // uninitialized `is Type` path builds an empty one with `.new`.
-            let arg =
-                crate::runtime::methods_signature::coerce_attr_value_by_sigil(value.clone(), sigil);
+            let arg = match value.deref_container() {
+                // `Map.new` would take a QuantHash as a key without a value.
+                given if sigil == '%' && given.is_quanthash() => {
+                    crate::builtins::map_hash_coerce::to_map(given)?
+                }
+                _ => crate::runtime::methods_signature::coerce_attr_value_by_sigil(
+                    value.clone(),
+                    sigil,
+                ),
+            };
             let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
             // `is M[Any,Int]` keeps the keys of the pairs it is given.
             if sigil == '%' && self.types.typed_container_parent(type_name, "Hash").is_some() {
