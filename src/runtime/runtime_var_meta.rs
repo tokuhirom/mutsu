@@ -611,7 +611,7 @@ impl Interpreter {
         let meta_key = self.type_meta_key_cached(name_sym);
         // A unit's own `@`/`%` lexical keeps its lane in the unit's record
         // once its load ended (#13086).
-        let found = type_record_constraint(&self.declared_meta_lane(meta_key)?);
+        let found = type_record_constraint(&self.declared_meta_lane_of(name_sym, meta_key)?);
         #[cfg(debug_assertions)]
         if found.is_some() {
             self.debug_check_by_name_type_record(name_sym, "var_type_constraint_value_sym");
