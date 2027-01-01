@@ -388,6 +388,8 @@ impl Compiler {
             } else {
                 0
             };
+            let cells = self.method_argument_source(&mname, arg);
+            let arg = cells.as_ref().unwrap_or(arg);
             if !(pair_value_capture || attribute_value_capture)
                 && (list_item_capture && self.compile_held_argument(arg)
                     || !list_item_capture
@@ -1189,6 +1191,8 @@ impl Compiler {
             if self.compile_deferred_slip(&deferred_slips, i, arg) {
                 continue;
             }
+            let cells = self.method_argument_source(&mname, arg);
+            let arg = cells.as_ref().unwrap_or(arg);
             if self.compile_method_choice_arg(&mname, positional_indices[i], i as u32, arg) {
                 continue;
             }

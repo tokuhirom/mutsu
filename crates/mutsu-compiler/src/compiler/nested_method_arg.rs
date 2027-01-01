@@ -65,6 +65,17 @@ impl Compiler {
         })
     }
 
+    /// [`argument_source`](super::list_item_cells::argument_source) of an
+    /// argument of `.method`. Only the methods of the unit are known not to be
+    /// core ones, which read the items.
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn method_argument_source(&self, method: &str, arg: &Expr) -> Option<Expr> {
+        self.unit_writes
+            .declares_method(method)
+            .then(|| self.core_list_cells(arg, super::list_item_cells::argument_source))
+            .flatten()
+    }
+
     /// Compile `arg` when it is a nested element with a key that must run
     /// once only; `false`, with nothing compiled, for any other argument.
     // Cost: O(n), n = nodes of `arg`.

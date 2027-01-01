@@ -1543,6 +1543,19 @@ impl Compiler {
         self.compile_named_callee_index_arg(callee, positional, arg, escaping);
     }
 
+    /// [`argument_source`](super::list_item_cells::argument_source) of an
+    /// argument of the routine `callee`, which may write the items of
+    /// `f(@a.unique)`. A core routine only reads them.
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn routine_argument_source(&self, callee: &str, arg: &Expr) -> Option<Expr> {
+        let core = callee.starts_with("__mutsu_")
+            || crate::builtin_functions::is_builtin_function(callee)
+                && !self.routine_name_taken(Symbol::intern(callee), callee);
+        (!core)
+            .then(|| self.core_list_cells(arg, super::list_item_cells::argument_source))
+            .flatten()
+    }
+
     fn compile_named_callee_index_arg(
         &mut self,
         callee: Option<&str>,
@@ -1551,7 +1564,9 @@ impl Compiler {
         escaping: bool,
     ) {
         // `f(@a.map({ $_ })[0])` hands over the Array element's container.
-        let cells = self.core_list_cells(arg, super::list_item_cells::element_of_containers);
+        let cells = callee
+            .and_then(|callee| self.routine_argument_source(callee, arg))
+            .or_else(|| self.core_list_cells(arg, super::list_item_cells::element_of_containers));
         let arg = cells.as_ref().unwrap_or(arg);
         let callee = callee.filter(|callee| {
             matches!(arg, Expr::Index { .. })

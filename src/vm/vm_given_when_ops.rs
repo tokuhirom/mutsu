@@ -895,13 +895,10 @@ impl Interpreter {
     ) -> Option<Value> {
         // The slot was resolved in the frame that raised the signal; keep it
         // only where it names the same variable here.
+        let frame = self.container_tag_frame(code);
         self.topic_state.container_ref_var = e.take_container_ref().map(|(n, slot)| {
             let slot = slot.filter(|&s| code.locals.get(s as usize) == Some(&n));
-            (
-                Symbol::intern(&n),
-                slot,
-                crate::vm::vm_run_loop::resume_code_fp(code),
-            )
+            (Symbol::intern(&n), slot, frame)
         });
         e.return_value.take()
     }
