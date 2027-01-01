@@ -118,7 +118,8 @@ impl Interpreter {
             .unwrap_or(Value::NIL);
         // A composed aggregate's roles may override `push` (#21224).
         let dispatch_target =
-            Self::aggregate_current_view(&dispatch_target).unwrap_or(dispatch_target);
+            crate::vm::vm_call_method_ops::aggregate_receiver_view(&dispatch_target)
+                .unwrap_or(dispatch_target);
         // ADR-0040's store boundary, Proxy half: the pushed element is a
         // `Scalar` container, so a `Proxy` is FETCHed on the way in exactly as
         // `@a[0] = $p` is. Done before the branches below, each of which pops

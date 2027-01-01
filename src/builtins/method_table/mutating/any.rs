@@ -72,6 +72,10 @@ fn splice_row(
             return None;
         }
     }
+    // So does a role mixed into the value.
+    if interp.types.mixin_composes_method(target, "splice") {
+        return None;
+    }
     // A type object of a user class that declares `splice` answers itself.
     if let ValueView::Package(class_name) = inner.view()
         && interp.has_user_method(class_name.as_str(), "splice")

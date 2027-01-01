@@ -597,7 +597,7 @@ impl Interpreter {
             // clobbered `%h`). Replace the entry outright instead.
             self.env_mut().insert(name.to_string(), val.clone());
         }
-        self.set_env_with_main_alias(name, val.clone());
+        self.mirror_bound_slot(code, idx, name, val.clone());
         if crate::env::closure_meta_keys_possible()
             && let Some(alias_name) = code
                 .alias_sym(idx)

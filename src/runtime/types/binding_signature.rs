@@ -3692,13 +3692,17 @@ impl Interpreter {
                         // that container also needs no by-name exit writeback.
                         if let Some(source_name) = source_name.filter(|_| !arg_is_container_ref) {
                             if source_name == "_" {
-                                caller_topic_cell = arg_source_slots
+                                let topic_slot = arg_source_slots
                                     .get(&crate::symbol::wk::topic())
-                                    .copied()
+                                    .copied();
+                                caller_topic_cell = topic_slot
                                     .and_then(|slot| self.caller_topic_slot_cell(slot))
                                     .or_else(|| self.capture_caller_topic_element())
                                     .or_else(|| {
-                                        self.caller_env_topic_cell(&args[positional_idx])
+                                        self.caller_env_topic_cell(
+                                            &args[positional_idx],
+                                            topic_slot,
+                                        )
                                     });
                             }
                             // Write back to the root of a sigilless alias chain.
@@ -3921,9 +3925,11 @@ impl Interpreter {
                                     let root = self.resolve_sigilless_alias_source_name(&source_name);
                                     self.coherence.pending_rw_writeback_slots.remove(&source_name, owner_depth);
                                     self.coherence.pending_rw_writeback_slots.remove(&root, owner_depth);
-                                } else if !source_names_other_param && !raw_topic_param {
+                                } else if !source_names_other_param
+                                    && (!raw_topic_param || caller_topic_cell.is_some())
+                                {
                                     // A raw `$_` binds only a promoted caller
-                                    // slot; otherwise it keeps the by-name
+                                    // slot or the caller's topic; otherwise it keeps the by-name
                                     // route, since a fresh cell under the
                                     // caller's name would land in an env tier
                                     // the caller's slot does not mirror.

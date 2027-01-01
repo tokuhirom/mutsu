@@ -151,7 +151,11 @@ impl Interpreter {
         if code.state_locals.is_empty() {
             return None;
         }
-        let scope = self.callable_state_scope(data);
+        // A `multi` candidate is one clone, whichever object of it is called.
+        let scope = match code.single_clone {
+            0 => self.callable_state_scope(data),
+            clone => clone.into(),
+        };
         let guard = crate::vm::vm_call_state_guard::StateScopeGuard::new(self, Some(scope));
         for (slot, key) in code.frame_state_locals() {
             let scoped_key = self.lexicals.scoped_state_key(*key);

@@ -1233,7 +1233,12 @@ impl Interpreter {
                 .collect();
             // Their `@`/`%` type lanes too: the body's declarations overwrite
             // the importer's (#13086, `vm_unit_lexical_meta_lanes`).
-            let saved_unit_lex_lanes = self.snapshot_unit_lexical_meta_lanes(&unit_lex_names);
+            // And those of a unit's `our` ones.
+            let mut lane_names = unit_lex_names.clone();
+            if unit_name.is_some() {
+                lane_names.extend(facts.unit_our_var_names.iter().cloned());
+            }
+            let saved_unit_lex_lanes = self.snapshot_unit_lexical_meta_lanes(&lane_names);
             // The bindings a unit drops below take their type markers with them.
             let saved_type_markers = if unit_name.is_some() {
                 let dropped = facts

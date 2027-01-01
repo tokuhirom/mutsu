@@ -267,6 +267,17 @@ impl Interpreter {
             .is_some_and(|code| code.body_block_free.contains(&name))
     }
 
+    /// The class of the running method, `None` while a block or a sub runs that
+    /// the method called: that is no code of the class, its own package answers
+    /// for its names.
+    // Cost: O(1).
+    pub(super) fn running_method_class(&self) -> Option<Symbol> {
+        let other = |f: &crate::runtime::RoutineFrame| !f.is_method && f.def_file.is_some();
+        self.types
+            .method_class_stack_top_sym()
+            .filter(|_| !self.routine_stack().last().is_some_and(other))
+    }
+
     /// Sigil-agnostic core of [`Self::our_package_container_key`]: try the
     /// package-qualified `our_vars` keys of a bare name as seen from the
     /// running routine, innermost package first, and answer what `probe` finds
@@ -329,7 +340,7 @@ impl Interpreter {
         let candidates = [
             nested_class,
             frame.and_then(|f| f.lexical_package),
-            self.types.method_class_stack_top_sym(),
+            self.running_method_class(),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -533,6 +544,52 @@ impl Interpreter {
         }
     }
 
+    /// Put the container of the `our` variable `name` of a file without a
+    /// package in the env of the running routine, when that shows none (see
+    /// [`Self::root_scalar_out_of_sight`]): `temp` and `let` save what the
+    /// name finds, and restore it there.
+    // Cost: O(1).
+    pub(super) fn show_root_variable(&mut self, name: &str) {
+        let sym = Symbol::intern(name);
+        if let Some((_, container)) = self.root_variable_out_of_sight(name, sym) {
+            self.env_mut().insert_sym_noting(sym, container);
+        }
+    }
+
+    /// The `our` variable `name` of a file without a package that the env does
+    /// not show: its key in the `our` store and its container.
+    // Cost: O(1).
+    pub(super) fn root_variable_out_of_sight(
+        &self,
+        name: &str,
+        sym: Symbol,
+    ) -> Option<(Symbol, Value)> {
+        if name.starts_with(['@', '%']) {
+            return self
+                .root_container_out_of_sight(name, sym)
+                .then(|| self.get_our_var_sym(sym))
+                .flatten()
+                .map(|held| (sym, held));
+        }
+        if name.starts_with(['&', '!', '.', '*', '$', '\\']) {
+            return None;
+        }
+        self.root_scalar_out_of_sight(name, Some(sym))
+            .map(|(key, cell)| (key, Value::container_ref(cell)))
+    }
+
+    /// Whether the array or hash `name` may be an `our` variable of a file
+    /// without a package that the env does not show.
+    // Cost: O(1).
+    fn root_container_out_of_sight(&self, name: &str, sym: Symbol) -> bool {
+        name.starts_with(['@', '%'])
+            && !self.lexicals.our_vars_is_empty()
+            && crate::qualified::is_global_package(self.current_package_sym())
+            && self.env().get_sym(sym).is_none()
+            && crate::vm::vm_env_helpers::name_has_package_candidates(sym)
+            && !self.running_frame_declares_local(name)
+    }
+
     /// Fill the array or hash `name` of a file without a package with `val` in
     /// place, when a routine of the file assigns it and the env shows none:
     /// see [`Self::root_scalar_out_of_sight`].
@@ -544,13 +601,7 @@ impl Interpreter {
         sym: Symbol,
         val: &Value,
     ) -> bool {
-        name.starts_with(['@', '%'])
-            && !self.lexicals.our_vars_is_empty()
-            && crate::qualified::is_global_package(self.current_package_sym())
-            && self.env().get_sym(sym).is_none()
-            && crate::vm::vm_env_helpers::name_has_package_candidates(sym)
-            && !self.running_frame_declares_local(name)
-            && self.refill_our_container(sym, name, val)
+        self.root_container_out_of_sight(name, sym) && self.refill_our_container(sym, name, val)
     }
 
     /// A scalar write through a `constant` alias of the variable's package
@@ -777,21 +828,7 @@ impl Interpreter {
         // and `builtins_dispatch_next`.
         let code = unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) };
         if code.locals.iter().any(|n| n == name) {
-            // Only an inner block declares it, and that one is not running: the
-            // name means what it does around the routine
-            // (`sub f { { my $x = 7 }; $x }`).
-            return !code
-                .forced_free_var_syms
-                .iter()
-                .any(|sym| sym.with_str(|n| n == name))
-                || {
-                    let sym = Symbol::intern(name);
-                    self.topic_state
-                        .loop_local_vars
-                        .iter()
-                        .any(|scope| scope.contains(&sym))
-                }
-                || self.topic_state.name_bound_by_loop_param(name);
+            return self.local_in_scope(code, Symbol::intern(name));
         }
         // A closure body does not list the enclosing lexicals it captures in
         // its own `locals`, but `compute_upvalues` — run ONLY for

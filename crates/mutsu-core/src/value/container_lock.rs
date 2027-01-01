@@ -336,16 +336,20 @@ pub type RowKeys = [Option<usize>; 2];
 
 impl ContainerRowGuard {
     /// Take `container`, then the stripes of each row that `row_keys` finds: it
-    /// is asked for the row 0, 1, ... levels below the container while the
+    /// is asked for the rows 0, 1, ... levels below the container (one
+    /// [`RowKeys`], or the keys of all rows that a slice reaches there) while the
     /// stripes of all the levels above are held, until it answers `None`.
     /// `None` when `container` gives none (no second mutator thread, or this
     /// thread already holds a guard).
     // Cost: O(r^2) expected, r = rows, plus 2r + 1 calls of `row_keys` per try;
     // one more try each time another thread holds a row or re-seats its cell.
-    pub fn acquire(
+    pub fn acquire<K>(
         mut container: impl FnMut() -> Option<ContainerStructGuard>,
-        row_keys: impl Fn(usize) -> Option<RowKeys>,
-    ) -> Option<Self> {
+        row_keys: impl Fn(usize) -> Option<K>,
+    ) -> Option<Self>
+    where
+        K: AsRef<[Option<usize>]> + PartialEq,
+    {
         'retry: loop {
             let held = container()?;
             let (a, b) = HELD_STRIPES.with(Cell::get);
@@ -356,7 +360,7 @@ impl ContainerRowGuard {
                 let Some(keys) = row_keys(level) else {
                     break;
                 };
-                for row in keys.into_iter().flatten().map(stripe_index) {
+                for row in keys.as_ref().iter().flatten().copied().map(stripe_index) {
                     if stripes.contains(&row) {
                         continue;
                     }
@@ -377,7 +381,7 @@ impl ContainerRowGuard {
                     rows.push(guard);
                 }
                 // The node was read before its stripe was held.
-                if row_keys(level) != Some(keys) {
+                if row_keys(level).as_ref() != Some(&keys) {
                     continue 'retry;
                 }
             }

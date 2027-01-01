@@ -112,6 +112,10 @@ impl Interpreter {
         // it needs no invalidation of its own either — see that memo's own doc
         // comment for why. Ablated, this scan alone was ~1.5-2% of a closure
         // call over a `use Test` capture (#7565).
+        // The code object of a module's sub, taken anywhere, captures the scope
+        // it was taken in, which is no outer scope of the sub's.
+        let module_sub =
+            cc.is_routine && !activation_capture && self.module.code_is_loaded_module_code(cc);
         for k in capture_tier.container_ref_keys() {
             // Superset index: look the key up rather than assume it is still
             // present or still bound to a `ContainerRef` (defensive only —
@@ -120,6 +124,11 @@ impl Interpreter {
             // A routine owns its `$_`, `$/` and `$!`: the cell a block shares
             // with the scope that created this routine is not its own.
             if cc.is_routine && k.is_routine_owned() {
+                continue;
+            }
+            // A name that an inner block of it declares too tells by being in
+            // the frame that the block runs (`local_in_scope`).
+            if module_sub && cc.local_hides_outer(k) {
                 continue;
             }
             let Some(v) = capture_tier.get(&k) else {
@@ -225,7 +234,7 @@ impl Interpreter {
             let keys: Vec<(Symbol, Value)> =
                 capture_tier.collect_unshared(|k| k.with_str(crate::env::is_plain_user_lexical));
             for (k, v) in keys {
-                if cc.is_routine && k.is_routine_owned() {
+                if cc.is_routine && k.is_routine_owned() || module_sub && cc.local_hides_outer(k) {
                     continue;
                 }
                 // A named routine's capture is taken when the routine is
