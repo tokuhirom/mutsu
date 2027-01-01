@@ -337,6 +337,7 @@ mod vm_closure_light_item;
 mod vm_closure_light_methods;
 mod vm_closure_light_routine;
 mod vm_closure_light_spread;
+mod vm_closure_light_terms;
 mod vm_closure_light_upvalues;
 mod vm_closure_topic_twin;
 pub(crate) mod vm_coerce_concat_ops;

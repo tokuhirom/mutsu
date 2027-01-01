@@ -796,7 +796,19 @@ impl Interpreter {
                 .or_else(|| reg.subsets.keys().find(matches))
                 .cloned()
         };
-        let found = find(true).or_else(|| find(false));
+        // A class of a role's body has a key per composition of the role, for
+        // what Rakudo has one class: its name means the newest (#25945).
+        let found = find(true).or_else(|| {
+            find(false).map(|key| {
+                let base = key[prefix.len()..]
+                    .find('[')
+                    .map_or(key.as_str(), |at| &key[..prefix.len() + at]);
+                reg.role_body_class_compositions
+                    .get(base)
+                    .and_then(|made| made.last())
+                    .map_or_else(|| key.clone(), |newest| newest.resolve())
+            })
+        });
         reg.lexical_key_scans.insert(keys_stamp, qualified, found.clone());
         found
     }

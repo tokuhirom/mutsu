@@ -409,13 +409,7 @@ impl Interpreter {
         if !is_rw {
             return None;
         }
-        let mro = self.types.class_mro(class_name);
-        for cn in mro.iter() {
-            if let Some(tc) = self.get_attr_type_constraint(cn.as_str(), method_name) {
-                return Some(Some(tc));
-            }
-        }
-        Some(None)
+        Some(self.attr_container_type_constraint(class_name, method_name))
     }
 
 
