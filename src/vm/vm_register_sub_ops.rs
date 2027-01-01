@@ -677,7 +677,14 @@ impl Interpreter {
             // ADR-20766: a mainline block's routine over a unit-level one of
             // the same key, which a unit-level routine must keep seeing
             // (`runtime/block_routine_shadow.rs`).
-            let block_shadow = (scope.is_lexical()
+            let own_key = || {
+                crate::qualified::qualified(
+                    self.current_package_sym(),
+                    Symbol::intern(&resolved_name),
+                )
+            };
+            let block_shadow = ((scope.is_lexical()
+                || self.types.is_my_scoped_routine(own_key().as_str()))
                 && !*multi
                 && !*is_export
                 && name_chunk.is_none()
@@ -685,10 +692,7 @@ impl Interpreter {
                 && *mainline_block
                 && !self.enclosing_routine_exists())
             .then(|| {
-                let key = crate::qualified::qualified(
-                    self.current_package_sym(),
-                    Symbol::intern(&resolved_name),
-                );
+                let key = own_key();
                 self.block_routine_shadowed_def(key).map(|def| (key, def))
             })
             .flatten();

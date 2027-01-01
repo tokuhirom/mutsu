@@ -3,7 +3,7 @@ use Test;
 # An `our sub` of a block and a `my sub` of the scope around it are two symbols:
 # the one is the package's, the other is lexical (#26012).
 
-plan 26;
+plan 30;
 
 sub plain($x) { "o$x" }
 {
@@ -80,3 +80,21 @@ is evalled(1) ~ &OUR::evalled(1), 'o1b1', 'one of an EVAL';
     is inner(1), 'o1', 'two blocks deep';
 }
 is &OUR::inner(1), 'b1', 'and after both';
+
+# A routine or a closure means the routine of the scope it was written in.
+# The first is a program of its own: it is about subs of the file itself.
+my $beside = q:to/RAKU/;
+    sub q1 { "o" }; sub g { q1() }; { our sub q1 { "b" }; print g(), q1() }; print g()
+    RAKU
+is run($*EXECUTABLE, '-e', $beside, :out).out.slurp(:close), 'obo',
+    'a sub beside the block calls the sub beside it';
+
+sub outer-called { "o" }
+sub calls-it { outer-called() }
+{
+    our sub outer-called { "b" }
+    is outer-called(), 'b', 'the block calls its own';
+    our &kept = { outer-called() };
+}
+is &OUR::kept(), 'b', 'a closure of the block calls the our sub of the block';
+is calls-it(), 'o', 'and the sub beside the block is as before';
