@@ -819,6 +819,12 @@ impl Interpreter {
                                 env.insert_sym(name, own.clone());
                             }
                         }
+                        // A constant is not among the code's free variables.
+                        for (&name, own) in block.iter() {
+                            if crate::term_names::term_spelling(name.as_str()).is_some() {
+                                env.insert_sym(name, own.clone());
+                            }
+                        }
                     }
                     // A method hoisted out of a nested block also takes that
                     // block's capture into `captured_env` later

@@ -193,7 +193,9 @@ impl Interpreter {
                 if found.iter().any(|(known, _)| *known == key) {
                     continue;
                 }
-                if let Some(value) = self.lexical_import_code_object(sets, Symbol::intern(name.as_str())) {
+                if let Some(value) =
+                    self.lexical_import_code_object(sets, Symbol::intern(name.as_str()))
+                {
                     found.push((key, value));
                 }
                 // A term of a `sub EXPORT` hook that its block does not declare

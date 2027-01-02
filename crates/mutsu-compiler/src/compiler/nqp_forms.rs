@@ -203,13 +203,15 @@ impl Compiler {
                     // Scalar).
                     target => {
                         let assignment = match target {
-                            Expr::Call { name, args: call_args, .. } => {
-                                crate::lvalue_call::assign_named_sub(
-                                    name.resolve(),
-                                    call_args.clone(),
-                                    args[1].clone(),
-                                )
-                            }
+                            Expr::Call {
+                                name,
+                                args: call_args,
+                                ..
+                            } => crate::lvalue_call::assign_named_sub(
+                                name.resolve(),
+                                call_args.clone(),
+                                args[1].clone(),
+                            ),
                             Expr::Index { .. } => {
                                 match Self::assign_expr_for_lvalue(target, &args[1]) {
                                     Some(assignment) => assignment,

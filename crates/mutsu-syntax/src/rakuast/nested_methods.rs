@@ -254,13 +254,13 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
             // `my &f := { ... }`, `constant K = ...`.
             Stmt::VarDecl {
                 name,
-                is_our: false,
+                is_our,
                 constant,
                 ..
             } => {
                 if constant.is_some() && !name.starts_with(['$', '@', '%', '&']) {
                     out.push(Symbol::intern(&crate::term_names::term_key(name)));
-                } else if let Some(code) = name.strip_prefix('&') {
+                } else if let Some(code) = name.strip_prefix('&').filter(|_| !is_our) {
                     let code = Symbol::intern(code);
                     if !out.contains(&code) {
                         out.push(code);
@@ -278,15 +278,23 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
 fn collect_block_variables(block: &[Stmt], out: &mut Vec<String>) {
     for stmt in crate::ast::scope_members(block) {
         match stmt {
+            Stmt::SubDecl {
+                name,
+                name_expr: None,
+                ..
+            } => out.push(format!("&{name}")),
             Stmt::VarDecl {
                 name,
-                is_our: false,
+                is_our,
                 marks,
                 constant,
                 ..
             } => {
-                let term = marks.sigilless_decl
-                    || (constant.is_some() && !name.starts_with(['$', '@', '%', '&']));
+                let constant = constant.is_some() && !name.starts_with(['$', '@', '%', '&']);
+                if *is_our && !constant {
+                    continue;
+                }
+                let term = marks.sigilless_decl || constant;
                 out.push(match term {
                     true => crate::term_names::term_key(name),
                     false => name.clone(),
