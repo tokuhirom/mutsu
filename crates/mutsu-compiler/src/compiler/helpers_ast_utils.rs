@@ -994,6 +994,9 @@ impl Compiler {
             packages: self.packages_here(),
         };
         self.capture_hidden_names();
+        for name in &site.names {
+            self.share_code_variable(name);
+        }
         // The unit can name any of them, so this body captures them all.
         for &name in &site.routines {
             self.note_lexsub_code_var(name.as_str());
@@ -1045,6 +1048,27 @@ impl Compiler {
         self.evalled_block_names.extend(of_block);
         self.note_eval_site_chain();
         scope as u32
+    }
+
+    /// Have the code variable `name` (`my &f`) declared with a shared cell:
+    /// the code of an `EVAL` here may keep it, or assign to it later. Nothing
+    /// for another variable, which gets its cell when that code is made, and
+    /// for a routine.
+    // Cost: O(s) for a code variable, s = scope frames; else O(1).
+    fn share_code_variable(&mut self, name: &str) {
+        if !name.starts_with('&') {
+            return;
+        }
+        let Some(&slot) = self.local_map.get(name) else {
+            self.register_container_ref_capture_if_free(name);
+            return;
+        };
+        if Self::is_plain_lexical_name(&name[1..])
+            && !self.code_name_is_routine(name)
+            && !self.code.needs_cell_ref_capture_slots.contains(&slot)
+        {
+            self.code.needs_cell_ref_capture_slots.push(slot);
+        }
     }
 
     /// Put [`OpCode::EvalSite`] right before the call just emitted, which

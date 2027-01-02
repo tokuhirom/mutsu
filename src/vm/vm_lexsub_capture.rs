@@ -124,10 +124,11 @@ impl Interpreter {
             }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
-            // in the env its closure carries.
+            // in the env its closure carries. So does the `my &g` around an
+            // `EVAL`, in the cell it shares with the unit's code.
             if entry.is_none()
                 && let Some(val) = self.env().get_sym(amp)
-                && matches!(val.view(), ValueView::Sub(_))
+                && matches!(val.view(), ValueView::Sub(_) | ValueView::ContainerRef(_))
             {
                 *entry = Some(val.clone());
             }

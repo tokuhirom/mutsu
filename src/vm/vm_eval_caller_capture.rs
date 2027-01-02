@@ -45,6 +45,11 @@ impl Interpreter {
         if value.is_container_ref() || name.starts_with('\\') {
             return Some(value);
         }
+        // A routine, or a parameter that cannot be assigned to. (A `my &f` has
+        // its cell from the declaration on: `Compiler::share_code_variable`.)
+        if self.code_value_without_container(sym, &value) {
+            return Some(value);
+        }
         // The key of the scalar `$Local` is that of a type `Local` too.
         if let ValueView::Package(ty) = value.view()
             && crate::qualified::unqualified_part(Symbol::intern(
@@ -54,6 +59,17 @@ impl Interpreter {
             return None;
         }
         Some(self.box_eval_caller_variable(sym, value))
+    }
+
+    /// Whether `sym`, which holds `value`, is the `&f` of a routine or a
+    /// parameter that cannot be assigned to: nothing that code of an `EVAL`
+    /// would share with the caller.
+    // Cost: O(1); for a `&f` as `name_is_readonly_binding_for`.
+    pub(crate) fn code_value_without_container(&self, sym: Symbol, value: &Value) -> bool {
+        sym.as_str().strip_prefix('&').is_some_and(|bare| {
+            !Self::env_callable_is_lexical_override(value, bare)
+                || self.name_is_readonly_binding_for(sym.as_str(), Some(sym))
+        })
     }
 
     /// Give `body`, a sub `name` that a package body of an `EVAL` unit
@@ -80,13 +96,7 @@ impl Interpreter {
         let cells: Vec<(String, Value)> = free
             .filter_map(|sym| {
                 let cell = self.eval_caller_capture(code, *sym, None)?;
-                let variable = sym.as_str();
-                let cell = if variable.starts_with('&') {
-                    cell.deref_container()
-                } else {
-                    cell
-                };
-                Some((variable.to_string(), cell))
+                Some((sym.as_str().to_string(), cell))
             })
             .collect();
         if cells.is_empty() {

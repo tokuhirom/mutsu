@@ -742,6 +742,7 @@ impl Compiler {
             && !name.contains("::")
             && !self.local_map.contains_key(name)
             && !self.enclosing_local_names.contains(name)
+            && !self.code.outer_code_var_names.contains(name)
             && !self.package_body_lexicals.contains(name)
             && !self.class_body_static_code_vars.contains(name)
             && !self.class_body_our_code_vars.contains(name)
