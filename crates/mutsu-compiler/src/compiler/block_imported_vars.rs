@@ -23,6 +23,12 @@
 use super::*;
 use crate::rakuast::body_imports::variable_binding;
 
+/// The imported terms of one frame, as they were before a package body.
+pub(super) struct ImportedTerms {
+    own: std::collections::HashSet<String>,
+    body: std::collections::HashSet<String>,
+}
+
 impl Compiler {
     /// Declare in the enclosing block each variable the `use` of `module`
     /// with `tags` imports, bound to the module's package variable. Called
@@ -69,6 +75,23 @@ impl Compiler {
             self.compile_stmt(&stmt);
             self.imported_var_source = None;
         }
+    }
+
+    /// The imported terms of the code around a package body that is compiled
+    /// inline, to give back to [`Self::leave_body_imported_terms`].
+    // Cost: O(t), t = imported terms of this frame.
+    pub(super) fn imported_terms_around_body(&self) -> ImportedTerms {
+        ImportedTerms {
+            own: self.imported_terms.clone(),
+            body: self.body_imported_terms.clone(),
+        }
+    }
+
+    /// End a package body: what its own `use`s imported is no term after it.
+    // Cost: O(t), t = imported terms of this frame.
+    pub(super) fn leave_body_imported_terms(&mut self, around: ImportedTerms) {
+        self.imported_terms = around.own;
+        self.body_imported_terms = around.body;
     }
 
     /// Enter a class or role body: the sigil-less constants its own `use`s
