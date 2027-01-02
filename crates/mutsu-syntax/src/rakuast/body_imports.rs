@@ -53,7 +53,7 @@ fn declare_in(body: &mut Vec<Stmt>) {
     let mut declared = std::collections::HashSet::new();
     let mut at = 0;
     while at < body.len() {
-        let imports = imported_by(&body[at], &mut declared);
+        let imports = imports_of(&body[at], &mut declared);
         at += 1;
         let count = imports.len();
         body.splice(at..at, imports);
@@ -64,7 +64,7 @@ fn declare_in(body: &mut Vec<Stmt>) {
 /// The declarations of the variables that `stmt` imports when it is a `use`,
 /// less the names in `declared`, to which they are added.
 // Cost: O(v), v = the module's exported variables.
-fn imported_by(stmt: &Stmt, declared: &mut std::collections::HashSet<String>) -> Vec<Stmt> {
+fn imports_of(stmt: &Stmt, declared: &mut std::collections::HashSet<String>) -> Vec<Stmt> {
     let Stmt::Use {
         module,
         tags,

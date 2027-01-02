@@ -1,5 +1,5 @@
 use Test;
-use lib $*PROGRAM.parent(3).add('lib');
+use lib 't/lib';
 
 # The body of a class, a role or a package that loads a module sees the
 # variables it imports, not the ones of the same names around it (#26147).

@@ -1,5 +1,5 @@
 use Test;
-use lib $*PROGRAM.parent(2).add('lib');
+use lib 't/lib';
 use UnitWithConstant;
 
 # A module that declares a constant must not make the constants of the program
