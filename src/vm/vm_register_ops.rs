@@ -3,6 +3,31 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
+/// What the block that `def` is declared in captured is nearer than its class
+/// or role: `env`, the variables around that, takes the block's over.
+// Cost: O(b + e), b = the names of blocks that `method_code` reads, e =
+// entries of the block's capture.
+pub(super) fn keep_block_names(
+    def: &crate::runtime::MethodDef,
+    method_code: &CompiledCode,
+    env: &mut crate::env::Env,
+) {
+    let Some(block) = &def.captured_env else {
+        return;
+    };
+    for &name in &method_code.body_block_free {
+        if let Some(own) = block.get_sym(name) {
+            env.insert_sym(name, own.clone());
+        }
+    }
+    // A constant is not among the code's free variables.
+    for (&name, own) in block.iter() {
+        if crate::term_names::term_spelling(name.as_str()).is_some() {
+            env.insert_sym(name, own.clone());
+        }
+    }
+}
+
 /// Take the next unclaimed capture env recorded for `key`. Each compiled body
 /// can back several `MethodDef`s (multi candidates), so the envs are consumed
 /// one at a time in the order they were built.
@@ -811,21 +836,7 @@ impl Interpreter {
                 }
                 let key = std::sync::Arc::as_ptr(method_code) as usize;
                 if let Some(mut env) = captures_pop(&captures, key) {
-                    // What the block captured is nearer than the class: a
-                    // variable around the class has no say in it.
-                    if let Some(block) = &def.captured_env {
-                        for &name in &method_code.body_block_free {
-                            if let Some(own) = block.get_sym(name) {
-                                env.insert_sym(name, own.clone());
-                            }
-                        }
-                        // A constant is not among the code's free variables.
-                        for (&name, own) in block.iter() {
-                            if crate::term_names::term_spelling(name.as_str()).is_some() {
-                                env.insert_sym(name, own.clone());
-                            }
-                        }
-                    }
+                    keep_block_names(def, method_code, &mut env);
                     // A method hoisted out of a nested block also takes that
                     // block's capture into `captured_env` later
                     // (`exec_capture_nested_method_env_op`), so it keeps the
@@ -954,7 +965,8 @@ impl Interpreter {
                         continue;
                     };
                     let key = std::sync::Arc::as_ptr(method_code) as usize;
-                    if let Some(env) = captures_pop(&cursor, key) {
+                    if let Some(mut env) = captures_pop(&cursor, key) {
+                        keep_block_names(def, method_code, &mut env);
                         def.captured_env = Some(env);
                     }
                 }

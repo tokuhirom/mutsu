@@ -128,7 +128,10 @@ impl Interpreter {
                 // The closure took the variable from its slot.
                 Some(bare) => {
                     let held = env.get_sym(*routine).cloned();
-                    (*routine, held.unwrap_or_else(|| self.resolve_code_var(bare)))
+                    (
+                        *routine,
+                        held.unwrap_or_else(|| self.resolve_code_var(bare)),
+                    )
                 }
                 // An `&name` the env shows may be one around the class.
                 None => {
