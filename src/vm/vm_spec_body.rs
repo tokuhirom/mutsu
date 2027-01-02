@@ -131,6 +131,7 @@ impl SpecBody {
         let mut seeds: Vec<(u8, u16)> = Vec::new();
         let mut stored_seeds: u16 = 0;
         let mut givens: Vec<SpecGiven> = Vec::new();
+        let mut foreign: Vec<(usize, usize)> = Vec::new();
         let mut maps: Vec<super::vm_spec_map_decl::SpecMap> = Vec::new();
         let mut tries: Vec<super::vm_spec_try::SpecTry> = Vec::new();
         let mut frees: Vec<super::vm_spec_free::SpecFree> = Vec::new();
@@ -227,6 +228,11 @@ impl SpecBody {
             let mut width = 1usize;
             let mut deopt_skip = 0usize;
             let s = match op {
+                // A clause of a ladder that only a frame can run.
+                _ if let Some((_, to)) = foreign.iter().find(|(from, _)| *from == i) => {
+                    deopt_skip = to - i;
+                    SOp::Deopt
+                }
                 _ if let Some(topic) = topics.last().filter(|t| t.leave > i)
                     && let Some((test, w)) =
                         clause_test(body, i, *declared.get(usize::from(topic.local))?) =>
@@ -1188,26 +1194,34 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::GivenEnter { .. }
-                    if let Some((slot, leave, enter)) = ladder_region(body, i).or_else(|| {
-                        topic_region(body, i).map(|(slot, leave)| (slot, leave, i))
-                    }) && (declared.contains(&slot)
-                        || declared.len() < MAX_SPEC_LOCALS
-                            && matches!(
-                                plan.locals.get(slot as usize),
-                                Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
-                            )) =>
+                    if let Some(ladder) =
+                        ladder_region(body, i).or_else(|| topic_region(body, i))
+                        && let slot = ladder.slot
+                        && !(!ladder.after_calls.is_empty()
+                            && (open_loop.is_some() || in_given))
+                        && (declared.contains(&slot)
+                            || declared.len() < MAX_SPEC_LOCALS
+                                && matches!(
+                                    plan.locals.get(slot as usize),
+                                    Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+                                )) =>
                 {
                     if !declared.contains(&slot) {
                         declared.push(slot);
                         loop_params.push(slot);
                     }
                     let local = local_index(&declared, slot)?;
+                    let below = depth.checked_sub(1)?;
+                    if !ladder.after_calls.is_empty() {
+                        givens.push(SpecGiven::of_ladder(body, i, &ladder, (local, below))?);
+                    }
                     topics.push(SpecTopic {
-                        enter,
-                        leave,
+                        enter: ladder.start,
+                        leave: ladder.leave,
                         local,
-                        depth: depth.checked_sub(1)?,
+                        depth: below,
                     });
+                    foreign.extend(ladder.foreign);
                     SOp::TempSet(local)
                 }
                 OpCode::GivenLeave if topics.last().is_some_and(|t| t.leave == i) => {
