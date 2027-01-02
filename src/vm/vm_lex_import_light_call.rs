@@ -109,7 +109,7 @@ impl Interpreter {
 /// the eigenstates.
 // Cost: O(1).
 #[inline]
-fn arg_needs_general_call(arg: &Value) -> bool {
+pub(super) fn arg_needs_general_call(arg: &Value) -> bool {
     match arg.unwrap_varref().view() {
         ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Junction { .. } => true,
         ValueView::Scalar(inner) => matches!(inner.view(), ValueView::Junction { .. }),
