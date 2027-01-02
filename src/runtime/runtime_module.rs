@@ -242,13 +242,27 @@ impl Interpreter {
     /// tried to call it from a different call stack (#8646).
     pub(crate) fn run_role_deferred_use_stmt(
         &mut self,
+        ops: &[crate::opcode::DeferredBodyOp],
         body: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
         // The caller has already set `current_package` to the role/class this
         // `use`/`need` statement belongs to (`type_owner`/`base_role_name`).
         let owner_sym = self.current_package_sym();
         let before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
+        let bound: Vec<Symbol> = ops
+            .iter()
+            .flat_map(|op| crate::ast::scope_members(std::slice::from_ref(&op.raw)))
+            .filter_map(|stmt| match stmt {
+                crate::ast::Stmt::VarDecl { name, marks, .. } if marks.imported_from.is_some() => {
+                    Some(Symbol::intern(name))
+                }
+                _ => None,
+            })
+            .collect();
+        let importer = self.executing_unit_sym_for_module_load();
+        let outer = self.module.role_body_bound_imports.replace((importer, bound));
         let result = body(self);
+        self.module.role_body_bound_imports = outer;
         let new_keys: Vec<Symbol> = self
             .types.routines()
             .functions

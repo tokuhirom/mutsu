@@ -1012,7 +1012,7 @@ impl Interpreter {
             // exception at its throw site (ADR-19969).
             let r = self.with_catch_marker(|this| {
                 if is_use_decl {
-                    this.run_role_deferred_use_stmt(run_one)
+                    this.run_role_deferred_use_stmt(&role.deferred_body, run_one)
                 } else {
                     run_one(this)
                 }

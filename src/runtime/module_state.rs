@@ -581,6 +581,10 @@ pub(crate) struct ModuleState {
     /// move into the module's compunit lexicals, as its own file-scope `my`s
     /// do. Saved/restored around each nested load.
     pub(crate) module_unit_bound_imports: Vec<crate::symbol::Symbol>,
+    /// While a role body's `use` runs for a composition: the compunit doing
+    /// the importing and the variables that the body declares for the import
+    /// (`VarMarks::imported_from`), which get no env alias.
+    pub(crate) role_body_bound_imports: Option<(crate::symbol::Symbol, Vec<crate::symbol::Symbol>)>,
     /// Imported bare names recorded for each module owner. This is narrower
     /// than `module_scope_lexicals`: the latter also contains a module's own
     /// `our`/class-body names, while the VM's env fallback must only redirect
@@ -1052,6 +1056,7 @@ impl ModuleState {
             module_export_terms: Vec::new(),
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
+            role_body_bound_imports: None,
             module_imported_lexical_names: std::sync::Arc::new(PackageKeyed::default()),
             lexical_package_memo: std::cell::Cell::new([None; 2]),
             no_module_packages_epoch: std::cell::Cell::new(u64::MAX),
@@ -1165,6 +1170,7 @@ impl ModuleState {
             module_export_terms: Vec::new(),
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
+            role_body_bound_imports: None,
             module_imported_lexical_names: self.module_imported_lexical_names.clone(),
             lexical_package_memo: std::cell::Cell::new([None; 2]),
             no_module_packages_epoch: std::cell::Cell::new(u64::MAX),
