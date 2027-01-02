@@ -29,7 +29,8 @@ impl Interpreter {
     ///
     /// Differs from [`Self::var_type_constraint`] only after a bind replaced
     /// the in-effect constraint with the bound container's element type.
-    // Cost: O(1).
+    // Cost: O(1) for a name no typed declaration has used; else as
+    // `declared_meta_lane_of`.
     pub(crate) fn var_declared_type_constraint(&self, name: &str) -> Option<String> {
         if !crate::runtime::runtime_var_meta::env_type_constraint_seen() {
             return None;
@@ -38,9 +39,10 @@ impl Interpreter {
         if !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(name_sym) {
             return None;
         }
-        let stored = self
-            .env
-            .get_record_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym))?;
+        // The record of the variable the running code means: the env shows a
+        // module's code that of its caller's variable of the name.
+        let lane = crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym);
+        let stored = self.declared_meta_lane_of(name_sym, lane)?;
         match stored.view() {
             ValueView::Str(tc) => Some(tc.as_str().to_owned()),
             ValueView::Pair(declared, _) => (!declared.is_empty()).then(|| declared.clone()),

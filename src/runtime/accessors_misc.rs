@@ -452,6 +452,10 @@ impl Interpreter {
                         &container, &restored,
                     )
                 {
+                    // Saved without a name, the container is the variable.
+                    if save.name.is_empty() {
+                        return;
+                    }
                     restored = container;
                 }
                 self.restore_let_value(save.name, restored, save.slot);

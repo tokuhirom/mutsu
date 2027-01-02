@@ -601,15 +601,6 @@ impl Interpreter {
                     )
                 })
                 .unwrap_or(false);
-        // `%c.=map(...)`, `%c (|)= ...` on a captured typed hash: the contents
-        // are checked against the declared types, and the container keeps them,
-        // as `%c = ...` does (`SetGlobal`).
-        let declares_types = name.starts_with('%')
-            && !name.starts_with("%!")
-            && !name.starts_with("%.")
-            && !name.contains("__")
-            && (loan_env!(self, var_type_constraint(&name)).is_some()
-                || loan_env!(self, var_hash_key_constraint(&name)).is_some());
         let quanthash_store = if attr_is_quanthash {
             let stored =
                 self.coerce_typed_container_assignment(None, &name, raw_val.clone(), false)?;
@@ -638,16 +629,13 @@ impl Interpreter {
                 self.stack.push(contents);
                 return Ok(());
             }
-            if declares_types {
-                let old = self.get_env_with_main_alias(&name).unwrap_or(Value::NIL);
-                self.hash_container_writethrough_value(
-                    None,
-                    &name,
-                    contents,
-                    &old.deref_container(),
-                )?
-            } else {
+            if plain {
                 contents
+            } else {
+                // `%c.=map(...)`, `%c (|)= ...` on a captured typed hash: the
+                // contents are checked against the declared types, and the
+                // container keeps them, as `%c = ...` does (`SetGlobal`).
+                self.hash_stored_by_name(&name, code.const_sym(name_idx), contents)?
             }
         } else if name.starts_with('@') {
             // A by-name aggregate assignment (for example the anonymous

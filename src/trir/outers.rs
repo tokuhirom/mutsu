@@ -490,6 +490,11 @@ impl Interpreter {
             if let Some(v) = self.package_scope_lexical(name) {
                 return Some((v, true));
             }
+            // The package's `our @a` / `our %h`, ahead of the environment,
+            // where a file without a package leaves its own of the name.
+            if let Some(v) = self.our_package_container_binding_in(name, pkg) {
+                return Some((v, false));
+            }
         }
         None
     }
