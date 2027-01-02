@@ -714,7 +714,7 @@ impl Interpreter {
     /// eigenstate (an `Any` one) must not decide for the others (#15842,
     /// Data::Dump::Tree's `multi method get_header (Junction $j)`).
     // Cost: O(c * p), c = candidates in the MRO, p = their parameters.
-    fn retain_indices_no_candidate_takes_whole(
+    pub(super) fn retain_indices_no_candidate_takes_whole(
         &mut self,
         class_name: &str,
         method: &str,

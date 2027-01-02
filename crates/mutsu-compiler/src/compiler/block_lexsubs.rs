@@ -655,6 +655,20 @@ impl Compiler {
                 ));
             }
         }
+        // A routine of the package that hides a code variable around it.
+        if runs_code {
+            let scopes = self.enclosing_scopes.iter().chain(&self.local_scopes);
+            for name in scopes
+                .flat_map(|frame| frame.keys())
+                .filter_map(|key| key.strip_prefix('&'))
+                .filter(|name| contains_word(pattern, name) && self.hides_package_variable(name))
+            {
+                let amp = crate::symbol::amp_sym(Symbol::intern(name));
+                if !captures.iter().any(|(held, _)| *held == amp) {
+                    captures.push((amp, crate::opcode::PACKAGE_SUB_BINDING));
+                }
+            }
+        }
         // A set's order must not reach the compiled code.
         captures.sort_by_key(|(name, _)| name.as_str());
         captures.dedup();
@@ -789,6 +803,29 @@ impl Compiler {
             .iter()
             .chain(&self.scope_rule_decls);
         self.enclosing_lexsubs.contains(&name) && own.any(|(_, decl)| *decl == name)
+    }
+
+    /// Whether `&name` read here means a routine that hides a code variable or
+    /// a held routine of a scope around it: one of this body
+    /// ([`Self::hides_enclosing_lexsub`]) or of the package it stands in.
+    // Cost: as `reads_enclosing_lexsub` and `amp_binding_state`.
+    pub(super) fn hides_held_code(&self, name: &str) -> bool {
+        self.hides_enclosing_lexsub(name)
+            || self.amp_binding_state(name) == super::AmpBinding::ShadowedByRoutine
+                && !self.reads_enclosing_lexsub(Symbol::intern(name))
+    }
+
+    /// Whether `&name` here means a routine of the package that hides a code
+    /// variable around the package, not a routine of this body.
+    // Cost: as `hides_held_code`, plus O(r), r = this body's routines.
+    pub(super) fn hides_package_variable(&self, name: &str) -> bool {
+        let sym = Symbol::intern(name);
+        !self
+            .scope_routine_decls
+            .iter()
+            .any(|(_, decl)| *decl == sym)
+            && !self.enclosing_lexsubs.contains(&sym)
+            && self.hides_held_code(name)
     }
 
     /// The slot a `&name` read or call here takes its value from: the one of

@@ -653,6 +653,16 @@ impl Interpreter {
         (canonical_owner, trusted)
     }
 
+    /// Whether `package` itself declares a plain `sub name`.
+    // Cost: O(1) hash probes.
+    pub(crate) fn package_declares_sub(&self, package: Symbol, name: &str) -> bool {
+        let key = crate::qualified::qualified(package, Symbol::intern(name));
+        self.types
+            .routines()
+            .functions
+            .contains_key_or_pending(key)
+    }
+
     pub(crate) fn has_function(&self, name: &str) -> bool {
         self.has_declared_function(name)
     }
