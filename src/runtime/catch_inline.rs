@@ -182,7 +182,7 @@ impl Interpreter {
                 self.leave_nesting_level(parked);
             }
             if let Some(saved) = readonly {
-                self.lexicals.restore_readonly_state(saved);
+                self.lexicals.leave_handler_readonly_state(saved);
             }
             self.control.catch_handlers.extend(inner);
             self.control.put_control_handler(own_control);
