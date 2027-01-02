@@ -1108,7 +1108,7 @@ mod vm_missing_path_arg;
 mod vm_outer_types;
 mod vm_spec_target;
 pub(crate) mod vm_spec_tier;
-mod vm_spec_type_tests;
+mod vm_spec_type_match;
 pub(crate) mod vm_stack_guard;
 mod vm_stash_bound_store;
 pub(crate) mod vm_stats;
