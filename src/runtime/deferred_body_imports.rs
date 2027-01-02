@@ -47,6 +47,22 @@ impl Interpreter {
         });
     }
 
+    /// Whether the running `use` stands in the body of a package and repeats
+    /// one at the top of the file, whose import set it fills then: for the
+    /// body its names are nearer than what a package around it imports.
+    // Cost: O(|name|) of the running package.
+    pub(crate) fn repeats_file_import(&self) -> bool {
+        self.module
+            .lexical_import_capture
+            .as_ref()
+            .is_some_and(|capture| capture.module_unit)
+            && self
+                .module
+                .module_load_stack
+                .last()
+                .is_some_and(|file| self.current_package_sym().as_str() != file)
+    }
+
     /// The constants of the file itself (`declared`) that an import of a
     /// package body has the name of, with the values in `scope`.
     // Cost: O(i * d), i = body imports, d = declared names.

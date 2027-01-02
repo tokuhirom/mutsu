@@ -2064,6 +2064,11 @@ impl Interpreter {
         {
             return Some(v);
         }
+        if !routine_scoped
+            && let Some(v) = self.package_own_term(name)
+        {
+            return Some(v);
+        }
         // Raku allows underscore variants of kebab-case identifiers
         // (e.g. $*EXECUTABLE_NAME is equivalent to $*EXECUTABLE-NAME).
         // Try the kebab-case equivalent first if the name contains underscores.
