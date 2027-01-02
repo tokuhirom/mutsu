@@ -213,16 +213,29 @@ impl Interpreter {
         &mut self,
         name: &str,
         old_container: &Value,
-        assigned: Value,
-    ) -> Value {
-        let Some(def) = self
+    ) -> Option<Value> {
+        let def = self
             .container_default(old_container)
-            .or_else(|| self.var_default(name).cloned())
-        else {
-            return assigned;
-        };
+            .or_else(|| self.var_default(name).cloned())?;
         let replaced = Value::real_array(vec![def.clone()]);
-        self.tag_container_default(replaced, def)
+        Some(self.tag_container_default(replaced, def))
+    }
+
+    /// What `@a = Nil` stores when the store finds `@a`, which holds `old`, by
+    /// name: one element, its `is default` or else the type object of its
+    /// elements, which a native array refuses.
+    // Cost: O(1).
+    pub(crate) fn array_assign_nil_by_name(
+        &mut self,
+        name: &str,
+        old: &Value,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(reset) = self.array_assign_nil_container_default(name, old) {
+            return Ok(reset);
+        }
+        self.assign_store_nil_default(None, name, old)
+            .map(|element| Value::real_array(vec![element]))
+            .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::List))
     }
 
     /// ADR-0049 slice 3: replaces the narrow, hardcoded-`Any`
@@ -359,7 +372,7 @@ impl Interpreter {
         if !has_nil {
             return Ok(());
         }
-        let Some(current) = self.env().get(name).cloned() else {
+        let Some(current) = self.get_env_with_main_alias(name) else {
             return Ok(());
         };
         self.assign_store_nil_default(None, name, &current)
