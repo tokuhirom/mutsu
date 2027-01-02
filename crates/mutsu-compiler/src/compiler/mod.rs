@@ -4233,7 +4233,9 @@ impl Compiler {
         scopes[bound + 1..]
             .iter()
             .any(|frame| frame.declares_routine(name))
-            || self
+            // A variable of a block in the body is nearer than the body's subs.
+            || !self.body_block_names.contains(key)
+                && self
                 .type_body_subs
                 .iter()
                 .any(|(scopes_around, subs)| bound < *scopes_around && subs.contains(&name))

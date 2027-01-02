@@ -3,7 +3,7 @@ use Test;
 # A `sub f` of a package, a class or a role is nearer to the code of its body
 # than a `my &f` of the file. `&OUR::f` is a symbol of the package only.
 
-plan 30;
+plan 38;
 
 my &f = { 39 };
 
@@ -87,3 +87,38 @@ nok &OUR::lexical.defined, 'a sub of the file is no symbol of GLOBAL';
 nok &GLOBAL::lexical.defined, 'nor through GLOBAL::';
 ok &OUR::global.defined, 'an our sub is';
 ok &GLOBAL::global.defined, 'and through GLOBAL::';
+
+# An `our sub` of a block in the body hides nothing outside that block.
+grammar BlockSub {
+    { our sub f { 15 } }
+    token TOP  { \d { make f() } }
+    token amp  { \d { make &f() } }
+    token cond { \d <?{ f() == 39 }> }
+}
+is BlockSub.parse('7').made, 39, "a token beside a block's our sub: the file's variable";
+is BlockSub.parse('7', :rule<amp>).made, 39, 'the same with &f()';
+ok BlockSub.parse('7', :rule<cond>), 'the same in an assertion';
+
+# A `my &f` of a block in the body is nearer than the body's `sub f`.
+class BlockVariable {
+    {
+        my &f = { 64 };
+        method call   { f() }
+        method amp    { &f() }
+        method evaled { EVAL 'f()' }
+        method map    { (1,).map({ f() }).List }
+    }
+    method outside { f() }
+    sub f { 63 }
+}
+is BlockVariable.call ~ BlockVariable.amp, '6464', "a method of the block calls the block's variable";
+is BlockVariable.evaled, 64, 'so does an EVAL in it';
+is-deeply BlockVariable.map, (64,), 'and a block in it';
+is BlockVariable.outside, 63, "a method outside the block calls the body's sub";
+
+grammar BodySub {
+    sub f { 2 }
+    { our sub g { 3 } }
+    token TOP { a { make f() } }
+}
+is BodySub.parse('a').made, 2, 'a token calls the sub of its body';

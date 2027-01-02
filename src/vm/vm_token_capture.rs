@@ -13,13 +13,14 @@ impl Interpreter {
     /// variables its pattern names, as shared cells: the rule analogue of
     /// [`Self::capture_declared_method_envs`]. Runs on every entry of the
     /// declaring frame (a kept lexical grammar re-captures), replacing the
-    /// rule's previous capture.
+    /// rule's previous capture. `subs` are the `sub`s of the type's body.
     // Cost: O(t + r * (p + s)), t = all registered rules, r = the owner's rules, p = a rule's pattern
     // length, s = the frame's outer lexical slots.
     pub(crate) fn capture_declared_token_envs(
         &mut self,
         code: &CompiledCode,
         owner: &str,
+        subs: &[Symbol],
         outer_lexical_slots: &[(Symbol, u32)],
     ) {
         if outer_lexical_slots.is_empty()
@@ -53,7 +54,7 @@ impl Interpreter {
         if rules.is_empty() {
             return;
         }
-        let (hiding, slots) = self.split_hidden_slots(owner_sym, outer_lexical_slots);
+        let (hiding, slots) = self.split_hidden_slots(owner_sym, subs, outer_lexical_slots);
         for (key, patterns) in rules {
             self.capture_token_env(code, key, &patterns, &slots, &hiding);
         }
@@ -62,11 +63,14 @@ impl Interpreter {
     /// The variables `around` a type that its rules can mean, apart from the
     /// routines of the type's body that hide one: a `sub f` of the body hides a
     /// `&f` of the frame around it, and the rule's code holds the routine.
-    // Cost: O(s) registry probes, s = the variables, plus a code object per
-    // routine that hides one.
+    /// `subs` are those of the body itself: the package has an `our sub` of a
+    /// block in the body too, which hides nothing outside that block.
+    // Cost: O(s * b), s = the variables, b = the body's subs, plus a code
+    // object per routine that hides one.
     fn split_hidden_slots(
         &mut self,
         owner: Symbol,
+        subs: &[Symbol],
         around: &[(Symbol, u32)],
     ) -> (Vec<HidingRoutine>, Vec<(Symbol, u32)>) {
         let mut hiding = Vec::new();
@@ -74,12 +78,7 @@ impl Interpreter {
         for &(amp, slot) in around {
             let routine = amp.with_str(|name| {
                 let sub = name.strip_prefix('&')?;
-                let declared = self.package_declares_sub(owner, sub)
-                    || self
-                        .types
-                        .routines()
-                        .has_multi_function(None, &[owner], sub);
-                if !declared {
+                if !subs.iter().any(|declared| declared.as_str() == sub) {
                     return None;
                 }
                 let _package = self.enter_package_guarded_sym(owner);
@@ -108,6 +107,7 @@ impl Interpreter {
     ) {
         let mut rules: Vec<(Symbol, Vec<String>)> = Vec::new();
         let mut own: Vec<Symbol> = Vec::new();
+        let mut subs: Vec<Symbol> = Vec::new();
         {
             let registry = self.types.registry();
             let Some(def) = registry.roles.get(role) else {
@@ -115,6 +115,9 @@ impl Interpreter {
             };
             for op in def.deferred_body.iter() {
                 own.extend(op.declared_vars.iter().copied());
+                if let Stmt::SubDecl { name, .. } = &op.raw {
+                    subs.push(*name);
+                }
                 let (Stmt::TokenDecl {
                     name,
                     param_defs,
@@ -153,7 +156,7 @@ impl Interpreter {
             .copied()
             .collect();
         let role = Symbol::intern(role);
-        let (hiding, slots) = self.split_hidden_slots(role, &around);
+        let (hiding, slots) = self.split_hidden_slots(role, &subs, &around);
         for (name, patterns) in rules {
             let key = crate::qualified::qualified(role, name);
             self.capture_token_env(code, key, &patterns, &slots, &hiding);
