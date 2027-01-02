@@ -46,9 +46,28 @@ pub(super) struct SpecGiven {
     /// The values below the topic.
     pub(super) depth: usize,
     pub(super) clauses: Vec<GivenClause>,
+    /// Of a flattened ladder (`vm_spec_body_ladder`): the `my` of the run that
+    /// holds the topic, which is not on the stack then. `at` is its
+    /// `GivenEnter`, `end` its `GivenLeave`.
+    topic: Option<u8>,
+    /// Of such a ladder: the op after each call that ends a clause.
+    after_calls: Vec<usize>,
     /// The compiled ops at `end` and at each clause's test, once known.
     end_pc: u16,
     test_pcs: Vec<u16>,
+}
+
+/// What may end a clause besides a pure op.
+// Cost: O(1).
+pub(super) fn is_clause_call(op: &OpCode) -> bool {
+    matches!(
+        op,
+        OpCode::CallFunc { .. }
+            | OpCode::CallFuncNamed { .. }
+            | OpCode::CallMethod { .. }
+            | OpCode::CallMethodMut { .. }
+            | OpCode::Die { .. }
+    )
 }
 
 /// An op a stopped clause may run again: it computes a value from the run's
@@ -83,16 +102,7 @@ fn clause_body_ok(ops: &[OpCode]) -> bool {
     let Some((last, before)) = ops.split_last() else {
         return false;
     };
-    before.iter().all(pure_op)
-        && (pure_op(last)
-            || matches!(
-                last,
-                OpCode::CallFunc { .. }
-                    | OpCode::CallFuncNamed { .. }
-                    | OpCode::CallMethod { .. }
-                    | OpCode::CallMethodMut { .. }
-                    | OpCode::Die { .. }
-            ))
+    before.iter().all(pure_op) && (pure_op(last) || is_clause_call(last))
 }
 
 /// The `do given` that starts at body op `i` with its topic on the stack,
@@ -145,6 +155,8 @@ pub(super) fn given_shape(body: &CompiledCode, i: usize, depth: usize) -> Option
                 end,
                 depth: depth.checked_sub(1)?,
                 clauses,
+                topic: None,
+                after_calls: Vec::new(),
                 end_pc: 0,
                 test_pcs: Vec::new(),
             });
@@ -183,6 +195,51 @@ pub(super) fn given_shape(body: &CompiledCode, i: usize, depth: usize) -> Option
 }
 
 impl SpecGiven {
+    /// The flattened ladder `region`, whose `GivenEnter` is body op `at`, with
+    /// its topic in the run's `topic` and `depth` values below it.
+    // Cost: O(c), c = clauses.
+    pub(super) fn of_ladder(
+        body: &CompiledCode,
+        at: usize,
+        region: &super::vm_spec_body_ladder::LadderRegion,
+        (topic, depth): (u8, usize),
+    ) -> Option<Self> {
+        let OpCode::GivenEnter {
+            catch: Some(catch), ..
+        } = body.ops.get(at)?
+        else {
+            return None;
+        };
+        let mut test = at + 1;
+        let clauses = catch.clauses.iter().map(|c| {
+            let clause = GivenClause {
+                test,
+                from: c.body_start as usize,
+                to: c.body_end as usize,
+            };
+            test = c.next as usize;
+            clause
+        });
+        Some(Self {
+            enter: region.start,
+            at,
+            first: at + 1,
+            end: region.leave,
+            depth,
+            clauses: clauses.collect(),
+            topic: Some(topic),
+            after_calls: region.after_calls.clone(),
+            end_pc: 0,
+            test_pcs: Vec::new(),
+        })
+    }
+
+    /// The values on the run's stack when a clause's test starts.
+    // Cost: O(1).
+    fn height(&self) -> usize {
+        self.depth + usize::from(self.topic.is_none())
+    }
+
     /// The clause whose test starts at body op `i`, unless it is `default`.
     // Cost: O(c), c = clauses.
     pub(super) fn when_at(&self, i: usize) -> Option<GivenClause> {
@@ -255,7 +312,7 @@ impl SpecBody {
         match step {
             Some(Step::Err(e)) if e.is_proceed() => match given.test_pcs.get(c + 1) {
                 Some(next) => {
-                    stack.truncate(given.depth + 1);
+                    stack.truncate(given.height());
                     Some(Step::Jump(*next))
                 }
                 None => {
@@ -274,8 +331,8 @@ impl SpecBody {
     }
 
     /// Where a frame continues a run that stopped at body op `ip` with the
-    /// values `items`: outside a `given`, there. Inside one, from the
-    /// `given`, at the clause the second result names (its `DoGivenExpr` op
+    /// values `items` and the `my`s `locals`: outside a `given`, there. Inside
+    /// one, from the `given`, at the clause the second result names (its `DoGivenExpr` op
     /// and the clause's first op); or after it, when the clause's last op
     /// was the one that ended the run (`done`).
     // Cost: O(c), c = clauses.
@@ -283,19 +340,30 @@ impl SpecBody {
         &self,
         ip: usize,
         done: bool,
+        locals: &[Value],
         items: &mut Vec<Value>,
     ) -> (usize, Option<(usize, usize)>) {
         for given in &self.givens {
-            if done && given.clauses.iter().any(|c| c.to == ip) {
+            let over = given.clauses.iter().any(|c| c.to == ip);
+            // (The op after a ladder's call only ends the clause.)
+            if over && (done || given.topic.is_some()) || given.after_calls.contains(&ip) {
                 let value = items.pop();
                 items.truncate(given.depth);
                 items.extend(value);
-                return (given.end, None);
+                return (given.end + usize::from(given.topic.is_some()), None);
             }
             if !done
                 && let Some(clause) = given.clauses.iter().find(|c| (c.test..c.to).contains(&ip))
             {
-                items.truncate(given.depth + 1);
+                items.truncate(given.height());
+                if let Some(topic) = given.topic {
+                    items.push(
+                        locals
+                            .get(usize::from(topic))
+                            .cloned()
+                            .unwrap_or(Value::NIL),
+                    );
+                }
                 return (given.enter, Some((given.at, clause.test)));
             }
         }
