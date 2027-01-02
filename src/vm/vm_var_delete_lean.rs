@@ -71,9 +71,10 @@ pub(super) fn remove_plain_entry(hash: &crate::gc::Gc<HashData>, key: &str) -> V
 }
 
 impl Interpreter {
-    /// The slot through which a frame's `DeleteIndexNamed` reaches its
-    /// container: an attribute's is for the compiled body only
-    /// (`SOp::AttrDelete`), and a frame finds the attribute by name.
+    /// The slot through which a frame's `DeleteIndexNamed` or
+    /// `IndexAssignExprNested` reaches its container: an attribute's is for
+    /// the compiled body only (`SOp::AttrDelete`, `SOp::ChainStore`), and a
+    /// frame finds the attribute by name.
     // Cost: O(1).
     pub(super) fn frame_delete_slot(code: &CompiledCode, slot: Option<u32>) -> Option<u32> {
         slot.filter(|slot| code.local_attr_key(*slot as usize).is_none())

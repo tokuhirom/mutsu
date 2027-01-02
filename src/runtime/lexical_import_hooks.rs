@@ -40,6 +40,13 @@ impl Interpreter {
             _ => crate::runtime::term_names::term_key(key),
         };
         if !self.block_binds_imported_var(&decl_key) {
+            // A `use` in a type's body has no import set of its own: the
+            // declaration behind it (`rakuast::body_imports`) takes the value.
+            if self.module.lexical_import_capture.is_none() {
+                self.module
+                    .body_hook_values
+                    .insert(Symbol::intern(&decl_key), value.clone());
+            }
             return false;
         }
         self.note_block_bound_import(key.strip_prefix('$').unwrap_or(key));

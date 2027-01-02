@@ -51,6 +51,10 @@ impl Interpreter {
             }
             // The same term the compiler gave a local slot.
             [OpCode::GetLocal(slot)] => self.local_type_term(code, *slot),
+            // The same term a closure took along.
+            [OpCode::GetUpvalue { index, name_idx }] => {
+                self.upvalue_type_term(code, *index, *name_idx)
+            }
             [
                 OpCode::LexImportCall { chain_idx },
                 OpCode::GetBareWord(name_idx, _),
@@ -60,6 +64,9 @@ impl Interpreter {
                 let base = match base {
                     SubscriptBase::Term(name) => global_type_term(self, code, name)?,
                     SubscriptBase::Local(slot) => self.local_type_term(code, slot)?,
+                    SubscriptBase::Upvalue { index, name_idx } => {
+                        self.upvalue_type_term(code, index, name_idx)?
+                    }
                     SubscriptBase::Word((name, chain)) => {
                         self.smartmatch_rhs_word_type(code, name, chain)?
                     }
@@ -81,6 +88,23 @@ impl Interpreter {
         let value = self.get_local_fast_slot(code, idx)?;
         (value.is_plain_local_read() && matches!(value.view(), ValueView::Package(_)))
             .then(|| value.clone())
+    }
+
+    /// The type object of the sigilless term `name_idx` that the running
+    /// closure took along as upvalue `index`, when `GetUpvalue` would push it
+    /// without running code.
+    // Cost: O(1); as `global_type_term` without an upvalue of its own.
+    fn upvalue_type_term(&self, code: &CompiledCode, index: u32, name_idx: u32) -> Option<Value> {
+        if !code.const_sym(name_idx).with_str(is_term_name)
+            || !self.lexicals.escaping_our_lexical_names.is_empty()
+        {
+            return None;
+        }
+        let Some(Some(held)) = self.upvalues.get(index as usize) else {
+            return global_type_term(self, code, name_idx);
+        };
+        let value = held.deref_container();
+        matches!(value.view(), ValueView::Package(_)).then_some(value)
     }
 
     /// `C[T]` on the right of a match, both bare type names: the type an
@@ -163,7 +187,8 @@ impl Interpreter {
         // As the general op: the left side is read, so a `Proxy` FETCHes.
         let left = self.stack.pop().unwrap_or(Value::NIL);
         // A FETCH runs code, which may leave caller state to write back.
-        let may_fetch = left.is_proxy_value() || left.is_container_ref();
+        let may_fetch = left.is_proxy_value()
+            || (left.is_container_ref() && left.deref_container().is_proxy_value());
         // A Proxy's `.VAR` object is matched as the Proxy itself (#17459).
         let left = if left.is_proxy_var_object() {
             left
@@ -293,30 +318,37 @@ impl Interpreter {
             };
             return Ok((Value::truth(matched != negate), ran_no_code));
         }
+        // A captured variable answers with its container: what is remembered
+        // is keyed by the value in it.
+        let seen = left.deref_container();
         let answered = self
             .direct_native_lhs_match(lhs_var, boxed_native, native_declared, &left, &right)
-            .or_else(|| self.instance_of_own_mixin_type(&left, &right))
+            .or_else(|| self.remembered_mixin_type_match(&seen, &right))
             .or_else(|| {
                 let ty = right.package_symbol()?;
-                self.remembered_scalar_type_match(&left, ty)
-                    .or_else(|| self.remembered_instance_type_match(&left, ty))
+                self.remembered_scalar_type_match(&seen, ty)
+                    .or_else(|| self.remembered_instance_type_match(&seen, ty))
             });
         let answered = match answered {
             Some(answer) => Some(answer),
-            None => self.builtin_list_against_user_class(&left, &right),
+            None => self.builtin_list_against_user_class(&seen, &right),
         };
         if let Some(matched) = answered {
             return Ok((Value::truth(matched != negate), true));
         }
         let type_name = right.package_symbol();
-        let left_for_memo = type_name.is_some().then(|| left.clone());
         let right_for_memo = right.clone();
         self.arm_type_lane_witness();
         let out =
             self.eval_smartmatch_with_junctions_ex(left, right, negate, rhs_is_match_regex)?;
-        if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
+        if type_name.is_some() || right_for_memo.is_mixin_value() {
+            let left = seen;
             // `!~~` negated the protocol's answer.
             let matched = out.truthy() != negate;
+            let Some(type_name) = type_name else {
+                self.remember_mixin_type_match(&left, &right_for_memo, matched);
+                return Ok((out, false));
+            };
             if left.is_builtin_scalar()
                 || left.is_array_view_value()
                 || left.is_hash_view_value()
@@ -409,6 +441,11 @@ enum SubscriptBase {
     Term(u32),
     /// The same term in a local slot.
     Local(u32),
+    /// The same term a closure took along.
+    Upvalue {
+        index: u32,
+        name_idx: u32,
+    },
     Word(BareWordSite),
 }
 
@@ -449,6 +486,17 @@ fn type_subscript(code: &CompiledCode, ops: &[OpCode]) -> Option<(SubscriptBase,
             (SubscriptBase::Term(*name), rest)
         }
         [OpCode::GetLocal(slot), rest @ ..] => (SubscriptBase::Local(*slot), rest),
+        [OpCode::GetUpvalue { index, name_idx }, rest @ ..]
+            if code.const_sym(*name_idx).with_str(is_term_name) =>
+        {
+            (
+                SubscriptBase::Upvalue {
+                    index: *index,
+                    name_idx: *name_idx,
+                },
+                rest,
+            )
+        }
         _ => {
             let (word, rest) = bare_word_prefix(rest)?;
             (SubscriptBase::Word(word), rest)

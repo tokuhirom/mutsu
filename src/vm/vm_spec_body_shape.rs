@@ -74,7 +74,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::IndexArgCode(_)
         | SOp::HashStore(_)
         | SOp::CArrayStore(_) => (2, 1),
-        SOp::HashRowStore(_) => (3, 1),
+        SOp::HashRowStore(_) | SOp::ChainStore { .. } => (3, 1),
         // (The region's value is accounted for by its own ops.)
         SOp::Deopt
         | SOp::AttrClear(_)
@@ -156,7 +156,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::DecontBelow(n) => (usize::from(n) + 1, usize::from(n) + 1),
         SOp::AccessorElemStore { .. } => (5, 1),
         SOp::VarTarget => (1, 1),
-        SOp::SubscriptAdverb(lexchain) => (5 + usize::from(lexchain), 1),
+        SOp::SubscriptAdverb { lexchain, .. } => (5 + usize::from(lexchain), 1),
         SOp::AggAccessor(..) => (1, 1),
         SOp::IndexArgKey(_) => (2, 1),
         SOp::ForStart { takes, .. } => (usize::from(takes), 0),
@@ -367,15 +367,8 @@ pub(super) fn guard_op(
             body.constants.get(*idx as usize)?;
             SOp::BareWord(*idx)
         }
-        OpCode::CallFunc {
-            name_idx,
-            arity: arity @ (5 | 6),
-            arg_sources_idx: None,
-            ..
-        } if body.const_sym(*name_idx).as_str() == "__mutsu_subscript_adverb"
-            && super::vm_spec_body_typed::subscript_adverb_read_only(body, at, *arity == 6) =>
-        {
-            SOp::SubscriptAdverb(*arity == 6)
+        OpCode::CallFunc { .. } if subscript_adverb_call(body, at).is_some() => {
+            subscript_adverb_call(body, at)?
         }
         OpCode::IndexArgRef(m)
             if !m.is_positional
@@ -583,5 +576,27 @@ pub(super) fn folds_into_make(
             .and_then(|next| action_op(body, next, (at + 1, match_param)))
             .is_some_and(|s| matches!(s, SOp::Make { .. })),
         _ => false,
+    }
+}
+
+/// The `SOp` of the `CallFunc` at `at` when it is a read-only adverb of an
+/// associative subscript (`%h{$k}:p`).
+// Cost: O(1).
+pub(super) fn subscript_adverb_call(body: &CompiledCode, at: usize) -> Option<SOp> {
+    match body.ops.get(at)? {
+        OpCode::CallFunc {
+            name_idx,
+            arity: arity @ (5 | 6),
+            arg_sources_idx,
+            ..
+        } if body.const_sym(*name_idx) == crate::symbol::wk::subscript_adverb()
+            && super::vm_spec_body_typed::subscript_adverb_read_only(body, at, *arity == 6) =>
+        {
+            Some(SOp::SubscriptAdverb {
+                lexchain: *arity == 6,
+                sourced: arg_sources_idx.is_some(),
+            })
+        }
+        _ => None,
     }
 }

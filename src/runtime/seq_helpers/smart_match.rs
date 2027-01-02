@@ -296,11 +296,28 @@ impl Interpreter {
             if rebound {
                 continue;
             }
-            match b.shadowed {
-                Some(v) => self.env.insert(b.name, v),
-                None => self.env.remove(&b.name),
-            };
+            self.uncover_env_entry(Symbol::intern(&b.name), b.shadowed);
         }
+    }
+
+    /// Undo an insertion into the env that hid the binding `shadowed` of
+    /// `key`. A container that an outer tier binds to the name shows through
+    /// again and is not entered here: an entry of this tier says that the
+    /// running routine's own variable has that container, which then takes the
+    /// place of its value (#26162).
+    // Cost: O(d), d = env tiers walked to resolve the name.
+    pub(crate) fn uncover_env_entry(&mut self, key: Symbol, shadowed: Option<Value>) {
+        let Some(shadowed) = shadowed else {
+            self.env.remove_sym(key);
+            return;
+        };
+        if shadowed.is_container_ref() {
+            self.env.remove_overlay_sym(key);
+            if self.env.get_sym(key).is_some_and(|now| now.same_binding(&shadowed)) {
+                return;
+            }
+        }
+        self.env.insert_sym_noting(key, shadowed);
     }
 
     /// Run `f` with `regex`'s captured defining scope installed, when it has
@@ -1738,13 +1755,15 @@ impl Interpreter {
                 // asked `~~ CArray[num64]`) fails before the role list is
                 // built. A parameterized role is matched with its arguments:
                 // `C.^mixin(R[Str]).new` is not a `C.^mixin(R[Int])`.
-                self.smart_match_inner(left, base.as_ref(), err)
+                let matched = self.smart_match_inner(left, base.as_ref(), err)
                     && Self::mixin_type_object_parts(right).is_some_and(|parts| {
                         parts
                             .iter()
                             .skip(1)
                             .all(|part| self.smart_match_inner(left, part, err))
-                    })
+                    });
+                self.note_mixin_type_witness(matched);
+                matched
             }
             (_, ValueView::Mixin(pun_inner, pun_mixins))
                 if pun_mixins.keys().any(|k| k.starts_with("__mutsu_role__"))

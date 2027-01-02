@@ -283,6 +283,10 @@ impl Interpreter {
             if v.is_nil() {
                 continue;
             }
+            // Its code may write it beside a read-only variable of the name.
+            if facts.has_code {
+                self.decide_captured_cell(&name, &v);
+            }
             if name.starts_with('&') {
                 Self::add_regex_routine(&mut routines, &name);
             } else if facts.has_code
@@ -816,6 +820,12 @@ impl Interpreter {
                     if let Some(block) = &def.captured_env {
                         for &name in &method_code.body_block_free {
                             if let Some(own) = block.get_sym(name) {
+                                env.insert_sym(name, own.clone());
+                            }
+                        }
+                        // A constant is not among the code's free variables.
+                        for (&name, own) in block.iter() {
+                            if crate::term_names::term_spelling(name.as_str()).is_some() {
                                 env.insert_sym(name, own.clone());
                             }
                         }

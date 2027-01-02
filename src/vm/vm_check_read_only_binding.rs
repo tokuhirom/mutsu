@@ -427,7 +427,9 @@ impl Interpreter {
                                 kind.is_none()
                             })
                     }))
-                || crate::value::readonly_binding_cells_possible()
+                // The capture of a regex or a rule decides its variables too.
+                || (crate::value::readonly_binding_cells_possible()
+                    || self.regex_state.in_regex_code_block)
                     && matches!(
                         self.free_var_binding_decision(code, name, sym),
                         Some(FreeVarBinding::Writable)

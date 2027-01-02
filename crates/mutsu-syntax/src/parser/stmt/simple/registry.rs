@@ -2,6 +2,10 @@ use super::*;
 
 /// Register a user-declared sub name so it can be recognized as a call without parens.
 pub fn register_user_sub(name: &str) {
+    // The word `EXPORT` is the unit's package, also beside its `sub EXPORT`.
+    if name == "EXPORT" {
+        return;
+    }
     SCOPES.with(|s| {
         let mut scopes = s.borrow_mut();
         let current = scopes

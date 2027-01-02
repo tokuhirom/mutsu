@@ -198,7 +198,31 @@ impl Compiler {
                 let name = match &args[0] {
                     Expr::Var(name) => name.clone(),
                     Expr::BareWord(name) => crate::term_names::bareword_target_key(name),
-                    _ => return false,
+                    // An element, or what a call answers
+                    // (`nqp::getattr($obj, Class, '$!attr')` is the attribute's
+                    // Scalar).
+                    target => {
+                        let assignment = match target {
+                            Expr::Call {
+                                name,
+                                args: call_args,
+                                ..
+                            } => crate::lvalue_call::assign_named_sub(
+                                name.resolve(),
+                                call_args.clone(),
+                                args[1].clone(),
+                            ),
+                            Expr::Index { .. } => {
+                                match Self::assign_expr_for_lvalue(target, &args[1]) {
+                                    Some(assignment) => assignment,
+                                    None => return false,
+                                }
+                            }
+                            _ => return false,
+                        };
+                        self.compile_expr(&assignment);
+                        return true;
+                    }
                 };
                 self.compile_expr(&Expr::AssignExpr {
                     name,

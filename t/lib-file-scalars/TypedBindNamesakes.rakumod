@@ -6,6 +6,8 @@ sub hash-bind is export { my %h := {a => "x"}; %h.raku }
 sub array-bind-in-a-block is export { { my @v := ["x"]; @v.raku } }
 sub hash-bind-in-a-block is export { { my %h := {b => "x"}; %h.raku } }
 sub bind-in-a-nested-sub is export { sub inner { my @v := ["x"]; @v.raku }; inner() }
+sub files-array-after-a-loop is export { my @o = "x", 9; for 1 { my @v := Array[Int].new(5) }; @v := @o; @v.raku }
+sub files-hash-after-a-loop is export { my %o = a => "x"; for 1 { my %h := Hash[Int].new }; %h := %o; %h.raku }
 sub own-type is export { my Str @v := Array[Str].new("x"); @v.raku }
 sub own-type-refuses is export { my Str @v := ["x"]; @v.raku }
 sub bound-again is export { my @v := ["x"]; @v := [5]; @v.raku }

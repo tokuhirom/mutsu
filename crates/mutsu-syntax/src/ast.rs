@@ -2991,7 +2991,9 @@ pub enum Stmt {
     /// `proto`s the enclosing blocks declare: they live in the routine
     /// registry, not in the closure env, and the registry forgets them when
     /// the block exits, so they are resolved into the capture as `&name`
-    /// while it is live. See `rakuast::nested_methods`.
+    /// while it is live. A sigil-less constant of the blocks stands among them
+    /// under its term key: `closure` holds its value, not its name. See
+    /// `rakuast::nested_methods`.
     NestedMethodCapture {
         index: u32,
         /// The `index` of the first method hoisted from the same statement

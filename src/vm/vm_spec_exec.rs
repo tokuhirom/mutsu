@@ -670,7 +670,7 @@ impl Interpreter {
                 }
                 stack.set_top(v)?;
             }
-            SOp::SubscriptAdverb(lexchain) => {
+            SOp::SubscriptAdverb { lexchain, sourced } => {
                 let n = 5 + usize::from(lexchain);
                 // A lexically imported `postcircumfix:<{ }>` would run user
                 // code inside the builtin: the frame calls it.
@@ -689,7 +689,12 @@ impl Interpreter {
                 {
                     return None;
                 }
-                let r = self.builtin_subscript_adverb(stack.top(n)?);
+                let args = stack.top(n)?;
+                let r = match crate::runtime::subscript_adverb_plain::plain_hash_adverb(args) {
+                    Some(answer) => Ok(answer),
+                    None if sourced => return None,
+                    None => self.builtin_subscript_adverb(args),
+                };
                 let v = match r {
                     Ok(v) => v,
                     Err(e) => return Some(Step::Err(e)),
@@ -1230,6 +1235,18 @@ impl Interpreter {
             SOp::HashRowStore(k) => {
                 let hash = locals.get(usize::from(k))?;
                 self.spec_hash_row_store(run, stack, hash, (stores, effected))?;
+            }
+            SOp::ChainStore {
+                root,
+                row_positional,
+                elem_positional,
+            } => {
+                let own = match root {
+                    super::vm_spec_nested_store::ChainRoot::Own(k) => locals.get(usize::from(k)),
+                    super::vm_spec_nested_store::ChainRoot::Attr(_) => None,
+                };
+                let how = (root, row_positional, elem_positional);
+                self.spec_chain_store(run, how, own, stack, (stores, effected))?;
             }
             SOp::AttrElemStore(idx) => {
                 self.spec_attr_elem_store(run, idx, stack, (stores, effected))?;

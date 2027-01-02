@@ -98,6 +98,10 @@ impl Interpreter {
                         .map(|value| (sym.resolve().to_string(), value.clone()))
                 })
                 .collect();
+            // The rule may write them beside a read-only variable of the name.
+            for (name, value) in &entries {
+                self.decide_captured_cell(name, value);
+            }
             // Code of the rule runs apart from the routine: it is told which
             // names mean the routine's variables, not the package's.
             let mut own_names = String::new();
