@@ -181,6 +181,14 @@ impl Interpreter {
             }
             return;
         }
+        // A method runs in a package of its own, by which the registration does
+        // not find the `our sub` of the class.
+        if plan.scope == crate::ast::SubScope::Our
+            && code.is_routine
+            && let Some((package, _)) = owner
+        {
+            self.reach_block_variables_of((package, sub));
+        }
         // Only the hoisted registration can run before a free variable's
         // declaration (see `lexsub_alias_cell`).
         let hoisted_pass = plan.pass.hoisted;

@@ -3844,14 +3844,20 @@ impl Compiler {
         // the registration captures each one's declaration cell and the lookup
         // answers it rather than a caller's same-named binding (#13604).
         //
-        // Only for a sub declared at the unit's top level: there `local_map`
-        // already answers what each name means for the whole scope. In a
-        // nested block it answers what the name means *so far* -- an outer
-        // `$x` the block redeclares further down, which the string lookup
-        // must not reach (roast `S04-declarations/my-6e.t`).
+        // At the unit's top level `local_map` already answers what each name
+        // means for the whole scope. In a nested block it answers what the
+        // name means *so far* -- an outer `$x` the block redeclares further
+        // down, which the string lookup must not reach (roast
+        // `S04-declarations/my-6e.t`), is left out. A sub of a routine has its
+        // aliases instead (`alloc_lexsub_free_aliases`).
         let at_unit_top = !self.in_lexical_scope
             && self.local_scopes.len().checked_sub(1) == Some(self.unit_root_scope);
-        let names_lexicals = at_unit_top
+        let in_mainline_block = !at_unit_top
+            && !self.binds_lexsub_free_vars()
+            && crate::qualified::is_global_package(crate::symbol::Symbol::intern(
+                &self.current_package,
+            ));
+        let names_lexicals = (at_unit_top || in_mainline_block)
             && keys.iter().any(|key| {
                 self.compiled_functions
                     .get(key)
@@ -3868,6 +3874,10 @@ impl Compiler {
                         .is_some_and(|cf| cf.code.locals.iter().any(|l| l == name))
                 })
             };
+            let declared_later = |name: &str| {
+                let nearest = self.local_scopes.iter().rev().find(|f| f.declares(name));
+                in_mainline_block && nearest.is_some_and(|frame| !frame.contains_key(name))
+            };
             let mut visible: Vec<(&String, &u32)> = self
                 .local_map
                 .iter()
@@ -3875,6 +3885,7 @@ impl Compiler {
                     crate::env::is_user_variable_key(name)
                         && !name.starts_with("__")
                         && !declared_in_body(name)
+                        && !declared_later(name)
                 })
                 .collect();
             // `local_map` is a hash map; keep the bake deterministic.
@@ -3885,7 +3896,9 @@ impl Compiler {
                     out.push((sym, *slot));
                 }
             }
-            self.unit_reflective_sub_keys.extend_from_slice(keys);
+            if at_unit_top {
+                self.unit_reflective_sub_keys.extend_from_slice(keys);
+            }
         } else if at_unit_top {
             self.unit_top_sub_keys.extend_from_slice(keys);
         }

@@ -390,6 +390,24 @@ impl Interpreter {
                 env.insert_sym(name, held);
             }
         }
+        // An `EVAL` in the closure can name any variable that the running sub
+        // holds: by name it would find one of the block that called the sub.
+        if let Some(cc) = &compiled_code
+            && cc.static_name_lookup
+        {
+            for name in cc.eval_reachable_syms() {
+                if own_cell_captures.contains(&name) || !code.local_slots_of(name).is_empty() {
+                    continue;
+                }
+                let held = self
+                    .unit_lexical_slot(name.as_str(), Some(name))
+                    .filter(Value::is_container_ref);
+                if let Some(cell) = held {
+                    env.insert_sym(name, cell);
+                    own_cell_captures.push(name);
+                }
+            }
+        }
         // A variable of an inner block of this routine, whose name also means
         // one around the routine: a closure inside the new one finds it by
         // name.
