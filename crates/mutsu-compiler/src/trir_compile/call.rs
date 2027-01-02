@@ -61,8 +61,15 @@ impl TrirCompiler<'_> {
         // `EVAL` compiles its snippet against the calling frame: its
         // undeclared-variable check reads the frame's `CompiledCode`
         // (`eval_scopes`, #10511), which a TRIR frame does not install.
-        // Leave the routine to the VM.
-        if matches!(name, "EVAL" | "EVALFILE") {
+        // Leave the routine to the VM, for `EVAL($code) = 5` as well.
+        let assigned = match crate::lvalue_call::classify(name, args) {
+            Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) => Some(call.routine),
+            Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) => Some(call.method),
+            _ => None,
+        };
+        if matches!(name, "EVAL" | "EVALFILE")
+            || matches!(assigned, Some(Expr::Literal(routine)) if routine.as_str() == Some("EVAL"))
+        {
             self.note_decline(|| format!("{name} compiles against the calling frame"));
             return None;
         }

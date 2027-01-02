@@ -511,7 +511,7 @@ impl Interpreter {
     /// The container of element `index` of the lazy list `list`, when its
     /// elements are containers (`@lazy.values[2]`). `None` for anything else.
     // Cost: O(1) to decline; else as pulling the list up to that element.
-    pub(super) fn lazy_list_element_cell(
+    pub(crate) fn lazy_list_element_cell(
         &mut self,
         list: &Value,
         index: &Value,

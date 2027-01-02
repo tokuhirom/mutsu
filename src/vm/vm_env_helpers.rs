@@ -749,28 +749,9 @@ impl Interpreter {
         {
             return None;
         }
-        let (cur, key) = self.package_scope_lexical_key(name)?;
+        let (home, key) = self.package_scope_lexical_key(name)?;
         let table = self.lexicals.package_lexicals.read();
-        // A closure made in a role method runs under the role's package, but
-        // the role body's lexicals it closes over are the composing class's
-        // copy, which the method itself reads (`role R { my @a; method m {
-        // @a.map({ @a.elems }) } }`, #21714). The closure's creator record
-        // names that class as `?CLASS` beside the role as `?ROLE`.
-        if let Some(fixtures) = self.frame_fixtures()
-            && let Some(role) = fixtures.role
-            && let Some(ValueView::Package(class)) = fixtures.class.as_ref().map(Value::view)
-            && (role.as_str() == cur || class.as_str() == cur)
-        {
-            // The role body's own scope in the class is nearer than the
-            // class, also for an `EVAL` of the method, which runs under the
-            // class's package.
-            let held = |package: Symbol| table.get(package.as_str())?.get(key.as_ref()).cloned();
-            let scope = self.types.role_body_scope(class, role);
-            if let Some(value) = scope.and_then(held).or_else(|| held(class)) {
-                return Some(value);
-            }
-        }
-        table.get(cur).and_then(|m| m.get(key.as_ref()).cloned())
+        table.get(home).and_then(|m| m.get(key.as_ref()).cloned())
     }
 
     /// [`Self::records_package_constant`] for the package whose variable `code`
@@ -909,7 +890,9 @@ impl Interpreter {
                 std::borrow::Cow::Borrowed(name)
             };
         // The variable of a package body around the running package's.
-        let home = self.package_lexical_home(&key);
+        let home = self
+            .package_lexical_home(&key)
+            .or_else(|| self.role_body_lexical_home(cur_sym, &key));
         Some((home.map_or(cur, |package| package.as_str()), key))
     }
 
@@ -1327,11 +1310,50 @@ impl Interpreter {
     /// `name` that the running code means: it is nearer than the file's.
     // Cost: as `nested_package_lexical`.
     pub(super) fn package_body_has_nearer(&self, name: &str) -> bool {
-        self.nested_package_lexical(self.current_package_sym(), name)
+        let current = self.current_package_sym();
+        // A method of a file without a package can run in the package of its
+        // caller. The class's `our` is nearer for the class's own methods only.
+        let class = self.running_method_class().filter(|class| {
+            *class != current
+                && !self
+                    .running_code()
+                    .is_some_and(|code| code.declared_in_role)
+        });
+        self.nested_package_lexical(current, name)
+            || class.is_some_and(|class| self.nested_package_lexical(class, name))
+            || self.role_body_lexical_home(current, name).is_some()
             || self.running_code().is_some_and(|code| {
                 !code.body_block_free.is_empty()
                     && code.means_block_in_package_body(Symbol::intern(name))
             })
+    }
+
+    /// The package that holds the variable `key` of a role's body for the
+    /// running method of the role. A closure made in the method runs under the
+    /// role's package, and an `EVAL` of the method under the class's, but the
+    /// variables they see are the composing class's copy, which the method
+    /// itself reads (`role R { my @a; method m { @a.map({ @a.elems }) } }`,
+    /// #21714). The closure's creator record names that class as `?CLASS`
+    /// beside the role as `?ROLE`. The role body's own scope in the class is
+    /// nearer than the class.
+    // Cost: O(1).
+    pub(super) fn role_body_lexical_home(&self, current: Symbol, key: &str) -> Option<Symbol> {
+        let fixtures = self.frame_fixtures()?;
+        let role = fixtures.role?;
+        let ValueView::Package(class) = fixtures.class.as_ref()?.view() else {
+            return None;
+        };
+        let scope = self.types.role_body_scope(class, role);
+        if role != current && class != current && scope != Some(current) {
+            return None;
+        }
+        let home = scope.unwrap_or(class);
+        self.lexicals
+            .package_lexicals
+            .read()
+            .get(home.as_str())
+            .is_some_and(|names| names.contains_key(key))
+            .then_some(home)
     }
 
     /// Whether the body of the package `current`, or of one around it that is
@@ -1354,6 +1376,9 @@ impl Interpreter {
         let sym = Symbol::intern(name);
         let files = self.lexicals.unit_lexicals.read();
         for package in crate::qualified::package_ancestors(current) {
+            if package != current && !self.package_body_encloses(current, package) {
+                continue;
+            }
             if files
                 .get(package.as_str())
                 .is_some_and(|names| names.contains_key(name))
@@ -1716,7 +1741,9 @@ impl Interpreter {
         }) {
             return false;
         }
+        let role_home = self.role_body_lexical_home(cur_sym, name);
         let own = package_qualified_candidate(name_sym, cur_sym)
+            .filter(|_| role_home.is_none())
             .filter(|candidate| self.has_our_var(candidate.as_str()))
             .or_else(|| {
                 // A lexical package (`my class C { module M { our @a } }`)
@@ -1774,6 +1801,7 @@ impl Interpreter {
         let owner: Symbol = if let Some(home) = self
             .package_lexical_home(name)
             .filter(|home| holds(home.as_str()))
+            .or(role_home)
         {
             home
         } else if holds(cur) {
@@ -1783,9 +1811,9 @@ impl Interpreter {
         {
             return false;
         } else {
-            match crate::qualified::package_ancestors(cur_sym)
-                .find(|pkg| *pkg != cur_sym && holds(pkg.as_str()))
-            {
+            match crate::qualified::package_ancestors(cur_sym).find(|pkg| {
+                *pkg != cur_sym && holds(pkg.as_str()) && self.package_body_encloses(cur_sym, *pkg)
+            }) {
                 Some(pkg) => pkg,
                 None => return false,
             }
@@ -2715,8 +2743,13 @@ impl Interpreter {
                 self.locals[i].view(),
                 ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
             );
+            // The carrier gave a `$` variable its container (`EVAL '$x = 6'`
+            // hands on that of `$x`), which the slot is to share.
+            let new_is_its_cell = bare.is_none()
+                && env_val.is_container_ref()
+                && crate::env::is_plain_user_lexical(name);
             if Self::is_writeback_safe_scalar(&self.locals[i])
-                || (new_is_scalar && !slot_is_bind_cell)
+                || ((new_is_scalar || new_is_its_cell) && !slot_is_bind_cell)
             {
                 self.locals[i] = env_val;
                 continue;

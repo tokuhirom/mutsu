@@ -1134,6 +1134,7 @@ impl Compiler {
         if !self.code.eval_site_chains.contains(&chain) {
             self.code.eval_site_chains.push(chain);
         }
+        self.note_site_hidden_imports(None);
     }
 
     /// Emit the hoist-pass registration of one `Stmt::SubDecl`: a plan-only
@@ -1673,6 +1674,7 @@ impl Compiler {
                 name,
                 name_expr,
                 body,
+                does_parents,
                 custom_traits,
                 decl_id,
                 ..
@@ -1683,7 +1685,7 @@ impl Compiler {
                     self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
                 });
                 let saved_constants = self.enter_type_body_constants(body, package.as_deref());
-                let body_names = crate::opcode::ClassBodyNames::of_body(body);
+                let body_names = crate::opcode::ClassBodyNames::of_class(body, does_parents);
                 *body = Self::type_decl_shell_body(body, kind);
                 // A nested shell is the compile-time declaration: it applies
                 // the user traits, once (#12708).

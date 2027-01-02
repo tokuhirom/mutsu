@@ -1688,7 +1688,17 @@ impl Interpreter {
             // The container, not the cell that says which one the variable is
             // bound to now: a later `$z := ...` is no business of what took
             // `$z` before it (#25162).
-            value = Self::bound_container(captured.clone());
+            let captured = captured.clone();
+            if sym == crate::sym!("_") || Self::cell_can_read_as(&captured, &value) {
+                value = Self::bound_container(captured);
+            } else if let Some(unit) = self
+                .captured_scalar_container(sym.as_str())
+                .filter(|unit| Self::cell_can_read_as(unit, &value))
+            {
+                // The env has the `$x` of a caller, and the code reads that of
+                // its file (`sub f { EVAL '$x' }`).
+                value = unit;
+            }
         } else if let Some(token) = self
             .locals
             .get(slot as usize)
@@ -1889,16 +1899,31 @@ impl Interpreter {
             // The caller's `use fatal` check looks at the value itself.
             && !(self.module.lexical_fatal_mode && Self::is_failure_value(&inner))
         {
-            let cell = self.capture_rw_arg_cell(code, &source_name, inner, slot_hint);
+            let mut cell = self.capture_rw_arg_cell(code, &source_name, inner, slot_hint);
+            // `my $z := $y; $z` in an `EVAL`: the variable of the name `$z` is
+            // bound to is not this frame's.
+            if !cell.is_container_ref() {
+                let root = self.resolve_alias_root(&source_name);
+                if root != source_name
+                    && !matches!(cell.view(), ValueView::HashEntryRef { .. })
+                    && let Some(outer) = self.capture_outer_scalar_cell(&root)
+                {
+                    cell = outer;
+                }
+            }
             self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);
             self.stack.push(cell);
             return;
         }
+        // The env goes by name, so its entry can be a variable of the caller:
+        // only one that holds the value just read is the variable meant.
+        let read = |held: &Value| held.with_deref(|value| value.same_binding(&inner));
         // The topic or a sigilless name bound to such a variable holds that
         // Scalar (`my &c = { $_ }; c($v) = 7` with an Array in `$v`).
         if crate::vm::vm_run_loop::topic_holds_scalar(&inner)
             && let Some(bound) = self.env().get_sym(name)
             && bound.is_container_ref()
+            && (source_name == "_" || read(bound))
         {
             let bound = Self::bound_container(bound.clone());
             if source_name != "_" {
@@ -1946,14 +1971,21 @@ impl Interpreter {
         // and for a free variable whose declaration site was not boxed. Promote
         // the env entry itself to a shared cell and install it back under the
         // name, so the returned container and the variable are one container.
-        let current = self
-            .env()
-            .get_sym(name)
-            .cloned()
+        let in_env = self.env().get_sym(name).cloned();
+        let of_unit = self.captured_scalar_container(&source_name);
+        let shadows_unit = of_unit.as_ref().is_some_and(|unit| !read(unit));
+        let current = match (in_env, of_unit) {
+            (Some(_), Some(unit)) if read(&unit) => unit,
+            (Some(held), _) if Self::cell_can_read_as(&held, &inner) => held,
             // A file-scope variable of a module has no env entry, only its
             // container in the compunit's store.
-            .or_else(|| self.captured_scalar_container(&source_name))
-            .unwrap_or_else(|| inner.clone());
+            (None, Some(unit)) => unit,
+            (None, None) => inner.clone(),
+            _ => {
+                self.stack.push(inner);
+                return;
+            }
+        };
         // Already a location: a shared cell, or the deferred entry token a
         // `:=` to a not-yet-existent key left in the variable
         // (`$current := $current{$k}` in a path-walking `is rw` routine).
@@ -1963,7 +1995,12 @@ impl Interpreter {
             return;
         }
         let cell = current.into_descalarized().into_container_ref();
-        self.set_env_with_main_alias_sym(&source_name, Some(name), cell.clone());
+        if shadows_unit {
+            // `my $x = 3; $x` in an `EVAL`, beside the file's `$x`.
+            self.env_mut().insert_sym(name, cell.clone());
+        } else {
+            self.set_env_with_main_alias_sym(&source_name, Some(name), cell.clone());
+        }
         self.stack.push(cell);
     }
 
@@ -1997,6 +2034,18 @@ impl Interpreter {
             .and_then(|at| self.upvalues.get(at)?.clone())
             .filter(|held| held.is_container_ref())
             .or_else(|| self.frame_held_cell(sym))
+    }
+
+    /// Whether a read of the container `cell` can have answered `value`: it
+    /// holds that value, or one that a read turns into another.
+    // Cost: O(1).
+    fn cell_can_read_as(cell: &Value, value: &Value) -> bool {
+        cell.with_deref(|held| {
+            held.same_binding(value)
+                || held.is_proxy_value()
+                || held.is_lazy_thunk_value()
+                || matches!(held.view(), ValueView::HashEntryRef { .. } | ValueView::Nil)
+        })
     }
 
     /// Whether the storage name `name` is a plain `$` variable's: the `$` is

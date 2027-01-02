@@ -1297,6 +1297,7 @@ impl Interpreter {
                 self.reapply_composed_nested_method_captures(&ancestor, regex_owner);
                 continue;
             }
+            self.scope_role_names_beside(regex_owner, &ancestor, class_body);
             let (ops, decl_file) = self
                 .types.registry()
                 .roles
@@ -1637,7 +1638,7 @@ impl Interpreter {
             // exception at its throw site (ADR-19969).
             let r = self.with_catch_marker(|this| {
                 if is_use_or_need {
-                    this.run_role_deferred_use_stmt(run_one)
+                    this.run_role_deferred_use_stmt(ops, run_one)
                 } else {
                     run_one(this)
                 }

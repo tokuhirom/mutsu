@@ -29,7 +29,8 @@
 //! iterates and to read `$_` afterwards in the same iteration: an operator
 //! overloaded by user code, a tied (`Proxy`) scalar, a `.gist`/`.Str` that
 //! mutates the source, a scalar bound to one of the source's elements, and a
-//! `%` variable bound to a user class whose `ASSIGN-KEY` mutates the source.
+//! `%` variable bound to a user class whose `ASSIGN-KEY` or `EXISTS-KEY`
+//! mutates the source.
 
 use crate::ast::{AssignOp, DeleteAdverb, ExistsAdverb, Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};

@@ -2973,6 +2973,13 @@ impl Interpreter {
                     && crate::qualified::is_qualified(name_sym)
                     && self.at_module_toplevel()
                     && !self.env().contains_key_sym(name_sym);
+                // A term of a package is refused by its spelling.
+                if constant_decl
+                    && crate::qualified::is_qualified(name_sym)
+                    && !name.contains(crate::runtime::term_names::TERM_PREFIX)
+                {
+                    self.lexicals.mark_package_constant(name_sym);
+                }
                 if unit_lexical_write || our_scalar_write {
                     // nothing further: the cell is the only home for this name
                 } else if package_constant {
@@ -5695,7 +5702,7 @@ impl Interpreter {
                     if target_slot.is_some() {
                         push(self)?;
                     } else {
-                        self.with_own_lexical_seeded(code, *target_name_idx, push)?;
+                        self.with_own_lexical_seeded(code, (*target_name_idx, None), push)?;
                     }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
@@ -5970,6 +5977,13 @@ impl Interpreter {
                 if mark.is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
+                if self.user_subscript_routine_may_answer(mark.is_positional) {
+                    let wants_container = self.index_arg_callee_binds_container(code, mark);
+                    if self.answer_user_subscript_on_top(mark.is_positional, wants_container)? {
+                        *ip += 1;
+                        return Ok(());
+                    }
+                }
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_arg_ref_op(code, mark, (*ip, compiled_fns))
                 })?;
@@ -5994,6 +6008,25 @@ impl Interpreter {
                 raw_list_elem,
             } => {
                 self.view_composed_aggregate_operand(1);
+                if self.user_subscript_routine_may_answer(*is_positional)
+                    && self.answer_user_subscript_on_top(*is_positional, false)?
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if !*is_positional && self.refuse_key_of_list_on_top() {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if *is_positional
+                    && let Some(index) = self.stack.last()
+                    && crate::vm::vm_var_ops::is_type_object_index(index)
+                {
+                    let index = index.clone();
+                    let target = self.stack.iter().nth_back(1).cloned();
+                    // No user candidate took it, just above.
+                    return Err(self.type_object_index_error(&index, target.as_ref(), None));
+                }
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_autovivify_lazy_op_raw_list_elem(
                         true,
@@ -6032,7 +6065,7 @@ impl Interpreter {
                         .stack
                         .last()
                         .and_then(super::vm_one_item_subscript::slice_length);
-                    let deleted = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    let deleted = self.with_own_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
@@ -6080,7 +6113,7 @@ impl Interpreter {
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let stored = self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
-                    vm.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    vm.with_own_lexical_seeded(code, (*name_idx, *target_slot), |vm| {
                         vm.exec_multi_dim_index_assign_op(
                             code,
                             *name_idx,
@@ -6111,7 +6144,7 @@ impl Interpreter {
                     self.vivify_typed_scalar(code, *name_idx, *target_slot, positional, None)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                let stored = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                let stored = self.with_own_lexical_seeded(code, (*name_idx, *target_slot), |vm| {
                     vm.exec_multi_dim_index_assign_nested_op(
                         code,
                         (*name_idx, *target_slot),
@@ -6592,7 +6625,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6621,7 +6654,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6943,7 +6976,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6972,7 +7005,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -8132,6 +8165,12 @@ impl Interpreter {
                     *ip += 2;
                     return Ok(());
                 }
+                let right = match code.ops.get(*ip + 1) {
+                    Some(OpCode::AssignThroughTargets(crate::opcode::ThroughSource::Hyper)) => {
+                        self.stack.last().cloned()
+                    }
+                    _ => None,
+                };
                 self.run_take_deferring_op(|vm| {
                     let mutated = vm.exec_hyper_func_op(
                         code,
@@ -8145,6 +8184,7 @@ impl Interpreter {
                     if *writeback {
                         vm.stack.push(Value::truth(mutated));
                     }
+                    vm.topic_state.hyper_assigned = right.map(|right| (right, false));
                     Ok(())
                 })?;
                 self.suspend_after_take_deferring_op(code, *ip)?;
@@ -8185,7 +8225,11 @@ impl Interpreter {
             // Cost: O(r), r = leaves of the result.
             OpCode::AssignThroughTargets(source) => {
                 self.sync_source_line(code, *ip);
-                self.exec_assign_through_targets(*source)?;
+                let sunk = matches!(
+                    code.ops.get(*ip + 1),
+                    Some(OpCode::Pop | OpCode::SinkPop(..) | OpCode::SinkPopAssign)
+                );
+                self.exec_assign_through_targets(*source, sunk)?;
                 *ip += 1;
             }
 

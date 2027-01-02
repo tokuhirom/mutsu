@@ -111,7 +111,11 @@ impl Interpreter {
     ) -> Option<(Symbol, Value)> {
         let package = self.current_package_sym();
         if crate::qualified::is_global_package(package) {
-            return self.root_variable_out_of_sight(name, sym);
+            let root = self.root_variable_out_of_sight(name, sym);
+            // A method of a file without a package runs in no package either.
+            if root.is_some() || self.running_method_class().is_none() {
+                return root;
+            }
         }
         if crate::qualified::is_routine_scoped_package(package)
             || crate::qualified::is_qualified(sym)
@@ -142,16 +146,21 @@ impl Interpreter {
     }
 
     /// Run `store`, which finds its target in the env, on the variable `name`
-    /// that the code means, of its file or of its package.
+    /// that the code means, of its file or of its package. An op with the `slot`
+    /// of a block's variable means that one, also where the block runs without
+    /// a scope of its own, as the last one of a routine does.
     // Cost: as `with_file_lexical_seeded` and `with_package_lexical_seeded`.
     pub(super) fn with_own_lexical_seeded<T>(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
+        (name_idx, slot): (u32, Option<u32>),
         store: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        if slot.is_some() && code.local_hides_outer(code.const_sym(name_idx)) {
+            return store(self);
+        }
         self.with_file_lexical_seeded(code, name_idx, |vm| {
-            vm.with_package_lexical_seeded(code, name_idx, store)
+            vm.with_package_lexical_seeded(code, (name_idx, None), store)
         })
     }
 
@@ -250,7 +259,7 @@ impl Interpreter {
         if !by_name {
             return crate::builtins::method_table::invoke_mut(self, place, method, args);
         }
-        self.with_own_lexical_seeded(code, name_idx, |vm| {
+        self.with_own_lexical_seeded(code, (name_idx, slot), |vm| {
             crate::builtins::method_table::invoke_mut(vm, place, method, args)
         })
     }
@@ -278,6 +287,6 @@ impl Interpreter {
         if !crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with(['@', '%']) {
             return store(self);
         }
-        self.with_package_lexical_seeded(code, name_idx, store)
+        self.with_package_lexical_seeded(code, (name_idx, None), store)
     }
 }

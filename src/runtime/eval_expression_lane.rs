@@ -314,6 +314,7 @@ impl Interpreter {
                 compiler
             });
         compiler.begin_reused_unit();
+        compiler.eval_answers_value = self.module.eval_through_caller;
         compiler.static_class_hidden = self.current_class_is_hidden();
         let import_chain = self.eval_call_import_chain();
         compiler.seed_hidden_imports(match self.eval_scope_names() {
@@ -339,7 +340,12 @@ impl Interpreter {
         let compiled = compiler.compile(stmts);
         COMPILER.with(|shared| *shared.borrow_mut() = Some(compiler));
         #[cfg(debug_assertions)]
-        self.assert_lane_code_agrees(stmts, &compiled.0);
+        {
+            let through_caller = self.module.eval_through_caller;
+            self.module.evals_through_caller.push(through_caller);
+            self.assert_lane_code_agrees(stmts, &compiled.0);
+            self.module.evals_through_caller.pop();
+        }
         Some(compiled)
     }
 

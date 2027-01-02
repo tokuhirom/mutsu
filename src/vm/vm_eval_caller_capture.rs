@@ -158,17 +158,20 @@ impl Interpreter {
     }
 
     /// `cell` is a fresh one around what the running env binds `sym` to: a
-    /// sigilless term that env marks as bound to a value stays a value in it.
-    // Cost: O(1) for a variable; else one env probe.
+    /// sigilless term that is marked as bound to a value, by its declaration
+    /// (`constant c = 4`) or in the env, stays a value in it.
+    // Cost: O(1) for a variable; else a probe of the marks and one of the env.
     pub(super) fn mark_boxed_env_term(&self, sym: Symbol, cell: &Value) {
         if sym.as_str().starts_with(crate::term_names::TERM_PREFIX)
             && let ValueView::ContainerRef(inner) = cell.view()
-            && matches!(
-                self.env()
-                    .get_sym(crate::meta_ns::MetaNs::SigillessReadonly.key(sym))
-                    .map(Value::view),
-                Some(ValueView::Bool(true))
-            )
+            && (self.lexicals.readonly_kind(sym.as_str())
+                == Some(crate::ast::ReadonlyKind::ImmutableValue)
+                || matches!(
+                    self.env()
+                        .get_sym(crate::meta_ns::MetaNs::SigillessReadonly.key(sym))
+                        .map(Value::view),
+                    Some(ValueView::Bool(true))
+                ))
             && !inner.load().is_proxy_value()
         {
             inner.set_binding_decision(Some(crate::ast::ReadonlyKind::ImmutableValue));

@@ -797,6 +797,7 @@ impl Interpreter {
             .iter()
             .map(|name| (name.clone(), self.env.get(name).cloned()))
             .collect();
+        let saved_type_lanes = self.save_type_lanes(body_lexicals.iter());
         // The keys of the body's `my enum`s, under the keys the env holds them.
         let body_enum_keys: HashSet<String> = role
             .deferred_body
@@ -1012,7 +1013,7 @@ impl Interpreter {
             // exception at its throw site (ADR-19969).
             let r = self.with_catch_marker(|this| {
                 if is_use_decl {
-                    this.run_role_deferred_use_stmt(run_one)
+                    this.run_role_deferred_use_stmt(&role.deferred_body, run_one)
                 } else {
                     run_one(this)
                 }
@@ -1110,6 +1111,7 @@ impl Interpreter {
                 &body_lexicals.union(&body_enum_keys).cloned().collect(),
             );
             self.persist_role_body_lexicals_except(home.as_str(), &declared, &bound);
+            self.leave_role_body_static_types(home.as_str(), saved_type_lanes);
             // A `my subset` of the body is the same type in every composition
             // of a role without parameters: it is kept under the role, where
             // the default of an attribute of that type looks for it.

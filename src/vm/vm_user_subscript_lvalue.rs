@@ -600,6 +600,105 @@ impl Interpreter {
         }
         Ok(())
     }
+
+    /// What a user-declared `postcircumfix:<[ ]>` / `postcircumfix:<{ }>`
+    /// answers for `target[index]`, `None` when no candidate takes the two.
+    // Cost: O(1) in a program without one; else a dispatch and the call.
+    pub(super) fn user_subscript_answer(
+        &mut self,
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if matches!(
+            target.view(),
+            ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Array(..)
+                | ValueView::Hash(_)
+        )
+            // A typed array can carry a user-defined postcircumfix overload
+            // (`DataSlice @rows, Whatever`) that turns `rows[*]` into a new
+            // object.  The Whatever-specific mixin path below must retain its
+            // own handling, but ordinary arrays and instances (`DataFrame:D $df,
+            // Whatever`) need overload resolution here.
+            && (!matches!(index.view(), ValueView::Whatever)
+                || matches!(target.view(), ValueView::Array(..) | ValueView::Instance { .. })
+                // A punned role instance is a mixin over an `Instance`.
+                || matches!(target.view(), ValueView::Mixin(inner, _)
+                    if matches!(inner.view(), ValueView::Instance { .. })))
+            // No user routine named so in scope (the three places below look):
+            // skip the argument vectors and the resolution of every plain
+            // `@a[$i]` read (#15394).
+            && self.user_subscript_candidate_possible(
+                crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional),
+                is_positional,
+            )
+            // A plain list that no user candidate in the table can take by
+            // type (#21074).
+            && !(is_positional && self.plain_list_skips_user_subscript_filled(target))
+        {
+            // A typed `CArray` element read through NativeCall's imported
+            // family, answered by the VM (ADR-22471 D2).
+            if is_positional && let Some(elem) = self.try_carray_read_intrinsic(target, index) {
+                return elem.map(Some);
+            }
+            let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
+            let args = vec![target.clone(), index.clone()];
+            // The candidates a block-scoped `use` imported come first; none
+            // accepting the operands leaves the subscript to the built-in
+            // (ADR-8751 stage 2).
+            if let Some(result) = self.try_lexical_operator_candidates(op_name, args.clone()) {
+                if let Some(value) = result? {
+                    return Ok(Some(value));
+                }
+            } else if let Some(value) = self.try_exported_captured_family(op_name, args.clone())? {
+                // A `sub EXPORT` hook handed the family out as `&postcircumfix:<[ ]>`:
+                // its candidates are private to the exporter, so the registry
+                // below never holds them (Red's JSON-column subscripts).
+                return Ok(Some(value));
+            } else if let Some(def) = self
+                .resolve_function_with_types(op_name, &args)
+                .ok()
+                .flatten()
+                // Without a user `proto`, CORE's read candidates join the
+                // family and outrank a user candidate with a capture or a
+                // slurpy unless it is narrower than them (#21928).
+                .filter(|def| {
+                    !self.core_subscript_candidates_compete(op_name)
+                        || !self.core_read_candidate_outranks(def, index)
+                })
+            {
+                return self.call_user_subscript(&def, args).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    /// [`Self::user_subscript_answer`] for the subscript whose aggregate and
+    /// index are on top of the stack, in their place. `false` leaves them: no
+    /// candidate takes them, or what it answered is no container although the
+    /// reader `wants_container`.
+    // Cost: as `user_subscript_answer`.
+    pub(super) fn answer_user_subscript_on_top(
+        &mut self,
+        is_positional: bool,
+        wants_container: bool,
+    ) -> Result<bool, RuntimeError> {
+        let [.., target, index] = self.stack.as_slice() else {
+            return Ok(false);
+        };
+        let (target, index) = (target.deref_container(), index.deref_container());
+        let Some(answer) = self.user_subscript_answer(&target, &index, is_positional)? else {
+            return Ok(false);
+        };
+        if wants_container && !answer.is_container_ref() && !answer.is_proxy_value() {
+            return Ok(false);
+        }
+        self.stack.truncate(self.stack.len() - 2);
+        self.stack.push(answer);
+        Ok(true)
+    }
 }
 
 /// The memo key of a lexically bound operator family: its dispatcher's

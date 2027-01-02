@@ -80,7 +80,6 @@ pub(crate) struct ValueBlock {
     pub(crate) lent: Vec<Symbol>,
 }
 
-
 #[derive(Default)]
 pub(crate) struct TopicState {
     /// `Box<Cell<bool>>`-backed (not a plain `bool`, and not a bare `Cell`):
@@ -153,6 +152,9 @@ pub(crate) struct TopicState {
     /// `Some` while an assignment through a method (`$o.x = v`) runs whose
     /// container is wanted: the one the last store went into, once known.
     pub(crate) assigned_container: Option<Option<Value>>,
+    /// The right side of the hyper assignment whose operator just ran, and
+    /// whether that is a plain `»=»`. Taken by the op that stores the result.
+    pub(crate) hyper_assigned: Option<(Value, bool)>,
     pub(crate) topic_source_var: Option<String>,
     /// The name of the container the current topic is an element of (`@a` in
     /// `@a.map({ .Str })`), for the "Use of uninitialized value" warnings

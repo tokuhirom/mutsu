@@ -1929,15 +1929,31 @@ impl Registry {
     /// names with `is repr`.
     // Cost: O(c), c = candidates of the role.
     pub(crate) fn set_role_repr(&mut self, name: &str, role_id: u64, repr: &str) {
+        self.amend_role_declaration(name, role_id, |role| role.repr = Some(repr.to_string()));
+    }
+
+    /// Record the variables that the body of the role declaration `role_id` of
+    /// `name` names.
+    // Cost: O(n) without any; else O(c + n), c = candidates of the role.
+    pub(crate) fn set_role_named(&mut self, name: &str, role_id: u64, named: &[Symbol]) {
+        if named.is_empty() {
+            return;
+        }
+        let named: std::sync::Arc<[Symbol]> = named.into();
+        self.amend_role_declaration(name, role_id, |role| role.named = named.clone());
+    }
+
+    // Cost: O(c), c = candidates of the role.
+    fn amend_role_declaration(&mut self, name: &str, role_id: u64, amend: impl Fn(&mut RoleDef)) {
         if let Some(role) = self.roles.get_mut(name).filter(|r| r.role_id == role_id) {
-            role.repr = Some(repr.to_string());
+            amend(role);
         }
         let Some(candidates) = self.role_candidates.get_mut(name) else {
             return;
         };
         for candidate in candidates.iter_mut() {
             if candidate.role_def.role_id == role_id {
-                candidate.role_def.repr = Some(repr.to_string());
+                amend(&mut candidate.role_def);
             }
         }
     }
