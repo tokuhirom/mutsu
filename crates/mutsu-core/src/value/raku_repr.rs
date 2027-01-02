@@ -41,6 +41,10 @@ fn format_bigrat_decimal_exact(n: &num_bigint::BigInt, d: &num_bigint::BigInt) -
 /// trailing-comma rules instead of a duplicated walk having to re-derive them.
 pub const RAKU_RAW_KEY: &str = "__mutsu_raku_raw";
 
+/// What tells the code of a role's method apart (`Code.static_id`), on its
+/// `Method` objects: the role, the name and which candidate it is.
+pub const STATIC_CODE_KEY: &str = "__mutsu_static_code";
+
 /// Twin of [`RAKU_RAW_KEY`] for a leaf that itself does `Iterable` -- an
 /// `is Array` / `is List` / `is Hash` subclass instance.
 ///

@@ -34,6 +34,15 @@ impl SpecKind {
 }
 
 impl SpecKind {
+    /// Every class whose rows `owners` names.
+    pub(crate) const CLASS_OWNERS: [&'static str; 5] = [
+        "IO::Spec::Unix",
+        "IO::Spec::Win32",
+        "IO::Spec::Cygwin",
+        "IO::Spec::QNX",
+        "IO::Spec",
+    ];
+
     /// The kind an `IO::Path`'s `SPEC` attribute names, the platform's without
     /// one.
     // Cost: O(1), one string compare per class.

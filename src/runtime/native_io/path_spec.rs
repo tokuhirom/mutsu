@@ -31,6 +31,32 @@ impl Interpreter {
         Value::make_instance(class, new_attrs)
     }
 
+    /// The kind a class derived from an `IO::Spec` class inherits `method`
+    /// from, when a row of that kind answers the method and the derived class
+    /// does not (or hands the call on with `callsame`).
+    // Cost: O(1) for a method no such row answers; O(m) else, m = MRO length.
+    pub(crate) fn inherited_spec_kind(&mut self, target: &Value, method: Symbol) -> Option<SpecKind> {
+        let class = match target.view() {
+            ValueView::Package(name) => name,
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return None,
+        };
+        let declares = |owner: &&str| {
+            crate::builtins::method_table::owner_declares_sym(Symbol::intern(owner), method)
+        };
+        if !SpecKind::CLASS_OWNERS.iter().any(declares) {
+            return None;
+        }
+        let kind = self
+            .types
+            .class_mro(class.as_str())
+            .iter()
+            .find_map(|ancestor| SpecKind::of(&Value::package(*ancestor)))?;
+        (!self.has_user_method_of(class, method)
+            || self.dispatch.native_base_bypass_hit(target, method))
+        .then_some(kind)
+    }
+
     /// The rules the path follows: its `SPEC` attribute's, the platform's
     /// when it has none.
     // Cost: O(1).
