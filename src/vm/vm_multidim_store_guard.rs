@@ -235,11 +235,13 @@ impl Interpreter {
             ValueView::Hash(map) => {
                 builtin(map.value_type.as_deref())
                     && map.key_type.is_none()
-                    && match dim.view() {
-                        ValueView::Str(key) => map.get(key.as_str()).is_none_or(below),
-                        _ => map.values().all(below),
+                    && match single_key(dim) {
+                        Some(key) => map.get(key.as_str()).is_none_or(below),
+                        None => map.values().all(below),
                     }
             }
+            // A store below a plain value is refused.
+            ValueView::Int(_) | ValueView::Str(_) | ValueView::Num(_) | ValueView::Bool(_) => true,
             _ => false,
         }
     }
@@ -317,8 +319,21 @@ fn selected_indexes(dim: &Value, len: usize) -> Option<impl Iterator<Item = usiz
     )
 }
 
+/// The key that `dim`, a string or a whole number, names in a hash with string
+/// keys. `None` for a subscript that may select several elements. An element
+/// beside the named one may be of any shape, so looking at all of them would
+/// answer for a level that the store does not touch.
+// Cost: O(l), l = length of the key.
+fn single_key(dim: &Value) -> Option<String> {
+    match dim.view() {
+        ValueView::Str(key) => Some(key.to_string()),
+        ValueView::Int(key) => Some(key.to_string()),
+        _ => None,
+    }
+}
+
 /// The elements of `level` that `dim` may select: those of a whole number, a
-/// range or a list of them, or of a string key; all for any other.
+/// range or a list of them, or of a single key; all for any other.
 // Cost: O(1) expected for a single subscript; O(s) for s whole numbers; else
 // O(n), n = elements.
 fn rows_at(level: &Value, dim: &Value) -> Vec<Value> {
@@ -327,10 +342,10 @@ fn rows_at(level: &Value, dim: &Value) -> Vec<Value> {
             Some(picked) => picked.filter_map(|i| items.get(i).cloned()).collect(),
             None => items.iter().cloned().collect(),
         },
-        (ValueView::Hash(map), ValueView::Str(key)) => {
-            map.get(key.as_str()).cloned().into_iter().collect()
-        }
-        (ValueView::Hash(map), _) => map.values().cloned().collect(),
+        (ValueView::Hash(map), _) => match single_key(dim) {
+            Some(key) => map.get(key.as_str()).cloned().into_iter().collect(),
+            None => map.values().cloned().collect(),
+        },
         _ => Vec::new(),
     }
 }
@@ -347,7 +362,7 @@ fn len_of_level(root: &Value, path: &[Value]) -> Option<i64> {
             (ValueView::Array(items, kind), ValueView::Int(i)) if !kind.is_lazy() => {
                 items.get(usize::try_from(i).ok()?).cloned()
             }
-            (ValueView::Hash(map), ValueView::Str(key)) => map.get(key.as_str()).cloned(),
+            (ValueView::Hash(map), _) => map.get(single_key(key)?.as_str()).cloned(),
             _ => return None,
         };
         // A thread holds one guard at a time.
