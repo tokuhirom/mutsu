@@ -164,8 +164,7 @@ impl Compiler {
         // A routine of the block or routine body around the type is that
         // scope's `&name` binding for the method, as for a closure there.
         method_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
-        method_compiler
-            .seed_enclosing_lexsubs(std::mem::take(&mut self.next_method_block_subs).into_iter());
+        method_compiler.seed_enclosing_lexsubs(std::mem::take(&mut self.next_method_block_subs));
         method_compiler
             .lexical_rules
             .clone_from(&self.lexical_rules);
