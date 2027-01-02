@@ -183,7 +183,8 @@ impl Compiler {
         {
             return BarewordTerm::Known(Value::package(crate::symbol::Symbol::intern(registered)));
         }
-        match self.enclosing_declared_type_at_site(name) {
+        let declared = self.unit_scoped_type_at_site(name);
+        match declared.or_else(|| self.enclosing_declared_type_at_site(name)) {
             Some(registered) => {
                 BarewordTerm::Known(Value::package(crate::symbol::Symbol::intern(&registered)))
             }
@@ -194,6 +195,19 @@ impl Compiler {
                 None => BarewordTerm::ByName,
             },
         }
+    }
+
+    /// The registered name of the lexical type `UNIT::errno` names in a routine:
+    /// the one the bare `errno` names there. The caller of the routine may
+    /// declare another of that name, and a hoisted body is compiled before
+    /// `lexical_types_in_scope` has the class.
+    // Cost: O(s), s = enclosing lexical scopes.
+    pub(super) fn unit_scoped_type_at_site(&self, name: &str) -> Option<String> {
+        let bare = name.strip_prefix("UNIT::")?;
+        if bare.contains("::") {
+            return None;
+        }
+        self.enclosing_declared_type_at_site(bare)
     }
 
     /// A type or package declaration (`my class NAME`, `role NAME`) shadows a
@@ -315,6 +329,20 @@ impl Compiler {
         let types = self.types_for_indirect_lookup();
         let types_idx = (!types.is_empty()).then(|| self.code.add_constant(Value::array(types)));
         self.code.emit(OpCode::IndirectTypeLookup { types_idx });
+    }
+
+    /// [`Self::emit_indirect_type_lookup`] for a name that can be a routine's
+    /// (`::("&f")`). `name`: the expression that gives it, or its head.
+    // Cost: as `emit_indirect_type_lookup` and `emit_code_name_site`.
+    pub(super) fn emit_indirect_name_lookup(&mut self, name: &Expr) {
+        let known = match name {
+            Expr::Literal(name) => name.as_str(),
+            _ => None,
+        };
+        if known.is_none_or(|name| name.starts_with('&')) {
+            self.emit_code_name_site();
+        }
+        self.emit_indirect_type_lookup();
     }
 
     /// Compile the unit of an `EVAL` where `words` name types that hide the

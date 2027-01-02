@@ -309,6 +309,27 @@ impl Compiler {
         }
     }
 
+    /// Put the site of an assigned `EVAL` before the op that makes the call.
+    // Cost: O(1).
+    fn emit_assigned_eval_site(&mut self) {
+        if let Some(scope) = self.assigned_eval_scope.take() {
+            self.code.emit(OpCode::EvalSite(scope));
+        }
+    }
+
+    /// The scope of the `EVAL` that `form(args)` assigns to the answer of:
+    /// `EVAL($code) = 5`, `$code.EVAL = 5`.
+    // Cost: O(1), or as `note_eval_scope_names` for such an assignment.
+    pub(super) fn note_assigned_eval(&mut self, form: &str, args: &[Expr]) -> Option<u32> {
+        let routine = match crate::lvalue_call::classify(form, args)? {
+            crate::lvalue_call::LvalueCall::AssignNamedSub(call) => call.routine,
+            crate::lvalue_call::LvalueCall::AssignMethod(call) => call.method,
+            _ => return None,
+        };
+        matches!(routine, Expr::Literal(name) if name.as_str() == Some("EVAL"))
+            .then(|| self.note_eval_scope_names())
+    }
+
     /// Emit [`OpCode::RunAssignedCall`] between the operands of the call on
     /// the left of an assignment and the assigned `value`, when evaluating
     /// `value` early or late can tell the two apart.
@@ -321,6 +342,7 @@ impl Compiler {
         value: &Expr,
     ) {
         if Self::call_order_shows(form, value) {
+            self.emit_assigned_eval_site();
             self.code.emit(OpCode::RunAssignedCall(form));
             self.mark_assigned_call_site(name, args);
         }
@@ -3085,6 +3107,7 @@ impl Compiler {
                     if let Some((form, value)) = assigned_call
                         && i == value
                     {
+                        self.emit_assigned_eval_site();
                         self.code.emit(OpCode::RunAssignedCall(form));
                         self.mark_assigned_call_site(*name, args);
                     }

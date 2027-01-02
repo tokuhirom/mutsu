@@ -110,6 +110,13 @@ pub(crate) enum MemoCheck {
     /// An `Accepts` answer for an instance that the `~~` type lane may give
     /// before the smartmatch protocol runs (`instance_smartmatch_memo`).
     InstanceSmartmatch,
+    /// `Accepts` for the type object of a registered or core nominal type
+    /// (`$type ~~ Positional`, `nqp::istype_nd` of an unset attribute), keyed
+    /// by the type's name (#15688).
+    TypeObjectAccepts,
+    /// A `TypeObjectAccepts` answer the `~~` type lane may give up front, as
+    /// `InstanceSmartmatch`.
+    TypeObjectSmartmatch,
 }
 
 /// `caches.class_straight_front`'s key: class, method, whether the receiver

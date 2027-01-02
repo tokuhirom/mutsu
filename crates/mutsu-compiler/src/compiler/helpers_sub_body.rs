@@ -227,7 +227,8 @@ impl Compiler {
 
     /// The `&`-sigiled lexicals visible at this point, as
     /// [`Self::inherit_outer_code_var_names`] hands them down.
-    // Cost: O(n), n = names of the open scopes and the inherited set.
+    // Cost: O(n + c * (s + r)), n = names of the open scopes and the inherited
+    // set, c = the code variables among them, s = scope frames, r = routines.
     pub(super) fn visible_code_var_names(&self) -> std::collections::HashSet<String> {
         self.local_scopes
             .iter()
@@ -254,6 +255,11 @@ impl Compiler {
                     .filter(|name| name.starts_with('&'))
                     .cloned(),
             )
+            // A routine of a nearer scope is what the name means.
+            .filter(|key| {
+                let name = key.trim_start_matches('&');
+                self.amp_binding_state(name) != super::AmpBinding::ShadowedByRoutine
+            })
             .collect()
     }
 
@@ -1420,7 +1426,7 @@ impl Compiler {
                         if Self::needs_phaser_block_scope(stmts) {
                             sub_compiler.compile_real_phaser_block_scope(stmts);
                         } else {
-                            sub_compiler.compile_tail_block_inline(stmts);
+                            sub_compiler.compile_routine_tail_block(stmts);
                         }
                         continue;
                     }
@@ -2081,7 +2087,7 @@ impl Compiler {
                     if Self::needs_phaser_block_scope(stmts) {
                         sub_compiler.compile_real_phaser_block_scope(stmts);
                     } else {
-                        sub_compiler.compile_tail_block_inline(stmts);
+                        sub_compiler.compile_routine_tail_block(stmts);
                     }
                     continue;
                 }
@@ -2203,7 +2209,7 @@ impl Compiler {
                                 // `compile_synthetic_block_inline`.
                                 sub_compiler.compile_sequence_value(stmt);
                             } else {
-                                sub_compiler.compile_tail_block_inline(stmts);
+                                sub_compiler.compile_routine_tail_block(stmts);
                             }
                             continue;
                         }

@@ -78,7 +78,8 @@ impl Interpreter {
         frame: (usize, usize),
         flush_deferred: bool,
     ) {
-        let entry_env = crate::runtime::caller_frame_flush::caller_overlay_env(self.env.clone(), &flushed);
+        let entry_env =
+            crate::runtime::caller_frame_flush::caller_overlay_env(self.env.clone(), &flushed);
         // The entry describes the frame this call is being made *from*, so its
         // file is the file the currently-executing routine was defined in.
         let file = self
@@ -115,7 +116,10 @@ impl Interpreter {
         if let Some(f) = self.routine_stack.last() {
             let named_sub = !f.is_block && !f.is_inlined_block && !f.name.is_empty();
             if f.is_method
-                || named_sub && top.routine_identity().is_some_and(|(_, name)| name.is_empty())
+                || named_sub
+                    && top
+                        .routine_identity()
+                        .is_some_and(|(_, name)| name.is_empty())
             {
                 return None;
             }
@@ -249,6 +253,7 @@ impl Interpreter {
     /// invoking frame's env, then the empty frames.
     // Cost: as `push_caller_env`.
     pub(crate) fn push_eval_caller_frames(&mut self, through_caller: bool) {
+        self.module.evals_through_caller.push(through_caller);
         self.push_caller_env();
         if let Some(invoker) = self.callframe_stack.last_mut() {
             invoker.eval_frame = true;
@@ -275,6 +280,7 @@ impl Interpreter {
     /// Undo [`Self::push_eval_caller_frames`] of the same `through_caller`.
     // Cost: O(1).
     pub(crate) fn pop_eval_caller_frames(&mut self, through_caller: bool) {
+        self.module.evals_through_caller.pop();
         for _ in 0..2 + usize::from(through_caller) {
             self.pop_caller_env();
         }
@@ -644,9 +650,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(super) fn write_caller_topic(&mut self, value: Value) {
         if let Some(frame) = self.call_frames.last_mut() {
-            if let Some(ValueView::ContainerRef(cell)) =
-                frame.saved_env.get("_").map(Value::view)
-            {
+            if let Some(ValueView::ContainerRef(cell)) = frame.saved_env.get("_").map(Value::view) {
                 cell.store(value);
             } else {
                 frame.saved_env.insert("_".to_string(), value);
@@ -689,8 +693,15 @@ impl Interpreter {
             return;
         }
         self.record_caller_var_writeback(name);
-        if !self.coherence.pending_runtime_name_writes.iter().any(|n| n == name) {
-            self.coherence.pending_runtime_name_writes.push(name.to_string());
+        if !self
+            .coherence
+            .pending_runtime_name_writes
+            .iter()
+            .any(|n| n == name)
+        {
+            self.coherence
+                .pending_runtime_name_writes
+                .push(name.to_string());
         }
     }
 
@@ -704,9 +715,7 @@ impl Interpreter {
     pub(crate) fn dynamic_pseudo_stash_entries(&self) -> ValueMap {
         let mut entries: ValueMap = ValueMap::default();
         // oldest caller first, current env last, so the nearest binding wins.
-        let frames = self
-            .caller_envs()
-            .chain(std::iter::once(&self.env));
+        let frames = self.caller_envs().chain(std::iter::once(&self.env));
         for env in frames {
             // Chain-aware: walk this frame's WHOLE overlay-parent chain
             // (outermost tier first, nearer tiers overwriting, tombstoned
@@ -774,9 +783,7 @@ impl Interpreter {
                 }
             }
         }
-        let frames = self
-            .caller_envs()
-            .chain(std::iter::once(&self.env));
+        let frames = self.caller_envs().chain(std::iter::once(&self.env));
         for env in frames {
             let merged = env.filtered_flat(&|_, _| true);
             for (k, v) in merged.iter() {
@@ -867,9 +874,7 @@ impl Interpreter {
     // Cost: O(f * e), f = caller frames, e = entries of a frame's env chain.
     pub(crate) fn global_qualified_dynamics(&self) -> Vec<(String, Value)> {
         let mut qualified: Vec<(String, Value)> = Vec::new();
-        let frames = self
-            .caller_envs()
-            .chain(std::iter::once(&self.env));
+        let frames = self.caller_envs().chain(std::iter::once(&self.env));
         for env in frames {
             for (key, value) in env.flattened().iter() {
                 let key = key.resolve();
@@ -926,7 +931,4 @@ impl Interpreter {
             "Cannot find dynamic variable '${name}'"
         )))
     }
-
-
-
 }

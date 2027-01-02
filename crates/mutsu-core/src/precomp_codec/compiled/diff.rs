@@ -210,6 +210,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         self_capture_decl_locals,
         captures_own_declaration,
         eval_routine_scoped_names,
+        eval_own_names,
         unscoped_amp_reads,
         bound_amp_reads,
         needs_cell_free_vars,

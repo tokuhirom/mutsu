@@ -280,10 +280,33 @@ impl Interpreter {
         let Some((root, index)) = root.zip(self.stack.last()) else {
             return Ok(false);
         };
-        let Some(element) = crate::vm::vm_element_reference::listed_reference(
-            root.deref_container().descalarize(),
-            index,
-        ) else {
+        let held = root.deref_container();
+        let list = held.descalarize();
+        // `@a.lazy[0]++`: the lazy list hands on the element's container.
+        if matches!(list.view(), ValueView::LazyList(_)) {
+            let index = index.clone();
+            let Some(element) = self.lazy_list_element_cell(list, &index)? else {
+                let Some(position) = crate::vm::vm_var_multidim_helpers::index_to_usize(&index)
+                else {
+                    return Ok(false);
+                };
+                let held = self.pull_source_element(list, position)?;
+                let op = crate::opcode::compound_store_sites::CompoundStore::step(
+                    !return_new,
+                    increment,
+                )
+                .step_routine()
+                .unwrap_or_default();
+                return Err(
+                    crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                        op,
+                        Some(&held.unwrap_or(Value::NIL)),
+                    ),
+                );
+            };
+            return self.step_listed_cell(&element, increment, return_new);
+        }
+        let Some(element) = crate::vm::vm_element_reference::listed_reference(list, index) else {
             return Ok(false);
         };
         self.stack.pop();
@@ -294,6 +317,29 @@ impl Interpreter {
             self.decrement_value_smart(&old)?
         };
         self.assign_proxy_lvalue(element, new.clone())?;
+        self.stack.push(if return_new { new } else { old });
+        Ok(true)
+    }
+
+    /// Step the element container `element`, taking the index off the stack.
+    // Cost: O(1).
+    fn step_listed_cell(
+        &mut self,
+        element: &Value,
+        increment: bool,
+        return_new: bool,
+    ) -> Result<bool, RuntimeError> {
+        self.stack.pop();
+        let fetched = self.auto_fetch_proxy(&element.deref_container())?;
+        let old = Self::normalize_incdec_source(fetched);
+        let new = if increment {
+            self.increment_value_smart(&old)?
+        } else {
+            self.decrement_value_smart(&old)?
+        };
+        if let Some(stored) = self.assign_lvalue_container(element, new.clone()) {
+            stored?;
+        }
         self.stack.push(if return_new { new } else { old });
         Ok(true)
     }

@@ -282,6 +282,9 @@ pub(crate) struct LexicalState {
     /// Alias local name -> the sub it was made for: `lexsub_free_aliases` is
     /// keyed by the bare sub name, which an imported sub may share.
     pub(crate) lexsub_alias_owners: std::sync::Arc<crate::vm::LexSubAliasOwners>,
+    /// The (sub, variable) pairs of `lexsub_free_aliases` of which a block of
+    /// the sub declares a variable of the name too.
+    pub(crate) lexsub_hidden_inside: std::sync::Arc<rustc_hash::FxHashSet<(Symbol, Symbol)>>,
     /// The latest activation's cell per routine-nested sub free variable
     /// (see `vm::LexSubLatestCells`).
     pub(crate) lexsub_latest_cells: std::sync::Arc<crate::vm::LexSubLatestCells>,
@@ -542,6 +545,7 @@ impl LexicalState {
             mainline_lexical_subs: Default::default(),
             lexsub_free_aliases: Default::default(),
             lexsub_alias_owners: Default::default(),
+            lexsub_hidden_inside: Default::default(),
             lexsub_latest_cells: Default::default(),
             lexsub_thread_cells: Default::default(),
             lexsub_thread_cells_seen: 0,
@@ -641,6 +645,7 @@ impl LexicalState {
             mainline_lexical_subs: self.mainline_lexical_subs.clone(),
             lexsub_free_aliases: self.lexsub_free_aliases.clone(),
             lexsub_alias_owners: self.lexsub_alias_owners.clone(),
+            lexsub_hidden_inside: self.lexsub_hidden_inside.clone(),
             lexsub_latest_cells: self.lexsub_latest_cells.clone(),
             lexsub_thread_cells: std::sync::Arc::clone(&self.lexsub_thread_cells),
             lexsub_thread_cells_seen: self.lexsub_thread_cells_seen,
@@ -680,7 +685,7 @@ impl LexicalState {
             sigilless_alias_seen: self.sigilless_alias_seen,
             // A thread starts with no light frame of its own.
             readonly_vars: Box::new(std::cell::RefCell::new(
-                crate::runtime::ReadonlySet::default(),
+                self.readonly_vars.borrow().package_constants(),
             )),
             readonly_undo: Box::new(std::cell::RefCell::new(Vec::new())),
             readonly_frames: Box::new(std::cell::Cell::new(0)),

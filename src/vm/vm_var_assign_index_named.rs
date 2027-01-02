@@ -6471,7 +6471,12 @@ impl Interpreter {
         if !var_name.starts_with(crate::runtime::utils::LVALUE_ROOT_TEMP_PREFIX) {
             return None;
         }
-        let mut root = self.env().get(var_name)?.deref_container();
+        let held = self.env().get(var_name)?;
+        let mut root = held.deref_container();
+        // A container with nothing in it gets an Array or a Hash from the walk.
+        if held.is_container_ref() && !crate::runtime::types::value_is_defined(&root) {
+            return None;
+        }
         // An `is rw` accessor hands its container back as a `Proxy` (Red's
         // `has Json $.data is rw is column`): the chain stores through what
         // that FETCHes to, so judge the fetched value.
@@ -7970,6 +7975,10 @@ hash.insert(
                 kind, &target,
             ));
         }
+        // `f()<a> = 1` where `f` answered `Nil`: an element of `Nil` is `Nil`.
+        if target.is_nil() && !Self::is_bind_index_value(&raw_val) {
+            return Err(RuntimeError::assignment_ro_nil());
+        }
         let target = match self.subclass_storage_for_store(&target, is_positional, &raw_val) {
             // A `Map` subclass names itself where it refuses the store.
             Some(storage) if !is_positional && storage.is_immutable_map() => {
@@ -8345,7 +8354,11 @@ hash.insert(
         // A positional subscript of a mutable collection producer keeps the
         // producer's element cells alive; assign through the cell (see
         // `try_seq_element_cell_assign`, shared with the named-receiver op).
-        if let Some(res) = self.try_seq_element_cell_assign(&target, &idx, &val, is_positional) {
+        let mut stored = self.try_seq_element_cell_assign(&target, &idx, &val, is_positional);
+        if stored.is_none() && matches!(target.view(), ValueView::LazyList(_)) {
+            stored = self.try_lazylist_element_cell_assign(&target, &idx, &val, is_positional)?;
+        }
+        if let Some(res) = stored {
             res?;
             let result = if idx_is_single_element {
                 Self::itemize_value(val)
