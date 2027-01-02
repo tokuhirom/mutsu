@@ -45,7 +45,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
         routine_depth: 0,
         units: 0,
         constants: Vec::new(),
-        sub_depth: 0,
+        in_sub_signature: false,
     };
     let later = unit_core_named_types(stmts, &decls.core_named);
     pass.in_scope(stmts, |pass, stmts| {
@@ -131,7 +131,7 @@ impl UnitQualify {
             routine_depth: 0,
             units: self.open_units.len(),
             constants: Vec::new(),
-            sub_depth: 0,
+            in_sub_signature: false,
         };
         pass.note_unit_package_classes(stmt);
         pass.visit_stmt_mut(stmt);
@@ -227,6 +227,24 @@ fn lexical_type(stmt: &Stmt, global: bool) -> Option<&str> {
             is_lexical: true,
             ..
         } => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+/// The name of a type or a constant that `stmt` declares, whatever its scope.
+// Cost: O(1).
+fn declared_type_or_constant(stmt: &Stmt) -> Option<&str> {
+    match stmt {
+        Stmt::VarDecl {
+            name,
+            constant: Some(crate::ast::ConstantSigil::Term),
+            ..
+        } => Some(name),
+        Stmt::ClassDecl { name, .. }
+        | Stmt::RoleDecl { name, .. }
+        | Stmt::EnumDecl { name, .. }
+        | Stmt::SubsetDecl { name, .. }
+        | Stmt::Package { name, .. } => Some(name.as_str()),
         _ => None,
     }
 }
@@ -510,10 +528,11 @@ struct Qualify<'d> {
     /// How many of `packages` (the outermost ones) are `unit` packages.
     units: usize,
     /// The constants the open package blocks import: the number of `scopes`
-    /// open at the `use`, the bare name and the module's own.
-    constants: Vec<(usize, String, String)>,
-    /// `sub` declarations being walked.
-    sub_depth: usize,
+    /// open at the `use`, the bare name and the module's own. `None`: a
+    /// declaration there hides the import of the name.
+    constants: Vec<(usize, String, Option<String>)>,
+    /// Whether the signature of a `sub` is being walked.
+    in_sub_signature: bool,
 }
 
 impl Qualify<'_> {
@@ -570,6 +589,8 @@ impl Qualify<'_> {
         }
         self.scopes.push(scope);
         self.lexical_classes.push(classes);
+        let declared = body.as_ref().iter().filter_map(declared_type_or_constant);
+        self.hide_constants(self.scopes.len(), declared);
         f(self, body);
         self.lexical_classes.pop();
         self.scopes.pop();
@@ -578,18 +599,34 @@ impl Qualify<'_> {
     }
 
     /// What the innermost open scope that knows the bare `name` says it is; an
-    /// imported constant counts inside a `sub` only.
+    /// imported constant counts in the signature of a `sub` only (its body finds
+    /// the import itself when it runs).
     // Cost: O(s + c), s = open statement lists, c = imported constants.
     fn in_open_scopes(&self, name: &str) -> Option<&String> {
         let scope = self.scopes.iter().rposition(|s| s.contains_key(name));
-        let constant = (self.sub_depth > 0)
+        let constant = self
+            .in_sub_signature
             .then(|| self.constants.iter().rfind(|(_, bare, _)| bare == name))
             .flatten();
         match (scope, constant) {
-            (Some(at), Some((depth, _, full))) if at < *depth - 1 => Some(full),
-            (None, Some((.., full))) => Some(full),
+            (Some(at), Some((depth, _, Some(full)))) if at < *depth - 1 => Some(full),
+            (None, Some((.., full))) => full.as_ref(),
             (Some(at), _) => self.scopes[at].get(name),
             (None, None) => None,
+        }
+    }
+
+    /// `names`, which a scope `depth` lists deep declares, are not the
+    /// constants an outer block imports under them.
+    // Cost: O(n * c), n = names, c = imported constants (usually none).
+    fn hide_constants<'n>(&mut self, depth: usize, names: impl Iterator<Item = &'n str>) {
+        if self.constants.is_empty() {
+            return;
+        }
+        for name in names {
+            if self.constants.iter().any(|(_, bare, _)| bare == name) {
+                self.constants.push((depth, name.to_string(), None));
+            }
         }
     }
 
@@ -620,7 +657,7 @@ impl Qualify<'_> {
                     self.constants.push((
                         self.scopes.len(),
                         var.name.clone(),
-                        format!("{}::{}", var.package, var.name),
+                        Some(format!("{}::{}", var.package, var.name)),
                     ));
                 }
             }
@@ -839,7 +876,20 @@ impl VisitMut for Qualify<'_> {
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         let in_sub = matches!(stmt, Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. });
-        self.sub_depth += usize::from(in_sub);
+        let outer_signature = std::mem::replace(&mut self.in_sub_signature, in_sub);
+        let constants = self.constants.len();
+        match stmt {
+            // `::T` of a signature, and a role's parameters.
+            Stmt::SubDecl { param_defs, .. } => {
+                let captures = param_defs.iter().filter_map(|p| p.captured_type_name());
+                self.hide_constants(self.scopes.len(), captures);
+            }
+            Stmt::RoleDecl { type_params, .. } => {
+                let names = type_params.iter().map(String::as_str);
+                self.hide_constants(self.scopes.len(), names);
+            }
+            _ => {}
+        }
         match stmt {
             Stmt::VarDecl {
                 type_constraint, ..
@@ -902,7 +952,11 @@ impl VisitMut for Qualify<'_> {
             None => walk_stmt_mut(self, stmt),
         }
         self.routine_depth -= usize::from(in_routine);
-        self.sub_depth -= usize::from(in_sub);
+        self.in_sub_signature = outer_signature;
+        // A `use` statement's own imports stay.
+        if !matches!(stmt, Stmt::Use { .. }) {
+            self.constants.truncate(constants);
+        }
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {

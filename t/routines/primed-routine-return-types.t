@@ -4,7 +4,7 @@ use Test;
 # type of its routine, also when every argument was assumed. The primed routine
 # itself declares no return type.
 
-plan 24;
+plan 27;
 
 sub raku($a --> Int) { $a.raku }
 sub older($a) returns Int { $a.raku }
@@ -57,3 +57,11 @@ is &p.signature.raku, ':($b)', '.signature';
 nok &p ~~ Callable[Int], 'it is no Callable[Int]';
 ok &fine ~~ Callable[Int], '... though its routine is';
 dies-ok { my Int &y = &p }, 'nor can it go into a typed `&` variable';
+
+{
+    my $f = -> $a --> Int { $a };
+    my $g = $f.assuming();
+    is $g.returns.raku, 'Mu', '.returns of a block primed with nothing';
+    nok $g ~~ Callable[Int], '... which is no Callable[Int] either';
+    is $g(3), 3, '... and still runs';
+}
