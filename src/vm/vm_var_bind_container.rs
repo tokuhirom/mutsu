@@ -60,7 +60,7 @@ impl Interpreter {
                 // an element type nor something to replace on a rebind.
                 return Ok(());
             }
-            self.check_array_bind_value_type(name, value)?;
+            self.check_array_bind_value_type(None, name, value)?;
         } else {
             self.check_hash_bind_value_type(None, name, value)?;
             if matches!(
@@ -71,7 +71,7 @@ impl Interpreter {
             }
         }
         let constraint = self.types.bound_container_constraint(name, value);
-        self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
+        self.loan_env_for(|i| i.set_var_bound_type_constraint(None, name, constraint));
         Ok(())
     }
 

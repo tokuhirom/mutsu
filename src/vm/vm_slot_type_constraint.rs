@@ -51,6 +51,20 @@ impl Interpreter {
         (idx < self.locals.len() && code.declares_slot(idx)).then_some((code, idx))
     }
 
+    /// [`Self::local_store_decl`] for a `:=`: a declaration that binds
+    /// (`our @v := ...`) means the variable it declares, also when the slot
+    /// only stands for that of a package.
+    // Cost: O(1).
+    pub(super) fn bind_store_decl<'a>(
+        &self,
+        code: &'a CompiledCode,
+        idx: usize,
+        is_vardecl: bool,
+    ) -> StoreDecl<'a> {
+        self.local_store_decl(code, idx)
+            .or_else(|| (is_vardecl && idx < self.locals.len()).then_some((code, idx)))
+    }
+
     /// The value constraint a store into `name` checks against: the declaring
     /// slot's record when the store holds one, else the by-name record.
     // Cost: O(1) for a held slot declared untyped; else the record probe,
