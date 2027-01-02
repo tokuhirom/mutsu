@@ -290,7 +290,6 @@ fn push_new_entry(
     if !untyped || hash.map.contains_key(key.as_str()) {
         return None;
     }
-    drop(hash);
     slot.with_hash_mut(|arc_hash| {
         // Container identity (§3): push through a shared node.
         let hash = crate::value::gc_data_mut(arc_hash);
