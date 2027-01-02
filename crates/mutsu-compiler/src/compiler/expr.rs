@@ -557,6 +557,13 @@ impl Compiler {
                         self.emit_bare_word(name_idx);
                         return;
                     }
+                    if constant.imported {
+                        // The name of the term around the body is no free
+                        // variable of this code.
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.emit_bare_word(name_idx);
+                        return;
+                    }
                 }
                 // `nqp::const::*` names are compile-time integer constants
                 // (binary read/write size/endian flags — see nqp_forms.rs).

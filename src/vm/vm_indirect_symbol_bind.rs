@@ -90,7 +90,9 @@ impl Interpreter {
             _ => return None,
         };
         let (base, path) = match leading.split_first() {
-            Some((head, rest)) if *head == crate::sym!("OUR") => (self.current_package(), rest),
+            Some((head, rest)) if *head == crate::sym!("OUR") => {
+                (self.our_stash_package().as_str().to_string(), rest)
+            }
             Some((head, rest)) if crate::qualified::is_global_name(*head) => (String::new(), rest),
             Some((head, [])) if *head == crate::sym!("CORE") => {
                 return Some(BindTarget {

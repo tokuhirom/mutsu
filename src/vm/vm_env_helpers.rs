@@ -1211,6 +1211,10 @@ impl Interpreter {
         if !self.lexicals.unit_lexicals_may_hold(name, name_sym) {
             return None;
         }
+        // Code of a regex in an `EVAL` that declares the name means that one.
+        if self.unit_hides_held(name) {
+            return None;
+        }
         // An enclosing routine's own binding shadows the file-scope one, and
         // so does the variable of a package body.
         if self.running_code_routine_scoped(name, name_sym)
@@ -1342,10 +1346,13 @@ impl Interpreter {
         self.in_eval_unit_code()
             && self.running_code().is_some_and(|code| {
                 let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
-                code.local_slots_of(sym)
-                    .iter()
-                    .any(|slot| Self::declares_variable_of(code, *slot as usize))
-                    && self.local_in_scope(code, sym)
+                code.local_slots_of(sym).iter().any(|slot| {
+                    let slot = *slot as usize;
+                    // An `our` and a `state &f` are declarations as well.
+                    Self::declares_variable_of(code, slot)
+                        || code.our_locals.iter().any(|(our, _)| *our == slot)
+                        || code.state_locals.iter().any(|(state, _)| *state == slot)
+                }) && self.local_in_scope(code, sym)
             })
     }
 
@@ -2062,6 +2069,9 @@ impl Interpreter {
             && self.any_lexical_package_frame()
             && let Some(v) = self.module_imported_lexical(name)
         {
+            return Some(v);
+        }
+        if !routine_scoped && let Some(v) = self.package_own_term(name) {
             return Some(v);
         }
         // Raku allows underscore variants of kebab-case identifiers

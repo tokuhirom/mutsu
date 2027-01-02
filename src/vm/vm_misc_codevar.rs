@@ -644,7 +644,7 @@ impl Interpreter {
         // own stash (`A::x` at file scope, `P::A::x` inside `package P`).
         let name = match name.strip_prefix("OUR::") {
             Some(rest) if !rest.is_empty() => {
-                Self::qualify_stash_name(&self.current_package(), rest)
+                Self::qualify_stash_name(self.our_stash_package().as_str(), rest)
             }
             _ => name,
         };

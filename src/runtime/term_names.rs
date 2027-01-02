@@ -94,6 +94,21 @@ impl Interpreter {
         self.get_our_var(key.as_str()).map(Value::into_deref)
     }
 
+    /// The constant behind the term key `key` that the running package, or one
+    /// around it, declares in a file where another package imports one of the
+    /// name (`scope_body_imports_of_packages`). `env` may have the constant of
+    /// the program that loaded the file.
+    // Cost: O(1) for a name that is no term key or that no package imports;
+    // else O(p), p = packages the running routine could belong to.
+    pub(crate) fn package_own_term(&self, key: &str) -> Option<Value> {
+        let names = &self.module.module_imported_lexical_names;
+        if !key.starts_with(TERM_PREFIX) || names.is_empty() {
+            return None;
+        }
+        let imported = *self.lookup_in_running_package(names, key)?;
+        (!imported).then(|| self.module_scope_lexical(key)).flatten()
+    }
+
     /// The term stores past `env` and the unit lexicals, in resolution order.
     // Cost: O(p) for the module-scope and package-chain probes, p = packages
     // the running routine could belong to.

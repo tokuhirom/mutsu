@@ -568,6 +568,11 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
+                // `@list.all`, which the match after it tests.
+                if let Some(v) = self.spec_list_junction(name, target) {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 // A method of a built-in Hash or Array (`.keys`): its call,
                 // where the body may make one.
                 if run.spec.calls()
@@ -628,9 +633,7 @@ impl Interpreter {
                     // Not a kernel value (a `List`, an `Array`): the lane's
                     // own read, which answers any value it holds.
                     AccessorRead::Bail => {
-                        let v = self
-                            .spec_accessor_any(&run.spec.accessor_slots, memo, target)
-                            .or_else(|| self.spec_list_junction(name, target))?;
+                        let v = self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?;
                         stack.set_top(v)?;
                     }
                 }

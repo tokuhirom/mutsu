@@ -93,6 +93,7 @@ mod package_keyed;
 pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
 mod qualified_param_type;
+mod qualified_visibility_memo;
 pub(crate) mod quanthash_map;
 mod readonly_set;
 mod refused_parents;

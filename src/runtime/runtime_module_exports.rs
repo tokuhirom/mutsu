@@ -234,7 +234,7 @@ impl Interpreter {
         let Some(bare) = rest.strip_prefix("OUR::") else {
             return;
         };
-        let package = self.current_package();
+        let package = self.our_stash_package().as_str().to_string();
         self.publish_package_stash_symbol(package, sigil, bare, value);
     }
 
@@ -1197,6 +1197,11 @@ impl Interpreter {
             }
             // The importing block declares it itself (ADR-8751).
             if self.block_binds_imported_var(&name) {
+                if self.repeats_file_import()
+                    && let Some(value) = self.imported_var_value(module, &name, tags)
+                {
+                    self.note_body_import(&name, &value);
+                }
                 self.note_block_bound_import(&name);
                 self.note_block_import_tag(module, &name, tags);
                 self.alias_exported_enum_type(module, &name);

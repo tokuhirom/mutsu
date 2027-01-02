@@ -821,6 +821,17 @@ impl Interpreter {
     /// while `current_package` is still the caller's.
     // Cost: O(n), n = length of the package names compared.
     pub(crate) fn our_stash_package(&self) -> Symbol {
+        // A sub in a role's method runs in the scope of the role's body in the
+        // class; its package is the role.
+        let package = self.package_code_is_in();
+        crate::runtime::registration_role_composition_scope::role_of_composition_scope(package)
+            .unwrap_or(package)
+    }
+
+    /// The package the running code is written in, a role's body by the name
+    /// of its scope.
+    // Cost: O(n), n = length of the package names compared.
+    fn package_code_is_in(&self) -> Symbol {
         let current = self.current_package_sym();
         let Some(code) = self.running_code().filter(|code| !code.declared_in_role) else {
             return current;

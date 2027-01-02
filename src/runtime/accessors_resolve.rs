@@ -1430,7 +1430,7 @@ impl Interpreter {
     // Cost: O(1) hash probes, plus the key's length.
     fn package_has_code_symbol(&self, name: &str, bare: &str) -> bool {
         let package = if leading_pseudo_packages(name).1 == Some("OUR") {
-            self.current_package_sym()
+            self.our_stash_package()
         } else {
             crate::symbol::wk::global_package()
         };
@@ -1448,7 +1448,7 @@ impl Interpreter {
     /// one.
     // Cost: O(1) hash probes, plus the key's length.
     pub(crate) fn package_code_variable(&self, name: &str, bare: &str) -> Option<Value> {
-        let package = self.current_package_sym();
+        let package = self.our_stash_package();
         let value = if leading_pseudo_packages(name).1 == Some("OUR")
             && !crate::qualified::is_global_package(package)
         {
