@@ -105,8 +105,8 @@ impl Interpreter {
         if !key.starts_with(TERM_PREFIX) || names.is_empty() {
             return None;
         }
-        let imported = *self.lookup_in_running_package(names, key)?;
-        (!imported).then(|| self.module_scope_lexical(key)).flatten()
+        let origin = self.lookup_in_running_package(names, key)?;
+        (!origin.is_import()).then(|| self.module_scope_lexical(key)).flatten()
     }
 
     /// The term stores past `env` and the unit lexicals, in resolution order.
