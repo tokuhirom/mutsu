@@ -7359,6 +7359,17 @@ pub struct EvalScope {
     pub packages: Vec<NamedPackage>,
 }
 
+/// The imports around a site that looks a routine up by name at run time: an
+/// `EVAL`, `::("&x")`, or `&x` where a scope hides an import of `x`.
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct SiteImports {
+    /// The import sets around the site, innermost first.
+    pub chain: Vec<Symbol>,
+    /// As [`EvalScope::hidden_imports`]; not empty.
+    pub hidden: Vec<(Symbol, Symbol)>,
+}
+
 /// A type or a package that a scope declares.
 #[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -7803,6 +7814,7 @@ fn role_body_prescan(body: &[Stmt]) -> (Vec<Symbol>, Vec<String>, Vec<String>) {
             _ => {}
         }
     }
+    collect_nested_has_decl_names(body, &mut own_attribute_names);
     (own_attribute_names, used_modules, declared_types)
 }
 
@@ -8020,7 +8032,7 @@ impl ClassBodyNames {
         if !does_parents.is_empty()
             || crate::ast::scope_members(body).any(|stmt| matches!(stmt, Stmt::DoesDecl { .. }))
         {
-            names.note_named(body);
+            names.named = Self::named_in(body);
         }
         names
     }
@@ -8054,9 +8066,9 @@ impl ClassBodyNames {
         names
     }
 
-    /// Record the variables that `body` names ([`Self::named`]).
+    /// The variables that `body` names ([`Self::named`]).
     // Cost: O(n), n = size of `body`.
-    fn note_named(&mut self, body: &[Stmt]) {
+    fn named_in(body: &[Stmt]) -> Vec<Symbol> {
         #[derive(Default)]
         struct Named {
             seen: std::collections::HashSet<Symbol>,
@@ -8083,7 +8095,7 @@ impl ClassBodyNames {
         }
         let mut scan = Named::default();
         crate::ast_visit::Visit::visit_stmts(&mut scan, body);
-        self.named = scan.names;
+        scan.names
     }
 }
 
@@ -8515,15 +8527,16 @@ pub enum RoleBodyOp {
 /// Lower a role body into its ordered, typed op mirror (ADR-0019 D7-4),
 /// matching `walk_role_body`'s own dispatch loop exactly: the body's scope
 /// members, with a bind group kept whole as in [`class_body_plan`] (a deferred
-/// statement runs on its own, so a split group loses its bind context; roles
-/// have no nested-sub `has` collection — `walk_role_body`'s own comment
-/// confirms it), classifying each statement the same way the runtime match
-/// does.
+/// statement runs on its own, so a split group loses its bind context), the
+/// `has` declarations nested in one ahead of it, classifying each statement
+/// the same way the runtime match does.
 pub fn role_body_plan(body: &[Stmt]) -> Vec<RoleBodyOp> {
-    crate::ast::scope_members(body)
-        .keep_bind_groups()
-        .map(classify_role_body_stmt)
-        .collect()
+    let mut flattened: Vec<&Stmt> = Vec::new();
+    for member in crate::ast::scope_members(body).keep_bind_groups() {
+        collect_nested_has_decl_stmts(std::slice::from_ref(member), &mut flattened);
+        flattened.push(member);
+    }
+    flattened.into_iter().map(classify_role_body_stmt).collect()
 }
 
 fn classify_role_body_stmt(stmt: &Stmt) -> RoleBodyOp {
@@ -8672,6 +8685,8 @@ pub fn deferred_body_op_declared_vars(stmt: &Stmt) -> Vec<Symbol> {
                     ..
                 } => out.push(Symbol::intern(name)),
                 Stmt::Phaser { body, .. } => pending.push(body),
+                // `my ($p, $q) = 1, 2`
+                Stmt::DestructureGroup(parts) => pending.push(parts),
                 // A nested `my role` binds its bare name in the body scope like a
                 // `my` variable; keep it so two roles' same-named nested roles stay
                 // apart after composition (#12773).
@@ -8762,6 +8777,9 @@ pub struct CompiledRoleDeclPlan {
     /// declaration in the body (ADR-0019 D3-7). See
     /// `CompiledClassDeclPlan::method_decls`.
     pub method_decls: Vec<CompiledMethodDecl>,
+    /// The variables the body's code names, its methods' included: one that
+    /// a composing class declares is not the role's.
+    pub named: Vec<Symbol>,
     /// Whether the role body is a stub declaration (ADR-0019 D7-1/D9-1),
     /// precomputed at plan lowering instead of `register_role_decl`
     /// re-walking the body every registration.
@@ -9820,6 +9838,8 @@ pub struct CompiledCode {
     /// (`Interpreter::eval_lexical_import_chain`). Empty when the code calls
     /// no `EVAL` by name.
     pub eval_site_chains: Vec<Vec<Symbol>>,
+    /// What hides an import from the sites that look a routine up at run time.
+    pub site_hidden_imports: Vec<SiteImports>,
     /// §1.3 closure-capture slot bake: parallel to `free_var_syms`, the CREATING
     /// frame's compile-time local slot for each free variable (`local_map` at the
     /// closure's emit point, baked by `Compiler::add_closure_code_baked`), or
@@ -11895,6 +11915,7 @@ impl CompiledCode {
             own_rewritten_routines: Vec::new(),
             enclosing_set_decl_marks: Vec::new(),
             eval_site_chains: Vec::new(),
+            site_hidden_imports: Vec::new(),
             free_var_parent_slots: Vec::new(),
             upvalue_parent_slots: Vec::new(),
             outer_ref_names: Vec::new(),
@@ -18861,6 +18882,7 @@ impl CompiledCode {
             method_outer_lexical_slots,
             method_name_chunks,
             method_decls,
+            named: ClassBodyNames::named_in(body),
             is_stub,
             our_scope_violation,
             parent_ops,

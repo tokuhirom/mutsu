@@ -16,13 +16,47 @@
 //!
 //! The body's variables are statics of `K`. When the class's body or another
 //! role's declares one of the names too, they are statics of the scope instead
-//! (`role_body_lexicals_home`), so each body keeps its own (#24086).
+//! (`role_body_lexicals_home`), so each body keeps its own (#24086). The role
+//! also has the scope when its code names a variable that only the class's body
+//! declares: the role means one further out (#26157).
 //!
 //! It is a routine-scoped package name (the `::&` marker), so a lookup from it
 //! tries the scope, then `K`, then `K`'s enclosing packages, as a lookup from a
 //! nested sub's scope does; the per-package call caches tell it apart from `K`.
 
+use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+
+impl Interpreter {
+    /// Give the body of `role` a composition scope of its own in `class` when
+    /// its code names a variable that the class's body declares: the role's is
+    /// another one, and a by-name access in the class's package would find the
+    /// class's.
+    // Cost: O(n * v), n = the names in the role's code, v = the variables of
+    // `class_body` (usually 0).
+    pub(super) fn scope_role_names_beside(
+        &mut self,
+        class: &str,
+        role: &str,
+        class_body: &crate::opcode::ClassBodyNames,
+    ) {
+        let own = || class_body.vars.iter().chain(&class_body.ours);
+        if own().next().is_none() {
+            return;
+        }
+        let scope = {
+            let registry = self.types.registry();
+            let Some(def) = registry.roles.get(role) else {
+                return;
+            };
+            if !own().any(|var| def.named.contains(var)) {
+                return;
+            }
+            role_composition_scope(Symbol::intern(class), Symbol::intern(role))
+        };
+        self.types.registry_mut().role_composition_scopes.insert(scope);
+    }
+}
 
 /// The composition scope of `role`'s body in `class`: `class::&role:role`,
 /// built once per pair.

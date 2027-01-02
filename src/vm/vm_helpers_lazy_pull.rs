@@ -571,7 +571,17 @@ impl Interpreter {
             // The set probe first: it is O(1), while the consumer probe walks
             // the consumer's chain and, inside a module's closure, every
             // capture fallback on it (#19680).
-            if body_declared.contains(k) || !saved_env.contains_key_sym(*k) {
+            if body_declared.contains(k) {
+                continue;
+            }
+            // Nothing to merge for a name the consumer already has this very
+            // value under. Every pull lends the body the consumer's dynamic
+            // variables, which then differ from the captured ones
+            // (`$*ARGFILES`) without the body having written them (#17530).
+            if saved_env
+                .get_sym(*k)
+                .is_none_or(|held| held.same_binding(v))
+            {
                 continue;
             }
             if let Some(initial) = initial_env.get_sym(*k) {

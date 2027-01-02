@@ -1915,6 +1915,7 @@ impl Interpreter {
             method_name_chunks,
             method_decls,
             method_outer_lexical_slots,
+            named,
             is_stub,
             our_scope_violation,
             parent_ops,
@@ -2131,6 +2132,9 @@ impl Interpreter {
                     has_trait_mod.then_some(custom_traits.as_slice()),
                 )
             )?;
+            self.types
+                .registry_mut()
+                .set_role_named(&qualified_name, *role_id, named);
             if let Some(repr) = repr {
                 self.types
                     .registry_mut()
