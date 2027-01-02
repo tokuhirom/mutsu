@@ -738,6 +738,7 @@ pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
         && match obj.view() {
             ValueView::LazyList(list) => !list.is_exhausted(),
             ValueView::Array(data, _) => data.lazy_tail.is_some(),
+            ValueView::Seq(body) => body.is_gather_source() || body.is_map_grep_source(),
             _ => false,
         }
     {

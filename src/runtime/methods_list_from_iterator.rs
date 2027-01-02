@@ -24,9 +24,15 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let user_iterator = matches!(iterator.view(), ValueView::Instance { class_name, .. }
             if class_name != crate::sym!("Iterator") && self.class_does_role(class_name.as_str(), "Iterator"));
-        // A lazy iterator is pulled as the elements are asked for.
-        if (user_iterator || iterator.plain_instance_class() == Some(crate::sym!("Iterator")))
-            && matches!(container, "List" | "Array")
+        // The elements are pulled as they are asked for.
+        let plain_iterator = iterator.plain_instance_class() == Some(crate::sym!("Iterator"));
+        if (user_iterator || plain_iterator) && container == "List" {
+            return Ok(crate::vm::vm_user_iterator_lazy::deferred_list_over_iterator(
+                iterator.clone(),
+            ));
+        }
+        if (user_iterator || plain_iterator)
+            && container == "Array"
             && self
                 .call_method_with_values(iterator.clone(), "is-lazy", Vec::new())?
                 .truthy()

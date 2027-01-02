@@ -85,7 +85,7 @@ impl Interpreter {
                     cwd_attr = Some(value.to_string_value());
                 }
                 ValueView::Pair(key, value) if key == "SPEC" => {
-                    spec_attr = Some(value.clone());
+                    spec_attr = Some(value.deref_container().descalarize().clone());
                 }
                 ValueView::Pair(key, value) if key == "basename" => {
                     basename_part = Some(value.to_string_value());
