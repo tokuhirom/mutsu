@@ -1204,12 +1204,14 @@ impl Compiler {
 
     /// Whether `name`, used in a routine, can only be the variable of the
     /// unit's own scope: a look-up by name finds it, as nothing nearer
-    /// declares the name.
-    // Cost: as `EnclosingNames::contains`.
+    /// declares the name, this body included.
+    // Cost: as `EnclosingNames::contains`, plus O(s), s = open scopes.
     fn names_unit_variable_only(&self, name: &str) -> bool {
         !self.detached_from_scopes
             && !self.body_statement_unit
             && self.enclosing_local_names.is_of_unit_scope_only(name)
+            && !self.local_map.contains_key(name)
+            && !self.local_scopes.iter().any(|f| f.declares(name))
             && !self.package_scope_declares(name)
             && !self.package_body_lexicals.contains(name)
             && !self.outside_eval_scope_declares(name)

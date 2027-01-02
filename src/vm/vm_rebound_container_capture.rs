@@ -58,4 +58,38 @@ impl Interpreter {
             self.env_mut().insert_sym(*sym, binding);
         }
     }
+
+    /// Wrap the cell of each own `&f` of `code` that a `:=` rebinds in a
+    /// binding cell, before an `EVAL` whose code can keep the variable: it
+    /// then sees the later binding, as a closure of this frame does.
+    // Cost: O(r * d), r = the slots that `code` rebinds, d = env depth; O(1)
+    // without any.
+    pub(super) fn bind_rebound_code_variables_for_eval(&mut self, code: &CompiledCode) {
+        for &slot in &code.rebound_slots {
+            let idx = slot as usize;
+            let Some(&sym) = code.locals_sym.get(idx) else {
+                continue;
+            };
+            let Some(cur) = self.locals.get(idx) else {
+                continue;
+            };
+            if !sym.as_str().starts_with('&')
+                || !cur.is_container_ref()
+                || Self::binding_cell_of(cur).is_some()
+            {
+                continue;
+            }
+            // Of two variables of the name, the env has the one in scope.
+            let in_scope = self
+                .env()
+                .get_sym(sym)
+                .is_some_and(|held| held.nanbox_bits() == cur.nanbox_bits());
+            if !in_scope {
+                continue;
+            }
+            let binding = crate::vm::vm_register_ops::wrap_in_binding_cell(cur.clone());
+            self.locals[idx] = binding.clone();
+            self.env_mut().insert_sym(sym, binding);
+        }
+    }
 }

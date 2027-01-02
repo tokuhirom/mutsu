@@ -3,7 +3,7 @@ use Test;
 # Code made by an `EVAL` holds the variable `&z` of the code around it, not the
 # value it had during the `EVAL` (#26017).
 
-plan 31;
+plan 41;
 
 {
     my &z = { 1 };
@@ -167,4 +167,32 @@ is y(), 1, '... leaves the sub alone';
 {
     my (&z, &y) := EVAL 'sub z($x) { $x * 2 }; sub y { 1 }; &z, &y';
     is z(5), 10, 'variables bound to the subs of their names';
+}
+
+{
+    my $q = { 1 };
+    my &z := $q;
+    my $c = EVAL 'sub { z() }';
+    my $k = { EVAL 'sub { z() }' };
+    my $d = $k();
+    &z := { 81 };
+    is $c(), 81, 'a variable that is bound again to other code';
+    is $d(), 81, '... also from an EVAL in a closure';
+    is $q(), 1, '... leaves what it was bound to alone';
+    &z := { 82 };
+    is $c() ~ $d(), '8282', '... and once more';
+}
+
+{
+    my &z = { 1 };
+    sub raw(\x) { x.() }
+    sub is-raw($x is raw) { $x.() }
+    class Taker { method raw(\x) { x.() } }
+    is EVAL('sub z { 58 }; raw(&z)'), 58, 'a sub of the EVAL as a raw argument';
+    is EVAL('sub z { 58 }; is-raw(&z)'), 58, '... to an `is raw` parameter';
+    is EVAL('sub z { 58 }; Taker.raw(&z)'), 58, '... to a method';
+    is EVAL('multi z() { 58 }; (1,).map({ raw(&z) })[0]'), 58, '... a multi, in a block';
+    EVAL 'sub z { 58 }; try { &z = { 3 } }';
+    is z(), 1, 'an assignment to a sub of the EVAL leaves the variable alone';
+    is EVAL('raw(&z)'), 1, 'the variable itself as a raw argument';
 }
