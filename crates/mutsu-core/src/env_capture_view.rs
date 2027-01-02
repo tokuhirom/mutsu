@@ -136,6 +136,34 @@ pub fn compact_layers(layers: Vec<Layer>) -> Vec<Layer> {
     out
 }
 
+thread_local! {
+    /// The buffer a capture collects its layers in ([`take_layer_buffer`]).
+    /// Empty between captures; keeps room for [`COMPACT_LAYERS_OVER`] layers.
+    static LAYER_BUFFER: std::cell::Cell<Vec<Layer>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// An empty buffer to collect the layers of a capture in, to be handed to
+/// [`finish_layers`].
+// Cost: O(1).
+pub(crate) fn take_layer_buffer() -> Vec<Layer> {
+    // A thread that is ending has no buffer any more.
+    LAYER_BUFFER
+        .try_with(std::cell::Cell::take)
+        .unwrap_or_default()
+}
+
+/// The collected `layers` bounded ([`compact_layers`]) and in an allocation of
+/// their own; the buffer is kept for the next capture.
+// Cost: as `compact_layers`, plus O(l), l = layers.
+pub(crate) fn finish_layers(mut layers: Vec<Layer>) -> Box<[Layer]> {
+    if layers.len() > COMPACT_LAYERS_OVER {
+        return compact_layers(layers).into_boxed_slice();
+    }
+    let own = layers.drain(..).collect();
+    let _ = LAYER_BUFFER.try_with(|buffer| buffer.set(layers));
+    own
+}
+
 /// A declaration scope captured once and consulted later as a lookup tier: a
 /// role's scope at registration, which its attribute defaults resolve names
 /// through when a composing class is constructed (#13018). Shared, so cloning
@@ -164,7 +192,8 @@ impl CaptureView {
             .is_some_and(|layer| layer.tier.is_eval_unit_capture())
     }
 
-    pub fn new(layers: Vec<Layer>) -> Self {
+    pub fn new(layers: impl Into<Box<[Layer]>>) -> Self {
+        let layers = layers.into();
         debug_assert!(
             layers
                 .windows(2)
@@ -173,7 +202,7 @@ impl CaptureView {
         );
         let has_above_base = layers.first().is_some_and(|l| l.above_base);
         Self {
-            layers: layers.into_boxed_slice(),
+            layers,
             has_above_base,
             merged: OnceLock::new(),
         }

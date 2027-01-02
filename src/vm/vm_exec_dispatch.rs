@@ -1488,7 +1488,7 @@ impl Interpreter {
                     // Flush`): the bind aliases the mixed-in Hash itself, so
                     // the role's methods stay; coercing it took a plain copy.
                     let raw_val = raw_val.into_deref();
-                    self.check_associative_bind_value(&name, &raw_val, trait_init)?;
+                    self.check_associative_bind_value(None, &name, &raw_val, trait_init)?;
                     raw_val
                 } else if name.starts_with('%')
                     && (is_bind_ctx || is_rebind)
@@ -1497,7 +1497,7 @@ impl Interpreter {
                     // `%!attr := Subclass-of-Map.new(...)`: a bind aliases the
                     // Associative instance itself, as `SetLocal` does; coercing
                     // it to a Hash would drop the subclass and its methods.
-                    self.check_associative_bind_value(&name, &raw_val, trait_init)?;
+                    self.check_associative_bind_value(None, &name, &raw_val, trait_init)?;
                     raw_val
                 } else if name.starts_with('%') && (is_bind_ctx || is_rebind) && {
                     let bound = raw_val.deref_container();
@@ -1512,7 +1512,7 @@ impl Interpreter {
                     // RakuAST-built `%state := $_` restore block) held a
                     // copy that later writes through the source never reached.
                     let raw_val = raw_val.into_deref().deitemize_for_sigil_bind();
-                    self.check_associative_bind_value(&name, &raw_val, trait_init)?;
+                    self.check_associative_bind_value(None, &name, &raw_val, trait_init)?;
                     self.with_assigned_container_seeded(code, *name_idx, |vm| {
                         vm.check_hash_bind_value_type(None, &name, &raw_val)
                     })?;
@@ -6840,6 +6840,7 @@ impl Interpreter {
                 inner_positional,
                 target_slot,
             } => {
+                let target_slot = &Self::frame_delete_slot(code, *target_slot);
                 if let Some(done) = self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
                 {
                     return done;

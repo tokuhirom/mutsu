@@ -249,16 +249,31 @@ impl Interpreter {
         let [key, val] = stack.top(2)? else {
             return None;
         };
+        if !self.spec_element_store_ok() || !storable(val) {
+            return None;
+        }
+        let result = self.spec_store_hash_entry(hash, key, val.clone())?;
+        stack.pop()?;
+        stack.set_top(result)
+    }
+
+    /// Store `val` at `key` of the ordinary untyped Hash `hash` and answer
+    /// the stored value. The caller has asked `spec_element_store_ok` and
+    /// [`storable`].
+    // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
+    pub(super) fn spec_store_hash_entry(
+        &self,
+        hash: &Value,
+        key: &Value,
+        val: Value,
+    ) -> Option<Value> {
         let node = container_node_addr(hash)?;
-        if !self.spec_element_store_ok()
-            || !storable(val)
-            || super::vm_var_assign_element_lean::stores_itself(val, node)
-        {
+        if super::vm_var_assign_element_lean::stores_itself(&val, node) {
             return None;
         }
         let guard = LaneGuard::node(node)?;
         let map = plain_hash_node(hash)?;
-        let result = super::vm_decimal_key::with_plain_key_text(key, |key| {
+        super::vm_decimal_key::with_plain_key_text(key, |key| {
             let present = match map.map.get(key) {
                 Some(e) if is_cell(e) => return None,
                 e => e.is_some(),
@@ -272,9 +287,7 @@ impl Interpreter {
                 val.clone(),
             )
             .into()
-        })?;
-        stack.pop()?;
-        stack.set_top(result)
+        })
     }
 
     /// `%h{key}[$i] = v` (value, index, key on the stack) into an existing
@@ -373,7 +386,7 @@ impl Interpreter {
     /// untyped Array `row`, after committing the body's buffered stores. The
     /// caller has asked `spec_element_store_ok`.
     // Cost: O(1) beyond the commit.
-    fn spec_store_elem(
+    pub(super) fn spec_store_elem(
         &mut self,
         run: &SpecRun<'_>,
         row: &Value,
@@ -453,7 +466,7 @@ fn is_cell(e: &Value) -> bool {
 
 /// A value an element store keeps as it is.
 // Cost: O(1).
-fn storable(v: &Value) -> bool {
+pub(super) fn storable(v: &Value) -> bool {
     use super::vm_var_assign_element_lean as lean;
     lean::lean_store_value_is_plain(v)
         || lean::lean_store_value_is_object(v)

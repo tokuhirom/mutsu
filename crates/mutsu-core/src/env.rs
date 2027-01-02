@@ -2266,7 +2266,9 @@ impl Env {
     ) -> Option<Env> {
         use crate::env_capture_view::Layer;
         use crate::symbol::flags;
-        let mut nodes: Vec<&Env> = Vec::with_capacity(4);
+        // Room for the chain of nested calls: growing to it from four cost
+        // three allocations per capture (#22212).
+        let mut nodes: Vec<&Env> = Vec::with_capacity(32);
         let mut cur = Some(self);
         while let Some(env) = cur {
             if env.tombstones.is_some() {
@@ -2303,8 +2305,16 @@ impl Env {
             nodes.truncate(frame_root + 1);
             nodes.push(tail);
         }
+        // Room for the variables asked for at once when they would not fit a
+        // map's first allocation (three entries).
         let mut own = SymMap::default();
-        let mut layers: Vec<Layer> = Vec::new();
+        if probe.len() > 3 {
+            own.reserve(probe.len());
+        }
+        // Collected in a buffer that is reused, then moved into an allocation
+        // of the exact size: growing a fresh one cost more than the rest of a
+        // small capture (#22212).
+        let mut layers: Vec<Layer> = crate::env_capture_view::take_layer_buffer();
         // A routine's root owns its `$_`, which it has not bound when no tier
         // above holds one: the closure captures that `Any`, not the program
         // scope's topic below the root (`env::routine_owned`).
@@ -2425,7 +2435,7 @@ impl Env {
             }
         }
         let dyn_base = nodes.last().and_then(|root| root.dyn_base.clone());
-        let layers = crate::env_capture_view::compact_layers(layers);
+        let layers = crate::env_capture_view::finish_layers(layers);
         stats::record_capture(own.len(), layers.len());
         let fallback = (!layers.is_empty()).then(|| Arc::new(CaptureView::new(layers)));
         let mut env = Self {

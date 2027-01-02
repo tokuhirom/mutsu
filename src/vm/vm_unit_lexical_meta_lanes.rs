@@ -104,19 +104,81 @@ impl Interpreter {
     pub(crate) fn declared_meta_lane_of(&self, name: Symbol, lane: Symbol) -> Option<Value> {
         let found = self.declared_meta_lane(lane)?;
         let text = name.as_str();
-        if !text.starts_with('&')
-            && let Some(code) = self.running_code()
-            && self.module.code_is_loaded_module_code(code)
-            && !code.is_routine_scoped_free(name)
-            && self.env().get_sym_in_frame(lane).is_none()
-            && (self.unit_lexical_slot(text, Some(name)).is_some()
-                || self.package_scope_lexical_in(code, text).is_some()
-                || self.our_package_container_for(text, Some(name)).is_some()
-                || self.our_package_scalar_for(text, Some(name)).is_some())
+        let Some(code) = self.running_code() else {
+            return Some(found);
+        };
+        if text.starts_with('&')
+            || !self.module.code_is_loaded_module_code(code)
+            || (self.env().get_sym_in_frame(lane).is_some()
+                && !self.names_file_variable_beside_hiding_block(code, name))
         {
-            return self.unit_lexical_meta_lane(lane);
+            return Some(found);
         }
-        Some(found)
+        // A variable of an enclosing routine has its record next to it, never
+        // in that of the unit, whose variable of the name it hides.
+        if code.is_routine_scoped_free(name) {
+            let found = self.env().get_record_sym(lane)?;
+            return (!self.record_is_of_a_caller(name, found)).then(|| found.clone());
+        }
+        let held = match self.unit_lexical_slot(text, Some(name)) {
+            // A file without `unit` keeps its `our` variables beside its `my`.
+            Some(held) if self.get_our_var(text).is_some() => Some(held),
+            Some(_) => return self.unit_lexical_meta_lane(lane),
+            None if self.package_scope_lexical_in(code, text).is_some() => {
+                return self.unit_lexical_meta_lane(lane);
+            }
+            None => None,
+        };
+        let ours = held
+            .or_else(|| self.our_package_container_for(text, Some(name)))
+            .or_else(|| self.our_package_scalar_for(text, Some(name)));
+        let Some(ours) = ours else {
+            return Some(found);
+        };
+        self.unit_lexical_meta_lane(lane).or_else(|| {
+            // The record of an `our` variable of a file without `unit` is only
+            // in the env, where a caller's variable of the name can have its
+            // own: the container tells which it is.
+            let held = self.types.bound_container_constraint(text, &ours)?;
+            let is_held = |of: &str| of == held;
+            match found.view() {
+                ValueView::Str(tc) => is_held(tc.as_str()),
+                ValueView::Pair(declared, current) => {
+                    is_held(declared) || current.as_str().is_some_and(is_held)
+                }
+                _ => false,
+            }
+            .then_some(found)
+        })
+    }
+
+    /// Whether `name` means the file's variable here although a block of the
+    /// running `code` has one of its own: the record a loop's block left in
+    /// the frame (`for 1 { my @v := Array[Int].new }`) is not the file's.
+    // Cost: O(h), h = the code's block variables that hide an outer one; then
+    // one by-name lookup.
+    fn names_file_variable_beside_hiding_block(&self, code: &CompiledCode, name: Symbol) -> bool {
+        code.hiding_block_slots
+            .iter()
+            .any(|&slot| code.locals_sym.get(slot as usize) == Some(&name))
+            && self.unit_lexical_slot(name.as_str(), Some(name)).is_some()
+    }
+
+    /// Whether `found`, which the env shows for the variable `name` of a
+    /// routine around the running closure, is the record of a caller's
+    /// variable of the name: an untyped declaration leaves none, and the
+    /// Array or Hash of a typed one has the type too.
+    // Cost: O(d), d = env tiers walked.
+    fn record_is_of_a_caller(&self, name: Symbol, found: &Value) -> bool {
+        let Some(held) = self.env().get_sym(name).map(Value::deref_container) else {
+            return false;
+        };
+        matches!(found.view(), ValueView::Str(_))
+            && matches!(held.view(), ValueView::Array(..) | ValueView::Hash(..))
+            && self
+                .types
+                .bound_container_constraint(name.as_str(), &held)
+                .is_none()
     }
 
     /// The running unit's recorded lane `lane` (a `Str` type name).

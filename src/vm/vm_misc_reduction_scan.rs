@@ -443,7 +443,7 @@ impl Interpreter {
             ValueView::Seq(_) | ValueView::LazyList(_) if name.starts_with('@') => true,
             _ if name.starts_with('@') => self.bind_positional_value(name, &held).is_ok(),
             _ => self
-                .check_associative_bind_value(name, &held, false)
+                .check_associative_bind_value(None, name, &held, false)
                 .is_ok(),
         }
     }
