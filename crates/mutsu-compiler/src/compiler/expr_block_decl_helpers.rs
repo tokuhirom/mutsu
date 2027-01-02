@@ -68,13 +68,6 @@ impl Compiler {
     // Cost: as compiling `stmt`.
     pub(super) fn compile_stmt_then_read(&mut self, stmt: &Stmt, name: &str) {
         self.compile_stmt(stmt);
-        // Reuse the same logic as Expr::ArrayVar/HashVar/Var compilation.
-        if let Some(stripped) = name.strip_prefix('@') {
-            self.compile_expr(&Expr::ArrayVar(stripped.to_string()));
-        } else if let Some(stripped) = name.strip_prefix('%') {
-            self.compile_expr(&Expr::HashVar(stripped.to_string()));
-        } else {
-            self.compile_expr(&Expr::Var(name.to_string()));
-        }
+        self.compile_expr(&crate::ast::temporize::variable_expr(name));
     }
 }

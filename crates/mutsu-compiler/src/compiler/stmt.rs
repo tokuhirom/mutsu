@@ -5895,14 +5895,17 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
-                // A native variable is no container.
-                if self.is_native_scalar(name) {
+                // A native variable is no container, and neither is a routine.
+                if self.is_native_scalar(name) || self.code_name_is_routine(name) {
                     self.compile_stmt(&crate::ast::temporize::no_container(
-                        Expr::Var(name.clone()),
+                        crate::ast::temporize::variable_expr(name),
                         *is_temp,
                     ));
                     return;
                 }
+                // What the save puts back must reach the variable of a scope
+                // further out.
+                self.share_code_variable(name);
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
@@ -5941,8 +5944,17 @@ impl Compiler {
                 }
                 // Compile the assignment if value is provided
                 if let Some(val_expr) = value {
-                    self.compile_expr(val_expr);
-                    self.emit_set_named_var(name);
+                    if name.starts_with('&') {
+                        // With the checks that an assignment to one has.
+                        self.compile_stmt(&Stmt::Expr(Expr::AssignExpr {
+                            name: name.clone(),
+                            expr: val_expr.clone(),
+                            is_bind: false,
+                        }));
+                    } else {
+                        self.compile_expr(val_expr);
+                        self.emit_set_named_var(name);
+                    }
                 }
             }
             Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt, false),

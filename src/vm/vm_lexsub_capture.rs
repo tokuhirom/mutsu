@@ -359,7 +359,43 @@ impl Interpreter {
                 bound.push(self.bind_for_eval(name, val));
             }
         }
+        self.bind_package_code_variables(code, &scope.names, &mut bound);
         bound
+    }
+
+    /// The part of [`Self::bind_eval_site_lexsubs`] for the `my &f` among the
+    /// `names` of the site that stand in a package body or at the unit's top:
+    /// the running sub reads those from a store of theirs, not from the env.
+    // Cost: O(n), n = `names`: a few probes for each code variable.
+    fn bind_package_code_variables(
+        &mut self,
+        code: &CompiledCode,
+        names: &[String],
+        bound: &mut Vec<(Symbol, Option<Value>)>,
+    ) {
+        // Sorted, and no other sigil stands between two names with a `&`.
+        let first = names.partition_point(|name| name.as_str() < "&");
+        for name in names[first..].iter().take_while(|n| n.starts_with('&')) {
+            if !crate::env::is_plain_user_lexical(name)
+                || self.find_local_slot(code, name).is_some()
+            {
+                continue;
+            }
+            let amp = Symbol::intern(name);
+            if code.is_routine_scoped_free(amp) {
+                continue;
+            }
+            let Some(held) = self
+                .unit_scope_lexical(name, Some(amp))
+                .or_else(|| self.package_scope_lexical_in(code, name))
+            else {
+                continue;
+            };
+            let in_env = self.env().get_sym(amp);
+            if !held.is_nil() && in_env.is_none_or(|v| v.nanbox_bits() != held.nanbox_bits()) {
+                bound.push(self.bind_for_eval(Symbol::intern(&name[1..]), held));
+            }
+        }
     }
 
     // Cost: O(1).

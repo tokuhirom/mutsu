@@ -157,7 +157,7 @@ impl Interpreter {
                 return None;
             }
             self.unit_scope_lexical(amp, None)
-                .or_else(|| self.package_scope_lexical(amp))
+                .or_else(|| self.package_scope_lexical_in(code, amp))
         })
         .map(Value::into_deref)
         .filter(|v| !v.is_nil())
