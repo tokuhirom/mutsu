@@ -493,7 +493,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
             && crate::qualified::is_qualified_str(name)
             && input.trim_start().starts_with(name.as_str())
         {
-            return Err(match crate::parser::term_rebind_error(name) {
+            return Err(match crate::parser::qualified_rebind_error(name) {
                 crate::ast::parse_failure::ParseFailure {
                     message,
                     exception: Some(exception),
