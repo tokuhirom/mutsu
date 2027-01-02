@@ -156,6 +156,14 @@ impl Interpreter {
         *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-own-names"))
     }
 
+    /// The `regex_own_names_key` list of the named rule about to run, which
+    /// its calls put there with the scope the rule closes over.
+    // Cost: O(1).
+    pub(crate) fn rule_own_names_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("rule-own-names"))
+    }
+
     /// Add `sym` to a `regex_own_names_key` list, marked when the routine of the
     /// literal declares it (`CompiledCode::hides_held`).
     // Cost: O(n), n = the name's length.

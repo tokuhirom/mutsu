@@ -2523,7 +2523,9 @@ impl Interpreter {
             // `is default(...)` -- see `array_assign_nil_container_default`.
             if !is_bind && raw_was_nil {
                 let old = self.locals[idx].clone();
-                assigned = self.array_assign_nil_container_default(name, &old, assigned);
+                if let Some(reset) = self.array_assign_nil_container_default(name, &old) {
+                    assigned = reset;
+                }
             }
             // Mark a genuine bound array SLICE (`@slice := @array[1,2]`,
             // `@s := %h<a b>`, roast/S09-subscript/slice.t): its OWN elements are

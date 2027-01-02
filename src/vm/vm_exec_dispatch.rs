@@ -1052,6 +1052,8 @@ impl Interpreter {
                             && split.pkg == cur.as_str()
                             && !self.has_our_var(&name)
                             && !self.env().contains_key(&name)
+                            // The declaration of the class's own `our @v`.
+                            && !code.our_locals.iter().any(|(_, ours)| *ours == name)
                             && (if self.regex_state.in_regex_code_block {
                                 self.env().contains_key(&bare)
                             } else {
@@ -1276,7 +1278,7 @@ impl Interpreter {
                     && !is_rebind
                     && !self.vardecl_context().get()
                     && name.starts_with('%')
-                    && let Some(existing) = self.env().get(&name).cloned()
+                    && let Some(existing) = self.get_env_with_main_alias_sym(&name, name_sym)
                     && let Some(err) =
                         crate::vm::vm_check_read_only::immutable_associative_assignment(
                             &name, &existing,
@@ -1511,13 +1513,17 @@ impl Interpreter {
                     // copy that later writes through the source never reached.
                     let raw_val = raw_val.into_deref().deitemize_for_sigil_bind();
                     self.check_associative_bind_value(&name, &raw_val, trait_init)?;
-                    self.check_hash_bind_value_type(None, &name, &raw_val)?;
+                    self.with_assigned_container_seeded(code, *name_idx, |vm| {
+                        vm.check_hash_bind_value_type(None, &name, &raw_val)
+                    })?;
                     raw_val
                 } else if name.starts_with('%') {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first
                     // so that typed container assignment sees a Set/Bag/Mix,
                     // not a Hash with element-level type errors.
-                    self.coerce_hash_var_value(None, &name, raw_val, attr_site.as_ref())?
+                    self.with_assigned_container_seeded(code, *name_idx, |vm| {
+                        vm.coerce_hash_var_value(None, &name, raw_val, attr_site.as_ref())
+                    })?
                 } else if name.starts_with('@') {
                     if is_bind_ctx || is_rebind {
                         // `:=` bind (e.g. `@!attr := @x.List`, `our @a := ...`)
@@ -1538,15 +1544,14 @@ impl Interpreter {
                         // the store by name, not by slot) resets to the
                         // outgoing container's own `is default(...)` -- see
                         // `array_assign_nil_container_default`.
-                        let old = self.env().get(&name).cloned().unwrap_or(Value::NIL);
-                        let coerced = runtime::coerce_to_array(raw_val);
-                        self.array_assign_nil_container_default(&name, &old, coerced)
+                        let old = self
+                            .get_env_with_main_alias_sym(&name, name_sym)
+                            .unwrap_or(Value::NIL);
+                        self.array_assign_nil_by_name(&name, &old)?
                     } else if let Some(elements) = {
                         // `@!x` lives in the invocant's attribute cell.
                         let current = self
-                            .env()
-                            .get(&name)
-                            .cloned()
+                            .get_env_with_main_alias_sym(&name, name_sym)
                             .or_else(|| self.read_self_attr_cell(&name))
                             .unwrap_or(Value::NIL);
                         self.native_array_buffer_elements(None, &name, &current, &raw_val)
@@ -1562,9 +1567,7 @@ impl Interpreter {
                     } else if let Some(refilled) = {
                         // `@!x` lives in the invocant's attribute cell.
                         let current = self
-                            .env()
-                            .get(&name)
-                            .cloned()
+                            .get_env_with_main_alias_sym(&name, name_sym)
                             .or_else(|| self.read_self_attr_cell(&name));
                         match current {
                             Some(cur) => self.refill_shaped_array(&cur, &raw_val)?,
@@ -1649,9 +1652,15 @@ impl Interpreter {
                     // the RHS container, so check it against the DECLARED
                     // element type and make the bound container's own type the
                     // one in effect — the same as the SetLocal bind path.
-                    self.bind_container_by_name(&name, &val)?;
+                    self.with_assigned_container_seeded(code, *name_idx, |vm| {
+                        vm.bind_container_by_name(&name, &val)
+                    })?;
+                } else if name.starts_with('%') && !is_attr_twigil {
+                    val = self.with_assigned_container_seeded(code, *name_idx, |vm| {
+                        vm.hash_stored_by_name(&name, name_sym, val)
+                    })?;
                 } else if name.starts_with('%')
-                    && !(is_attr_twigil && (is_bind_ctx || is_rebind))
+                    && !(is_bind_ctx || is_rebind)
                     && (loan_env!(self, var_type_constraint_sym(name_sym)).is_some()
                         || match &attr_site {
                             // The attribute's declared type was read once above.
@@ -1664,17 +1673,7 @@ impl Interpreter {
                             _ => loan_env!(self, var_hash_key_constraint(&name)).is_some(),
                         })
                 {
-                    val = if is_attr_twigil {
-                        self.coerce_typed_container_assignment(None, &name, val, false)?
-                    } else {
-                        // `%h = ...` reached by name (a closure writing a
-                        // captured typed hash): coerce AND keep the container's
-                        // `Hash[T]` identity, the `%` twin of the `@` branch
-                        // below (Data::Reshapers' `my Hash %r; lives-ok { %r =
-                        // f() }`).
-                        let old = self.get_env_with_main_alias(&name).unwrap_or(Value::NIL);
-                        self.hash_container_writethrough_value(None, &name, val, &old)?
-                    };
+                    val = self.coerce_typed_container_assignment(None, &name, val, false)?;
                 } else if name.starts_with('@')
                     && name.len() > 1
                     && !name.contains("__")
@@ -2772,6 +2771,7 @@ impl Interpreter {
                         // puts the stale container back over the live slot.
                         if name.starts_with(['@', '%'])
                             && code.our_locals.iter().any(|(_, q)| q.as_str() == name)
+                            && !self.container_of_package_body(name_sym, false)
                         {
                             self.set_our_var(name.clone(), arc.load().into_deref());
                         }
@@ -2973,6 +2973,8 @@ impl Interpreter {
                     && crate::qualified::is_qualified(name_sym)
                     && self.at_module_toplevel()
                     && !self.env().contains_key_sym(name_sym);
+                // The bare key of the `our` store is the one of the file.
+                let of_package_body = self.container_of_package_body(name_sym, sg_is_vardecl);
                 // A term of a package is refused by its spelling.
                 if constant_decl
                     && crate::qualified::is_qualified(name_sym)
@@ -3072,7 +3074,7 @@ impl Interpreter {
                 // Persist `our`-scoped variables so they survive block-scope
                 // restoration (which only preserves env keys that existed
                 // before the block).  `::('name')` falls back to this store.
-                if !unit_lexical_write && !our_scalar_write {
+                if !unit_lexical_write && !our_scalar_write && !of_package_body {
                     self.set_our_var(name.clone(), val.clone());
                     // A package-qualified `$` write (`$GLOBAL::G = 1`,
                     // `GLOBAL::<$G> = 1`) creates the package's `$G`; its
