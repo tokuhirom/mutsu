@@ -1202,6 +1202,19 @@ impl Compiler {
         self.code.patch_smart_match_rhs_end(sm_idx);
     }
 
+    /// Whether `name`, used in a routine, can only be the variable of the
+    /// unit's own scope: a look-up by name finds it, as nothing nearer
+    /// declares the name.
+    // Cost: as `EnclosingNames::contains`.
+    fn names_unit_variable_only(&self, name: &str) -> bool {
+        !self.detached_from_scopes
+            && !self.body_statement_unit
+            && self.enclosing_local_names.is_of_unit_scope_only(name)
+            && !self.package_scope_declares(name)
+            && !self.package_body_lexicals.contains(name)
+            && !self.outside_eval_scope_declares(name)
+    }
+
     /// Whether code in the regex literal `v` names a variable that a scope
     /// around this one declares: the code runs apart from the routine, and of
     /// two such variables it finds the outer one unless the literal holds the
@@ -1222,7 +1235,7 @@ impl Compiler {
                     self.lexically_in_routine && (self.is_mainline || self.unit_tail_on_stack);
                 names.iter().any(|(sym, _)| {
                     let name = sym.as_str();
-                    self.enclosing_scope_may_declare(name)
+                    self.enclosing_scope_may_declare(name) && !self.names_unit_variable_only(name)
                         || self.routine_scoped_names.contains(name)
                         || apart && self.local_map.contains_key(name)
                 })
