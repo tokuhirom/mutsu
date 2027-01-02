@@ -4,7 +4,7 @@ use Test;
 # it stands in. The routine that runs the match may have a variable or a
 # parameter of the same name, which is left alone.
 
-plan 33;
+plan 39;
 
 my $n = 2;
 my $r = /x { $n++ }/;
@@ -118,3 +118,39 @@ is-deeply (EVAL q:to/END/), (9, 10), '... where the match is beside the regex';
     END
 
 is own({ G.parse("x") }), 50, 'a grammar run by a closure';
+
+# An assertion that binds a variable around it binds the variable itself.
+{
+    my $n = 93;
+    "xyx" ~~ /x <?{ $n := 94; True }>/;
+    is $n, 94, 'a bind in an assertion';
+}
+{
+    my $n = 93;
+    my $m = 5;
+    "xyx" ~~ /x <?{ $n := $m; True }>/;
+    $m = 7;
+    is $n, 7, '... to another variable';
+}
+{
+    my $n = 93;
+    "xyx" ~~ /x <!{ $n := 94; False }>/;
+    is $n, 94, '... in a negated one';
+}
+{
+    my $n = 93;
+    my $s = "xyx";
+    $s ~~ s/x <?{ $n := 94; True }>/k/;
+    is-deeply ($s, $n), ("kyx", 94), '... in a substitution';
+}
+{
+    my $n = 93;
+    my grammar B { token TOP { x <?{ $n := 94; True }> } }
+    B.parse("x");
+    is $n, 94, '... in a grammar';
+}
+{
+    my $n = 1;
+    "xyx" ~~ /x <?{ ({ $n++ })(); True }>/;
+    is $n, 2, 'a closure that an assertion makes and runs';
+}

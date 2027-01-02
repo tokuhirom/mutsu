@@ -1,6 +1,7 @@
 use crate::value::ExprConstantExt;
 use crate::regex_sym::extract_sym_adverb;
 use super::super::*;
+use crate::runtime::resolution_eval::ReportedWrites;
 use super::regex_helpers::{NamedRegexLookupSpec, PENDING_REGEX_GOAL_FAILURE};
 use crate::symbol::Symbol;
 use crate::value::ValueView;
@@ -510,8 +511,8 @@ impl Interpreter {
         // way an assertion body's are: read each reported name's new value
         // before the env goes back, then publish it to the caller's env and
         // compiled slots.
-        let mut free_var_writes: Vec<String> = Vec::new();
-        let (result, updated) = self.run_regex_sub_eval(env, None, |interp| {
+        let mut free_var_writes = ReportedWrites::default();
+        let (result, updated, rebound) = self.run_regex_sub_eval(env, None, |interp| {
             let saved_in_block =
                 std::mem::replace(&mut interp.regex_state.in_regex_code_block, true);
             let r =
@@ -519,15 +520,21 @@ impl Interpreter {
             interp.regex_state.in_regex_code_block = saved_in_block;
             let pkg = interp.current_package_sym();
             let updated: Vec<(String, Value)> = free_var_writes
+                .names
                 .iter()
                 .filter_map(|n| {
                     let bare = crate::runtime::regex::regex_eval::strip_regex_pkg_prefix(&pkg, n);
                     interp.env.get(bare).map(|v| (bare.to_string(), v.clone()))
                 })
                 .collect();
-            (r, updated)
+            let rebound: Vec<String> = free_var_writes
+                .rebound
+                .iter()
+                .map(|n| crate::runtime::regex::regex_eval::strip_regex_pkg_prefix(&pkg, n).to_string())
+                .collect();
+            (r, updated, rebound)
         });
-        let mut names: Vec<String> = Vec::new();
+        let mut writes = ReportedWrites::default();
         for (name, v) in updated {
             if caps.regex_vars().contains_key(&name) {
                 continue;
@@ -537,9 +544,12 @@ impl Interpreter {
             // variable's binding, so the closure, which may run later (passed
             // on as a rule argument), keeps writing the caller's variable.
             self.env.insert(name.clone(), v);
-            names.push(name);
+            if rebound.contains(&name) {
+                writes.rebound.push(name.clone());
+            }
+            writes.names.push(name);
         }
-        self.writeback_assertion_free_var_writes(&names, &[]);
+        self.writeback_assertion_free_var_writes(&writes, &[]);
         match result {
             Ok(v) => Some(v),
             Err(e) => {

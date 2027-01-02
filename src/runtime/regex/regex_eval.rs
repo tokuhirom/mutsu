@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::runtime::resolution_eval::ReportedWrites;
 use crate::value::ValueMap;
 use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
@@ -564,14 +565,14 @@ impl Interpreter {
             // position, and recompiling its handful of statements every time
             // was the dominant cost of a `<?{ … }>`-driven match (see
             // `news/2026-09/regex-inline-code-recompiled-per-cursor-position.md`).
-            let mut free_var_writes: Vec<String> = Vec::new();
+            let mut free_var_writes = ReportedWrites::default();
             let r = self.eval_block_value_cached_reporting_writes(
                 &stmts,
                 code_cache_id,
                 &mut free_var_writes,
             );
             self.regex_state.in_regex_code_block = saved_in_block;
-            if !free_var_writes.is_empty() {
+            if !free_var_writes.names.is_empty() {
                 let scoped: Vec<String> = scoped.iter().map(|k| k.resolve()).collect();
                 self.writeback_assertion_free_var_writes(&free_var_writes, &scoped);
             }
@@ -678,10 +679,10 @@ impl Interpreter {
     /// `made` is engine state, not a variable the caller can declare.
     pub(super) fn writeback_assertion_free_var_writes(
         &mut self,
-        names: &[String],
+        writes: &ReportedWrites,
         scoped: &[String],
     ) {
-        if names.is_empty() {
+        if writes.names.is_empty() {
             return;
         }
         // A body compiled inside `grammar G { … }` records a write to an outer
@@ -690,8 +691,8 @@ impl Interpreter {
         // lexical in `env` — strip the package so the two names agree (the same
         // adjustment the deferred class/role body drain in `run.rs` makes).
         let pkg = self.current_package_sym();
-        for name in names {
-            let name = strip_regex_pkg_prefix(&pkg, name);
+        for written in &writes.names {
+            let name = strip_regex_pkg_prefix(&pkg, written);
             if matches!(name, "made" | "_" | "$_" | "@_" | "%_") || scoped.iter().any(|s| s == name)
             {
                 continue;
@@ -703,9 +704,9 @@ impl Interpreter {
                 set.insert(name.to_string());
             }
             // The write went into the variable's container, which its owner
-            // has: the frame that runs the match can have another variable of
-            // the name.
-            if v.is_container_ref() {
+            // has, unless a `:=` gave the variable another one: the frame that
+            // runs the match can have another variable of the name.
+            if v.is_container_ref() && !writes.rebound.contains(written) {
                 continue;
             }
             // Both drains (`drain_pending_local_updates_after_call`,
