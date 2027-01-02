@@ -87,6 +87,36 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Option<Value> {
+        self.bare_word_memo_answer_where(code, name_idx, |context| {
+            context == self.running_package_context()
+        })
+    }
+
+    /// [`Self::bare_word_memo_answer`] for a compiled body (ADR-22989), which
+    /// runs under its routine's package but pushes no frame. The routine's
+    /// own frame filled the memo, and the packages a frame adds are fixed by
+    /// the routine, except the class of a role's method: that one counts only
+    /// where it is the running package itself.
+    // Cost: O(1), as `bare_word_memo_answer`.
+    pub(super) fn bare_word_memo_answer_in_body(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
+        let running = Some(self.current_package_sym());
+        self.bare_word_memo_answer_where(code, name_idx, |[class, _, _, package, _]| {
+            package == running && (class.is_none() || class == package)
+        })
+    }
+
+    /// The memo's answer, when a context it was filled under `holds`.
+    // Cost: O(1).
+    fn bare_word_memo_answer_where(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        holds: impl FnOnce(crate::value::SiteContext) -> bool,
+    ) -> Option<Value> {
         let generation = self.types.registry_write_generation();
         // A type object that holds under any running package, the common
         // answer, is one atomic load (#22816).
@@ -100,7 +130,7 @@ impl Interpreter {
                     .cached(code.constants.len(), name_idx as usize, generation)?
             }
         };
-        if context.is_some_and(|context| context != self.running_package_context()) {
+        if context.is_some_and(|context| !holds(context)) {
             return None;
         }
         let name_sym = code.const_sym(name_idx);
@@ -115,8 +145,10 @@ impl Interpreter {
             }
             _ => self.env_answers_memo(name_sym, &value),
         };
-        (env_ok && self.smiley_base_unbound(name_sym) && self.bare_name_visible_here(name_sym))
-            .then_some(value)
+        (env_ok
+            && self.smiley_base_unbound(name_sym, value.package_symbol())
+            && self.bare_name_visible_here(name_sym))
+        .then_some(value)
     }
 
     /// Whether the memo of the `GetBareWord` of `name_idx` answers here as it

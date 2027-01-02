@@ -628,7 +628,9 @@ impl Interpreter {
                     // Not a kernel value (a `List`, an `Array`): the lane's
                     // own read, which answers any value it holds.
                     AccessorRead::Bail => {
-                        let v = self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?;
+                        let v = self
+                            .spec_accessor_any(&run.spec.accessor_slots, memo, target)
+                            .or_else(|| self.spec_list_junction(name, target))?;
                         stack.set_top(v)?;
                     }
                 }
@@ -1157,6 +1159,7 @@ impl Interpreter {
             | SOp::MatchCapture(..)
             | SOp::MatchNamed(..)
             | SOp::LitMatch(..)
+            | SOp::KeywordTerm(_)
             | SOp::AttrElems(_)
             | SOp::NumMethod(_)
             | SOp::LocalMeta(..) => self.spec_typed_step(run, op, stack, locals)?,

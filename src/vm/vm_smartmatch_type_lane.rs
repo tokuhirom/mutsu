@@ -230,10 +230,8 @@ impl Interpreter {
         else {
             return Ok(false);
         };
-        let (kind, count, operator) = match op {
-            OpCode::JunctionAnyN(n) => (JunctionKind::Any, *n as usize, crate::sym!("infix:<|>")),
-            OpCode::JunctionAllN(n) => (JunctionKind::All, *n as usize, crate::sym!("infix:<&>")),
-            _ => return Ok(false),
+        let Some((kind, count, operator)) = type_junction(op) else {
+            return Ok(false);
         };
         // A junction on the left may thread first; a container is read by the
         // general op.
@@ -291,7 +289,7 @@ impl Interpreter {
     /// answer runs none, so it leaves no caller state to write back.
     // Cost: O(1) expected for a remembered answer, times the eigenstates of a
     // junction `left`; otherwise `eval_smartmatch_with_junctions_ex`'s.
-    fn type_lane_answer(
+    pub(super) fn type_lane_answer(
         &mut self,
         left: Value,
         right: Value,
@@ -424,10 +422,23 @@ fn is_plain_scalar_name(name: &str) -> bool {
 /// A bare word's name constant and the import chain it is probed through.
 type BareWordSite = (u32, Option<u32>);
 
+/// The kind, the number of operands and the operator of an op that joins type
+/// words on the right of a match.
+// Cost: O(1).
+pub(super) fn type_junction(op: &OpCode) -> Option<(JunctionKind, usize, Symbol)> {
+    match op {
+        OpCode::JunctionAny => Some((JunctionKind::Any, 2, crate::sym!("infix:<|>"))),
+        OpCode::JunctionAnyN(n) => Some((JunctionKind::Any, *n as usize, crate::sym!("infix:<|>"))),
+        OpCode::JunctionAll => Some((JunctionKind::All, 2, crate::sym!("infix:<&>"))),
+        OpCode::JunctionAllN(n) => Some((JunctionKind::All, *n as usize, crate::sym!("infix:<&>"))),
+        _ => None,
+    }
+}
+
 /// A bare word at the head of `ops`, with the import chain it is probed
 /// through: `(name constant, chain)` and the ops after it.
 // Cost: O(1).
-fn bare_word_prefix(ops: &[OpCode]) -> Option<(BareWordSite, &[OpCode])> {
+pub(super) fn bare_word_prefix(ops: &[OpCode]) -> Option<(BareWordSite, &[OpCode])> {
     match ops {
         [
             OpCode::LexImportCall { chain_idx },
@@ -440,7 +451,7 @@ fn bare_word_prefix(ops: &[OpCode]) -> Option<(BareWordSite, &[OpCode])> {
 }
 
 /// What names the base type `C` of a `C[T]`.
-enum SubscriptBase {
+pub(super) enum SubscriptBase {
     /// A lexical term, by its name constant (`GetGlobal`).
     Term(u32),
     /// The same term in a local slot.
@@ -459,7 +470,10 @@ enum SubscriptBase {
 /// makes a type name's subscript parameterize: both words are type objects
 /// here), as a value or as the receiver of a call.
 // Cost: O(1).
-fn type_subscript(code: &CompiledCode, ops: &[OpCode]) -> Option<(SubscriptBase, BareWordSite)> {
+pub(super) fn type_subscript(
+    code: &CompiledCode,
+    ops: &[OpCode],
+) -> Option<(SubscriptBase, BareWordSite)> {
     let (
         OpCode::Index {
             is_positional: true,

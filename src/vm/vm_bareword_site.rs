@@ -231,7 +231,7 @@ impl Interpreter {
                 context = Some(self.running_package_context());
                 bareword_memoizable(name)
                     && self.env_leaves_type_name_as(name_sym, sym)
-                    && self.smiley_base_unbound(name_sym)
+                    && self.smiley_base_unbound(name_sym, Some(sym))
             }
             Some(ValueView::Package(sym)) => {
                 (sym == name_sym
@@ -242,7 +242,7 @@ impl Interpreter {
                             || self.module.is_unit_lexical_type_of(code, name_sym, sym))))
                     && bareword_memoizable(name)
                     && self.env_leaves_type_name_as(name_sym, sym)
-                    && self.smiley_base_unbound(name_sym)
+                    && self.smiley_base_unbound(name_sym, Some(sym))
             }
             // The `IterationEnd` sentinel, which the chain answers only after
             // every declaration of the name had first refusal: a `sub`,
@@ -407,18 +407,22 @@ impl Interpreter {
         self.types.enum_variant_value(ty, key)
     }
 
-    /// For a type-smiley spelling (`Str:D`), whether `env` leaves its base
-    /// name (`Str`) to name its own type: the chain substitutes a bound type
-    /// parameter's smiley (`T:D`) from `env` under the base name, so such a
-    /// site is remembered, and its memo used, only while nothing else is bound
-    /// there. Any other spelling answers `true`.
+    /// For a type-smiley spelling (`Str:D`) that resolved to `resolved`,
+    /// whether `env` leaves its base name (`Str`) to name that type, unbound
+    /// or bound to it (an imported `CArray`): the chain substitutes a bound
+    /// type parameter's smiley (`T:D`) from `env` under the base name, so such
+    /// a site is remembered, and its memo used, only while nothing else is
+    /// bound there. Any other spelling answers `true`.
     // Cost: O(1), one atomic load plus two `env` probes for a smiley.
-    pub(super) fn smiley_base_unbound(&self, name: Symbol) -> bool {
+    pub(super) fn smiley_base_unbound(&self, name: Symbol, resolved: Option<Symbol>) -> bool {
         static BASE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
-        let base = BASE.get(name, |s| {
-            Symbol::intern(crate::runtime::types::strip_type_smiley(s).0)
-        });
-        base == name || self.env_leaves_type_name(base)
+        let base_of = |word| {
+            BASE.get(word, |s| {
+                Symbol::intern(crate::runtime::types::strip_type_smiley(s).0)
+            })
+        };
+        let base = base_of(name);
+        base == name || self.env_leaves_type_name_as(base, resolved.map_or(base, base_of))
     }
 
     /// Whether `env` lets the bareword `name` keep answering `value`, the
@@ -561,23 +565,15 @@ impl Interpreter {
         self.push_bare_word_value_in(code.const_sym(name_idx), compiled_fns, true, foreign_unit)
     }
 
-    /// Whether `env` leaves the bareword `name` to name its own type object:
-    /// nothing is bound under the name, or what is bound is that type object
-    /// (a class declaration binds its own name so; so does a type capture
-    /// bound to the same-named class). Any other binding may be what the
-    /// resolution chain answers, and it changes without a registry write.
-    /// Nor may a sigil-less constant of that spelling be live in `env`: it
-    /// shadows the type (#9963), and a block-scoped `use` installs one
-    /// without a registry write either.
-    // Cost: O(1), two `env` probes.
-    pub(crate) fn env_leaves_type_name(&self, name: Symbol) -> bool {
-        self.env_leaves_type_name_as(name, name)
-    }
-
-    /// [`Self::env_leaves_type_name`] for a bareword `name` that resolves to
-    /// the type object `resolved`: `name` itself, or the storage name of the
-    /// lexical type of that spelling. A binding of `name` to `resolved` (the
-    /// declaration's own) leaves it; any other binding does not.
+    /// Whether `env` leaves the bareword `name`, which resolves to the type
+    /// object `resolved` (`name` itself, or the storage name of the lexical
+    /// type of that spelling), to name that type: nothing is bound under the
+    /// name, or what is bound is that type object (a class declaration binds
+    /// its own name so; so does a type capture bound to the same-named
+    /// class). Any other binding may be what the resolution chain answers, and
+    /// it changes without a registry write. Nor may a sigil-less constant of
+    /// that spelling be live in `env`: it shadows the type (#9963), and a
+    /// block-scoped `use` installs one without a registry write either.
     // Cost: O(1), at most two `env` probes; none for a name no env ever bound
     // to anything but its own type object (ADR-19638).
     pub(crate) fn env_leaves_type_name_as(&self, name: Symbol, resolved: Symbol) -> bool {
