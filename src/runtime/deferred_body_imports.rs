@@ -21,7 +21,7 @@
 
 use super::{Interpreter, ValueMap};
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::value::{Value, ValueView};
 
 /// A name that a `use` in the body of `package` imported while a module loads.
 /// The body's packages see it; the rest of the file does not.
@@ -133,6 +133,13 @@ impl Interpreter {
                     .find(|import| import.package == package && import.name == name);
                 if let Some(import) = import {
                     return Some((import.value.clone(), true));
+                }
+                // A `my` of the body of a package or a class. Under a type's
+                // name is what a class inside the body imported.
+                let held = self.lexicals.package_lexicals.read();
+                let own = held.get(package.as_str()).and_then(|names| names.get(name));
+                if let Some(own) = own.filter(|own| !matches!(own.view(), ValueView::Package(_))) {
+                    return Some((own.clone(), false));
                 }
                 let key = crate::qualified::qualified_var(package, Symbol::intern(name));
                 if let Some(own) = self.get_our_var_sym(key) {

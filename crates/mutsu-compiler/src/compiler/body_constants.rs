@@ -226,7 +226,8 @@ impl Compiler {
     /// which is compiled inline in the innermost scope. Its routines find the
     /// constants among the cells of the package, so only one that hides a term
     /// of an outer scope is noted: the look-up of the name would find that one
-    /// where the routine is called from outside.
+    /// where the routine is called from outside. What the body imports is
+    /// found among the body's own variables.
     // Cost: as there.
     pub(super) fn enter_package_body_constants(
         &mut self,
@@ -244,7 +245,7 @@ impl Compiler {
         let constants = std::sync::Arc::make_mut(&mut self.type_body_constants);
         for name in own {
             match constants.get_mut(&name) {
-                Some(constant) if constant.hides_term => {
+                Some(constant) if constant.hides_term && !constant.imported => {
                     constant.body = ConstantBody::Inline(scope);
                 }
                 _ => {

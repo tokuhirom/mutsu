@@ -2064,9 +2064,7 @@ impl Interpreter {
         {
             return Some(v);
         }
-        if !routine_scoped
-            && let Some(v) = self.package_own_term(name)
-        {
+        if !routine_scoped && let Some(v) = self.package_own_term(name) {
             return Some(v);
         }
         // Raku allows underscore variants of kebab-case identifiers
