@@ -46,6 +46,7 @@ fn lower_normalized(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, 
     let _unit = super::shadowed_terms::scan(names, node);
     let mut stmts = crate::parser::with_rakuast_lexical_scope(|| lower_stmts(names, node))?;
     finish_unit(&mut stmts)?;
+    super::body_imports::declare(&mut stmts);
     // A parsed unit has its bare type names qualified by the package they are
     // written in (`parser::type_qualify`); a hand-built or read-back tree
     // gets the same pass, so `my Inner $x` inside `class Outer` names

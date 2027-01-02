@@ -16,3 +16,20 @@
   method uses the role's variables.
 - A routine's own `my $v`, handed to an `is rw` parameter or assigned in a list
   (`($v, my $q) = 8, 9`), changed the module's `$v` too, from the second call on.
+
+The same holds for a role that uses a variable from outside it while the class
+that does the role declares one of that name: the role's methods write the
+outer variable, no longer the class's (#26157). And a block, `gather` or `start`
+in a method means the class's `our` variable, also when the file has a `my` of
+the name:
+
+```raku
+my @v = 1, 2;
+class C {
+    our @v = 50, 51;
+    method m { (gather { @v[0] = 9; take 1 }).eager }
+}
+C.m;
+say @C::v; # [9 51]
+say @v;    # [1 2]
+```

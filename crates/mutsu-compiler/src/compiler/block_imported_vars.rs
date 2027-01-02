@@ -212,52 +212,26 @@ impl Compiler {
     /// only selects the bind shape: its value comes from `GetImportedVar`.
     // Cost: O(n), n = length of the qualified name.
     fn imported_var_binding(var: &crate::parser::ExportedVar) -> Option<Stmt> {
-        let (sigil, bare) = match var.name.chars().next()? {
-            sigil @ ('@' | '%') => (Some(sigil), &var.name[1..]),
-            _ => (None, var.name.as_str()),
-        };
-        if bare.is_empty() || !bare.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+        if !var.term {
+            return crate::rakuast::body_imports::variable_binding(var, None);
+        }
+        if !var
+            .name
+            .starts_with(|c: char| c.is_alphabetic() || c == '_')
+        {
             return None;
         }
-        let qualified = format!("{}::{bare}", var.package);
-        if var.term {
-            let decl = Stmt::VarDecl {
-                marks: crate::ast::var_marks::VarMarks {
-                    sigilless_decl: true,
-                    bound: true,
-                    term: crate::ast::var_marks::TermMark::Bound,
-                    ..Default::default()
-                },
-                anonymous: false,
-                name: var.name.clone(),
-                expr: Expr::BareWord(qualified),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                is_export: false,
-                export_tags: Vec::new(),
-                custom_traits: Vec::new(),
-                has_initializer: true,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-            };
-            return Some(crate::ast::var_marks::bind_group(vec![decl]));
-        }
-        let (expr, bind) = match sigil {
-            Some('@') => (Expr::ArrayVar(qualified), None),
-            Some(_) => (Expr::HashVar(qualified), None),
-            None => (
-                Expr::Var(qualified),
-                Some(crate::ast::bind_decl::BindKind::Scalar),
-            ),
-        };
-        Some(crate::ast::bind_decl::expand(Stmt::VarDecl {
-            marks: Default::default(),
+        let qualified = format!("{}::{}", var.package, var.name);
+        let decl = Stmt::VarDecl {
+            marks: crate::ast::var_marks::VarMarks {
+                sigilless_decl: true,
+                bound: true,
+                term: crate::ast::var_marks::TermMark::Bound,
+                ..Default::default()
+            },
             anonymous: false,
             name: var.name.clone(),
-            expr,
+            expr: Expr::BareWord(qualified),
             type_constraint: None,
             is_state: false,
             is_our: false,
@@ -265,11 +239,12 @@ impl Compiler {
             is_export: false,
             export_tags: Vec::new(),
             custom_traits: Vec::new(),
-            has_initializer: false,
+            has_initializer: true,
             constant: None,
-            bind,
+            bind: None,
             where_constraint: None,
-        }))
+        };
+        Some(crate::ast::var_marks::bind_group(vec![decl]))
     }
 }
 

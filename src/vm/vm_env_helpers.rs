@@ -1343,10 +1343,11 @@ impl Interpreter {
         let ValueView::Package(class) = fixtures.class.as_ref()?.view() else {
             return None;
         };
-        if role != current && class != current {
+        let scope = self.types.role_body_scope(class, role);
+        if role != current && class != current && scope != Some(current) {
             return None;
         }
-        let home = self.types.role_body_scope(class, role).unwrap_or(class);
+        let home = scope.unwrap_or(class);
         self.lexicals
             .package_lexicals
             .read()

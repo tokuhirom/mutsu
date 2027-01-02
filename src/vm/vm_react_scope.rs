@@ -56,8 +56,13 @@ impl Interpreter {
                 ("supplier_id".to_string(), Value::int(emitter_id as i64)),
             ]),
         );
+        // No `supply` around the `react` is the one its code belongs to: its
+        // `whenever`s are not of that block, and an `emit` is not for it.
+        let emitters = self.async_state.active_supply_emitters.len();
+        self.async_state.active_supply_emitters.push(Value::NIL);
         let ran = self.run_react_block_with(block, emitter, compiled_fns);
         let closed = self.run_supply_close_callbacks(emitter_id);
+        self.async_state.active_supply_emitters.truncate(emitters);
         crate::runtime::native_methods::supplier_forget(emitter_id);
         // A phaser that dies, or leaves with a `return`, has the last word.
         closed.and(ran)

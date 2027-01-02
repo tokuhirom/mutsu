@@ -170,6 +170,7 @@ fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
 ///   emitter stack (`supply { my sub relay($s) { whenever $s { emit … } };
 ///   relay(…) }`, as in IO::Notification::Recursive);
 /// - a `try` body (see the hook);
+/// - a `react`, which a `done` in it ends;
 /// - a regex tree, a copy of the regex a match runs (#10550).
 struct SupplyBody<'a> {
     emitter: &'a str,
@@ -329,6 +330,9 @@ impl VisitMut for SupplyBody<'_> {
                 let register = vec![make_anon_sub(body)];
                 *stmt = Stmt::Expr(self.emitter_call("__mutsu_register_close_phaser", register));
             }
+            // A `react` is a block of its own: a `done` in it ends it, not the
+            // `supply` around it.
+            Stmt::React { .. } => {}
             // See the type doc: a nested routine or type keeps its `emit`s.
             Stmt::SubDecl { .. }
             | Stmt::MethodDecl { .. }

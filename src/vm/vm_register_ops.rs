@@ -466,9 +466,7 @@ impl Interpreter {
                         && !cc.captures_own_declaration.contains(sym)))
                     && let Some(own) = self
                         .package_body_routine_read(code, sym.as_str())
-                        .or_else(|| self.package_routine_our(code, *sym))
-                        // A method's class has one of its own (`our @v`).
-                        .or_else(|| self.our_package_container_for(sym.as_str(), Some(*sym)))
+                        .or_else(|| self.our_variable_for_capture(code, *sym))
                 {
                     env.insert_sym(*sym, own);
                 }
@@ -2114,7 +2112,7 @@ impl Interpreter {
                                 // Taken from the file around the package.
                                 .or_else(|| self.eval_unit_package_capture(sym.as_str()))
                                 .or_else(|| self.package_body_routine_read(code, sym.as_str()))
-                                .or_else(|| self.package_routine_our(code, *sym))
+                                .or_else(|| self.our_variable_for_capture(code, *sym))
                                 .or_else(|| self.our_scalar_of_routine(code, *sym))
                                 .or_else(|| self.file_variable_of_routine(code, cc, *sym))
                         })
@@ -2127,7 +2125,7 @@ impl Interpreter {
                     if !val.is_container_ref()
                         && sym.with_str(|s| s.starts_with(['@', '%']))
                         && self
-                            .package_routine_our(code, *sym)
+                            .our_variable_for_capture(code, *sym)
                             .is_some_and(|ours| ours.same_binding(&val))
                     {
                         return Some(val);
