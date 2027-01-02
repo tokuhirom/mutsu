@@ -57,9 +57,7 @@ impl Interpreter {
         if self.lexicals.unit_lexicals.read().is_empty() || name.is_empty() {
             return None;
         }
-        if !self.lexicals.unit_lexicals_may_hold(name, name_sym)
-            || self.unit_hides_held(name)
-        {
+        if !self.lexicals.unit_lexicals_may_hold(name, name_sym) || self.unit_hides_held(name) {
             return None;
         }
         // An enclosing routine's own binding shadows the file-scope one.

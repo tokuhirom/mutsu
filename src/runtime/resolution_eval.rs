@@ -1151,6 +1151,7 @@ impl Interpreter {
         } else {
             Some(self.env.get("_").cloned())
         };
+        let hidden_by_state = is_eval_unit.then(|| self.hidden_by_state_variables(&code));
         let mut result = self.run_compiled_block(&code, &compiled_fns);
         // An assignment statement leaves nothing on the stack; its value is what
         // it assigned.
@@ -1232,6 +1233,7 @@ impl Interpreter {
         self.block_scope_depth = self.block_scope_depth.saturating_sub(1);
         // A REPL unit's scope is saved before it unwinds (runtime::repl_compiler).
         self.capture_eval_unit_scope(is_eval_unit);
+        self.show_hidden_by_state_variables(hidden_by_state.unwrap_or_default());
         // Restore the routine registry only if the block actually wrote to it
         // (tracked by the monotonic `registry_write_gen`, bumped by every
         // `registry_mut()`). The common declaration-free block leaves the
@@ -1380,6 +1382,37 @@ impl Interpreter {
             }
             value
         })
+    }
+
+    /// What the env holds under the names of the `state` variables `code` of an
+    /// `EVAL` declares. Their initializer stores them in the env by name, which
+    /// the block around the `EVAL` reads for a variable of its own.
+    // Cost: O(s) env probes, s = the unit's `state` variables.
+    fn hidden_by_state_variables(
+        &self,
+        code: &crate::opcode::CompiledCode,
+    ) -> Vec<(Symbol, Option<Value>)> {
+        code.state_locals
+            .iter()
+            .map(|(slot, _)| Symbol::intern(&code.locals[*slot]))
+            .filter(|name| !code.free_var_syms.contains(name))
+            .map(|name| (name, self.env.get_sym(name).cloned()))
+            .collect()
+    }
+
+    /// Put back what [`Self::hidden_by_state_variables`] found.
+    // Cost: O(s) env stores.
+    fn show_hidden_by_state_variables(&mut self, hidden: Vec<(Symbol, Option<Value>)>) {
+        for (name, value) in hidden {
+            match value {
+                Some(value) => {
+                    self.env.insert_sym(name, value);
+                }
+                None => {
+                    self.env.remove_overlay_sym(name);
+                }
+            }
+        }
     }
 
     /// Fast path for simple closures (e.g. sequence generators) that don't

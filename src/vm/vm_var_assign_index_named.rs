@@ -4146,7 +4146,7 @@ impl Interpreter {
         }
         if stash_name == "OUR::" && crate::qualified::is_literal_stash_key(&raw_key) {
             let (val, _) = Self::unwrap_bind_index_value(val);
-            self.bind_package_stash_entry(&self.current_package(), &raw_key, &val);
+            self.bind_package_stash_entry(self.our_stash_package().as_str(), &raw_key, &val);
             self.stack.push(val);
             return Ok(());
         }
@@ -4172,8 +4172,8 @@ impl Interpreter {
             // itself, which shares its store key with the scalar `$a`: mark it
             // a term, as a `Pkg::{"a"} = 1` store does (#20846).
             if !raw_key.is_empty() && !raw_key.starts_with(['$', '@', '%', '&']) {
-                let package = self.current_package();
-                let qualified = Self::qualify_stash_name(&package, &raw_key);
+                let package = self.our_stash_package();
+                let qualified = Self::qualify_stash_name(package.as_str(), &raw_key);
                 self.lexicals
                     .our_table_mark_term(Symbol::intern(&qualified), true);
             }

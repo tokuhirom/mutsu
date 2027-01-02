@@ -234,7 +234,8 @@ impl Interpreter {
         let mut scope: ValueMap = ValueMap::default();
         let mut routines = String::new();
         let mut own_names = String::new();
-        let in_routine = code.lexically_in_routine || code.is_routine;
+        // An `EVAL` unit runs in the frame of the sub around it.
+        let in_routine = code.lexically_in_routine || code.is_routine || self.in_eval_unit_code();
         let mut held = crate::runtime::regex::regex_held_rules::HeldRules::new();
         for (sym, slot) in captures {
             let name = sym.resolve();
