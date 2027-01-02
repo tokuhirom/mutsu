@@ -27,7 +27,9 @@ pub(super) fn carray_op(
 ) -> Option<(SOp, usize)> {
     match body.ops.get(at)? {
         OpCode::LexImportCall { .. } | OpCode::GetBareWord(..) | OpCode::GetGlobal(..) => {
-            let width = typed_ctor_width(body, at)?;
+            let Some(width) = typed_ctor_width(body, at) else {
+                return type_term(body, at);
+            };
             let at = u16::try_from(at).ok()?;
             let len = u8::try_from(width).ok()?;
             Some((SOp::CArrayNew { at, len }, width))
@@ -45,6 +47,12 @@ pub(super) fn carray_op(
             .is_some_and(|name| super::vm_spec_body_shape::plain_scalar_name(name)) =>
         {
             Some((SOp::CArrayStore(local_index(sc.declared, *slot)?), 1))
+        }
+        OpCode::TypeNameSubscript {
+            name_idx: Some(name),
+            ..
+        } if body.const_sym(*name) == crate::sym!("CArray") => {
+            Some((SOp::CArrayNewOf, new_of_width(body, at)?))
         }
         // `for @l.list.kv`: the List itself, whose `.kv` the loop runs over.
         OpCode::ConsumeReifiedSeq => {
@@ -68,6 +76,51 @@ pub(super) fn carray_op(
             );
             (is_list && super::vm_spec_body_loop::for_loop_shape(body, at + 2).is_some())
                 .then_some((SOp::PlainList, 2))
+        }
+        _ => None,
+    }
+}
+
+/// A sigilless term read at body op `at`.
+// Cost: O(1).
+fn type_term(body: &CompiledCode, at: usize) -> Option<(SOp, usize)> {
+    match body.ops.get(at)? {
+        OpCode::GetGlobal(name, _)
+            if body
+                .const_sym(*name)
+                .with_str(super::vm_smartmatch_type_lane::is_term_name) =>
+        {
+            Some((SOp::TermType(*name), 1))
+        }
+        _ => None,
+    }
+}
+
+/// The ops of a `[$type].new` whose subscript starts at body op `at`.
+// Cost: O(1).
+fn new_of_width(body: &CompiledCode, at: usize) -> Option<usize> {
+    let probe = matches!(
+        body.ops.get(at + 1)?,
+        OpCode::LexImportBuiltinOp { name_idx, .. }
+            if body.const_sym(*name_idx).as_str() == "postcircumfix:<[ ]>"
+    );
+    let subscript = at + 1 + usize::from(probe);
+    match body.ops.get(subscript..subscript + 2)? {
+        [
+            OpCode::IndexInvocantRef {
+                is_positional: true,
+                vivify: false,
+                ..
+            },
+            OpCode::CallMethod {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+            },
+        ] if body.const_sym(*name_idx) == crate::symbol::wk::new_method() => {
+            Some(subscript + 2 - at)
         }
         _ => None,
     }
@@ -119,6 +172,26 @@ impl Interpreter {
         let class = self.smartmatch_rhs_type(body, at, end)?;
         let array = self.try_carray_new_intrinsic(&class)?.ok()?;
         stack.push(array)
+    }
+
+    /// What the sigilless term `name` of `body` holds, when it is a type
+    /// object.
+    // Cost: O(1) expected, as `global_type_term`.
+    pub(super) fn type_term_value(&self, body: &CompiledCode, name: u32) -> Option<Value> {
+        super::vm_smartmatch_type_lane::global_type_term(self, body, name)
+    }
+
+    /// `C[$type].new` (the class and the element type on the stack), under
+    /// the conditions of [`Self::spec_carray_new`].
+    // Cost: O(1) expected plus the allocation.
+    pub(super) fn spec_carray_new_of(&mut self, stack: &mut SpecStack) -> Option<()> {
+        let [class, of] = stack.top(2)? else {
+            return None;
+        };
+        let class = self.smartmatch_rhs_parameterized_type(class, of)?;
+        let array = self.try_carray_new_intrinsic(&class)?.ok()?;
+        stack.pop()?;
+        stack.set_top(array)
     }
 
     /// `$array[$i] = v` (index, value on the stack) into the typed `CArray`
