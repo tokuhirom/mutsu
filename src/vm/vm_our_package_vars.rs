@@ -241,7 +241,24 @@ impl Interpreter {
         if !(name.starts_with('@') || name.starts_with('%')) {
             return None;
         }
-        self.our_package_var_entry(name, sym, probe)
+        // What a write to `@OUR::a` or `%P::h` made where no `our` declares it
+        // is an entry of the stash only: the bare name means another variable.
+        let positional = name.starts_with('@');
+        let in_stash_only = |key: Symbol| {
+            self.get_our_var_sym(key).is_some_and(|held| {
+                held.with_deref(|held| match held.view() {
+                    ValueView::Array(_, kind) => positional && kind.is_itemized(),
+                    ValueView::Hash(_) => !positional && held.hash_is_itemized(),
+                    _ => false,
+                })
+            })
+        };
+        self.our_package_var_entry(name, sym, |key| {
+            if in_stash_only(key) {
+                return None;
+            }
+            probe(key)
+        })
     }
 
     /// The container of the `our` scalar `name` of the package that the running
@@ -803,12 +820,19 @@ impl Interpreter {
     /// code is written in. A method, and a closure called elsewhere, can run
     /// while `current_package` is still the caller's.
     // Cost: O(n), n = length of the package names compared.
-    pub(super) fn our_stash_package(&self) -> Symbol {
+    pub(crate) fn our_stash_package(&self) -> Symbol {
         let current = self.current_package_sym();
         let Some(code) = self.running_code().filter(|code| !code.declared_in_role) else {
             return current;
         };
-        let Some(written) = code.package.filter(|&package| package != current) else {
+        let written = code.package.filter(|&package| package != current);
+        // An `EVAL` in a role's method and a parameter's default say the
+        // package of the class or of the file.
+        let role = self.frame_fixtures().and_then(|fixtures| fixtures.role);
+        if let Some(role) = role.filter(|_| written.is_none() || self.in_eval_unit_code()) {
+            return role;
+        }
+        let Some(written) = written else {
             return current;
         };
         // A lexical package is stored under a name of its own (`A\0<id>`).

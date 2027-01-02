@@ -386,8 +386,8 @@ impl Interpreter {
     /// is what that role's direct candidate takes. Runs the candidate's own
     /// op (`nqp::bindpos_i`/`_u`/`_n`, or `nqp::bindpos` of the decont value
     /// for `TypedCArray`) and answers what it answers. `None` leaves the
-    /// store to `ASSIGN-POS`: a coercion (`.Int`, `.Num`) or a type error is
-    /// upstream's.
+    /// store to `ASSIGN-POS`: a type error, and a coercion other than
+    /// `carray_num_element`'s, is upstream's.
     // Cost: O(a) for the role check (a = `ASSIGN-POS` candidates), plus the op.
     pub(crate) fn try_carray_store_intrinsic(
         &mut self,
@@ -405,7 +405,10 @@ impl Interpreter {
             return None;
         };
         let role = self.typed_carray_role(class_name, crate::sym!("ASSIGN-POS"))?;
-        let value = value.deref_container();
+        let mut value = value.deref_container();
+        if matches!(role, TypedCArrayRole::Num) {
+            value = self.carray_num_element(value)?;
+        }
         let op = match (role, value.view()) {
             (TypedCArrayRole::Int, ValueView::Int(_)) => "bindpos_i",
             (TypedCArrayRole::UInt, ValueView::Int(v)) if v >= 0 => "bindpos_u",

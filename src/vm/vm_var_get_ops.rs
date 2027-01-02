@@ -646,9 +646,8 @@ impl Interpreter {
         if let (base, Some(smiley)) = crate::runtime::types::strip_type_smiley(name)
             && !base.is_empty()
             && let Some(v) = self
-                .env()
-                .get(base)
-                .cloned()
+                .package_constant_type(base)
+                .or_else(|| self.env().get(base).cloned())
                 .or_else(|| self.term_binding(base))
                 .or_else(|| self.module.package_symbol_alias(base).cloned())
             && let ValueView::Package(pkg) = v.view()
@@ -886,16 +885,22 @@ impl Interpreter {
             });
             let active_package_term = composed_role_term.or_else(|| {
                 let module_scope_lexicals_r = self.module.world.module_scope_lexicals.read();
-                frame_package
-                    .and_then(|package| module_scope_lexicals_r.get(package.as_str()))
-                    .and_then(|lexicals| {
-                        lexicals
-                            .get(term_key.as_str())
-                            // Under the plain name is the `$`-scalar, where
-                            // there is one.
-                            .or_else(|| lexicals.get(name).filter(|_| !over_scalar))
-                    })
-                    .cloned()
+                let own_package = self.routine_stack().last().map(|frame| frame.package);
+                [
+                    own_package.filter(|_| frame_package.is_some()),
+                    frame_package,
+                ]
+                .into_iter()
+                .flatten()
+                .filter_map(|package| module_scope_lexicals_r.get(package.as_str()))
+                .find_map(|lexicals| {
+                    lexicals
+                        .get(term_key.as_str())
+                        // Under the plain name is the `$`-scalar, where
+                        // there is one.
+                        .or_else(|| lexicals.get(name).filter(|_| !over_scalar))
+                })
+                .cloned()
             });
             preferred_module_bareword =
                 active_package_term.or_else(|| self.running_module_bareword(name));
