@@ -1509,6 +1509,16 @@ impl Compiler {
             {
                 self.compile_expr(&source);
             }
+            Expr::LvalueCall { form, args }
+                if self.assigned_eval_scope.is_none()
+                    && let Some(scope) = self.note_assigned_eval(form.name(), args) =>
+            {
+                self.assigned_eval_scope = Some(scope);
+                self.compile_expr(expr);
+                if let Some(scope) = self.assigned_eval_scope.take() {
+                    self.mark_eval_site(scope);
+                }
+            }
             Expr::LvalueCall { form, args } if self.compile_bound_element_store(*form, args) => {}
             Expr::LvalueCall { form, args } => {
                 if *form == crate::lvalue_call::LvalueCallForm::AssignMethod

@@ -14580,11 +14580,11 @@ impl CompiledCode {
                 // caller's local slots -- read the stale placeholder instead
                 // of the live value.
                 OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
-                    is_eval = matches!(
-                        self.constants.get(*name_idx as usize).map(Value::view),
-                        Some(ValueView::Str(name))
-                            if matches!(name.as_str(), "EVAL" | "EVALFILE" | "repl")
-                    );
+                    is_eval = self.call_names_eval(*name_idx)
+                        || matches!(
+                            self.constants.get(*name_idx as usize).map(Value::view),
+                            Some(ValueView::Str(name)) if name.as_str() == "repl"
+                        );
                     is_eval
                 }
                 // The method form `$code.EVAL` resolves the caller's lexicals
@@ -21258,6 +21258,23 @@ impl CompiledCode {
             .map(|(_, package)| *package)
     }
 
+    /// Whether the call of the routine named by constant `name_idx` runs an
+    /// `EVAL` or an `EVALFILE`: by its own name, or for the assignment to its
+    /// answer (`EVAL($code) = 5`), whose routine takes the name as an argument.
+    // Cost: O(1); O(k) for such an assignment, k = constants.
+    fn call_names_eval(&self, name_idx: u32) -> bool {
+        let is_eval = |constant: &Value| matches!(constant.view(), ValueView::Str(s) if matches!(s.as_str(), "EVAL" | "EVALFILE"));
+        let Some(name) = self.constants.get(name_idx as usize) else {
+            return false;
+        };
+        is_eval(name)
+            || matches!(name.view(), ValueView::Str(s)
+            if matches!(
+                s.as_str(),
+                "__mutsu_assign_named_sub_lvalue" | "__mutsu_assign_method_lvalue"
+            )) && self.constants.iter().any(is_eval)
+    }
+
     /// Whether this code, or a closure nested in it, can write a lexical of
     /// this frame by a runtime name: `nqp::bindlex*` (or a `getlexref_*`
     /// reference), `EVAL`/`EVALFILE` (whose code may assign any visible
@@ -21274,10 +21291,9 @@ impl CompiledCode {
                 self.constants.get(*stash_name_idx as usize).map(Value::view),
                 Some(ValueView::Str(stash)) if stash.trim_end_matches(':') == "MY"
             ),
-            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => matches!(
-                self.constants.get(*name_idx as usize).map(Value::view),
-                Some(ValueView::Str(name)) if matches!(name.as_str(), "EVAL" | "EVALFILE")
-            ),
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
+                self.call_names_eval(*name_idx)
+            }
             OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
                 matches!(
                     self.constants.get(*name_idx as usize).map(Value::view),
