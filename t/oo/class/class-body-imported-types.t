@@ -53,7 +53,7 @@ class Outer { method m { try { EVAL 'NT[Int]' }; $!.defined } }
 ok Outer.m, 'the import ends with the body';
 
 {
-    class NT { method n { 'own' } }
+    my class NT { method n { 'own' } }
     sub own-type(--> NT) { NT }
     is own-type().n, 'own', 'a class of an imported name after such a body';
     is own-type().^name, 'NT', '... under its own name';
