@@ -552,7 +552,7 @@ impl Interpreter {
             && target.is_str_value()
         {
             let target = target.clone();
-            if let Some(result) = self.try_str_eval_method(&target, name.sym, &[]) {
+            if let Some(result) = self.try_str_eval_method(code, &target, name.sym, &[]) {
                 crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "str-eval");
                 self.dispatch.call_arg_source_slots.clear();
                 self.dispatch.set_pending_call_arg_sources(None);

@@ -20,6 +20,9 @@
 //!   an enum composes), which an earlier arm would call instead;
 //! - no class carries a configured `type_check`.
 //!
+//! A type object on the left (`$type ~~ Positional`) is answered the same way,
+//! keyed by the type it names.
+//!
 //! The mark lives in the same table as the memo, so a registry write (an
 //! `augment` that adds `ACCEPTS`, a new class) drops it.
 
@@ -39,6 +42,9 @@ impl Interpreter {
     ) -> Option<bool> {
         if !self.types.class_type_checks.is_empty() {
             return None;
+        }
+        if let Some(name) = left.package_symbol() {
+            return self.remembered_type_check(&(name, type_name, MemoCheck::TypeObjectSmartmatch));
         }
         let class = self.memo_receiver_key(left)?;
         self.remembered_type_check(&(class, type_name, MemoCheck::InstanceSmartmatch))
@@ -174,6 +180,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn note_type_lane_witness(&mut self, left: &Value, type_name: Symbol, matched: bool) {
         if left.plain_instance_class().is_some()
+            || left.package_symbol().is_some()
             || left.is_mixin_value()
             || left.is_array_view_value()
             || left.is_hash_view_value()
@@ -200,10 +207,18 @@ impl Interpreter {
         {
             return;
         }
-        let Some(class) = self.memo_receiver_key(left) else {
-            return;
+        let (class, asked, mark) = match left.package_symbol() {
+            Some(name) => (
+                name,
+                MemoCheck::TypeObjectAccepts,
+                MemoCheck::TypeObjectSmartmatch,
+            ),
+            None => match self.memo_receiver_key(left) {
+                Some(class) => (class, MemoCheck::Accepts, MemoCheck::InstanceSmartmatch),
+                None => return,
+            },
         };
-        if self.remembered_type_check(&(class, type_name, MemoCheck::Accepts)) != Some(matched) {
+        if self.remembered_type_check(&(class, type_name, asked)) != Some(matched) {
             return;
         }
         let base = type_name.as_str();
@@ -217,6 +232,6 @@ impl Interpreter {
         self.caches
             .instance_type_accepts
             .1
-            .insert((class, type_name, MemoCheck::InstanceSmartmatch), matched);
+            .insert((class, type_name, mark), matched);
     }
 }

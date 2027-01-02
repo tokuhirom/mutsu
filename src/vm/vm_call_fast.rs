@@ -479,7 +479,10 @@ impl Interpreter {
         // applies to routine frames.
         let bang_is_callee_private = cf.code.is_routine;
         self.leave_routine_statics(&mut saved_package);
-        if let Some(caller_env) = caller_env {
+        if saved_unit != self.current_unit && caller_env.is_some() {
+            // What a routine of another file bound means that file's variables.
+            self.finish_light_env(cf, caller_env);
+        } else if let Some(caller_env) = caller_env {
             // Scoped path: restore the caller env, then merge the callee's
             // overlay (its own writes only) back, dropping callee-local writes.
             // The callee-local test reads the compile-time `Symbol` set instead

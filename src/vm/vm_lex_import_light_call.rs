@@ -54,6 +54,25 @@ impl Interpreter {
         let callsite_line = marker
             .then(|| Self::callsite_line_of_view(&self.stack[end].view()))
             .flatten();
+        // A routine without parameters has nothing to bind and a path of its
+        // own, as on a by-name call.
+        if start == end && super::vm_call_zero_param::is_cached_zero_param_routine(cf, name) {
+            if self.routine_is_wrapped_mut(name) {
+                return Ok(false);
+            }
+            let cf = std::sync::Arc::clone(cf);
+            let fns = cf.compiled_fns.clone();
+            let fns = fns.as_deref().unwrap_or(compiled_fns);
+            self.call_zero_param_routine(code, &cf, name, code.const_sym(name_idx), arity, fns)?;
+            if cf.fetches_returned_proxy()
+                && self.stack.last().is_some_and(|v| v.is_proxy_value())
+                && let Some(result) = self.stack.pop()
+            {
+                let result = self.maybe_fetch_rw_proxy(result, true)?;
+                self.stack.push(result);
+            }
+            return Ok(true);
+        }
         let args = &self.stack[start..end];
         let light = !args.iter().any(arg_needs_general_call)
             && self.is_positional_light_call_eligible(cf, name, args.len(), args, Some(code))

@@ -57,9 +57,103 @@ impl Interpreter {
         .then_some(cell)
     }
 
-    /// `$x = <scalar>` through [`Self::lexsub_frame_cell`]. `false`: declined,
+    /// The cell a store to the free scalar `name_idx` of the running chunk
+    /// reaches: [`Self::lexsub_frame_cell`], or the cell of a `my` of the file
+    /// that declares the running routine (`unit module M; my $n; sub inc {
+    /// $n++ }`, #26018). The by-name store resolved such a variable once for
+    /// each of its questions (the readonly check, the read, the type, the
+    /// write). `None` for a name any other table may answer for.
+    // Cost: as `lexsub_frame_cell`, plus one `unit_lexical_slot`.
+    pub(super) fn frame_store_cell(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+        let sym = code.const_sym(name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if let Some(cell) = self.lexsub_frame_cell(code, name_idx) {
+            return self
+                .captured_cell_is_read(code, name, sym, cell)
+                .then(|| cell.clone());
+        }
+        if name == "_" || !crate::env::is_plain_user_lexical(name) || self.io.is_thread_clone() {
+            return None;
+        }
+        let frame = self.routine_stack().last()?;
+        if frame.is_block || frame.code != std::ptr::from_ref(code) as usize {
+            return None;
+        }
+        if !code.local_slots_of(sym).is_empty()
+            || code.free_var_rebinds.contains(&sym)
+            || code.package_home(sym).is_some()
+            || !self.lexsub_free_cache_guards_hold(name)
+            || !self.captured_name_is_plain_but_for_type(name, sym)
+        {
+            return None;
+        }
+        let cell = self.unit_read_cell(name, sym)?;
+        // A `my` or `our` of the package's own body comes ahead of the file's,
+        // and so does an imported variable.
+        (self.package_scope_lexical_in(code, name).is_none()
+            && self.env_read_frame_probes_miss(name, sym))
+        .then_some(cell)
+    }
+
+    /// Whether a by-name read of `name` in the running `code` answers from
+    /// `cell`, the one its frame holds. A module's sub called through its code
+    /// object (`my &f = &inc`) may have captured a variable of the caller, or
+    /// what a `temp` of another module left behind. The read asks for the
+    /// package's variables and the table of the file's ones first, and so must
+    /// a store.
+    // Cost: as `package_scope_lexical_in`, plus one `unit_lexical_slot` for a
+    // name the table of the file's variables has.
+    fn captured_cell_is_read(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        sym: crate::symbol::Symbol,
+        cell: &Value,
+    ) -> bool {
+        let ValueView::ContainerRef(held) = cell.view() else {
+            return false;
+        };
+        let is_held =
+            |own: &crate::gc::Gc<crate::value::ContainerCell>| crate::gc::Gc::ptr_eq(own, &held);
+        if let Some(own) = self.package_scope_lexical_in(code, name) {
+            return matches!(own.view(), ValueView::ContainerRef(own) if is_held(&own));
+        }
+        if let Some((_, own)) = self.our_package_scalar_cell(name) {
+            return is_held(&own);
+        }
+        if !self.lexicals.unit_lexicals.read().contains_name(name) {
+            return true;
+        }
+        self.unit_lexical_slot(name, Some(sym))
+            .is_none_or(|own| !matches!(own.view(), ValueView::ContainerRef(own) if !is_held(&own)))
+    }
+
+    /// Refuses a store through `cell`, the variable `name`'s own, when the
+    /// variable is readonly.
+    // Cost: O(c), c = cells on the binding chain.
+    pub(super) fn check_store_cell_writable(
+        &self,
+        cell: &Value,
+        name: &str,
+        sym: crate::symbol::Symbol,
+    ) -> Result<(), RuntimeError> {
+        let decision = if crate::value::readonly_binding_cells_possible() {
+            crate::vm::vm_check_read_only_binding::binding_chain_decision(cell.clone())
+        } else {
+            None
+        };
+        match decision {
+            Some(crate::vm::vm_check_read_only::FreeVarBinding::Readonly(kind, bound)) => Err(
+                crate::vm::vm_check_read_only::readonly_binding_error(kind, &bound),
+            ),
+            Some(crate::vm::vm_check_read_only::FreeVarBinding::Writable) => Ok(()),
+            None => self.check_readonly_for_modify_sym(name, sym),
+        }
+    }
+
+    /// `$x = <scalar>` through [`Self::frame_store_cell`]. `false`: declined,
     /// nothing consumed. `keep` leaves the stored value on the stack.
-    // Cost: as `lexsub_frame_cell`.
+    // Cost: as `frame_store_cell`.
     #[inline]
     pub(super) fn exec_lexsub_free_store(
         &mut self,
@@ -67,24 +161,25 @@ impl Interpreter {
         name_idx: u32,
         keep: bool,
     ) -> Result<bool, RuntimeError> {
-        let Some(cell) = self.lexsub_frame_cell(code, name_idx).cloned() else {
+        let Some(cell) = self.frame_store_cell(code, name_idx) else {
             return Ok(false);
         };
         self.store_captured_scalar_cell(code, &cell, name_idx, keep)
     }
 
     /// `$x++` and its siblings on an `Int` through
-    /// [`Self::lexsub_frame_cell`]. `false`: declined, nothing changed. Also
-    /// declined for a cell with a declared type or a readonly mark, whose
-    /// errors name the operator, and for a step out of the `i64` range.
-    // Cost: as `lexsub_frame_cell`.
+    /// [`Self::frame_store_cell`]. `false`: declined, nothing changed. Also
+    /// declined for a cell whose declared type is not exactly `Int` or that
+    /// has a readonly mark, whose errors name the operator, and for a step out
+    /// of the `i64` range.
+    // Cost: as `frame_store_cell`.
     pub(super) fn exec_lexsub_free_incdec(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
         k: IncDec,
     ) -> Result<bool, RuntimeError> {
-        let Some(cell) = self.lexsub_frame_cell(code, name_idx).cloned() else {
+        let Some(cell) = self.frame_store_cell(code, name_idx) else {
             return Ok(false);
         };
         let ValueView::ContainerRef(arc) = cell.view() else {
@@ -93,7 +188,11 @@ impl Interpreter {
         // Another thread may step the same variable between the read and the
         // write below: the by-name path holds the cell across both.
         if arc.readonly_kind().is_some()
-            || crate::value::lookup_cell_constraint_unless_trivial(&arc).is_some()
+            || crate::value::lookup_cell_constraint_unless_trivial(&arc).is_some_and(|c| {
+                c.element_of.is_some()
+                    || c.ty != "Int"
+                    || !super::vm_set_upvalue::is_exactly_of(&c, &Value::int(0))
+            })
             || self.threads.shared_vars_active
             || crate::value::container_lock::multi_mutator_threads_live()
         {
