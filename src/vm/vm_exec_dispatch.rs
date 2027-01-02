@@ -2774,6 +2774,7 @@ impl Interpreter {
                         // puts the stale container back over the live slot.
                         if name.starts_with(['@', '%'])
                             && code.our_locals.iter().any(|(_, q)| q.as_str() == name)
+                            && !self.container_of_package_body(name_sym, false)
                         {
                             self.set_our_var(name.clone(), arc.load().into_deref());
                         }
@@ -2975,6 +2976,8 @@ impl Interpreter {
                     && crate::qualified::is_qualified(name_sym)
                     && self.at_module_toplevel()
                     && !self.env().contains_key_sym(name_sym);
+                // The bare key of the `our` store is the one of the file.
+                let of_package_body = self.container_of_package_body(name_sym, sg_is_vardecl);
                 if unit_lexical_write || our_scalar_write {
                     // nothing further: the cell is the only home for this name
                 } else if package_constant {
@@ -3067,7 +3070,7 @@ impl Interpreter {
                 // Persist `our`-scoped variables so they survive block-scope
                 // restoration (which only preserves env keys that existed
                 // before the block).  `::('name')` falls back to this store.
-                if !unit_lexical_write && !our_scalar_write {
+                if !unit_lexical_write && !our_scalar_write && !of_package_body {
                     self.set_our_var(name.clone(), val.clone());
                     // A package-qualified `$` write (`$GLOBAL::G = 1`,
                     // `GLOBAL::<$G> = 1`) creates the package's `$G`; its
