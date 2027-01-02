@@ -446,6 +446,15 @@ impl Interpreter {
             }
         }
         for (sym, val) in lexsub_bindings {
+            // The routine hides a `my &name` further out, which the frame
+            // that calls the closure can show under the same name.
+            if self.env().get_sym(sym).is_some_and(|outer| {
+                let name = sym.as_str().trim_start_matches('&');
+                Self::env_callable_is_lexical_override(outer, name)
+            }) && !authoritative_captures.contains(&sym)
+            {
+                authoritative_captures.push(sym);
+            }
             env.insert_sym(sym, val);
         }
         // `&?ROUTINE` is a lexical: the closure means the routine it is

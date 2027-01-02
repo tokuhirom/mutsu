@@ -192,6 +192,7 @@ impl Encode for CompiledCode {
             constants_over_terms,
             eval_scopes,
             eval_routine_scoped_names,
+            eval_own_names,
             unscoped_amp_reads,
             bound_amp_reads,
             needs_cell_free_vars,
@@ -451,6 +452,7 @@ impl Encode for CompiledCode {
         constants_over_terms.encode(encoder)?;
         eval_scopes.encode(encoder)?;
         eval_routine_scoped_names.encode(encoder)?;
+        eval_own_names.encode(encoder)?;
         unscoped_amp_reads.encode(encoder)?;
         bound_amp_reads.encode(encoder)?;
         needs_cell_free_vars.encode(encoder)?;
@@ -673,6 +675,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             constants_over_terms: Decode::decode(decoder)?,
             eval_scopes: Decode::decode(decoder)?,
             eval_routine_scoped_names: Decode::decode(decoder)?,
+            eval_own_names: Decode::decode(decoder)?,
             unscoped_amp_reads: Decode::decode(decoder)?,
             bound_amp_reads: Decode::decode(decoder)?,
             needs_cell_free_vars: Decode::decode(decoder)?,
