@@ -136,9 +136,7 @@ impl Interpreter {
                 .find(|hidden| hidden.name == key);
             match (hidden, value) {
                 (Some(hidden), value) => hidden.value = value,
-                (None, Some(value)) => {
-                    self.env_mut().insert_sym(key, value);
-                }
+                (None, Some(value)) => self.lend_dynamic(key, value),
                 (None, None) => {
                     self.env_mut().remove_sym(key);
                 }

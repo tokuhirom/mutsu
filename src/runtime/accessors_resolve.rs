@@ -979,7 +979,12 @@ impl Interpreter {
         }
         // A routine a block-scoped `use` bound lexically has no registry
         // alias: a by-name lookup in that block reads its binding (ADR-8751).
-        if !has_packages && let Some(value) = self.active_lexical_import_value(lookup_name) {
+        // A `proto` family that the code declares itself hides them all.
+        let declared = env == CodeVarEnv::Nothing && self.has_proto(lookup_name);
+        if !has_packages
+            && !declared
+            && let Some(value) = self.active_lexical_import_value(lookup_name)
+        {
             return value;
         }
         // Look up as a function reference (including multi subs).

@@ -1089,6 +1089,7 @@ impl Compiler {
         if !self.code.eval_site_chains.contains(&chain) {
             self.code.eval_site_chains.push(chain);
         }
+        self.note_site_hidden_imports(None);
     }
 
     /// Emit the hoist-pass registration of one `Stmt::SubDecl`: a plan-only

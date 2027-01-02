@@ -543,7 +543,7 @@ impl Interpreter {
         // raw `role_args` only when resolution did not run (no candidate
         // list, i.e. a role with a single unconditional definition).
         let resolved_type_arg_values = resolved.as_ref().map(|(_, _, values)| values.clone());
-        let role = match &resolved {
+        let mut role = match &resolved {
             Some((role_def, _, _)) => Some(role_def.clone()),
             None => self.types.registry().roles.get(role_name).map(|r| RoleDef::clone(r)),
         };
@@ -615,7 +615,26 @@ impl Interpreter {
                 // mixin's: rakudo raises it only when the pun is used
                 // (`P[Int].new`). Test::Fuzz's `Fuzzed[...]` role.
                 match self.ensure_parametric_role_pun_class(role_name, role_args) {
-                    Ok(pun) => body_home = pun,
+                    Ok(pun) => {
+                        // A default in a block of the body reads the run of
+                        // the body for these arguments.
+                        if let Some(role) = &mut role
+                            && let Some(class) =
+                                pun.as_ref().and_then(|pun| self.types.registry().classes.get(pun).cloned())
+                        {
+                            for own in &mut role.attributes {
+                                if let Some(bound) = class
+                                    .attributes
+                                    .iter()
+                                    .find(|a| a.name == own.name && a.sigil == own.sigil)
+                                {
+                                    own.default.clone_from(&bound.default);
+                                    own.captured_env.clone_from(&bound.captured_env);
+                                }
+                            }
+                        }
+                        body_home = pun;
+                    }
                     Err(err) if err.is_role_stub_unimplemented() => {}
                     Err(err) => return Err(err),
                 }
@@ -680,6 +699,7 @@ impl Interpreter {
                         self.set_aside_role_statics(role_name, &ops, &declared)
                     };
                     let class_scope = self.begin_class_scope(Symbol::intern(&base_type));
+                    let held_defaults = self.types.nested_role_defaults.replace(Vec::new());
                     let body_result = self
                         .run_role_body_for_composition(
                             role_name,
@@ -701,6 +721,7 @@ impl Interpreter {
                                 role_name, role_name, &Default::default(), &arguments,
                             )
                         });
+                    self.give_role_its_nested_defaults(role_name, role.as_mut(), held_defaults);
                     self.end_scoped_fixtures(class_scope);
                     self.put_back_role_statics(role_name, first_statics);
                     for (name, prior) in outer_vars.into_iter().rev() {
@@ -1000,13 +1021,42 @@ impl Interpreter {
                     // not of the frame that mixes it in.
                     let constraint = mixed_in_constraint(attr, Some(&mixins));
                     let unset = self.unset_attr_value(*sigil, constraint.as_deref());
-                    let raw = match self.with_attr_topic(unset, |interp| {
+                    // The default of an attribute of a role that this one does
+                    // reads the variables of that role's body.
+                    let declaring = attr.declaring_package.filter(|role| role.as_str() != role_name);
+                    let mut declaring_statics = Vec::new();
+                    if let Some(scope) = declaring.and_then(|declaring| {
+                        self.types.role_body_scope(Symbol::intern(role_name), declaring)
+                    }) {
+                        self.inject_class_body_statics_saving(scope.as_str(), &mut declaring_statics);
+                    }
+                    let nearest = if declaring_statics.is_empty() {
+                        nearer.clone()
+                    } else {
+                        let mut names = nearer.as_ref().clone();
+                        for (key, _) in &declaring_statics {
+                            names.retain(|(name, _)| name != key.as_str());
+                            if let Some(value) = self.env.get_sym(*key).cloned() {
+                                names.push((key.as_str().to_string(), value));
+                            }
+                        }
+                        std::sync::Arc::new(names)
+                    };
+                    // It calls the routines of the body by their bare names.
+                    let saved_package = self.current_package();
+                    self.set_current_package(
+                        declaring.map_or(role_name, |role| role.as_str()).to_string(),
+                    );
+                    let raw = self.with_attr_topic(unset, |interp| {
                         interp.eval_decl_trait_arg_with_captured_env(
                             default_arg,
                             attr.captured_env.as_ref(),
-                            Some(&nearer),
+                            Some(&nearest),
                         )
-                    }) {
+                    });
+                    self.set_current_package(saved_package);
+                    self.restore_class_body_statics(declaring_statics.into_iter());
+                    let raw = match raw {
                         Ok(raw) => raw,
                         Err(e) => {
                             refused = Some(e);
@@ -1014,6 +1064,7 @@ impl Interpreter {
                         }
                     };
                     if matches!(sigil, '@' | '%') {
+                        let raw = raw.detach_shared_container();
                         match self.role_default_container(role_name, attr, constraint, raw) {
                             Ok(value) => value,
                             Err(e) => {
@@ -1022,7 +1073,13 @@ impl Interpreter {
                             }
                         }
                     } else {
-                        raw
+                        match self.role_scalar_default(role_name, attr, constraint.as_deref(), raw) {
+                            Ok(value) => value,
+                            Err(e) => {
+                                refused = Some(e);
+                                break;
+                            }
+                        }
                     }
                 } else if !is_built && !of_type_object && !matches!(sigil, '@' | '%') {
                     let constraint = mixed_in_constraint(attr, Some(&mixins));

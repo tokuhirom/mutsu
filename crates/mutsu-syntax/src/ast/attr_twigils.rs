@@ -52,6 +52,8 @@ impl<'ast> Visit<'ast> for AttrTwigilScan {
             Stmt::ProtoDecl {
                 is_method: true, ..
             } => {}
+            // An initializer runs with the object as its `self`.
+            Stmt::HasDecl { .. } => {}
             _ => walk_stmt(self, stmt),
         }
     }
