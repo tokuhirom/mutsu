@@ -695,6 +695,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.proto_name = Some(name.to_string());
                 self.walk_routine_body(stmt);
             }
+            // The names it lists are declared in the block around it.
+            Stmt::NestedMethodCapture { closure, .. } => self.visit_expr(closure),
             // A method hoisted out of a nested block: the block still has its
             // code, where the names of the block are in scope.
             Stmt::MethodDecl {

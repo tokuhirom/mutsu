@@ -584,6 +584,10 @@ pub(crate) struct ModuleState {
     /// the importing and the variables that the body declares for the import
     /// (`VarMarks::imported_from`), which get no env alias.
     pub(crate) role_body_bound_imports: Option<(crate::symbol::Symbol, Vec<crate::symbol::Symbol>)>,
+    /// What the `sub EXPORT` hook of the last `use` outside every lexical
+    /// import set returned, by declaration key, until the type body's
+    /// declaration takes it (`OpCode::GetImportedVar`).
+    pub(crate) body_hook_values: rustc_hash::FxHashMap<crate::symbol::Symbol, crate::value::Value>,
     /// Imported bare names recorded for each module owner. This is narrower
     /// than `module_scope_lexicals`: the latter also contains a module's own
     /// `our`/class-body names, while the VM's env fallback must only redirect
@@ -1057,6 +1061,7 @@ impl ModuleState {
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
             role_body_bound_imports: None,
+            body_hook_values: Default::default(),
             module_imported_lexical_names: std::sync::Arc::new(PackageKeyed::default()),
             lexical_package_memo: std::cell::Cell::new([None; 2]),
             no_module_packages_epoch: std::cell::Cell::new(u64::MAX),
@@ -1172,6 +1177,7 @@ impl ModuleState {
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
             role_body_bound_imports: None,
+            body_hook_values: Default::default(),
             module_imported_lexical_names: self.module_imported_lexical_names.clone(),
             lexical_package_memo: std::cell::Cell::new([None; 2]),
             no_module_packages_epoch: std::cell::Cell::new(u64::MAX),

@@ -357,6 +357,14 @@ impl Interpreter {
         let lp = spec.loops.get(usize::from(l))?;
         let at = usize::from(lp.param);
         let top = stack.peek(0)?;
+        // While the program may read a lexical by a name made at run time, the
+        // frame's loop keeps its `$_` in the env as well.
+        if (lp.named || lp.cell.is_some())
+            && (crate::opcode::reflective_name_access_possible()
+                || crate::opcode::caller_frame_read_possible())
+        {
+            return None;
+        }
         let (first, counter) = match lp.source {
             LoopSource::While { .. } => return None,
             LoopSource::Upto => {
@@ -372,12 +380,7 @@ impl Interpreter {
             LoopSource::Array => {
                 // (An itemized list, as a call may answer, is one item.)
                 let itemized = matches!(top.view(), ValueView::Array(_, k) if k.is_itemized());
-                // While the program may read a lexical by a name made at run
-                // time, the frame's loop keeps its `$_` in the env as well.
-                let named = lp.cell.is_some()
-                    && (crate::opcode::reflective_name_access_possible()
-                        || crate::opcode::caller_frame_read_possible());
-                if itemized || named || !plain_array_source(top) {
+                if itemized || !plain_array_source(top) {
                     return None;
                 }
                 let first = match super::vm_for_loop_items::for_live_array_item(top, 0) {

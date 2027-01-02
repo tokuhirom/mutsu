@@ -1374,6 +1374,9 @@ pub struct Compiler {
     /// compiled while it is non-empty gets an `OpCode::LexImportCall`
     /// prefix. Nested routines and closures inherit it.
     lexical_import_chain: Vec<Symbol>,
+    /// How many of them stand around the package whose body this compiles
+    /// (`NestedMethodCaptureSpec::import_sets` lists the others).
+    package_import_mark: usize,
     /// The import regions (`OpCode::ImportScope::region`) of the blocks
     /// enclosing the code being compiled, outermost first. Nested routines
     /// and closures inherit it and record it as
@@ -2529,6 +2532,8 @@ pub struct Compiler {
     hoisted_from_names: std::rc::Rc<[String]>,
     /// `hoisted_from_names` of the next method body (`compile_method_body`).
     next_method_eval_names: std::rc::Rc<[String]>,
+    /// Those that are routines, and no `&` variable.
+    next_method_block_subs: Vec<Symbol>,
     /// The sigilless names a `use` in this frame bound to what the module
     /// exports (`bind_block_imported_vars`): fixed once the import ran.
     imported_terms: std::collections::HashSet<String>,
@@ -3028,6 +3033,7 @@ impl Compiler {
             fatalize_exempt: Vec::new(),
             fatal_slice_indices: Vec::new(),
             lexical_import_chain: Vec::new(),
+            package_import_mark: 0,
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),
             lexical_set_scope: HashMap::new(),
@@ -3282,6 +3288,7 @@ impl Compiler {
             outside_eval_names: std::rc::Rc::from([]),
             hoisted_from_names: std::rc::Rc::from([]),
             next_method_eval_names: std::rc::Rc::from([]),
+            next_method_block_subs: Vec::new(),
             imported_terms: std::collections::HashSet::new(),
             enclosing_imported_terms: std::collections::HashSet::new(),
             eval_outer_term_names: std::collections::HashSet::new(),

@@ -81,6 +81,7 @@ impl Compiler {
         // An attribute default or a class-body statement calls what the `use`s
         // around the declaration imported (ADR-8751).
         chunk_compiler.lexical_import_chain = self.lexical_import_chain.clone();
+        chunk_compiler.package_import_mark = self.lexical_import_chain.len();
         chunk_compiler.import_region_chain = self.import_region_chain.clone();
         self.hand_down_import_hiders(&mut chunk_compiler);
         self.inherit_deferred_unit_sets(&mut chunk_compiler);
@@ -1076,7 +1077,6 @@ impl Compiler {
         // line has to be tracked here, walking the body in source order.
         let mut decl_line = self.last_source_line;
         let member_around = self.member_stmt_from.take();
-        let body_names = super::body_scans::names_hidden_from_hoisted_methods(body);
         for stmt in flattened {
             if let Stmt::SetLine(line, span) = stmt {
                 decl_line = Some(*line);
@@ -1176,6 +1176,7 @@ impl Compiler {
                 is_raw,
                 return_type,
                 nested_capture_names,
+                nested_capture_subs,
                 ..
             } = stmt
             else {
@@ -1183,11 +1184,8 @@ impl Compiler {
             };
             // An `EVAL` in the method sees what the blocks around it declare.
             self.next_method_eval_names = nested_capture_names.as_slice().into();
-            self.next_method_block_names = nested_capture_names
-                .iter()
-                .filter(|name| body_names.contains(name.as_str()))
-                .cloned()
-                .collect();
+            self.next_method_block_names = nested_capture_names.iter().cloned().collect();
+            self.next_method_block_subs.clone_from(nested_capture_subs);
             // A dynamically named method (`method ::('x') { ... }`) is compiled
             // here too: its body must see the routines the `use`s around the
             // class bound (`lexical_import_chain`), which the registration-time

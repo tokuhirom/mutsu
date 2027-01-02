@@ -156,11 +156,18 @@ impl crate::ast_visit::VisitMut for Hoister {
         if let Stmt::MethodDecl {
             nested_capture_index,
             nested_capture_names,
+            nested_capture_subs,
             ..
         } = &mut decl
         {
             *nested_capture_index = Some(index);
             nested_capture_names.clone_from(&self.variables);
+            // `&f` among the routines is a variable.
+            let subs = self.variables.iter().filter_map(|name| {
+                let is_variable = self.routines.iter().any(|own| own.as_str() == name);
+                name.strip_prefix('&').filter(|_| !is_variable)
+            });
+            *nested_capture_subs = subs.map(Symbol::intern).collect();
         }
         self.hoisted.push(decl);
     }
@@ -236,7 +243,8 @@ fn marked_proto_copy(stmt: &Stmt) -> Stmt {
 }
 
 /// The names of the `sub`s and `proto`s `block` itself declares (a
-/// `SyntheticBlock` shares its scope), added to `out` once each.
+/// `SyntheticBlock` shares its scope), its `&` variables with their sigil, and
+/// the term keys of its constants, added to `out` once each.
 fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
     for stmt in crate::ast::scope_members(block) {
         match stmt {
@@ -250,25 +258,75 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
                 is_method: false,
                 ..
             } if !out.contains(name) => out.push(*name),
+            // `my &f := { ... }`, `constant K = ...`.
+            Stmt::VarDecl {
+                name,
+                is_our,
+                constant,
+                ..
+            } => {
+                if constant.is_some() && !name.starts_with(['$', '@', '%', '&']) {
+                    out.push(Symbol::intern(&crate::term_names::term_key(name)));
+                } else if name.starts_with('&') && !is_our {
+                    let code = Symbol::intern(name);
+                    if !out.contains(&code) {
+                        out.push(code);
+                    }
+                }
+            }
             _ => {}
         }
     }
 }
 
-/// The variables `block` itself declares (a `SyntheticBlock` shares its
-/// scope), added to `out`.
-// Cost: O(s), s = statements of `block`.
+/// The variables `block` itself declares or imports (a `SyntheticBlock` shares
+/// its scope), added to `out`: a sigilless one under its term key.
+// Cost: O(s + v), s = statements of `block`, v = variables its `use`s export.
 fn collect_block_variables(block: &[Stmt], out: &mut Vec<String>) {
-    out.extend(
-        crate::ast::scope_members(block).filter_map(|stmt| match stmt {
+    for stmt in crate::ast::scope_members(block) {
+        match stmt {
+            Stmt::SubDecl {
+                name,
+                name_expr: None,
+                ..
+            } => out.push(format!("&{name}")),
             Stmt::VarDecl {
                 name,
-                is_our: false,
+                is_our,
+                marks,
+                constant,
                 ..
-            } => Some(name.clone()),
-            _ => None,
-        }),
-    );
+            } => {
+                let constant = constant.is_some() && !name.starts_with(['$', '@', '%', '&']);
+                if *is_our && !constant {
+                    continue;
+                }
+                let term = marks.sigilless_decl || constant;
+                out.push(match term {
+                    true => crate::term_names::term_key(name),
+                    false => name.clone(),
+                });
+            }
+            Stmt::Use {
+                module,
+                tags,
+                imports,
+                ..
+            } => {
+                out.extend(
+                    crate::parser::scanned_exported_vars(module)
+                        .iter()
+                        .flat_map(|vars| vars.iter())
+                        .filter(|var| var.imported_by(tags))
+                        .map(crate::parser::ExportedVar::export_key),
+                );
+                // An operator is looked up in the import sets.
+                let routines = imports.iter().filter(|name| !name.contains(':'));
+                out.extend(routines.map(|name| format!("&{name}")));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Whether `stmt` declares a method of its class, and no `my` or `our` routine.
@@ -383,11 +441,13 @@ pub fn unhoist(body: &[Stmt]) -> std::borrow::Cow<'_, [Stmt]> {
         if let Stmt::MethodDecl {
             nested_capture_index,
             nested_capture_names,
+            nested_capture_subs,
             ..
         } = &mut decl
         {
             *nested_capture_index = None;
             nested_capture_names.clear();
+            nested_capture_subs.clear();
         }
         let index = *index as usize;
         if methods.len() <= index {

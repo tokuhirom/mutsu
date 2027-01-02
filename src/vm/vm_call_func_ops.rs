@@ -748,6 +748,13 @@ impl Interpreter {
         {
             return done;
         }
+        // `%h{$k}:p` of a plain Hash, whose builtin no routine can hide.
+        if matches!(arity, 5 | 6)
+            && code.const_sym(name_idx) == crate::symbol::wk::subscript_adverb()
+            && self.try_subscript_adverb_site(arity as usize)
+        {
+            return Ok(());
+        }
         if let Some(done) = self.exec_call_func_preamble(code, name_idx, arity, compiled_fns, site)
         {
             return done;

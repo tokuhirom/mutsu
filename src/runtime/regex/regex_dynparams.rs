@@ -634,14 +634,7 @@ impl Interpreter {
                 }
                 continue;
             }
-            match prior {
-                Some(value) => {
-                    self.env.insert(key, value);
-                }
-                None => {
-                    self.env.remove(&key);
-                }
-            }
+            self.uncover_env_entry(Symbol::intern(&key), prior);
         }
     }
 }

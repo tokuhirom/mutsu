@@ -79,12 +79,11 @@ impl Interpreter {
     ) {
         let declared = self.decl_declared_type_constraint(decl, name);
         self.set_var_type_constraint(name, constraint);
-        let current = match decl {
-            Some(_) => self
-                .own_var_type_constraint_record(Symbol::intern(name))
-                .and_then(|c| c.as_str().map(str::to_owned)),
-            None => self.var_type_constraint(name),
-        };
+        // The record just written, in the frame: by name, a file's variable
+        // still answers with the container it held before the bind.
+        let current = self
+            .own_var_type_constraint_record(Symbol::intern(name))
+            .and_then(|c| c.as_str().map(str::to_owned));
         if current == declared {
             // The plain `Str` (or absent) lane already says both.
             return;

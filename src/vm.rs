@@ -205,6 +205,7 @@ mod vm_light_named_terms;
 mod vm_light_sigilless_marks;
 mod vm_maybe_call_miss_lane;
 mod vm_module_own_type;
+mod vm_nativecall_subscript_import;
 mod vm_nil_absorb_lane;
 mod vm_owed_call_args;
 mod vm_sequence_role_delegate;
@@ -336,6 +337,7 @@ mod vm_closure_light_checks;
 mod vm_closure_light_def_bind;
 mod vm_closure_light_item;
 mod vm_closure_light_methods;
+mod vm_closure_light_primed;
 mod vm_closure_light_routine;
 mod vm_closure_light_spread;
 mod vm_closure_light_terms;
@@ -1069,6 +1071,7 @@ mod vm_spec_native_reads;
 mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
+mod vm_spec_nested_store;
 mod vm_spec_ops;
 mod vm_spec_order;
 #[cfg(feature = "jit")]

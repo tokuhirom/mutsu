@@ -53,6 +53,10 @@ impl Compiler {
         else {
             return false;
         };
+        // A `use` nearer than the routine may bind the name.
+        if self.lexical_import_chain_idx_where(*name, true).is_some() {
+            return false;
+        }
         // Link the chunk itself (#9072): the run-time table in hand is not
         // guaranteed to hold the callee.
         let Some(link) = self

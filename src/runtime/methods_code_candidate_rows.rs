@@ -54,6 +54,9 @@ impl Interpreter {
         if op == CodeOp::AddDispatchee && args.len() == 1 {
             let (package, name) = (data.package.resolve(), data.name.resolve());
             crate::runtime::dispatch_proto_dispatchee::grow_captured_dispatcher(data, &args[0]);
+            // What operator sites remember of the family is keyed by the import
+            // tables' generation, which a write moves.
+            self.module.lexical_imports.write(|_| ());
             return Some(
                 self.add_routine_dispatchee(&package, &name, &args[0])
                     .map(|()| target.clone()),

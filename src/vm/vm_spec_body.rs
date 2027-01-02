@@ -556,6 +556,7 @@ impl SpecBody {
                             loop_at,
                             source,
                             cell,
+                            named,
                         }) = for_loop_shape(body, i)
                         && declared.len() + params as usize <= MAX_SPEC_LOCALS
                         && let Some(param) =
@@ -592,6 +593,7 @@ impl SpecBody {
                         next: 0,
                         source,
                         cell,
+                        named,
                         outer: match open_loop {
                             Some((o, _)) => Some(u8::try_from(o).ok()?),
                             None => None,
@@ -634,6 +636,7 @@ impl SpecBody {
                         next: 0,
                         source: LoopSource::While { cond_end },
                         cell: None,
+                        named: false,
                         outer: match open_loop {
                             Some((o, _)) => Some(u8::try_from(o).ok()?),
                             None => None,

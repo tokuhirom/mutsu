@@ -608,8 +608,8 @@ pub(super) fn transparent_block(body: &CompiledCode, at: usize, end: usize) -> b
 }
 
 /// Whether the five operands before the `__mutsu_subscript_adverb` call at
-/// `at` end in a constant read-only adverb (`p`, `k`, `v`, `kv`), no
-/// second adverb (`Nil`) and the associative marker, each pushed by its own
+/// `at` end in a constant read-only adverb (`p`, `k`, `v`, `kv`), the
+/// name of the subscripted variable (or `Nil`) and the associative marker, each pushed by its own
 /// constant op and `ContainerizePair`; with `lexchain`, followed by a sixth,
 /// the lexical-import chain marker (`__subscript_lexchain__N`).
 // Cost: O(1).
@@ -639,8 +639,9 @@ pub(super) fn subscript_adverb_read_only(body: &CompiledCode, at: usize, lexchai
     };
     matches!(
         body.ops.get(from..at),
-        Some([mode, OpCode::ContainerizePair, OpCode::LoadNil, OpCode::ContainerizePair, marker, OpCode::ContainerizePair])
-            if const_str(mode).is_some_and(|m| matches!(m.as_str(), "p" | "k" | "v" | "kv"))
+        Some([mode, OpCode::ContainerizePair, name, OpCode::ContainerizePair, marker, OpCode::ContainerizePair])
+            if (matches!(name, OpCode::LoadNil) || const_str(name).is_some())
+                && const_str(mode).is_some_and(|m| matches!(m.as_str(), "p" | "k" | "v" | "kv"))
                 && const_str(marker).as_deref() == Some(crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER)
     )
 }

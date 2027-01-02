@@ -141,7 +141,8 @@ impl Interpreter {
         let positional: Vec<Value> = args
             .iter()
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
-            .cloned()
+            // An attribute may arrive as its container (`Failure.new($!fault)`).
+            .map(Value::deref_container)
             .collect();
         let args = positional.as_slice();
         if args.len() >= 2 {

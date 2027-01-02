@@ -7,6 +7,7 @@
 //! compiled engine's `Code` / `VarDecl` ops call it.
 
 use super::super::*;
+use crate::runtime::resolution_eval::ReportedWrites;
 use super::regex_alias_var_call::InterpCallCase;
 use super::regex_grammar_cursor::RuleSelf;
 
@@ -234,7 +235,7 @@ impl Interpreter {
             self.env.insert(k.clone(), v.clone());
         }
         let writable = self.enter_regex_variables(saved.iter().map(|(name, _)| name));
-        let mut writes: Vec<String> = Vec::new();
+        let mut writes = ReportedWrites::default();
         let in_code = std::mem::replace(&mut self.regex_state.in_regex_code_block, true);
         let result = self.eval_block_value_reporting_writes(body, &mut writes);
         self.regex_state.in_regex_code_block = in_code;
@@ -244,7 +245,7 @@ impl Interpreter {
             None => result.unwrap_or(Value::NIL),
         };
         let scoped: Vec<String> = saved.iter().map(|(name, _)| name.clone()).collect();
-        for name in writes.iter().filter(|name| scoped.contains(name)) {
+        for name in writes.names.iter().filter(|name| scoped.contains(name)) {
             if let Some(now) = self.env.get(name).cloned() {
                 new_caps.regex_vars_mut().insert(name.clone(), now);
             }

@@ -1152,10 +1152,39 @@ impl Interpreter {
         let Some(val) = val else {
             return;
         };
+        // A closure's name is the cell it took the method's copy of the
+        // attribute in, which is not the attribute's own container.
+        let val = match val.view() {
+            ValueView::ContainerRef(cell) if !self.self_attr_holds_cell(name) => cell.load(),
+            _ => val,
+        };
         if Self::is_non_mirrorable_attr_value(&val) {
             return;
         }
         self.write_self_attr_cell(name, val);
+    }
+
+    /// Whether the attribute `name` of `self` holds a cell: a `:=` bound it to
+    /// a container.
+    // Cost: O(1).
+    fn self_attr_holds_cell(&self, name: &str) -> bool {
+        let Some(((bare, is_private), self_val)) =
+            Self::attr_twigil_base(name).zip(self.get_env_self())
+        else {
+            return false;
+        };
+        self.with_self_attr(
+            &self_val,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            is_private,
+            crate::value::attr_twigil_sigil(name).unwrap_or('$'),
+            |_, map, key| {
+                map.get(key.as_str())
+                    .is_some_and(|v| matches!(v.view(), ValueView::ContainerRef(_)))
+            },
+        )
+        .unwrap_or(false)
     }
 
     /// Snapshot the env/shared value of an array/hash attribute variable before a

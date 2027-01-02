@@ -10,6 +10,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::*;
+use crate::runtime::resolution_eval::ReportedWrites;
 use super::regex_dynparams::SavedDynParams;
 use super::regex_grammar_cursor::RuleSelf;
 use super::regex_helpers::NamedRegexLookupSpec;
@@ -128,7 +129,11 @@ impl Interpreter {
         }
         let def = std::sync::Arc::clone(def);
         let scope = self.install_subrule_token_capture(name, pkg, None);
-        let completed = self.args_with_defaults(&def.param_defs, args, at.map(|at| (at, pkg)));
+        // A default means what is around the rule's declaration.
+        let code_package = self.types.rule_code_package(&def);
+        let completed = self.in_rule_package(Some(code_package), pkg, |interp| {
+            interp.args_with_defaults(&def.param_defs, args, at.map(|at| (at, pkg)))
+        });
         self.restore_subrule_dynamic_params(scope.unwrap_or_default());
         completed
     }
@@ -156,7 +161,7 @@ impl Interpreter {
         // An omitted positional without a value ends the positionals that can
         // be passed on.
         let mut positionals_end = false;
-        let mut writes: Vec<String> = Vec::new();
+        let mut writes = ReportedWrites::default();
         for pd in params.iter().filter(|pd| !pd.is_invocant && !pd.slurpy) {
             let argument = if pd.named {
                 args.iter().rev().find_map(|arg| match arg.view() {
@@ -189,7 +194,8 @@ impl Interpreter {
                     };
                     if let Some(chunk) = self.param_chunks(pd).and_then(|c| c.default_chunk.as_ref())
                     {
-                        writes.extend(chunk.code.free_var_writes.iter().map(|name| name.resolve()));
+                        writes.names.extend(chunk.code.free_var_writes.iter().map(|name| name.resolve()));
+                        writes.rebound.extend(chunk.code.free_var_rebinds.iter().map(|name| name.resolve()));
                     }
                     // A Nil argument would ask for the default again.
                     if value.is_nil() {

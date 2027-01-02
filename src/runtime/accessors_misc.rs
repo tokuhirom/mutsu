@@ -501,6 +501,12 @@ impl Interpreter {
         if let Some(v) = self.env.get(&name).cloned()
             && let ValueView::ContainerRef(arc) = v.view()
         {
+            // The container was refilled, and the cell still leads to it.
+            if name.starts_with(['@', '%'])
+                && v.clone().into_deref().same_binding(&restored)
+            {
+                return;
+            }
             arc.lock().unwrap().clone_from(&restored);
             return;
         }

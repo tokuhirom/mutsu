@@ -311,6 +311,11 @@ impl Interpreter {
                 "__mutsu_subscript_adverb expects target, index, and mode",
             ));
         }
+        if !self.dispatch.skip_postcircumfix_overload
+            && let Some(answer) = super::subscript_adverb_plain::plain_hash_adverb(args)
+        {
+            return Ok(answer);
+        }
         // A role mixed into a list or a hash does not hide its elements.
         if let Some(elements) = self.types.mixed_in_elements(&args[0]) {
             let mut args = args.to_vec();

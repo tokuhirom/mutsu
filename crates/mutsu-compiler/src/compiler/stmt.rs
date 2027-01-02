@@ -843,11 +843,30 @@ impl Compiler {
                 routines,
             } => {
                 self.compile_expr(closure);
+                // The closure holds the value of a constant, not its name.
+                let (mut names, mut constants) = (Vec::new(), Vec::new());
+                for key in routines {
+                    let Some(term) = crate::term_names::term_spelling(key.as_str()) else {
+                        names.push(*key);
+                        continue;
+                    };
+                    if let Some(value) = self.constant_value(term).cloned() {
+                        constants.push((*key, self.code.add_constant(value)));
+                    }
+                }
                 self.code.emit(OpCode::CaptureNestedMethodEnv(Box::new(
                     crate::opcode::NestedMethodCaptureSpec {
                         index: *index,
                         group: *group,
-                        routines: routines.clone(),
+                        routines: names,
+                        constants,
+                        import_sets: self
+                            .lexical_import_chain
+                            .iter()
+                            .skip(self.package_import_mark)
+                            .rev()
+                            .copied()
+                            .collect(),
                     },
                 )));
             }
@@ -1856,7 +1875,11 @@ impl Compiler {
                     } else if let Some(module) = &marks.imported_from {
                         // The variable a `use` of a package body imports.
                         let module_idx = self.code.add_constant(Value::str(module.to_string()));
-                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        let key = match marks.sigilless_decl {
+                            true => crate::term_names::bareword_target_key(name),
+                            false => name.clone(),
+                        };
+                        let name_idx = self.code.add_constant(Value::str(key));
                         self.code.emit(OpCode::GetImportedVar {
                             module_idx,
                             name_idx,
@@ -4049,6 +4072,7 @@ impl Compiler {
                     || !self.branch_takes_names_back(body) && !Self::has_let_deep(body))
                     && !Self::given_body_needs_phaser_scope(body)
                     && !Self::has_catch_or_control(body)
+                    && Self::import_region_start(body).is_none()
                     && !super::body_scans::declares_dynamic_local(body);
                 // A ladder kept as clause ops matches the `$_` of the env, so
                 // it may not have a slot.
@@ -4151,7 +4175,12 @@ impl Compiler {
                 // 111) -- see `OpCode::ResetStateLocals`. A statement modifier
                 // has no block of its own.
                 let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
-                if Self::given_body_needs_phaser_scope(body) {
+                // What the body imports is lexical to it. A phaser block opens
+                // the region itself.
+                let phaser_scope = Self::given_body_needs_phaser_scope(body);
+                let import_region = (!phaser_scope && !*is_statement_modifier)
+                    .then(|| self.open_import_scope_region(body));
+                if phaser_scope {
                     // A `given`/`with` body with a LEAVE/KEEP/UNDO phaser is a
                     // real block scope. Like every other `given`, it nets one
                     // value (`stmt_nets_a_stack_value`): a non-final statement
@@ -4216,6 +4245,9 @@ impl Compiler {
                         self.rw_tail_branch = false;
                     }
                 }
+                if let Some(region) = import_region {
+                    self.close_import_scope_region(region);
+                }
                 self.patch_nested_block_state_reset(state_reset);
                 if let Some(idx) = let_frame {
                     self.code.patch_let_block_end(idx);
@@ -4267,6 +4299,9 @@ impl Compiler {
                 // `OpCode::ResetStateLocals`. A statement-modifier `when` has no
                 // block of its own.
                 let has_handler = Self::has_catch_or_control(body);
+                let import_region = (!*is_statement_modifier
+                    && (has_handler || !Self::has_inline_scope_phasers(body)))
+                .then(|| self.open_import_scope_region(body));
                 if !*is_statement_modifier && !has_handler {
                     self.hoist_sub_decls(body, true);
                 }
@@ -4294,6 +4329,9 @@ impl Compiler {
                     self.compile_clause_stmts(body, rw_branch);
                 }
                 self.patch_nested_block_state_reset(state_reset);
+                if let Some(region) = import_region {
+                    self.close_import_scope_region(region);
+                }
                 self.pop_dynamic_scope_lexical(saved_scope);
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
@@ -4317,6 +4355,9 @@ impl Compiler {
                 });
                 let mut saved_scope = self.push_dynamic_scope_lexical();
                 self.open_own_match_var(&mut saved_scope, body);
+                let import_region = (Self::has_catch_or_control(body)
+                    || !Self::has_inline_scope_phasers(body))
+                .then(|| self.open_import_scope_region(body));
                 if !Self::has_catch_or_control(body) {
                     self.hoist_sub_decls(body, true);
                 }
@@ -4334,6 +4375,9 @@ impl Compiler {
                     self.compile_clause_stmts(body, rw_branch);
                 }
                 self.patch_nested_block_state_reset(state_reset);
+                if let Some(region) = import_region {
+                    self.close_import_scope_region(region);
+                }
                 self.pop_dynamic_scope_lexical(saved_scope);
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);

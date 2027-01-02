@@ -537,6 +537,10 @@ impl Compiler {
                     default_chunk,
                     default_run,
                     default_shares,
+                    default_constant: match &pd.default {
+                        Some(Expr::BareWord(name)) => self.compile_time_constant(name).cloned(),
+                        _ => None,
+                    },
                     shape_chunks: pd
                         .shape_constraints
                         .as_deref()

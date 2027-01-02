@@ -1836,9 +1836,7 @@ impl Interpreter {
         // A `my regex` in a routine or block closes over its frame (#17872).
         // Boxed before the body's regex value snapshots its closure below, so
         // both hold the same cells.
-        if let Some(pattern) =
-            crate::runtime::regex::regex_token_closure::rule_body_pattern(&plan.raw_body)
-        {
+        if let Some(pattern) = self.rule_capture_text(&plan.raw_body, &plan.param_defs) {
             let key =
                 crate::qualified::qualified(self.current_package_sym(), Symbol::intern(&name));
             self.capture_token_env(code, key, &[pattern], &plan.visible_slots, &[]);

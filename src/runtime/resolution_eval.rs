@@ -7,6 +7,14 @@ pub(super) struct CarrierPackageContext {
     pub(super) distribution: Option<Value>,
 }
 
+/// The variables around a carrier's body that the body writes, by name.
+#[derive(Default)]
+pub(crate) struct ReportedWrites {
+    pub(crate) names: Vec<String>,
+    /// Those of `names` that may be bound to another container afterwards.
+    pub(crate) rebound: Vec<String>,
+}
+
 /// What kind of body `eval_block_value_inner` runs, as far as its compile's
 /// routine classification goes: an EVAL'd unit's mainline (ADR-0037) or an
 /// body with no special EVAL activation (the ambient fallback).
@@ -240,6 +248,7 @@ impl Interpreter {
             !is_eval_unit
                 || self.eval.context_routine.is_some()
                 || frame.package == self.current_package_sym()
+                || frame.is_method && self.method_unit_package().is_none()
         });
         let (scope, enclosing_package) = if let Some(frame) = frame {
             (
@@ -729,7 +738,7 @@ impl Interpreter {
         &mut self,
         body: &[Stmt],
         cache_id: u64,
-        free_var_writes_out: &mut Vec<String>,
+        free_var_writes_out: &mut ReportedWrites,
     ) -> Result<Value, RuntimeError> {
         self.eval_block_value_inner(
             body,
@@ -746,7 +755,7 @@ impl Interpreter {
     pub(crate) fn eval_block_value_reporting_writes(
         &mut self,
         body: &[Stmt],
-        free_var_writes_out: &mut Vec<String>,
+        free_var_writes_out: &mut ReportedWrites,
     ) -> Result<Value, RuntimeError> {
         self.eval_block_value_inner(
             body,
@@ -809,14 +818,17 @@ impl Interpreter {
         // retain-on-miss list then refreshes the slot in whichever frame declares
         // the lexical, and `propagate_pending_caller_writes` carries the value
         // across each intervening frame exit.
-        self.eval_block_value_inner(
+        let mut writes = ReportedWrites::default();
+        let result = self.eval_block_value_inner(
             body,
             CarrierBody::EvalUnit,
             true,
             None,
-            Some(free_var_writes_out),
+            Some(&mut writes),
             None,
-        )
+        );
+        free_var_writes_out.append(&mut writes.names);
+        result
     }
 
     /// The context `compile_block_value_opts` folds into a fresh `Compiler`
@@ -900,7 +912,7 @@ impl Interpreter {
         kind: CarrierBody,
         record_free_var_writes: bool,
         cache_id: Option<CarrierCacheKey>,
-        free_var_writes_out: Option<&mut Vec<String>>,
+        free_var_writes_out: Option<&mut ReportedWrites>,
         precompiled: Option<&crate::opcode::CompiledDeclExpr>,
     ) -> Result<Value, RuntimeError> {
         let own_version = kind
@@ -951,7 +963,7 @@ impl Interpreter {
         kind: CarrierBody,
         record_free_var_writes: bool,
         cache_id: Option<CarrierCacheKey>,
-        free_var_writes_out: Option<&mut Vec<String>>,
+        free_var_writes_out: Option<&mut ReportedWrites>,
         precompiled: Option<&crate::opcode::CompiledDeclExpr>,
     ) -> Result<Value, RuntimeError> {
         let is_eval_unit = kind.is_eval_unit();
@@ -1035,7 +1047,10 @@ impl Interpreter {
         // path, which has to filter the regex's own scoped bindings out of the
         // set before it reaches the caller's slots.
         if let Some(out) = free_var_writes_out {
-            out.extend(code.free_var_writes.iter().map(|sym| sym.resolve()));
+            out.names
+                .extend(code.free_var_writes.iter().map(|sym| sym.resolve()));
+            out.rebound
+                .extend(code.free_var_rebinds.iter().map(|sym| sym.resolve()));
             // A closure this body creates and runs (`<x({ $calls++; 2 }())>`)
             // writes a variable of the swapped-in env that no frame gave a
             // cell: give it one here, so the closure's write reaches this env
@@ -1062,7 +1077,8 @@ impl Interpreter {
                         ))),
                     );
                     if !code.free_var_writes.contains(sym) {
-                        out.push(sym.resolve());
+                        out.names.push(sym.resolve());
+                        out.rebound.push(sym.resolve());
                     }
                 }
             }

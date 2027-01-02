@@ -483,6 +483,13 @@ impl Compiler {
                     fallback_idx,
                 });
             }
+            // The unit's `EXPORT` package, not a call of its `sub EXPORT`.
+            Expr::BareWord(name) if name == "EXPORT" => {
+                let package = self
+                    .code
+                    .add_constant(Value::package(crate::sym!("EXPORT")));
+                self.code.emit(OpCode::LoadConst(package));
+            }
             Expr::BareWord(name) if name == "done" && !self.amp_binding_in_active_scope("done") => {
                 // `done` as a bare term in expression position (e.g. the `!!`
                 // branch of `$cond ?? die !! done`) is the supply/react
