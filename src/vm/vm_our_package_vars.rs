@@ -42,6 +42,7 @@
 //! stores. See `our_package_scalar_cell`.
 
 use super::*;
+use crate::runtime::registration_role_composition_scope::composer_and_role;
 
 impl Interpreter {
     /// The container that the root package's stash holds for the scalar `key`,
@@ -385,11 +386,17 @@ impl Interpreter {
                 && crate::qualified::package_ancestors(f.package).any(|p| p == around))
             .then_some(f.package)
         });
+        // The code of a role's body does not see the variables of the class
+        // that takes it, whose package the method's frame names.
+        let composer = self
+            .is_composition_scope(cur_sym)
+            .then(|| composer_and_role(cur_sym))
+            .flatten()
+            .map(|(class, _)| class);
         let candidates = [
             nested_package,
             frame.and_then(|f| f.lexical_package),
-            self.running_method_class()
-                .filter(|_| !self.is_composition_scope(cur_sym)),
+            self.running_method_class().filter(|_| composer.is_none()),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -398,6 +405,7 @@ impl Interpreter {
         candidates
             .into_iter()
             .flatten()
+            .filter(|candidate| composer != Some(*candidate))
             .find_map(|candidate| self.our_package_var_entry_in(name_sym, candidate, &probe))
     }
 

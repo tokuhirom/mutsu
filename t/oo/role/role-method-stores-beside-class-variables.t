@@ -3,7 +3,7 @@ use Test;
 # A role's method means the variable around the role, also when the class that
 # composes the role declares one of the name (#26157).
 
-plan 40;
+plan 42;
 
 my $v = 1;
 my @v = 1;
@@ -102,7 +102,7 @@ is M::run, '50 2 2', 'in a module';
     class Gathers {
         our @v = 8, 9;
         our %v = k => 9;
-        method read { gather { take %v<k>; take $_ for @v }.join(' ') }
+        method read { gather { take %v<k> // 'none'; take $_ for @v }.join(' ') }
         method store { gather { @v.push(1); %v<z> = 1 }.sink }
         method delete { gather { %v<k>:delete }.sink }
         method own { my @v = 5; gather { take @v[0] }.join }
@@ -119,5 +119,25 @@ is M::run, '50 2 2', 'in a module';
     is Gathers.own, '5', '... and sees a nearer one of the method';
     is "@v[] %v.keys.sort()", '1 a', 'the ones of the program stay as they are';
     my $list = do { my @v = 3; my $g = Gathers.read; $g };
-    is $list, 'Any 8 9 1'.subst('Any ', ' '), 'a caller with one of the name';
+    is $list, 'none 8 9 1', 'a caller with one of the name';
+}
+
+# A `.map` of the role's method, when a module of the file reads the variable
+# and once a thread ran.
+{
+    my $n = 1;
+    my %h = a => 1;
+    role Maps {
+        method scalar { (1..3).map({ $n++ }).sink }
+        method hash { (1..2).map({ %h{$_} = $_ }).sink }
+    }
+    class Mapped does Maps { our $n = 50; our %h = b => 1 }
+    module Reads { our sub read { "$n" } }
+    Mapped.scalar;
+    is $n, 4, 'a .map beside a module that reads the variable';
+    is $Mapped::n, 50, '... leaves the class alone';
+    await start { 1 };
+    Mapped.hash;
+    is %h.keys.sort, <1 2 a>, 'a .map that stores into a hash after a start';
+    is %Mapped::h.keys, <b>, '... leaves the class alone';
 }
