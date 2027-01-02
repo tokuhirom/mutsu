@@ -260,7 +260,10 @@ impl Interpreter {
         cells.extend(params.iter().cloned());
         // With no body lexicals to close over, the role's own registration
         // already serves every composer that does not shadow one of its subs.
-        if subs.is_empty() || (cells.is_empty() && !shadowed) {
+        // A composer whose variables the role's code names has the scope already
+        // (`scope_role_names_beside`): the body's methods run there.
+        let scoped = self.is_composition_scope(scope);
+        if cells.is_empty() && !shadowed && !scoped {
             return Ok(());
         }
         self.types.registry_mut().role_composition_scopes.insert(scope);

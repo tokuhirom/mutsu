@@ -836,6 +836,10 @@ impl Interpreter {
             // package declares a type of that name (`MCP::JSONRPC::Error`),
             // which is what its source means.
             own
+        } else if self.core_type_over_foreign_enum(name, name_sym, foreign_unit) {
+            // The same for a type of the setting: `Map` in a module is the
+            // type, whatever `enum E <Map>` the importing unit sees.
+            Value::package(name_sym)
         } else if let Some(term) = self.own_package_term_over_foreign_enum(name, name_sym) {
             // The same for a constant of this frame, or one that the
             // routine's package imported.
@@ -1625,6 +1629,69 @@ impl Interpreter {
             return None;
         }
         Some(Value::package(own_sym))
+    }
+
+    /// Whether `name` is a type of the setting in the running code, although the
+    /// env binds an enum key of that name: one that the code that loads or
+    /// calls the running module imported or declared. A key of an enum of the
+    /// module's own file is answered before this (`enum_key_of_written_word`),
+    /// and one the module imported is recorded with the file's imports.
+    /// `foreign_unit` as for [`Self::push_bare_word_value_in`].
+    // Cost: O(1) where no enum was declared or `name` is no such type; else
+    // O(|name| + p + d + i), p = packages the running code could belong to,
+    // d = the units around it, i = the imports of the module that loads.
+    fn core_type_over_foreign_enum(
+        &self,
+        name: &str,
+        name_sym: Symbol,
+        foreign_unit: bool,
+    ) -> bool {
+        let loading = !self.module.module_load_stack.is_empty();
+        if !(foreign_unit || loading)
+            || !crate::runtime::enum_bare_names::enum_bare_keys_in_use()
+            || !Self::is_builtin_type(name)
+        {
+            return false;
+        }
+        let key = Symbol::intern(&crate::runtime::enum_bare_names::enum_bare_key(name));
+        if self.enum_bare_value(name).is_some() {
+            return self.env_key_is_importers(key, loading);
+        }
+        // An import can bind the key as a term.
+        let term = crate::runtime::term_names::term_key_sym(name_sym);
+        self.term_value(name)
+            .is_some_and(|bound| matches!(bound.view(), ValueView::Enum { .. }))
+            && (loading || self.env().overlay_get_sym(term).is_none())
+            && self.env_key_is_importers(term, loading)
+    }
+
+    /// Whether the env's binding under `key` is not one that the running
+    /// module imported. `loading`: a module loads.
+    // Cost: O(p + d + i), as `core_type_over_foreign_enum`.
+    fn env_key_is_importers(&self, key: Symbol, loading: bool) -> bool {
+        let module = &self.module;
+        if !loading {
+            return !self.env_key_imported_here(key)
+                && key
+                    .with_str(|key| self.module_imported_lexical(key))
+                    .is_none();
+        }
+        if module.unit_env_imports.contains_key(&key) {
+            return !self.env_key_imported_by_running_file(key);
+        }
+        // An import that the record does not list is in the logs of the load.
+        let logged = key.with_str(|key| {
+            module
+                .module_imported_names
+                .iter()
+                .any(|(name, ..)| name == key)
+                || self.module_imported_lexical(key).is_some()
+        });
+        !logged
+            && !module
+                .parse_time_import_overlay
+                .iter()
+                .any(|(name, _)| *name == key)
     }
 
     /// The constant that the running package, or one around it, imported as

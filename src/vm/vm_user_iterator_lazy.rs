@@ -103,12 +103,9 @@ fn stream_of_iterator(iterator: Value) -> Value {
 /// when it is read. It is not lazy: a reader of all elements gets them.
 // Cost: O(1).
 pub(crate) fn deferred_list_over_iterator(iterator: Value) -> Value {
-    let source = crate::value::SeqSource::Gather(stream_of_iterator(iterator));
-    let body = SeqBody::deferred(source);
-    match body.take_gather_as_list() {
-        Some(list) => Value::seq_body(list),
-        None => Value::seq_body(body),
-    }
+    let body = SeqBody::deferred(crate::value::SeqSource::Iterator(iterator));
+    body.mark_cache_requested();
+    Value::seq_body(body.as_list_view())
 }
 
 /// The lazy array value over `iterator`, pulled on demand.
