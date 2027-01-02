@@ -1053,7 +1053,6 @@ impl Interpreter {
         // a block's own `use` still wins over the unit's routine.
         if self.running_unit_declares_routine(name)
             || self.unit_scoped_family_declared(name)
-            || self.running_unit_declares_family(name)
         {
             let mut unit_sets: Vec<Symbol> = self.running_unit_lexical_sets().collect();
             // Nor does the unit's code see the blocks of another compunit it
@@ -1078,10 +1077,75 @@ impl Interpreter {
             }
             chain.retain(|id| !unit_sets.contains(id));
         }
+        let name_sym = Symbol::intern(name);
+        // So does a `multi` of a scope around the site, which the code knows:
+        // one that only a caller declares hides nothing here.
+        if let Some(code) = self.running_code()
+            && !code.site_hidden_imports.is_empty()
+            && !chain.is_empty()
+            && self.running_unit_declares_family(name)
+        {
+            let nearest = self.module.lexical_import_binding(&chain, name_sym);
+            let around = chain.len();
+            self.leave_hidden_imports_out(&mut chain, code, name_sym);
+            // Without a `proto` of its own, the `multi` adds its candidates to
+            // an imported family, and hides an imported plain routine.
+            if chain.len() < around
+                && let Some(LexicalImport::Code(family)) = nearest
+                && let Some(joined) = self.family_joined_by_running_multis(&family, name)
+            {
+                return Some(joined);
+            }
+        }
         if chain.is_empty() {
             return None;
         }
-        self.lexical_import_code_object(&chain, Symbol::intern(name))
+        self.lexical_import_code_object(&chain, name_sym)
+    }
+
+    /// The imported family `family` with the candidates that the running
+    /// scopes declare for its `name`; `None` when it is a plain routine or the
+    /// scopes declare a `proto`, which opens a family of its own.
+    // Cost: O(c), c = the candidates of both, plus building the code object.
+    fn family_joined_by_running_multis(&self, family: &Value, name: &str) -> Option<Value> {
+        let ValueView::Sub(data) = family.view() else {
+            return None;
+        };
+        let mut candidates = Self::captured_dispatch_candidates(&data)?;
+        if self.has_proto(name) {
+            return None;
+        }
+        let own = self.sub_value_from_multi_candidates(name, self.resolve_all_multi_candidates(name));
+        if let ValueView::Sub(own) = own.view() {
+            candidates.extend(Self::captured_dispatch_candidates(&own).unwrap_or_default());
+        }
+        Some(with_dispatch_candidates(&data, candidates))
+    }
+
+    /// Take out of `chain` the import sets whose `name` a routine around the
+    /// running site hides (`CompiledCode::site_hidden_imports`). The site is
+    /// told by the `use`-blocks that the running frame has open.
+    // Cost: O(s * c), s = such sites of `code`, c = `chain`.
+    fn leave_hidden_imports_out(&self, chain: &mut Vec<Symbol>, code: &CompiledCode, name: Symbol) {
+        let of_unit: Vec<Symbol> = self.running_unit_lexical_sets().collect();
+        let mut open = self.frame_import_sets();
+        open.retain(|set| !of_unit.contains(set));
+        let around = || {
+            let sites = code.site_hidden_imports.iter();
+            sites.filter(|site| site.chain.starts_with(&open))
+        };
+        let Some(fewest) = around().map(|site| site.chain.len()).min() else {
+            return;
+        };
+        let hides = |set: Symbol| {
+            around().any(|site| site.chain.len() == fewest && site.hidden.contains(&(set, name)))
+        };
+        // A set of the unit that the code was not compiled in holds what the
+        // unit's own `use`s imported as it was parsed: what hides the
+        // outermost set of the site hides that one (as in
+        // `EvalScope::imports_hidden_from`).
+        let hides_unit = around().filter_map(|site| site.chain.last()).any(|&set| hides(set));
+        chain.retain(|&set| !(hides(set) || hides_unit && of_unit.contains(&set)));
     }
 
     /// [`crate::runtime::module_state::ModuleState::lexical_import_binding`] for the user candidates of a built-in
@@ -1127,15 +1191,7 @@ impl Interpreter {
         let ValueView::Sub(data) = first.view() else {
             return Some(LexicalImport::Code(first));
         };
-        let mut merged: crate::value::SubData = (**data).clone();
-        merged.env.insert_sym(
-            crate::symbol::wk::multi_dispatch_candidates(),
-            Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(candidates)),
-                crate::value::ArrayKind::List,
-            ),
-        );
-        Some(LexicalImport::Code(Value::sub_value(crate::gc::Gc::new(merged))))
+        Some(LexicalImport::Code(with_dispatch_candidates(&data, candidates)))
     }
 
 
@@ -1290,4 +1346,18 @@ impl crate::runtime::module_state::ModuleState {
             .iter()
             .find_map(|id| self.lexical_imports.read().sets.get(id)?.get(&name).cloned())
     }
+}
+
+/// The dispatcher `family` over `candidates` in place of its own.
+// Cost: O(c) plus a copy of the code object, c = `candidates`.
+fn with_dispatch_candidates(family: &crate::value::SubData, candidates: Vec<Value>) -> Value {
+    let mut merged = family.clone();
+    merged.env.insert_sym(
+        crate::symbol::wk::multi_dispatch_candidates(),
+        Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(candidates)),
+            crate::value::ArrayKind::List,
+        ),
+    );
+    Value::sub_value(crate::gc::Gc::new(merged))
 }
