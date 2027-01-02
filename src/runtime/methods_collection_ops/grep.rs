@@ -684,6 +684,12 @@ impl Interpreter {
                     &source, func,
                 )
         });
+        // A matcher that cannot store leaves every slot as it is, so nothing is
+        // kept to compare the slots with, and only the matched ones are written
+        // (#26176). Asking costs as much as comparing a few elements.
+        let stores_nothing = !cells
+            && range.len() > ASK_WHETHER_SILENT_FROM
+            && func.as_ref().is_some_and(|func| self.matcher_is_silent(func));
         // The container of slot `i`. Past the end `array_slot_ref` answers a
         // token that names the slot: another thread may have shortened the array
         // since it was looked at, and a token stored in the array it names would
@@ -712,9 +718,11 @@ impl Interpreter {
             Some(max_matches) => {
                 let fetch = |i: usize| {
                     let item = element(start + i);
-                    let mut given = given.borrow_mut();
-                    if given.len() == i {
-                        given.extend(item.clone());
+                    if !stores_nothing {
+                        let mut given = given.borrow_mut();
+                        if given.len() == i {
+                            given.extend(item.clone());
+                        }
                     }
                     item
                 };
@@ -729,7 +737,9 @@ impl Interpreter {
                     let end = range.end.min(items.len()).max(start);
                     items[start..end].to_vec()
                 };
-                given.borrow_mut().extend_from_slice(&slice);
+                if !stores_nothing {
+                    given.borrow_mut().extend_from_slice(&slice);
+                }
                 self.eval_grep_loop(func, slice, None, plan, &mut matches, Some((&source, start)))
             }
         };
@@ -810,6 +820,16 @@ impl Interpreter {
                 *item = held.clone();
             }
         }
+        // Nothing was stored through `$_`: a matched slot is shared with what
+        // it holds now, as above. The holes have their containers already.
+        for &i in indices.iter().filter(|_| alias && stores_nothing) {
+            if !promoted[i - start].is_container_ref()
+                && let Some(held) = items.get(i)
+                && held.nanbox_bits() != promoted[i - start].nanbox_bits()
+            {
+                promoted[i - start] = held.clone();
+            }
+        }
         // `alias` is false when the result's consumer copies the values and
         // nobody else can see the Seq (`MapGrepMode::GrepArrayValues`): no
         // cell is minted, and only the callback's own writes are published.
@@ -846,10 +866,19 @@ impl Interpreter {
             let data = unsafe { crate::value::gc_contents_mut(&items) };
             // A promotion to a shared cell is a slot write, not a store.
             let len = data.len();
-            for (i, v) in promoted.into_iter().enumerate() {
+            let mut publish = |i: usize, v: Value| {
                 // A slot that still holds this very value needs no store.
                 if start + i < len && data[start + i].nanbox_bits() != v.nanbox_bits() {
                     data.replace_elem_raw(start + i, v);
+                }
+            };
+            if stores_nothing {
+                for &i in indices.iter().filter(|_| alias) {
+                    publish(i - start, std::mem::replace(&mut promoted[i - start], Value::NIL));
+                }
+            } else {
+                for (i, v) in promoted.into_iter().enumerate() {
+                    publish(i, v);
                 }
             }
         }
@@ -887,6 +916,10 @@ impl Interpreter {
             .map(|result| (result, end))
     }
 }
+
+/// The number of slots from which on a `.grep` asks whether its matcher can
+/// store anything.
+const ASK_WHETHER_SILENT_FROM: usize = 16;
 
 /// Whether a `last` appears anywhere in a grep matcher's body — in a nested
 /// block or closure too, which the infinite-range path above treats as the
