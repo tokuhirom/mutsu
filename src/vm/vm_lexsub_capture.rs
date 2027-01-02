@@ -359,7 +359,73 @@ impl Interpreter {
                 bound.push(self.bind_for_eval(name, val));
             }
         }
+        self.bind_package_code_variables(code, scope, &mut bound);
         bound
+    }
+
+    /// The part of [`Self::bind_eval_site_lexsubs`] for the `my &f` among the
+    /// names of the site's `scope` that stand in a package body or at the unit's top:
+    /// the running sub reads those from a store of theirs, not from the env.
+    /// Not for one that a routine of a nearer scope hides.
+    // Cost: O(n + c * r), n = `names`, c = the code variables among them, r =
+    // the site's routines: a few probes for each code variable.
+    fn bind_package_code_variables(
+        &mut self,
+        code: &CompiledCode,
+        scope: &crate::opcode::EvalScope,
+        bound: &mut Vec<(Symbol, Option<Value>)>,
+    ) {
+        let names = &scope.names;
+        // Sorted, and no other sigil stands between two names with a `&`.
+        let first = names.partition_point(|name| name.as_str() < "&");
+        for name in names[first..].iter().take_while(|n| n.starts_with('&')) {
+            if !crate::env::is_plain_user_lexical(name)
+                || self.find_local_slot(code, name).is_some()
+                || scope.routines.iter().any(|sub| sub.as_str() == &name[1..])
+            {
+                continue;
+            }
+            let amp = Symbol::intern(name);
+            if code.is_routine_scoped_free(amp) || code.eval_routine_scoped_names.contains(&amp) {
+                continue;
+            }
+            if self.package_sub_hides(amp) {
+                continue;
+            }
+            let Some(held) = self
+                .unit_scope_lexical(name, Some(amp))
+                .or_else(|| self.package_scope_lexical_in(code, name))
+            else {
+                continue;
+            };
+            let in_env = self.env().get_sym(amp);
+            if !held.is_nil() && in_env.is_none_or(|v| v.nanbox_bits() != held.nanbox_bits()) {
+                bound.push(self.bind_for_eval(Symbol::intern(&name[1..]), held));
+            }
+        }
+    }
+
+    /// Whether a package around the running code declares a `sub f` nearer than
+    /// the `my &f` named `amp` that a package body or the file has.
+    // Cost: O(d) probes, d = depth of the running package.
+    fn package_sub_hides(&self, amp: Symbol) -> bool {
+        let name = amp.as_str();
+        let declares = |package: Symbol| {
+            let holds = |table: &crate::runtime::PackageLexicals| {
+                table
+                    .get(package.as_str())
+                    .is_some_and(|names| names.contains_key(name))
+            };
+            holds(&self.lexicals.unit_lexicals.read())
+                || holds(&self.lexicals.package_lexicals.read())
+        };
+        crate::qualified::package_ancestors(self.current_package_sym())
+            .take_while(|package| !crate::qualified::is_global_package(*package))
+            .take_while(|package| !declares(*package))
+            .any(|package| {
+                let routines = self.types.routines();
+                routines.has_declared_function(package.as_str(), &name[1..])
+            })
     }
 
     // Cost: O(1).

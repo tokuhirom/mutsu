@@ -216,7 +216,8 @@ impl Interpreter {
         // (#20696). So does the variable of a block that an `our sub` of the
         // block outlives.
         if slot.is_none()
-            && !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+            && (!name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+                || name.starts_with('&') && crate::env::is_plain_user_lexical(&name))
             && let Some(cell) = self.escaping_our_write_cell(code, &name).or_else(|| {
                 self.outer_store_lexical_cell(code, crate::symbol::Symbol::intern(&name))
             })
@@ -287,6 +288,9 @@ impl Interpreter {
         if (!name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
             && self.holds_no_container(&name, &old_val))
             || (name.starts_with(['@', '%']) && stores_no_list(&old_val))
+            || (name.starts_with('&')
+                && !old_val.is_container_ref()
+                && self.name_is_readonly_binding_for(&name, None))
         {
             return Err(RuntimeError::localizer_no_container(if is_temp {
                 "temp"

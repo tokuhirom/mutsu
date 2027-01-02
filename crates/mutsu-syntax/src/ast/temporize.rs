@@ -16,6 +16,7 @@ use super::{Expr, Stmt};
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Target {
     /// A variable, by its environment key (`x`, `@a`, `%h`, `*CWD`, `!attr`).
+    /// Also a `&f`, which may be a routine: the compiler refuses that one.
     Variable(String),
     /// `temp undefine($x) = VALUE`: the variable is undefined first, then
     /// saved in that state.
@@ -28,7 +29,7 @@ pub enum Target {
     Method(Box<Stmt>),
     /// Any other operand. One that may answer a container (`temp f() = 5`,
     /// `temp OUTER::<$x>`, `temp $::($name)`) is run, and the container it
-    /// answers is saved. For a value (`temp 5`, `temp &f`)
+    /// answers is saved. For a value (`temp 5`, `temp &OUR::f`)
     /// `X::Localizer::NoContainer` is thrown, as in Rakudo.
     Operand(Expr),
 }
@@ -58,6 +59,8 @@ pub fn variable_expr(key: &str) -> Expr {
         Expr::ArrayVar(rest.to_string())
     } else if let Some(rest) = key.strip_prefix('%') {
         Expr::HashVar(rest.to_string())
+    } else if let Some(rest) = key.strip_prefix('&') {
+        Expr::CodeVar(rest.to_string())
     } else {
         Expr::Var(key.to_string())
     }
@@ -115,6 +118,11 @@ pub fn operand_target(mut operand: Expr) -> Target {
     match operand.peel_parens().container_var_key() {
         Some(name) => Target::Variable(name),
         None => match operand.peel_parens() {
+            Expr::CodeVar(name)
+                if crate::env_key_names::is_plain_user_lexical(&format!("&{name}")) =>
+            {
+                Target::Variable(format!("&{name}"))
+            }
             element @ Expr::Index { target, .. }
                 if !matches!(target.as_ref(), Expr::PseudoStash(_)) =>
             {
