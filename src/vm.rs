@@ -781,6 +781,7 @@ pub(crate) mod vm_method_lean_frame;
 mod vm_method_lean_return;
 mod vm_method_lean_shapes;
 mod vm_method_named_slurpy;
+pub(crate) mod vm_method_object_lane;
 mod vm_method_object_plan;
 mod vm_method_param_type_cache;
 mod vm_method_plan_arg_kinds;

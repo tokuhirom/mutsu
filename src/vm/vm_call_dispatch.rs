@@ -451,6 +451,7 @@ impl Interpreter {
             return_type: def.return_type.clone(),
             // Compiled here without the declaration's scopes in view.
             return_spec_capture_free: false,
+            return_spec_is_import: false,
             return_spec_cache: Default::default(),
             fingerprint,
             empty_sig: def.empty_sig,

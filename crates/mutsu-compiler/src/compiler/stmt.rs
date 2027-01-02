@@ -1875,9 +1875,15 @@ impl Compiler {
                     } else if let Some(module) = &marks.imported_from {
                         // The variable a `use` of a package body imports.
                         let module_idx = self.code.add_constant(Value::str(module.to_string()));
-                        let key = match marks.sigilless_decl {
-                            true => crate::term_names::bareword_target_key(name),
-                            false => name.clone(),
+                        let key = if marks.sigilless_decl {
+                            // Fixed once imported, as `bind_block_imported_vars`
+                            // says of a block's `use`.
+                            let bare = name.strip_prefix('\\').unwrap_or(name);
+                            self.imported_terms.insert(bare.to_string());
+                            self.body_imported_terms.insert(bare.to_string());
+                            crate::term_names::bareword_target_key(name)
+                        } else {
+                            name.clone()
                         };
                         let name_idx = self.code.add_constant(Value::str(key));
                         self.code.emit(OpCode::GetImportedVar {
@@ -4642,9 +4648,11 @@ impl Compiler {
                     self.enter_fatal_scope(body);
                     let outer_split = std::mem::take(&mut self.package_body_split);
                     let outer_constants = self.enter_package_body_constants(body);
+                    let outer_imports = self.imported_terms_around_body();
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
                     self.compile_package_body_stmts(body, has_handler);
+                    self.leave_body_imported_terms(outer_imports);
                     self.fatalize_calls = saved_fatalize_calls;
                     self.fatal_pragma_cancelled = saved_fatal_cancelled;
                     self.type_body_constants = outer_constants;
@@ -4681,7 +4689,11 @@ impl Compiler {
                 }
             }
 
-            Stmt::PackageRuntimeBody { .. } => self.compile_package_runtime_body(stmt),
+            Stmt::PackageRuntimeBody { .. } => {
+                let outer_imports = self.imported_terms_around_body();
+                self.compile_package_runtime_body(stmt);
+                self.leave_body_imported_terms(outer_imports);
+            }
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
             // (`$^c` inside `BEGIN`/`ENTER`/`LEAVE`/`CONTROL`/`CATCH`/... is

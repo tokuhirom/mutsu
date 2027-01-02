@@ -23,6 +23,13 @@
 use super::*;
 use crate::rakuast::body_imports::variable_binding;
 
+/// The sigil-less names of one frame, as they were before a package body.
+pub(super) struct ImportedTerms {
+    sigilless: std::collections::HashSet<String>,
+    own: std::collections::HashSet<String>,
+    body: std::collections::HashSet<String>,
+}
+
 impl Compiler {
     /// Declare in the enclosing block each variable the `use` of `module`
     /// with `tags` imports, bound to the module's package variable. Called
@@ -69,6 +76,50 @@ impl Compiler {
             self.compile_stmt(&stmt);
             self.imported_var_source = None;
         }
+    }
+
+    /// The sigil-less names of the code around a package body that is compiled
+    /// inline, to give back to [`Self::leave_body_imported_terms`].
+    // Cost: O(t), t = sigil-less names and imported terms of this frame.
+    pub(super) fn imported_terms_around_body(&self) -> ImportedTerms {
+        ImportedTerms {
+            sigilless: self.sigilless_locals.clone(),
+            own: self.imported_terms.clone(),
+            body: self.body_imported_terms.clone(),
+        }
+    }
+
+    /// End a package body: what it declared, and what its own `use`s imported,
+    /// is no term after it. The name may be a type there (`AT[Int]`).
+    // Cost: O(t), t = sigil-less names and imported terms of this frame.
+    pub(super) fn leave_body_imported_terms(&mut self, around: ImportedTerms) {
+        self.sigilless_locals = around.sigilless;
+        self.imported_terms = around.own;
+        self.body_imported_terms = around.body;
+    }
+
+    /// Enter a class or role body: the sigil-less constants its own `use`s
+    /// bind are imported terms of its methods (`Pointer[uint8]` of one
+    /// parameterizes the type), also where this frame has a sigil-less variable
+    /// of the name. Returns the frame's own terms when there are any.
+    // Cost: O(n), n = statements of `body`; plus a copy of the terms when it
+    // imports one.
+    pub(super) fn enter_type_body_imported_terms(
+        &mut self,
+        body: &[Stmt],
+    ) -> Option<std::collections::HashSet<String>> {
+        let mut saved = None;
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::VarDecl { name, marks, .. } = stmt
+                && marks.sigilless_decl
+                && marks.imported_from.is_some()
+            {
+                saved.get_or_insert_with(|| self.imported_terms.clone());
+                let bare = name.strip_prefix('\\').unwrap_or(name);
+                self.imported_terms.insert(bare.to_string());
+            }
+        }
+        saved
     }
 
     /// The binding declarations a `use` of `module` with `tags` adds to the

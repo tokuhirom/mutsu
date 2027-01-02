@@ -49,6 +49,12 @@ show { outer(10) }; show { outer(20) };
 show { f1(any(1,2)).raku }; show { f1(|(1,)) }; show { f1(a => 1) }; show { f1((a => 1)) };
 show { (1,2,3).map(&f1).list }; show { (1,2,3).map({ f1($_) }).list };
 show { my $h = 1; $h = f1($h) for ^3; $h };
+sub jt(Int $a, Int $b) { $b.raku }
+sub jr($a, $b --> Str) { $b.raku }
+sub jm(Mu $a, $b) { $a.raku }
+my &jt1 = &jt.assuming(1); show { jt1(1|2) };
+my &jr1 = &jr.assuming(*, 1); show { jr1(1|2) };
+my &jm1 = &jm.assuming(*, 1); show { jm1(1|2) };
 &f.wrap(-> $x, $y { 'W' ~ callsame }); show { f1(5) };
 
 my @expected = q:to/END/.lines;
@@ -110,6 +116,9 @@ my @expected = q:to/END/.lines;
     $("1-1", "1-2", "1-3") | $("1-1", "1-2", "1-3") | $("1-1", "1-2", "1-3")
     $("1-1", "1-2", "1-3") | $("1-1", "1-2", "1-3") | $("1-1", "1-2", "1-3")
     "1-1-1-1" | "1-1-1-1" | "1-1-1-1"
+    any("1", "2") | any("1", "2") | any("1", "2")
+    any("1", "1") | any("1", "1") | any("1", "1")
+    "any(1, 2)" | "any(1, 2)" | "any(1, 2)"
     "W1-5" | "W1-5" | "W1-5"
     END
 
