@@ -98,6 +98,16 @@ impl Interpreter {
                         .map(|value| (sym.resolve().to_string(), value.clone()))
                 })
                 .collect();
+            // Code of the rule runs apart from the routine: it is told which
+            // names mean the routine's variables, not the package's.
+            let mut own_names = String::new();
+            let in_routine = code.lexically_in_routine || code.is_routine;
+            let has_code = patterns.iter().any(|pattern| pattern.contains('{'));
+            if has_code && in_routine {
+                for (sym, _) in &slots {
+                    Self::add_regex_own_name(&mut own_names, *sym, true);
+                }
+            }
             // In a routine, also what the routine captured itself.
             if !self.routine_stack().is_empty() {
                 let owner = crate::qualified::package_parent(key).map_or("GLOBAL", |p| p.as_str());
@@ -110,9 +120,17 @@ impl Interpreter {
                         continue;
                     }
                     if let Some(value) = self.captured_variable_of_owner(sym, owner) {
+                        if has_code && code.is_routine_scoped_free(sym) {
+                            let own = code.hides_held.contains(&sym);
+                            Self::add_regex_own_name(&mut own_names, sym, own);
+                        }
                         entries.push((name, value));
                     }
                 }
+            }
+            if !own_names.is_empty() {
+                let key = Self::regex_own_names_key().resolve().to_string();
+                entries.push((key, Value::str(own_names)));
             }
             entries.extend(self.token_lexsub_bindings(code, patterns, outer_lexical_slots));
             entries.extend(self.hold_rules_around_type(code, key, patterns));

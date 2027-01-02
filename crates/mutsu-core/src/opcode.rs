@@ -16249,6 +16249,31 @@ impl CompiledCode {
                 }
             }
         }
+        // Nor does an op show what the code of a `my token` declared here
+        // writes; its reads are in `nested_routine_free_reads`.
+        use crate::value::StmtConstantExt;
+        for plan in self.token_decl_plans.iter().filter(|plan| plan.is_my) {
+            for body in plan
+                .raw_body
+                .iter()
+                .filter_map(|stmt| stmt.expr_or_return_constant())
+            {
+                let Some(tree) = body.regex_source_tree() else {
+                    continue;
+                };
+                for sym in regex_code_writes::regex_code_scalar_names(tree) {
+                    if sym.with_str(|name| plan.params.iter().any(|param| param == name)) {
+                        continue;
+                    }
+                    if sym.with_str(|s| own.contains(s)) {
+                        self_mutated.insert(sym);
+                    } else {
+                        free.insert(sym);
+                        free_writes.insert(sym);
+                    }
+                }
+            }
+        }
         // The code variables a regex literal's code calls (`{ v() }` under a
         // `my &v`) and the terms it reads (`<{ c }>` under a `my \c`) are named
         // by the capture list only.
