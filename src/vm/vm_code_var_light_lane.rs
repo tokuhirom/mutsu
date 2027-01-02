@@ -90,9 +90,21 @@ impl Interpreter {
         if self.stack[start..]
             .iter()
             .any(Self::is_callsite_line_marker)
-            || !self.value_call_light_admits(&data, cf, &self.stack[start..])
         {
             return None;
+        }
+        if data.assumed_positional.is_empty() && data.assumed_named.is_empty() {
+            if !self.value_call_light_admits(&data, cf, &self.stack[start..]) {
+                return None;
+            }
+        } else {
+            // A primed routine: its body called with the primers in front.
+            let args = super::vm_closure_light_primed::with_primers(&data, &self.stack[start..])?;
+            if !self.value_call_light_admits(&data, cf, &args) {
+                return None;
+            }
+            self.stack.truncate(start);
+            self.stack.extend(args);
         }
         let cf = std::sync::Arc::clone(cf);
         let fetch = data.fetches_returned_proxy();
