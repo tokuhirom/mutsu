@@ -432,6 +432,44 @@ impl Compiler {
             .collect();
     }
 
+    /// The term keys (`\K`) that the blocks open here inside a package body
+    /// declare.
+    // Cost: O(n), n = the names those blocks declare; O(1) outside a package.
+    pub(super) fn terms_of_blocks_in_package_body(&self) -> Vec<String> {
+        let blocks = self
+            .package_body_frames()
+            .and_then(|body| self.local_scopes.get(body.end..));
+        let names = blocks.unwrap_or_default().iter();
+        names
+            .flat_map(|frame| frame.all_declared_names())
+            .filter(|name| crate::term_names::term_spelling(name).is_some())
+            .cloned()
+            .collect()
+    }
+
+    /// The free terms of `code`, the chunk of a declaration standing here, that
+    /// have one value for as long as the declaration does: `constants`, and the
+    /// sigilless variables of a package body. Not those of the routines around
+    /// it (`routines`), which bind them anew in each call.
+    // Cost: O(f * p), f = free variables of `code`, p = `package_body_has`.
+    pub(super) fn terms_bound_once(
+        &self,
+        code: &crate::opcode::CompiledCode,
+        routines: &HashSet<String>,
+        constants: &HashSet<String>,
+    ) -> Vec<Symbol> {
+        let bound_once = |key: &str| {
+            crate::term_names::term_spelling(key).is_some_and(|name| {
+                !routines.contains(key)
+                    && (constants.contains(name)
+                        || self.package_body_has(key)
+                        || self.is_constant_around_type_body(name))
+            })
+        };
+        let free = code.free_var_syms.iter().copied();
+        free.filter(|sym| sym.with_str(bound_once)).collect()
+    }
+
     /// The slots of the variables around the package body being compiled, and
     /// around the packages it stands in, that the sub with the bodies `keys`
     /// can name: freely, in its signature, or by string (`EVAL`). Empty for a

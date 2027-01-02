@@ -351,6 +351,14 @@ impl Compiler {
         visible
     }
 
+    /// Whether the bare word `name` means a constant of a type body around the
+    /// one being compiled.
+    // Cost: O(|name|).
+    pub(super) fn is_constant_around_type_body(&self, name: &str) -> bool {
+        self.type_body_constant(name)
+            .is_some_and(|constant| constant.body == ConstantBody::Around)
+    }
+
     /// The constant of a type body around this code that the bare word `name`
     /// means, if another chunk declares it. A constant or sigilless variable
     /// of this chunk is nearer; one of a closure around it already took the

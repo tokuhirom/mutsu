@@ -835,6 +835,10 @@ impl Interpreter {
             // package declares a type of that name (`MCP::JSONRPC::Error`),
             // which is what its source means.
             own
+        } else if let Some(term) = self.own_package_term_over_foreign_enum(name, name_sym) {
+            // The same for a constant of this frame, or one that the
+            // routine's package imported.
+            term
         } else if let Some(enum_val) = self.enum_bare_value(name) {
             // An enum key read by its bare spelling. It lives in its own key
             // namespace (`runtime::enum_bare_names`) because `$s` and the enum key
@@ -1620,6 +1624,42 @@ impl Interpreter {
             return None;
         }
         Some(Value::package(own_sym))
+    }
+
+    /// The constant that the running package, or one around it, imported as
+    /// `name`, when `name` would otherwise read a key of an enum that the
+    /// package does not declare: the program's, seen through the caller's env.
+    /// So is a term of the running frame, where the key is of no such frame.
+    /// The twin of [`Self::own_package_type_over_foreign_enum`].
+    // Cost: O(1) where no package imported a term of the name; else O(p), p =
+    // packages the running routine could belong to.
+    fn own_package_term_over_foreign_enum(&self, name: &str, name_sym: Symbol) -> Option<Value> {
+        let key = crate::runtime::term_names::term_key_sym(name_sym);
+        if let Some(own) = self.env().overlay_get_sym(key)
+            && crate::runtime::enum_bare_names::enum_bare_keys_in_use()
+            && !is_decl_seed(own)
+            && !crate::qualified::is_qualified(name_sym)
+        {
+            let enum_key = Symbol::intern(&crate::runtime::enum_bare_names::enum_bare_key(name));
+            if self.env().overlay_get_sym(enum_key).is_none() {
+                return Some(own.clone());
+            }
+        }
+        if self.module.module_imported_lexical_names.is_empty()
+            || crate::qualified::is_qualified(name_sym)
+        {
+            return None;
+        }
+        let term = key.with_str(|key| self.module_imported_lexical(key))?;
+        let enum_val = self.enum_bare_value(name)?;
+        let ValueView::Enum { enum_type, .. } = enum_val.view() else {
+            return None;
+        };
+        // An enum of a package is that package's, which the branch of its
+        // members answers; one in a routine or block is nearer than the import.
+        crate::qualified::package_parent(enum_type)
+            .is_none()
+            .then_some(term)
     }
 
     /// The type the running package (or an enclosing one) declares under

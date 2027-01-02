@@ -332,8 +332,7 @@ impl Interpreter {
         op: &SubstOp,
         qq_thunks: Option<&[(Symbol, u32)]>,
     ) -> Result<SubstOutcome, RuntimeError> {
-        let in_routine = code.lexically_in_routine || code.is_routine;
-        if !(in_routine && op.pattern.contains('{')) {
+        if !(code.has_variables_of_its_own() && op.pattern.contains('{')) {
             return self.run_subst_with_qq_thunks(op, qq_thunks);
         }
         let locals = code
