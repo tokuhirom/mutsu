@@ -1723,6 +1723,20 @@ impl Interpreter {
             }
         }
         for (key, value) in puller.tier_dynamic_entries() {
+            self.lend_dynamic(key, value);
+        }
+    }
+
+    /// Shows the running `gather` body the puller's `value` of the dynamic
+    /// variable `key`. One it sees already is left alone: a store would copy the
+    /// env tier that the suspended body shares.
+    // Cost: a lookup, else a store in the env (which copies a shared tier).
+    pub(super) fn lend_dynamic(&mut self, key: crate::symbol::Symbol, value: Value) {
+        if self
+            .env()
+            .get_sym(key)
+            .is_none_or(|seen| !seen.same_binding(&value))
+        {
             self.env_mut().insert_sym(key, value);
         }
     }
@@ -2080,10 +2094,15 @@ impl Interpreter {
         // fallback no write reaches, so walking those too would only compare
         // every unchanged system name in scope on every force (#9170).
         for (k, v) in gather_result_env.overlay_iter() {
-            if !saved_env.contains_key_sym(*k) {
+            if body_declared.contains(k) {
                 continue;
             }
-            if body_declared.contains(k) {
+            // The consumer does not have the name, or has this very value: see
+            // `fill_lazy_list_vm_n`.
+            if saved_env
+                .get_sym(*k)
+                .is_none_or(|held| held.same_binding(v))
+            {
                 continue;
             }
             if let Some(initial) = list.env.get_sym(*k) {

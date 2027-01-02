@@ -7359,6 +7359,17 @@ pub struct EvalScope {
     pub packages: Vec<NamedPackage>,
 }
 
+/// The imports around a site that looks a routine up by name at run time: an
+/// `EVAL`, `::("&x")`, or `&x` where a scope hides an import of `x`.
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct SiteImports {
+    /// The import sets around the site, innermost first.
+    pub chain: Vec<Symbol>,
+    /// As [`EvalScope::hidden_imports`]; not empty.
+    pub hidden: Vec<(Symbol, Symbol)>,
+}
+
 /// A type or a package that a scope declares.
 #[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -9827,6 +9838,8 @@ pub struct CompiledCode {
     /// (`Interpreter::eval_lexical_import_chain`). Empty when the code calls
     /// no `EVAL` by name.
     pub eval_site_chains: Vec<Vec<Symbol>>,
+    /// What hides an import from the sites that look a routine up at run time.
+    pub site_hidden_imports: Vec<SiteImports>,
     /// §1.3 closure-capture slot bake: parallel to `free_var_syms`, the CREATING
     /// frame's compile-time local slot for each free variable (`local_map` at the
     /// closure's emit point, baked by `Compiler::add_closure_code_baked`), or
@@ -11902,6 +11915,7 @@ impl CompiledCode {
             own_rewritten_routines: Vec::new(),
             enclosing_set_decl_marks: Vec::new(),
             eval_site_chains: Vec::new(),
+            site_hidden_imports: Vec::new(),
             free_var_parent_slots: Vec::new(),
             upvalue_parent_slots: Vec::new(),
             outer_ref_names: Vec::new(),
