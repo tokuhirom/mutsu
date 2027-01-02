@@ -10,7 +10,7 @@ use crate::value::AttrMap;
 /// file system at the absolute path the `SPEC` class makes.
 const TEXT_METHODS: &[&str] = &[
     "ACCEPTS", "CWD", "Int", "Num", "Numeric", "Rat", "Real", "SPEC", "Str", "WHICH", "extension",
-    "gist", "path", "perl", "pred", "raku", "succ",
+    "gist", "path", "pred", "succ",
 ];
 
 // Cost: O(1).
@@ -162,6 +162,9 @@ impl Interpreter {
                 }
                 Ok(at)
             }
+            ("raku" | "perl", _) => Ok(Value::str(
+                self.io_path_raku(path.class.as_str(), &path.attributes),
+            )),
             _ if TEXT_METHODS.contains(&method) => {
                 self.call_by_rules(path, None, method, positional, named)
             }

@@ -1402,12 +1402,12 @@ impl Interpreter {
             }
         }
 
-        // A `return` or a `fail` of a phaser leaves for the routine, and the
-        // exceptions of the other phasers go with the block.
-        if let Some(leaving) = collected_errors
-            .iter()
-            .position(|e| e.is_return() || e.is_fail())
-        {
+        // A `return` or a `fail` of a phaser leaves for the routine and a
+        // `next` or a `last` for the loop, and the exceptions of the other
+        // phasers go with the block.
+        if let Some(leaving) = collected_errors.iter().position(|e| {
+            e.is_return() || e.is_fail() || ((e.is_next() || e.is_last()) && !e.is_leave)
+        }) {
             return Err(collected_errors.swap_remove(leaving));
         }
         if collected_errors.is_empty() {

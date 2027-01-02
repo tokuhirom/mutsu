@@ -31,6 +31,12 @@ impl BlessedValue {
         let ValueView::Instance { attributes, .. } = instance.view() else {
             return;
         };
+        // An instance takes the named arguments of its `bless`; these two are
+        // the value.
+        attributes.write_keys(vec![
+            (crate::sym!("numerator"), None),
+            (crate::sym!("denominator"), None),
+        ]);
         for (name, component) in self.kept {
             attributes.insert(name, component);
         }
