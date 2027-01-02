@@ -12,6 +12,7 @@
 //! left to the store's own vivification.
 
 use super::vm_check_read_only_binding::{FreeVarBinding, binding_chain_decision};
+use crate::ast::ReadonlyKind;
 use crate::opcode::CompiledCode;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
@@ -124,10 +125,36 @@ impl Interpreter {
             return Ok(None);
         }
         let Some(type_name) = self.scalar_type_object_name(code, name_idx, target_slot) else {
+            self.refuse_store_into_bound_nil(code, name_idx, target_slot)?;
             self.vivify_proxy_root(code, name_idx, target_slot, positional)?;
             return Ok(None);
         };
         self.vivify_typed_scalar_cold(code, name_idx, target_slot, positional, index, &type_name)
+    }
+
+    /// A variable bound to `Nil` (`my $r := Nil`) or a parameter that received
+    /// it has no container an element store could put an Array or a Hash in.
+    // Cost: O(1) for a slot, O(d) for a name without one, d = env tiers
+    // walked; the read-only check only for a `Nil`.
+    fn refuse_store_into_bound_nil(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Result<(), RuntimeError> {
+        let holds_nil = match target_slot {
+            Some(slot) => self
+                .locals
+                .get(slot as usize)
+                .is_some_and(|held| held.with_deref(Value::is_nil)),
+            None => self
+                .get_env_with_main_alias(crate::vm::vm_value_helpers::const_str(code, name_idx))
+                .is_some_and(|held| held.with_deref(Value::is_nil)),
+        };
+        if holds_nil && self.exec_check_read_only_op(code, name_idx).is_err() {
+            return Err(RuntimeError::assignment_ro_nil());
+        }
+        Ok(())
     }
 
     /// The name of the type object the `$` variable holds, `None` when it
@@ -208,12 +235,13 @@ impl Interpreter {
             // A typed parameter's type object has no `AT-POS` that vivifies
             // into the caller, so it is itself what cannot be modified. A
             // parameter that may hold a list keeps its read-only Scalar.
-            let names_the_value = (typed
-                || target_slot
-                    .and_then(|slot| code.binding_descs.get(slot as usize))
-                    .is_some_and(|desc| desc.flags.typed_readonly_param()))
-                && !constraint.is_some_and(|tc| self.constraint_admits_any_list(&tc))
-                && !self.is_iterable_class(type_name)
+            let names_the_value = err.is_concrete_object_refusal()
+                || (typed
+                    || target_slot
+                        .and_then(|slot| code.binding_descs.get(slot as usize))
+                        .is_some_and(|desc| desc.flags.typed_readonly_param()))
+                    && !constraint.is_some_and(|tc| self.constraint_admits_any_list(&tc))
+                    && !self.is_iterable_class(type_name)
                 || matches!(err.exception_value().view(),
                     ValueView::Instance { class_name, .. }
                         if class_name.resolve() == "X::Assignment::RO");
@@ -229,9 +257,10 @@ impl Interpreter {
             && let ValueView::ContainerRef(cell) = held.view()
             && let Some(kind) = cell.readonly_kind()
         {
-            return Err(super::vm_check_read_only::readonly_binding_error(
-                kind, held,
-            ));
+            return Err(match kind {
+                ReadonlyKind::TypeObject => RuntimeError::assignment_ro_type_object(type_name),
+                _ => super::vm_check_read_only::readonly_binding_error(kind, held),
+            });
         }
         // The name is bound to another variable's container (`$_` of a `given`,
         // an `is rw` or sigilless parameter), whose type decides.
@@ -426,7 +455,11 @@ impl Interpreter {
         }
         let (container, _) = self.vivified_container(&type_name, positional)?;
         let container = self
-            .coerce_container_cell_store(&cell, container)?
+            .coerce_container_cell_store(&cell, container)
+            .map_err(|err| match err.is_concrete_object_refusal() {
+                true => RuntimeError::assignment_ro_type_object(&type_name),
+                false => err,
+            })?
             .itemize_for_element_store();
         Value::store_through_cell(&cell, &container);
         Ok(())

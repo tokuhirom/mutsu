@@ -593,6 +593,12 @@ impl Compiler {
                     });
                     return;
                 }
+                if let Some(registered) = self.unit_scoped_type_at_site(name) {
+                    let ty = Value::package(Symbol::intern(&registered));
+                    let idx = self.code.add_constant(ty);
+                    self.code.emit(OpCode::LoadConst(idx));
+                    return;
+                }
                 // `UNIT::errno` naming a lexical class declared in
                 // this compunit is that class, read by its bare name so a
                 // closure (a `Proxy` FETCH) captures the binding.
@@ -1508,6 +1514,16 @@ impl Compiler {
                 }) && let Some(source) = self.symbolic_container_source(expr) =>
             {
                 self.compile_expr(&source);
+            }
+            Expr::LvalueCall { form, args }
+                if self.assigned_eval_scope.is_none()
+                    && let Some(scope) = self.note_assigned_eval(form.name(), args) =>
+            {
+                self.assigned_eval_scope = Some(scope);
+                self.compile_expr(expr);
+                if let Some(scope) = self.assigned_eval_scope.take() {
+                    self.mark_eval_site(scope);
+                }
             }
             Expr::LvalueCall { form, args } if self.compile_bound_element_store(*form, args) => {}
             Expr::LvalueCall { form, args } => {

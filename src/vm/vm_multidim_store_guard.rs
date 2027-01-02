@@ -138,7 +138,7 @@ impl Interpreter {
     /// mutator thread exists, when this thread holds a guard already, and when
     /// the walk may run code of the user.
     // Cost: O(1) until a second mutator thread exists; then O(d * E) expected,
-    // d = `dims`, E = elements of the levels that a slice goes through.
+    // d = `dims`, E = elements that a slice selects.
     pub(super) fn multi_dim_store_guard(
         &self,
         root: &Value,
@@ -214,7 +214,7 @@ impl Interpreter {
 
     /// Whether a store at `dims` of `level` meets arrays, hashes and missing
     /// levels only, none with a type of the user's.
-    // Cost: O(d) for single subscripts; O(E) for a slice of E elements.
+    // Cost: O(d) for single subscripts; O(E) for a slice that selects E elements.
     fn levels_are_plain(&self, level: &Value, dims: &[Value]) -> bool {
         let level = level.deref_container().into_descalarized();
         let Some((dim, rest)) = dims.split_first() else {
@@ -227,12 +227,9 @@ impl Interpreter {
             ValueView::Array(items, kind) => {
                 !kind.is_lazy()
                     && builtin(items.value_type.as_deref())
-                    && match dim.view() {
-                        ValueView::Int(i) => usize::try_from(i)
-                            .ok()
-                            .and_then(|i| items.get(i))
-                            .is_none_or(below),
-                        _ => items.iter().all(below),
+                    && match selected_indexes(dim, items.len()) {
+                        Some(picked) => picked.filter_map(|i| items.get(i)).all(below),
+                        None => items.iter().all(below),
                     }
             }
             ValueView::Hash(map) => {
@@ -294,17 +291,42 @@ fn keys_of_rows(root: &Value, path: &[Value]) -> Option<Vec<Option<usize>>> {
     (!rows.is_empty()).then_some(keys)
 }
 
-/// The elements of `level` that `dim` may select: one for a single subscript,
-/// all for any other.
-// Cost: O(1) expected for a single subscript, else O(n), n = elements.
+/// The indexes below `len` that `dim`, a whole number or a range or a list of
+/// them, selects. `None` for any other subscript.
+// Cost: O(n) for a list of n indexes, else O(1).
+fn selected_indexes(dim: &Value, len: usize) -> Option<impl Iterator<Item = usize>> {
+    let end = i64::try_from(len).ok()?;
+    let (range, list) = match dim.view() {
+        ValueView::Int(i) => (i..i.saturating_add(1), Vec::new()),
+        ValueView::Range(from, to) => (from..to.saturating_add(1), Vec::new()),
+        ValueView::RangeExcl(from, to) => (from..to, Vec::new()),
+        ValueView::Array(items, kind) if !kind.is_lazy() => {
+            let index = |item: &Value| match item.view() {
+                ValueView::Int(i) => Some(i),
+                _ => None,
+            };
+            (0..0, items.iter().map(index).collect::<Option<Vec<i64>>>()?)
+        }
+        _ => return None,
+    };
+    let range = range.start.max(0)..range.end.min(end);
+    Some(
+        range
+            .chain(list.into_iter().filter(move |i| (0..end).contains(i)))
+            .filter_map(|i| usize::try_from(i).ok()),
+    )
+}
+
+/// The elements of `level` that `dim` may select: those of a whole number, a
+/// range or a list of them, or of a string key; all for any other.
+// Cost: O(1) expected for a single subscript; O(s) for s whole numbers; else
+// O(n), n = elements.
 fn rows_at(level: &Value, dim: &Value) -> Vec<Value> {
     match (level.view(), dim.view()) {
-        (ValueView::Array(items, _), ValueView::Int(i)) => usize::try_from(i)
-            .ok()
-            .and_then(|i| items.get(i).cloned())
-            .into_iter()
-            .collect(),
-        (ValueView::Array(items, _), _) => items.iter().cloned().collect(),
+        (ValueView::Array(items, _), _) => match selected_indexes(dim, items.len()) {
+            Some(picked) => picked.filter_map(|i| items.get(i).cloned()).collect(),
+            None => items.iter().cloned().collect(),
+        },
         (ValueView::Hash(map), ValueView::Str(key)) => {
             map.get(key.as_str()).cloned().into_iter().collect()
         }

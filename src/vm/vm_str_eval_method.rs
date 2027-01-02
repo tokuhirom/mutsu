@@ -23,6 +23,7 @@ impl Interpreter {
     #[inline]
     pub(crate) fn try_str_eval_method(
         &mut self,
+        code: &crate::opcode::CompiledCode,
         target: &Value,
         method_sym: Symbol,
         args: &[Value],
@@ -30,12 +31,13 @@ impl Interpreter {
         if method_sym != crate::sym!("EVAL") || !args.is_empty() || !target.is_str_value() {
             return None;
         }
-        self.str_eval_method_call(target, method_sym)
+        self.str_eval_method_call(code, target, method_sym)
     }
 
     #[inline(never)]
     fn str_eval_method_call(
         &mut self,
+        code: &crate::opcode::CompiledCode,
         target: &Value,
         method_sym: Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
@@ -45,7 +47,13 @@ impl Interpreter {
                 // `call_function` without its argument passes: a plain string
                 // is no lazy, shaped or call-site-tagged argument.
                 self.test_pending_callsite_line = None;
-                Some(self.builtin_eval_method(target))
+                // The unit writes the variables of this frame by name, as that
+                // of an `EVAL` call does.
+                let carrier = self.coherence.begin_carrier();
+                let result = self.builtin_eval_method(target);
+                let written = self.coherence.end_carrier(carrier);
+                self.writeback_carrier_writes(code, &written);
+                Some(result)
             }
             Err(e) => Some(Err(e)),
         }

@@ -375,11 +375,7 @@ pub fn lower_dotty(
     if let Expr::BareWord(name) = &target
         && !is_term(name)
     {
-        return Expr::AssignExpr {
-            name: crate::term_names::bareword_target_key(name),
-            expr: Box::new(call),
-            is_bind: false,
-        };
+        return crate::rakuast::assign_writeback::term_assign_expr(name, call);
     }
     crate::rakuast::dotty_assign::wrap_dot_assign_with_terms(
         target,
@@ -395,6 +391,7 @@ pub fn lower_dotty(
 pub fn lower_dotty_statement(node: CompoundAssign, is_term: &dyn Fn(&str) -> bool) -> Stmt {
     if let Expr::BareWord(name) = &node.target
         && !is_term(name)
+        && !crate::qualified::is_qualified_str(name)
     {
         return Stmt::Assign {
             name: name.clone(),

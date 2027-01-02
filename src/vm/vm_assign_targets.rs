@@ -23,6 +23,57 @@ enum ThroughStore {
     Method,
 }
 
+/// The value of `left »+=» right` beside a `right` that is no list: the left
+/// side itself, whose elements a later store reaches (`(@a »+=» 1)[0] = 7`).
+/// `None` for one scalar, whose value is the result.
+// Cost: O(1).
+fn assigned_side(targets: &Value) -> Option<Value> {
+    let held = targets.deref_container();
+    match held.view() {
+        ValueView::Array(..) | ValueView::Hash(_) if targets.is_container_ref() => {
+            Some(held.item())
+        }
+        ValueView::Array(..) | ValueView::Hash(_) => Some(held),
+        _ => None,
+    }
+}
+
+/// The value of `left »+=» right` for a list on the right: each array that
+/// stands beside a list answers a new one with the same element containers.
+/// `None` where `left` is not such an array.
+// Cost: O(e), e = elements of `left` at the levels beside a list.
+fn array_of_assigned(left: &Value, right: &Value) -> Option<Value> {
+    let held = left.deref_container();
+    let right = right.deref_container();
+    let ValueView::Array(data, kind) = held.view() else {
+        return None;
+    };
+    if !kind.is_real_array() || !super::vm_hyper_ops::is_listy(&right) {
+        return None;
+    }
+    let mut cells = Interpreter::array_element_cells(held.descalarize())?;
+    let is_array = |cell: &Value| {
+        cell.with_deref(
+            |held| matches!(held.view(), ValueView::Array(_, kind) if kind.is_real_array()),
+        )
+    };
+    if cells.iter().any(is_array) {
+        let beside = crate::runtime::value_to_list(right.descalarize());
+        for (cell, item) in cells.iter_mut().zip(beside.iter().cycle()) {
+            if let Some(answer) = array_of_assigned(cell, item) {
+                *cell = answer.item().into_container_ref();
+            }
+        }
+    }
+    let mut answer = crate::value::ArrayData::new(cells);
+    answer.value_type = data.value_type.clone();
+    answer.declared_type = data.declared_type.clone();
+    Some(Value::array_with_kind(
+        crate::gc::Gc::new(answer),
+        crate::value::ArrayKind::Array,
+    ))
+}
+
 impl Interpreter {
     // Cost: O(1) for a scalar cell, plus any user-defined store.
     pub(super) fn store_hyper_leaf(
@@ -93,21 +144,60 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The value of `targets »OP=» right` (`plain`: of `targets »=» right`),
+    /// `result` being what the operator answered.
+    // Cost: O(1), or as `array_of_assigned`.
+    fn hyper_assigned_value(
+        &self,
+        targets: &Value,
+        result: Value,
+        right: &Value,
+        plain: bool,
+    ) -> Value {
+        let aggregate = targets.with_deref(|held| match held.view() {
+            ValueView::Array(_, kind) => kind.is_real_array(),
+            held => matches!(held, ValueView::Hash(_)),
+        });
+        if let Some(array) = array_of_assigned(targets, right) {
+            return if targets.is_container_ref() {
+                array.item()
+            } else {
+                array
+            };
+        }
+        // `@a »=» 3` answers a new array of values.
+        if plain && aggregate {
+            return if targets.is_container_ref() {
+                result.item()
+            } else {
+                result
+            };
+        }
+        assigned_side(targets).unwrap_or(result)
+    }
+
     /// Store the results of an element-wise assignment through the targets
-    /// `OpCode::AssignTargets` left under them.
+    /// `OpCode::AssignTargets` left under them. Nobody reads the value of a
+    /// `sunk` one.
     // Cost: O(r), r = leaves of the result.
     pub(super) fn exec_assign_through_targets(
         &mut self,
         source: crate::opcode::ThroughSource,
+        sunk: bool,
     ) -> Result<(), RuntimeError> {
         use crate::opcode::ThroughSource;
         let top = self.stack.pop().unwrap_or(Value::NIL);
         let value = match source {
-            // `[targets, result]`: the hyper operator's result is the value.
+            // `[targets, result]`: the targets are the value, or a new array of
+            // their containers.
             ThroughSource::Hyper => {
                 let targets = self.stack.pop().unwrap_or(Value::NIL);
                 self.store_through_targets(&targets, &top, ThroughStore::Hyper)?;
-                top
+                match self.topic_state.hyper_assigned.take() {
+                    _ if sunk => top,
+                    Some((right, plain)) => self.hyper_assigned_value(&targets, top, &right, plain),
+                    None => assigned_side(&targets).unwrap_or(top),
+                }
             }
             // `[targets, result]`: what the targets hold now is the value.
             ThroughSource::HyperMethod(method) => {

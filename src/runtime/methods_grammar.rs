@@ -491,49 +491,28 @@ impl Interpreter {
                         .as_int()
                         .and_then(|n| usize::try_from(n).ok());
                 } else if key == "args" {
-                    // :args(\(42)) passes a Capture; :args(42,) / :args(:arg(42),)
-                    // passes an Array. `rule_args` is a flat mixed vec that
-                    // `bind_function_args_values` (below) classifies by Pair
-                    // flavour, same as an ordinary call's argument vec — so
-                    // flatten the Capture's two lanes back into that shape,
-                    // and (ADR-0021) promote any Pair-shaped Array element to
-                    // the named flavour: a `:args(...)` element is a rule
-                    // argument regardless of the flavour a list literal
-                    // mints by default (verified against raku: `:args(
-                    // :arg(42),)` binds `rule(:$arg)`'s named param).
-                    match value.view() {
+                    // What counts is the value's own `.Capture`, and a false
+                    // one (`:args(Nil)`, `:args(())`) passes nothing. The
+                    // value of a variable comes in its item container.
+                    // `rule_args` is a flat vec that `bind_function_args_values`
+                    // (below) classifies by Pair flavour, as it does an
+                    // ordinary call's arguments.
+                    let given = value.deref_container().descalarize().clone();
+                    let given = if matches!(given.view(), ValueView::Capture { .. }) {
+                        given
+                    } else if self.eval_truthy_result(&given)? {
+                        self.call_method_with_values(given, "Capture", Vec::new())?
+                    } else {
+                        Value::NIL
+                    };
+                    rule_args = match given.view() {
                         ValueView::Capture { positional, named } => {
-                            rule_args = positional.clone();
-                            rule_args.extend(
-                                named.iter().map(|(k, v)| Value::pair(k.clone(), v.clone())),
-                            );
+                            let named = named.iter();
+                            let named = named.map(|(k, v)| Value::pair(k.clone(), v.clone()));
+                            positional.iter().cloned().chain(named).collect()
                         }
-                        ValueView::Array(arr, _) => {
-                            rule_args = arr
-                                .iter()
-                                .cloned()
-                                .map(|item| match item.view() {
-                                    ValueView::ValuePair(k, v) => match k.view() {
-                                        ValueView::Str(s) => Value::pair(s.to_string(), v.clone()),
-                                        _ => item,
-                                    },
-                                    _ => item,
-                                })
-                                .collect();
-                        }
-                        // `args => Empty` passes nothing.
-                        ValueView::Slip(items) => rule_args = items.iter().cloned().collect(),
-                        // A lone Pair (`:args(:validate)`, IP::Addr) is not
-                        // a Capture or list: rakudo passes the start rule no
-                        // arguments at all (verified: `TOP(Bool :$validate)`
-                        // sees its default).
-                        ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                            rule_args = Vec::new();
-                        }
-                        _ => {
-                            rule_args = vec![value.clone()];
-                        }
-                    }
+                        _ => Vec::new(),
+                    };
                 } else if key == "actions" {
                     actions_obj = Some(value.deref_container());
                 }

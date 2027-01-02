@@ -234,6 +234,13 @@ impl Interpreter {
         {
             return Some(Err(err));
         }
+        // `@a.lazy.head = 5`: the lazy list hands on the element's container.
+        if call.args.is_empty() && matches!(call.target.view(), ValueView::LazyList(_)) {
+            return match self.lazy_list_element_cell(call.target, &Value::int(0)) {
+                Ok(element) => self.assign_lvalue_container(&element?, call.value.clone()),
+                Err(err) => Some(Err(err)),
+            };
+        }
         self.lvalue_end_slot(call, |_| 0)
     }
 

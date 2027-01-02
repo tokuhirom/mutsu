@@ -151,15 +151,19 @@ impl Interpreter {
         // against four Symbol-keyed stores (readonly registry, env, type
         // constraint, native-int constraint), each of which re-hashed the string.
         let name_sym = code.const_sym(name_idx);
-        self.check_named_compound_readonly(code, name, name_sym)?;
+        let own_cell = self.frame_store_cell(code, name_idx);
+        match &own_cell {
+            Some(cell) => self.check_store_cell_writable(cell, name, name_sym)?,
+            None => self.check_named_compound_readonly(code, name, name_sym)?,
+        }
         // Default to Nil (NOT Int(0) like `++`) so `my $w; $w ~= "z"` yields "z",
         // not "0z"; the binary op descalarizes/numifies/stringifies Nil itself.
-        let raw_val = self
+        let raw_val = own_cell
             // A PER-CALL anonymous state (`$` inside a block inside a routine)
             // is authoritative in the state store: its `env` entry is written by
             // `SetGlobal` and outlives the block clone, so the env copy is
             // always the previous call's. See `anon_state_key`.
-            .per_call_anon_state_read(name, Value::NIL)
+            .or_else(|| self.per_call_anon_state_read(name, Value::NIL))
             // A block lexical captured by an escaped `our` sub resolves through
             // its persisted shared cell FIRST, mirroring the read side — see
             // `escaping_our_write_cell`.
