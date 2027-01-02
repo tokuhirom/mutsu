@@ -103,13 +103,13 @@ impl Interpreter {
                 std::borrow::Cow::Borrowed(&cf.param_name_syms[..])
             };
             // So are the variables of a routine around a nested sub.
-            for names in [
-                &cf.code.routine_scoped_free,
-                &cf.code.eval_routine_scoped_names,
-            ] {
-                if !names.is_empty() {
-                    bound.to_mut().extend_from_slice(names);
-                }
+            if !cf.code.routine_scoped_free.is_empty() {
+                bound
+                    .to_mut()
+                    .extend_from_slice(&cf.code.routine_scoped_free);
+            }
+            if !cf.code.eval_routine_scoped_names.is_empty() {
+                bound.to_mut().extend(cf.code.evalled_outer_names());
             }
             self.inject_class_body_statics_saving_except(home, &mut shadowed, &bound);
             Some(shadowed.into_boxed_slice())

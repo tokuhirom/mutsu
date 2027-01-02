@@ -232,11 +232,16 @@ impl Compiler {
                 true => self.lexsub_origin_here(Symbol::intern(var_name.trim_start_matches('&'))),
                 false => crate::opcode::LexsubOrigin::Own,
             };
+            let hidden_inside = keys.iter().any(|key| {
+                let body = self.compiled_functions.get(key);
+                body.is_some_and(|cf| cf.code.locals.contains(&var_name))
+            });
             out.push(LexSubFreeAlias {
                 origin,
                 var,
                 var_slot,
                 env_param,
+                hidden_inside,
                 alias: Symbol::intern(&alias_name),
                 alias_slot,
             });

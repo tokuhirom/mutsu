@@ -780,6 +780,21 @@ impl Compiler {
         self.enclosing_lexsubs.contains(&name) && own.any(|(_, decl)| *decl == name)
     }
 
+    /// The slot a `&name` read or call here takes its value from: the one of
+    /// the `my &name` of this body. A routine of a nearer block hides the
+    /// variable, and the read resolves it ([`OpCode::NO_CODE_SLOT`]).
+    // Cost: O(1) without a slot, else as `amp_binding_state`.
+    pub(super) fn code_var_slot(&self, name: &str) -> Option<u32> {
+        let amp = crate::symbol::amp_sym(Symbol::intern(name));
+        let slot = self.local_map.get(amp.as_str()).copied()?;
+        let hidden = self.amp_binding_state(name) == super::AmpBinding::ShadowedByRoutine;
+        Some(if hidden {
+            crate::opcode::OpCode::NO_CODE_SLOT
+        } else {
+            slot
+        })
+    }
+
     /// Note that this chunk reads the enclosing block's routine `name`
     /// through its binding (`CompiledCode::lexsub_refs`).
     pub(super) fn note_lexsub_ref(&mut self, name: Symbol) {
