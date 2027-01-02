@@ -799,6 +799,45 @@ impl Interpreter {
         self.get_our_var(name_sym.as_str())
     }
 
+    /// The package whose stash `OUR::` is in the running code: the one the
+    /// code is written in. A method, and a closure called elsewhere, can run
+    /// while `current_package` is still the caller's.
+    // Cost: O(n), n = length of the package names compared.
+    pub(super) fn our_stash_package(&self) -> Symbol {
+        let current = self.current_package_sym();
+        let Some(code) = self.running_code().filter(|code| !code.declared_in_role) else {
+            return current;
+        };
+        let Some(written) = code.package.filter(|&package| package != current) else {
+            return current;
+        };
+        // A lexical package is stored under a name of its own (`A\0<id>`).
+        let stored = |package: &Symbol| {
+            package
+                .as_str()
+                .split_once('\0')
+                .is_some_and(|(name, _)| name == written.as_str())
+        };
+        [Some(current), self.running_method_class()]
+            .into_iter()
+            .flatten()
+            .find(stored)
+            .unwrap_or(written)
+    }
+
+    /// The stored container of a package-qualified `@P::a` / `%P::h`. What an
+    /// `@OUR::a` means depends on the running package, so an entry under the
+    /// written name may be another package's: the resolved key is asked.
+    // Cost: O(n), n = name length.
+    pub(super) fn package_aggregate_read(&self, name_sym: Symbol) -> Option<Value> {
+        let name = name_sym.as_str();
+        if name.get(1..).is_some_and(|rest| rest.starts_with("OUR::")) {
+            return self.our_var_pseudo_unqualified(name);
+        }
+        self.qualified_our_var_read(name_sym)
+            .or_else(|| self.our_var_pseudo_unqualified(name))
+    }
+
     /// The by-name scalar write tail shared by the three read-modify-write ops
     /// (`++`, `--`, and the fused compound assignment `AtomicCompoundVar`):
     /// put `val` where the name's variable actually lives.
