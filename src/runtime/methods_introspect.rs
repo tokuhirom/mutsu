@@ -1341,7 +1341,7 @@ impl Interpreter {
                     return self.dispatch_caret_name(&what);
                 } else if composes
                     && let Some(ValueView::Str(ret)) =
-                        data.env.get("__mutsu_return_type").map(Value::view)
+                        data.shown_return_type().map(Value::view)
                 {
                     format!("{}+{{Callable[{}]}}", base, *ret)
                 } else {

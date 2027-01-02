@@ -142,6 +142,10 @@ impl Interpreter {
         {
             return true;
         }
+        // So is one that a package's block imports, by its full name.
+        if self.exported_constant_value(s).is_some() {
+            return true;
+        }
         if s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && s.chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '_')
@@ -456,6 +460,9 @@ impl Interpreter {
                 val.clone(),
                 index,
             ));
+        }
+        if let Some(value) = self.exported_constant_value(s) {
+            return Ok(value);
         }
         if let Some((enum_name, key)) = crate::qualified::split_qualified(Symbol::intern(s))
             && let (enum_name, key) = (enum_name.as_str(), key.as_str())

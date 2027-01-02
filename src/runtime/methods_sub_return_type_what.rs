@@ -152,7 +152,7 @@ impl Interpreter {
             return None;
         }
         if !matches!(
-            data.env.get("__mutsu_return_type").map(Value::view),
+            data.shown_return_type().map(Value::view),
             Some(ValueView::Str(_))
         ) {
             return None;
