@@ -178,35 +178,20 @@ impl Interpreter {
         let var_name = call.target_var.to_string_value();
 
         // ADR-0068 §4 step 3: an attribute-rooted element store on an INSTANCE
-        // is guarded from HERE -- before the accessor runs -- keyed on the
-        // invocant's attribute cell, and on the container the attribute holds
-        // for the threads that edit it without the invocant.
+        // is guarded from the read of the container to the end of the store,
+        // keyed on the invocant's attribute cell, and on the container for the
+        // threads that edit it without the invocant.
         //
-        // The container the accessor hands back alone is the wrong key: it moves.
-        // Measured across two threads writing one array attribute, the
-        // attribute's `Gc<ArrayData>` took four distinct addresses in six
-        // writes, so a guard keyed on it locked a different stripe almost every
-        // time and excluded nothing, while the accessor call -- which reads the
-        // live container's elements -- sat outside the region entirely. The
+        // The container alone is the wrong key: it moves. Measured across two
+        // threads writing one array attribute, the attribute's `Gc<ArrayData>`
+        // took four distinct addresses in six writes, so a guard keyed on it
+        // locked a different stripe almost every time and excluded nothing. The
         // invocant's `Gc<InstanceAttrs>` is the one address every thread
-        // reaching the same object agrees on and that no store moves: the same
-        // measurement shows it identical on all six writes from both threads.
+        // reaching the same object agrees on and that no store moves.
         //
-        // Extending the region over the accessor dispatch is the decision
-        // gc-contents-mut-cross-thread-aliased-writes (#7543) asked for.
-        // It is safe against the obvious re-entrancy: a thread holds at most one
-        // container-structure lock (`container_lock`'s at-most-one rule), so an
-        // accessor that itself stores into a container takes no second lock and
-        // cannot self-deadlock. What it does NOT cover is an accessor that
-        // blocks on *another* thread while this one holds the stripe; no such
-        // accessor exists in the suite, and the alternative -- leaving the read
-        // of the live container unguarded -- is a use-after-free.
-        let mut invocant_guard = match target.view() {
-            ValueView::Instance { attributes, .. } => {
-                super::builtins_accessor_elem_in_place::attribute_store_guard(&attributes, &method)
-            }
-            _ => None,
-        };
+        // A method of the program runs before the guard is taken: it may wait
+        // for a thread that needs one of the stripes.
+        let mut invocant_guard = None;
 
         // Path accessors conventionally receive `(root, @steps)`. Resolve that
         // shape from the supplied root so the selected container stays anchored
@@ -254,21 +239,29 @@ impl Interpreter {
             }
             selected
         } else if method_args.is_empty()
-            && let Some(read) =
-                self.try_plain_accessor_value(&target, crate::symbol::Symbol::intern(&method))
+            && let accessor = crate::symbol::Symbol::intern(&method)
+            && let Some(read) = self.try_plain_accessor_value(&target, accessor)
         {
             // A plain generated accessor answers the attribute itself, as the
             // general call below would after its dispatch preamble.
-            read?
+            let read = read?;
+            if let ValueView::Instance { attributes, .. } = target.view() {
+                invocant_guard = super::builtins_accessor_elem_in_place::attribute_store_guard(
+                    &attributes,
+                    &method,
+                );
+            }
+            // What the attribute holds under the guard.
+            match invocant_guard {
+                Some(_) => self
+                    .try_plain_accessor_value(&target, accessor)
+                    .unwrap_or(Ok(read))?,
+                None => read,
+            }
         } else {
             let answered =
                 self.call_method_with_values(target.clone(), &method, method_args.clone())?;
-            // A method named apart from the attribute it exposes: only now is
-            // the container known that others lock.
-            if invocant_guard.is_some()
-                && let ValueView::Instance { attributes, .. } = target.view()
-            {
-                drop(invocant_guard.take());
+            if let ValueView::Instance { attributes, .. } = target.view() {
                 let attrs_addr = crate::gc::Gc::as_ptr(&attributes) as usize;
                 invocant_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
                     Some(attrs_addr),
