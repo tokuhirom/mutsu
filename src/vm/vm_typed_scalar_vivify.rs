@@ -661,7 +661,7 @@ impl Interpreter {
         }
         let resolved = self.call_index_code(index, 0)?;
         match resolved.view() {
-            ValueView::Int(i) if i < 0 => Err(RuntimeError::out_of_range(
+            ValueView::Int(i) if i < 0 => Err(RuntimeError::out_of_range_named(
                 "Effective index",
                 resolved,
                 "0..^Inf",
