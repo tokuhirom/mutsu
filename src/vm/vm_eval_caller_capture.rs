@@ -197,6 +197,10 @@ impl Interpreter {
         // (`writeback_carrier_writes`), keeping the env and the slot of one
         // mind (ADR-0097 §15, #20858).
         self.coherence.note_caller_env_write(name);
+        // The cell of a `&f` outlives the `EVAL`, as a value it assigns does.
+        if name.starts_with('&') {
+            crate::runtime::registration_sub::note_eval_outer_amp_write(name);
+        }
         cell
     }
 }
