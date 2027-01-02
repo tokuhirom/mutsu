@@ -467,6 +467,8 @@ impl Interpreter {
                     && let Some(own) = self
                         .package_body_routine_read(code, sym.as_str())
                         .or_else(|| self.package_routine_our(code, *sym))
+                        // A method's class has one of its own (`our @v`).
+                        .or_else(|| self.our_package_container_for(sym.as_str(), Some(*sym)))
                 {
                     env.insert_sym(*sym, own);
                 }

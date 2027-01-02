@@ -454,6 +454,48 @@ impl Interpreter {
         self.lexicals.hold_scope_statics(scope.as_str(), shadowed);
     }
 
+    /// Give the roles whose methods come to `class` with `role` a composition
+    /// scope each in `class` when such a method names a variable that the
+    /// class's body declares and the role's does not: it means the one around
+    /// the role (#26157). In its scope the class's variables are out of sight.
+    // Cost: O(1) for a class without variables of its own; else O(m * (f + b)),
+    // m = the role's methods, f = the free variables of one, b = the variables
+    // of `class_body`.
+    pub(super) fn scope_role_methods_beside(
+        &mut self,
+        class: &str,
+        role_name: &str,
+        role: &RoleDef,
+        class_body: &crate::opcode::ClassBodyNames,
+    ) {
+        if class_body.vars.is_empty() && class_body.constants.is_empty() {
+            return;
+        }
+        let of_class = |name: &Symbol| {
+            let name = crate::qualified::unqualified_part(*name);
+            class_body.vars.contains(&name) || class_body.constants.contains(&name)
+        };
+        let scopes: HashSet<Symbol> = role
+            .methods
+            .values()
+            .flatten()
+            .filter(|method| {
+                method.compiled_code.as_ref().is_some_and(|code| {
+                    code.static_name_lookup || code.free_var_syms.iter().any(of_class)
+                })
+            })
+            .map(|method| {
+                crate::runtime::registration_role_composition_scope::role_composition_scope(
+                    Symbol::intern(class),
+                    Symbol::intern(method.declaring_role().unwrap_or(role_name)),
+                )
+            })
+            .collect();
+        if !scopes.is_empty() {
+            self.types.registry_mut().role_composition_scopes.extend(scopes);
+        }
+    }
+
     /// The package that holds the lexicals `role`'s body leaves in `class`:
     /// the class's, whose code reads its statics there, or the composition
     /// scope when the class's body or another role's declares one of the names

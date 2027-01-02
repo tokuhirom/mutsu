@@ -1052,6 +1052,8 @@ impl Interpreter {
                             && split.pkg == cur.as_str()
                             && !self.has_our_var(&name)
                             && !self.env().contains_key(&name)
+                            // The declaration of the class's own `our @v`.
+                            && !code.our_locals.iter().any(|(_, ours)| *ours == name)
                             && (if self.regex_state.in_regex_code_block {
                                 self.env().contains_key(&bare)
                             } else {
