@@ -90,6 +90,9 @@ impl Interpreter {
     /// registered composition alone, and the name it carries means the same
     /// type in every scope ([`Self::type_object_matches_memo_key`]). The key
     /// keeps the smiley of `type_name`: no type object is a `T:D`.
+    /// `Scalar` is no nominal type of the core tables, because a value may be
+    /// held in one; a type object is not (AttrX::Mooish asks
+    /// `nqp::istype_nd($attribute, Scalar)` of every object it builds).
     // Cost: O(1) expected on a hit (one memo probe); a miss is the full check
     // plus two admission-table probes and one scope lookup.
     fn accepts_type_object(
@@ -104,7 +107,8 @@ impl Interpreter {
         }
         if self.nominal_type_admission(name, false).0
             == super::nominal_memo_admission::NominalAdmission::Refused
-            || !self.nominal_memo_type_admitted(type_name, true)
+            || !(self.nominal_memo_type_admitted(type_name, true)
+                || type_name == crate::sym!("Scalar") && self.type_name_names_itself("Scalar"))
         {
             return self.type_object_accepts_uncached(left, type_name);
         }
