@@ -49,7 +49,7 @@ impl Interpreter {
     ///
     /// Returns the class-level names it installed: they are this call's own
     /// bindings, which the exit merge must not carry back into the caller.
-    // Cost: O(b), b = the class's and the method's bindings.
+    // Cost: O(b * m), b = the class's bindings, m = the method's (a handful).
     pub(super) fn install_method_role_bindings(
         &mut self,
         receiver_class_name: &str,
@@ -86,8 +86,13 @@ impl Interpreter {
             return installed.into();
         }
         let memo = self.method_role_bindings(owner_sym, receiver_class_name);
+        // A name the candidate binds itself is written once, by
+        // `apply_method_role_bindings` below: its value wins anyway.
+        let own = method_def.role_binding_syms().unwrap_or(&[]);
         for (sym, value) in memo.pairs.iter() {
-            self.env_mut().insert_sym_noting(*sym, value.clone());
+            if !own.contains(sym) || *sym == crate::sym!("?CLASS") {
+                self.env_mut().insert_sym_noting(*sym, value.clone());
+            }
         }
         self.apply_method_role_bindings(method_def);
         memo.names
