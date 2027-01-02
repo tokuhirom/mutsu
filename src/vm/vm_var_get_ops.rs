@@ -141,6 +141,9 @@ impl Interpreter {
             .cloned()
             .or_else(|| self.toplevel_package_symbol(qualified.as_str()))
             .filter(|value| matches!(value.view(), ValueView::Enum { .. }))
+            .filter(|_| {
+                !self.regex_code_binds(crate::term_names::term_key_sym(Symbol::intern(name)))
+            })
     }
 
     /// A sigilless binding owned by the active env tier, as opposed to a
@@ -1709,8 +1712,9 @@ impl Interpreter {
             && !crate::qualified::is_qualified(name_sym)
         {
             let enum_key = Symbol::intern(&crate::runtime::enum_bare_names::enum_bare_key(name));
-            if self.env().overlay_get_sym(enum_key).is_none()
-                && !self.is_file_term_around_own_enum(name, key, own)
+            if self.regex_code_binds(key)
+                || self.env().overlay_get_sym(enum_key).is_none()
+                    && !self.is_term_around_own_enum(key, own)
             {
                 return Some(own.clone());
             }
@@ -1738,40 +1742,95 @@ impl Interpreter {
             .then_some(term)
     }
 
-    /// Whether `term`, a term of the running frame, is only a copy of what the
-    /// file declares as `key`, where a package of the running code declares an
-    /// enum with the key `name`, and none inside that package has a term of the
-    /// name: the enum is nearer. A block of a regex has such copies.
+    /// The list of the variables of routines and blocks around the literal of a
+    /// regex, where the running code is that of the regex or a block in it. Not
+    /// for an `EVAL` in it, which sees the variables of the code itself.
+    // Cost: O(d), d = env tiers, in the code of a regex; else O(1).
+    fn regex_own_names(&self) -> Option<&str> {
+        if !self.regex_state.in_regex_code_block {
+            return None;
+        }
+        let in_block = self.running_code().is_some_and(|code| !code.is_routine)
+            && !self.at_eval_unit_top_level();
+        let held = |key| match self.env().overlay_get_sym(key) {
+            Some(value) => Some(value),
+            None if in_block => self.env().get_sym(key),
+            None => None,
+        };
+        match held(Self::regex_own_names_key()) {
+            Some(names) => names.as_str(),
+            // The code of a rule around which there is no routine.
+            None => held(Self::regex_package_key()).map(|_| ""),
+        }
+    }
+
+    /// Whether the running code is that of a regex whose literal is in the scope
+    /// of a routine's or block's own variable `key`.
+    // Cost: O(1) outside the code of a regex; else O(n), n = the length of the
+    // list of such variables.
+    fn regex_code_binds(&self, key: Symbol) -> bool {
+        self.regex_own_names().is_some_and(|names| {
+            let mut names = names.split(' ');
+            names.any(|name| name.trim_start_matches('=') == key.as_str())
+        })
+    }
+
+    /// Whether `term`, a term of the running frame which no routine or block of
+    /// the running code declares, comes from farther out than an enum with that
+    /// key: a package around the code declares the enum, and none inside that
+    /// package has a term of the name. The code of a regex sees such terms, the
+    /// file's or those of the frame that matches.
     // Cost: O(1) where no module declares the term; else O(p), p = packages
     // the running routine could belong to.
-    fn is_file_term_around_own_enum(&self, name: &str, key: Symbol, term: &Value) -> bool {
-        let Some(file) = key.with_str(|key| self.module_scope_lexical(key)) else {
-            return false;
+    fn is_term_around_own_enum(&self, key: Symbol, term: &Value) -> bool {
+        // In other code, only the file's own container is known as a copy. What
+        // the frame bound itself (a parameter, a `my \KV`) is not, also when it
+        // holds the same value.
+        let copied = || {
+            let file = key.with_str(|key| self.module_scope_lexical(key));
+            term.is_container_ref() && file.is_some_and(|file| file.same_binding(term))
         };
-        // The copy is the file's own container. What the frame bound itself (a
-        // parameter, a `my \KV`) is not, also when it holds the same value.
-        if !term.is_container_ref() || !file.same_binding(term) {
-            return false;
+        (self.regex_own_names().is_some() || copied()) && self.enum_key_around_code(key).is_some()
+    }
+
+    /// The enum key that the bare word of the term `key` names in the running
+    /// code, where a package around it declares the enum and neither that package
+    /// nor one inside it has a term of the name.
+    // Cost: O(1) where no enum is declared or `key` is no term; else O(p), p =
+    // packages the running routine could belong to.
+    pub(crate) fn enum_key_around_code(&self, key: Symbol) -> Option<Value> {
+        if !crate::runtime::enum_bare_names::enum_bare_keys_in_use() {
+            return None;
         }
-        let enum_val = self.enum_bare_value(name);
-        let Some(ValueView::Enum { enum_type, .. }) = enum_val.as_ref().map(Value::view) else {
-            return false;
+        let enum_val = key.with_str(|key| {
+            self.enum_bare_value(key.strip_prefix(crate::term_names::TERM_PREFIX)?)
+        })?;
+        let ValueView::Enum { enum_type, .. } = enum_val.view() else {
+            return None;
         };
-        let Some(home) = crate::qualified::package_parent(enum_type) else {
-            return false;
-        };
-        let inside_home = self.running_package_candidates().into_iter().flatten();
-        let mut inside_home = inside_home.filter_map(|own| {
-            let own = crate::qualified::package_ancestors(Symbol::intern(own));
-            let own: Vec<Symbol> = own.collect();
-            let home_at = own.iter().position(|package| *package == home)?;
-            Some(own[..home_at].to_vec())
-        });
-        inside_home.next().is_some_and(|inside| {
-            !inside
-                .into_iter()
-                .any(|package| self.package_has_term(package, key))
-        })
+        let home = crate::qualified::package_parent(enum_type)?;
+        // An enum of a block counts as its package's. Beside a term of the
+        // package, it is such a block's, which has ended.
+        let mut around = false;
+        let hidden = self
+            .running_package_candidates()
+            .into_iter()
+            .flatten()
+            .any(|own| {
+                let own: Vec<Symbol> =
+                    crate::qualified::package_ancestors(Symbol::intern(own)).collect();
+                let Some(home_at) = own.iter().position(|package| *package == home) else {
+                    return false;
+                };
+                around = true;
+                own[..=home_at]
+                    .iter()
+                    .any(|package| self.package_has_term(*package, key))
+            });
+        if !around {
+            return None;
+        }
+        (!hidden).then_some(enum_val)
     }
 
     /// Whether the body of `package` itself declares or imports the term `key`.
