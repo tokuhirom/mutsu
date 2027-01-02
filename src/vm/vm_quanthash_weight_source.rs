@@ -195,12 +195,17 @@ pub(super) fn quanthash_weight_element(
     container: Option<&Value>,
     index: &Value,
 ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
-    let ValueView::Array(items, _) = container?.view() else {
+    let container = container?;
+    let ValueView::Array(items, _) = container.view() else {
         return None;
     };
-    let item = items
-        .get(crate::vm::vm_var_multidim_helpers::index_to_usize(index)?)?
-        .clone();
+    let at = crate::vm::vm_var_multidim_helpers::index_to_usize(index)?;
+    let item = {
+        // Another thread may be editing the elements.
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, container);
+        items.get(at)?.clone()
+    };
     let ValueView::ContainerRef(cell) = item.view() else {
         return None;
     };

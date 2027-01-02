@@ -171,10 +171,7 @@ impl Interpreter {
         };
         let method_sym = crate::symbol::Symbol::intern(&method);
         let elem_tc = self.accessor_elements_constraint(class_name, method_sym)?;
-        // As the general path: the invocant's attribute cell is the one
-        // address every thread storing through this object agrees on.
-        let attrs_addr = crate::gc::Gc::as_ptr(&attributes) as usize;
-        let _guard = crate::value::container_lock::ContainerStructGuard::acquire(attrs_addr);
+        let _guard = attribute_store_guard(&attributes, &method);
         let current = match self.try_plain_accessor_value(target, method_sym)? {
             Ok(current) => current,
             Err(e) => return Some(Err(e)),
@@ -276,6 +273,29 @@ impl Interpreter {
             .insert((class, method), (generation, aliases, answer.clone()));
         answer
     }
+}
+
+/// Keep other threads out of the container that the attribute behind the
+/// accessor `method` holds, for an element store through the accessor.
+///
+/// It is keyed on the invocant's attribute cell, the one address no store
+/// moves (ADR-0068 §4 step 3), and on the container's own node: whoever holds
+/// the container itself (`$obj.h<k>:delete`, `$obj.a.push`) locks that one. A
+/// method named apart from its attribute gives the first key only.
+// Cost: O(1) expected; one retry per concurrent re-seat of the attribute.
+pub(super) fn attribute_store_guard(
+    attributes: &crate::value::InstanceAttrs,
+    method: &str,
+) -> Option<crate::value::container_lock::ContainerStructGuard> {
+    crate::value::container_lock::ContainerStructGuard::acquire_for_cell_holding(
+        std::ptr::from_ref(attributes) as usize,
+        || {
+            let held = attributes.as_map().get(method).cloned();
+            held.map_or(Value::NIL, |held| {
+                crate::runtime::builtins_multidim_assign::deref_lvalue_value(held)
+            })
+        },
+    )
 }
 
 /// Store `value` under `key`: into the element's container, or with `bind` as

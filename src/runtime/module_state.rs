@@ -758,7 +758,7 @@ pub(crate) struct ModuleState {
     /// entered since then declares its own lexical subs (#15869).
     pub(crate) eval_unit_routine_depth: usize,
     /// The variables that the role body being run for a composition declares
-    /// ([`RoleBodyNames`]).
+    /// ([`super::role_body_names::RoleBodyNames`]).
     pub(crate) role_body_names: Option<super::role_body_names::RoleBodyNames>,
     /// The capture bucket key of the innermost running `EVAL` unit (`None`
     /// outside one): the named subs declared at the unit's top level capture

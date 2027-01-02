@@ -179,9 +179,10 @@ impl Interpreter {
 
         // ADR-0068 §4 step 3: an attribute-rooted element store on an INSTANCE
         // is guarded from HERE -- before the accessor runs -- keyed on the
-        // invocant's attribute cell.
+        // invocant's attribute cell, and on the container the attribute holds
+        // for the threads that edit it without the invocant.
         //
-        // The container the accessor hands back is the wrong key: it moves.
+        // The container the accessor hands back alone is the wrong key: it moves.
         // Measured across two threads writing one array attribute, the
         // attribute's `Gc<ArrayData>` took four distinct addresses in six
         // writes, so a guard keyed on it locked a different stripe almost every
@@ -200,10 +201,9 @@ impl Interpreter {
         // blocks on *another* thread while this one holds the stripe; no such
         // accessor exists in the suite, and the alternative -- leaving the read
         // of the live container unguarded -- is a use-after-free.
-        let invocant_guard = match target.view() {
+        let mut invocant_guard = match target.view() {
             ValueView::Instance { attributes, .. } => {
-                let attrs_addr = crate::gc::Gc::as_ptr(&attributes) as usize;
-                crate::value::container_lock::ContainerStructGuard::acquire(attrs_addr)
+                super::builtins_accessor_elem_in_place::attribute_store_guard(&attributes, &method)
             }
             _ => None,
         };
@@ -261,7 +261,21 @@ impl Interpreter {
             // general call below would after its dispatch preamble.
             read?
         } else {
-            self.call_method_with_values(target.clone(), &method, method_args.clone())?
+            let answered =
+                self.call_method_with_values(target.clone(), &method, method_args.clone())?;
+            // A method named apart from the attribute it exposes: only now is
+            // the container known that others lock.
+            if invocant_guard.is_some()
+                && let ValueView::Instance { attributes, .. } = target.view()
+            {
+                drop(invocant_guard.take());
+                let attrs_addr = crate::gc::Gc::as_ptr(&attributes) as usize;
+                invocant_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
+                    Some(attrs_addr),
+                    &answered.deref_container(),
+                );
+            }
+            answered
         };
         // An rw accessor may expose a Proxy (the generated Configuration
         // accessors do). Indexing that accessor applies to the Proxy's FETCHed
