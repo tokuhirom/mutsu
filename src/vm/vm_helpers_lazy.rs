@@ -1317,6 +1317,38 @@ impl Interpreter {
         Some(crate::value::lazy_iterator_use::own_lazy_seq(held.clone()))
     }
 
+    /// The receiver of `method` for a List that reads its elements from a
+    /// gather, a `.map` or an iterator as they are asked for, where the method
+    /// must not see the `Seq` that stands for the List: its `Seq` is a new one,
+    /// with a consumption of its own, and a method that changes a List refuses
+    /// it or compares it as a List. `None` for every other method.
+    // Cost: O(1); O(n) for a method that reads the n elements.
+    fn as_the_list_it_is(
+        &mut self,
+        target: &Value,
+        body: &Arc<crate::value::SeqBody>,
+        method: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
+        match method {
+            "Seq" if body.needs_touch() => {
+                let iterator =
+                    self.try_compiled_method_or_interpret(target.clone(), "iterator", Vec::new());
+                Some(iterator.map(|iterator| {
+                    let source = crate::value::SeqSource::Iterator(iterator);
+                    Value::seq_body(crate::value::SeqBody::deferred(source))
+                }))
+            }
+            "Seq" | "ACCEPTS" | "push" | "unshift" | "append" | "prepend" | "pop" | "shift"
+            | "STORE" | "ASSIGN-POS" | "DELETE-POS" => Some(self.pull_seq_body(body).map(|()| {
+                Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(body.to_vec())),
+                    crate::value::ArrayKind::List,
+                )
+            })),
+            _ => None,
+        }
+    }
+
     fn reify_or_consume_seq_target_inner(
         &mut self,
         target: Value,
@@ -1388,6 +1420,13 @@ impl Interpreter {
             }
             return Ok(target);
         };
+        if matches!(
+            body.view(),
+            crate::value::SeqView::List | crate::value::SeqView::ItemList
+        ) && let Some(answer) = self.as_the_list_it_is(&target, &body, method)
+        {
+            return answer;
+        }
         use crate::builtins::method_table::seq_touch::{Phase, TouchCtx, touch_of};
         let ctx = TouchCtx { handle_iterator };
         // The method's own touch on an unreified `Seq` (`Bool` pulls one
@@ -1440,6 +1479,8 @@ impl Interpreter {
         if body
             .unpulled_iterator()
             .is_some_and(|it| !crate::value::is_regex_comb_iterator(&it))
+            // A cached one, as a List is, keeps its iterator.
+            && !body.is_cached()
             && crate::builtins::method_table::lazy_stream::stream_of(&target, method).is_some()
         {
             return Ok(target);
