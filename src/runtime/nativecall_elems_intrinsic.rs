@@ -18,6 +18,29 @@ use crate::runtime::nativecall_intrinsic::{
 };
 
 impl Interpreter {
+    /// What a `CArray` of `num` elements stores for `value`, which its
+    /// `ASSIGN-POS` takes as `$value.Num`: a Num itself, or the built-in `.Num`
+    /// of an Int or a rational. `None` for any other value, and when the
+    /// program gives those types a `Num` of its own.
+    // Cost: O(1) for word-sized numbers, O(b) for b bits.
+    pub(super) fn carray_num_element(&mut self, value: Value) -> Option<Value> {
+        match value.view() {
+            ValueView::Num(_) => return Some(value),
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..) => {}
+            _ => return None,
+        }
+        if self.types.wrap_chains_may_reach(&value)
+            || self.native_lever_a_user_override_sym(&value, crate::sym!("Num"))
+        {
+            return None;
+        }
+        crate::builtins::method_table::scalars::coerce::num_of(&value)
+    }
+
     /// The `CallMethod` / `CallMethodMut` site form: an argument-less,
     /// unmodified, unquoted `.elems` whose receiver (the stack top) is a
     /// pinned `CArray` instance is replaced on the stack by its answer.

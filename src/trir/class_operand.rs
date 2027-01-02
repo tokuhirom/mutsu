@@ -95,7 +95,7 @@ impl crate::runtime::Interpreter {
     /// or a role's type parameter rebinds the name in `env` without writing
     /// the registry, so a term is only remembered, and its memo only used,
     /// while `env` leaves the name to its type object
-    /// ([`Self::env_leaves_type_name`]). An attribute op's operand
+    /// ([`Self::env_leaves_type_name_as`]). An attribute op's operand
     /// is owed only for its effect, which such a binding does not change.
     // Cost: O(1), one `env` probe for a term.
     pub(crate) fn class_operand_unbound(&self, site: &ClassOperandSite) -> bool {

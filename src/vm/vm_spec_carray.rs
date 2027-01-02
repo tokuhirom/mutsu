@@ -48,6 +48,7 @@ pub(super) fn carray_op(
         {
             Some((SOp::CArrayStore(local_index(sc.declared, *slot)?), 1))
         }
+        OpCode::GetShadowableTerm { .. } => Some((SOp::KeywordTerm(u16::try_from(at).ok()?), 1)),
         OpCode::TypeNameSubscript {
             name_idx: Some(name),
             ..

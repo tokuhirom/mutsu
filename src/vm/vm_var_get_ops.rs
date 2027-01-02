@@ -646,9 +646,8 @@ impl Interpreter {
         if let (base, Some(smiley)) = crate::runtime::types::strip_type_smiley(name)
             && !base.is_empty()
             && let Some(v) = self
-                .env()
-                .get(base)
-                .cloned()
+                .package_constant_type(base)
+                .or_else(|| self.env().get(base).cloned())
                 .or_else(|| self.term_binding(base))
                 .or_else(|| self.module.package_symbol_alias(base).cloned())
             && let ValueView::Package(pkg) = v.view()

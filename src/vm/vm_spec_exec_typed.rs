@@ -94,7 +94,14 @@ impl Interpreter {
                 let kind = crate::opcode::spec_profile::observed_kind(&left);
                 if !kind_fixes_type_check(kind) {
                     // `%h.values.any ~~ T`: each element's own test.
-                    let m = self.spec_junction_type_match(body, usize::from(at), left)?;
+                    let m = if matches!(left.view(), ValueView::Junction { .. }) {
+                        self.spec_junction_type_match(body, usize::from(at), left)?
+                    } else if let Some(right) = self.spec_match_type(body, usize::from(at)) {
+                        self.spec_container_type_match(&left, right)?
+                    } else {
+                        self.spec_type_junction_match(body, usize::from(at), &left)?
+                            .0
+                    };
                     stack.set_top(Value::truth(m != negate))?;
                     return Some(());
                 }
@@ -112,6 +119,7 @@ impl Interpreter {
                 };
                 stack.set_top(Value::truth(matched != negate))?;
             }
+            SOp::KeywordTerm(at) => stack.push(self.spec_keyword_term(body, usize::from(at))?)?,
             SOp::LitMatch(k, c) => {
                 let topic = locals.get(usize::from(k))?;
                 let literal = body.constants.get(usize::from(c))?;
@@ -259,7 +267,7 @@ impl Interpreter {
             OpCode::LexImportCall { .. } => (at, at + 2),
             _ => return None,
         };
-        self.smartmatch_rhs_type(body, from, to)
+        self.spec_named_type(body, body.ops.get(from..to)?)
     }
 
     /// `left ~~ T` for the `SmartMatchExpr` at body op `at`, whose right
@@ -274,15 +282,29 @@ impl Interpreter {
         at: usize,
         left: Value,
     ) -> Option<(bool, bool)> {
-        let right = self.spec_match_type(body, at)?;
+        match self.spec_match_type(body, at) {
+            Some(right) => self.spec_plain_type_match(&left, right),
+            None => self.spec_type_junction_match(body, at, &left),
+        }
+    }
+
+    /// `left ~~ right` for a built-in scalar, a plain built-in container or
+    /// an object of a program's class and a type object with no user
+    /// `ACCEPTS`, and whether the kind of `left` fixes the answer.
+    // Cost: O(1) expected: one type test, remembered.
+    pub(super) fn spec_plain_type_match(
+        &mut self,
+        left: &Value,
+        right: Value,
+    ) -> Option<(bool, bool)> {
         let ty = right.package_symbol()?;
-        if !left.is_builtin_scalar() && !self.spec_class_answers_match(&left, ty) {
-            return None;
+        if !left.is_builtin_scalar() && !self.spec_class_answers_match(left, ty) {
+            return Some((self.spec_container_type_match(left, right)?, false));
         }
         if self.has_user_method_sym(ty.as_str(), crate::sym!("ACCEPTS")) {
             return None;
         }
-        if let Some(m) = self.remembered_scalar_type_match(&left, ty) {
+        if let Some(m) = self.remembered_scalar_type_match(left, ty) {
             return Some((m, true));
         }
         let out = self
@@ -292,11 +314,11 @@ impl Interpreter {
             ValueView::Bool(b) => b,
             _ => return None,
         };
-        self.remember_scalar_type_match(&left, ty, m);
+        self.remember_scalar_type_match(left, ty, m);
         // A subset, `UInt` or a sized native type looks at the value: the
         // shared memo admits none of them, and neither does a class.
         let by_kind = !left.is_builtin_scalar()
-            || self.remembered_scalar_type_match(&left, ty).is_some()
+            || self.remembered_scalar_type_match(left, ty).is_some()
             || self.spec_plain_class_constraint(ty.as_str());
         Some((m, by_kind))
     }
@@ -330,7 +352,7 @@ impl Interpreter {
         at: usize,
         left: Value,
     ) -> Option<bool> {
-        let ValueView::Junction { values, .. } = left.view() else {
+        let ValueView::Junction { kind, values } = left.view() else {
             return None;
         };
         if !values.iter().all(Value::is_builtin_scalar) {
@@ -340,6 +362,9 @@ impl Interpreter {
         let ty = right.package_symbol()?;
         if self.has_user_method_sym(ty.as_str(), crate::sym!("ACCEPTS")) {
             return None;
+        }
+        if let Some(matched) = self.spec_eigenstates_type_match((kind, &values), &right) {
+            return Some(matched);
         }
         self.eval_smartmatch_with_junctions_ex(left.clone(), right, false, false)
             .ok()?

@@ -707,6 +707,10 @@ pub(super) enum SOp {
     /// The type object the sigilless term of name constant `.0` holds
     /// (an imported `CArray`).
     TermType(u32),
+    /// The core keyword (`True`, `Nil`) at a body op of a unit whose imports
+    /// may install another under that name (`GetShadowableTerm`): its
+    /// constant, as long as no import did.
+    KeywordTerm(u16),
     /// `CArray[$type].new` (the class, the element type).
     CArrayNewOf,
     /// `$array[$i] = v` (index, value) into the typed `CArray` the body's

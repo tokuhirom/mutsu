@@ -254,6 +254,12 @@ impl Compiler {
             };
             return Some(format!("{owner}{}", smiley.unwrap_or_default()));
         }
+        // `Foo:D` is of the constant where `Foo` reads one.
+        if smiley.is_some()
+            && (self.term_constant_slot(base).is_some() || self.reads_outer_term_constant(base))
+        {
+            return None;
+        }
         if let Some(key) = self.written_enum_key(name) {
             return Some(key);
         }

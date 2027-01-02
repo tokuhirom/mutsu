@@ -359,7 +359,11 @@ pub(super) fn typed_op(
             let bare = matches!(
                 body.ops.get(at + 1..end)?,
                 [OpCode::GetBareWord(..)] | [OpCode::LexImportCall { .. }, OpCode::GetBareWord(..)]
-            );
+            ) || super::vm_spec_type_match::joins_type_words(body.ops.get(at + 1..end)?)
+                || super::vm_spec_type_match::is_named_parameterization(
+                    body,
+                    body.ops.get(at + 1..end)?,
+                );
             if !bare {
                 // `e ~~ Inf | -Inf`: numeric constants on the right.
                 const_num_rhs(body, at + 1, end)?;
