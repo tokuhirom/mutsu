@@ -133,21 +133,25 @@ impl Interpreter {
     /// What `%h = ...` stores when the store finds `%h` by name (a closure's
     /// write of a captured typed hash, a routine's of its file's): for a hash
     /// with a declared value or key type, `val` coerced to it and tagged with
-    /// the container's `Hash[T]` identity; else `val`.
-    // Cost: O(n) for a typed hash, n = its new entries; else two lookups.
+    /// the container's `Hash[T]` identity, and for one with an `is default`,
+    /// `val` with that; else `val`.
+    // Cost: O(n) for such a hash, n = its new entries; else three lookups.
     pub(super) fn hash_stored_by_name(
         &mut self,
         name: &str,
         name_sym: Symbol,
         val: Value,
     ) -> Result<Value, RuntimeError> {
+        let old = self
+            .get_env_with_main_alias_sym(name, name_sym)
+            .map_or(Value::NIL, Value::into_deref);
         if loan_env!(self, var_type_constraint_sym(name_sym)).is_none()
             && loan_env!(self, var_hash_key_constraint_sym(name, name_sym)).is_none()
+            && self.container_default(&old).is_none()
         {
             return Ok(val);
         }
-        let old = self.get_env_with_main_alias(name).unwrap_or(Value::NIL);
-        self.hash_container_writethrough_value(None, name, val, &old.deref_container())
+        self.hash_container_writethrough_value(None, name, val, &old)
     }
 
     /// Follow the `__mutsu_sigilless_alias::` chain from `source_name` to the

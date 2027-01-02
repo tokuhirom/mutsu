@@ -1511,7 +1511,9 @@ impl Interpreter {
                     // copy that later writes through the source never reached.
                     let raw_val = raw_val.into_deref().deitemize_for_sigil_bind();
                     self.check_associative_bind_value(&name, &raw_val, trait_init)?;
-                    self.check_hash_bind_value_type(None, &name, &raw_val)?;
+                    self.with_assigned_container_seeded(code, *name_idx, |vm| {
+                        vm.check_hash_bind_value_type(None, &name, &raw_val)
+                    })?;
                     raw_val
                 } else if name.starts_with('%') {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first
@@ -1543,8 +1545,7 @@ impl Interpreter {
                         let old = self
                             .get_env_with_main_alias_sym(&name, name_sym)
                             .unwrap_or(Value::NIL);
-                        let coerced = runtime::coerce_to_array(raw_val);
-                        self.array_assign_nil_container_default(&name, &old, coerced)
+                        self.array_assign_nil_by_name(&name, &old)?
                     } else if let Some(elements) = {
                         // `@!x` lives in the invocant's attribute cell.
                         let current = self
@@ -1649,7 +1650,9 @@ impl Interpreter {
                     // the RHS container, so check it against the DECLARED
                     // element type and make the bound container's own type the
                     // one in effect — the same as the SetLocal bind path.
-                    self.bind_container_by_name(&name, &val)?;
+                    self.with_assigned_container_seeded(code, *name_idx, |vm| {
+                        vm.bind_container_by_name(&name, &val)
+                    })?;
                 } else if name.starts_with('%') && !is_attr_twigil {
                     val = self.with_assigned_container_seeded(code, *name_idx, |vm| {
                         vm.hash_stored_by_name(&name, name_sym, val)
