@@ -160,6 +160,7 @@ pub(super) fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::LoadFalse
             | OpCode::LoadNil => held += 1,
             OpCode::ContainerizePair
+            | OpCode::Decont
             | OpCode::DerefContainer
             | OpCode::DerefResult
             | OpCode::WrapVarRef { .. }
@@ -251,7 +252,9 @@ impl Interpreter {
                 .any(|pd| pd.sigilless || pd.is_raw_scalar()))
             .then_some(());
         }
-        let (cf, ..) = self.spec_sub_callee(run, at, fns)?;
+        let Some((cf, ..)) = self.spec_sub_callee(run, at, fns) else {
+            return self.spec_named_sub_takes_values(run, at);
+        };
         (!cf.has_rw_positional_param && !cf.has_raw_positional_param).then_some(())
     }
 
@@ -360,7 +363,7 @@ impl Interpreter {
                 return self.spec_call_builtin(run, (at, *name_idx), (stack, n), stores, effected);
             }
             if marked {
-                return None;
+                self.spec_named_sub_takes_values(run, at)?;
             }
             return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
         };

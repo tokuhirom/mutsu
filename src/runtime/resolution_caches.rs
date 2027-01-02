@@ -412,6 +412,10 @@ pub(crate) struct ResolutionCaches {
     /// Whether a built-in function's name is hidden by no routine for a call
     /// from this package (`vm_spec_sub_call`).
     pub(crate) spec_builtin_names: GenCache<(Symbol, Symbol), bool>,
+    /// Whether a qualified name, asked about in this package, executing unit
+    /// and current unit, is visible there whatever the variables in scope are
+    /// (`qualified_visibility_memo`).
+    pub(crate) visible_qualified_names: GenCache<(Symbol, Symbol, Symbol, Symbol), bool>,
     /// The specializing tier's entry of each settled sub, by the address of
     /// its code, under the registry write generation (`vm_spec_sub`).
     pub(crate) spec_subs: GenCache<usize, std::sync::Arc<crate::vm::SubSpec>>,

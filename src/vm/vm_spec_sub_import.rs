@@ -16,6 +16,8 @@ use super::vm_spec_run::SpecStores;
 use super::*;
 use crate::ast::FunctionDef;
 use crate::compiled_lazy::RoutineBodySlot;
+use crate::runtime::StaticCallSite;
+use crate::runtime::call_site::CallSite;
 use crate::runtime::lexical_imports::LexicalImport;
 use crate::value::FunctionDefHostExt;
 
@@ -127,7 +129,7 @@ impl Interpreter {
         self.stack.extend(args);
         let ip = usize::from(at);
         if let ImportCallee::Multi(value) = &callee {
-            return self.spec_call_import_multi(run, (at, value), base, stack);
+            return self.spec_call_import_multi(run, (at, value), base, (stack, stores, effected));
         }
         let done = match self.exec_lex_import_call_site(run.body, ip, *chain_idx, fns) {
             Ok(true) => Ok(self.stack.pop().unwrap_or(Value::NIL)),
@@ -143,18 +145,24 @@ impl Interpreter {
 
     /// The call at body op `at` of the imported multi that `value` dispatches,
     /// on the arguments above `base`, through its recorded plan. Without one
-    /// the arguments go back to the body's `stack` and the frame calls.
-    // Cost: O(a) beyond the callee, a = arguments.
+    /// the arguments go back to the body's `stack`: a family that the name
+    /// itself reaches from here is called by name, as the frame's op does, and
+    /// any other by the frame.
+    // Cost: O(a + c) beyond the callee, a = arguments, c = candidates.
     fn spec_call_import_multi(
         &mut self,
         run: &SpecRun<'_>,
         (at, value): (u16, &Value),
         base: usize,
-        stack: &mut SpecStack,
+        (stack, stores, effected): (&mut SpecStack, &mut SpecStores, &mut bool),
     ) -> Option<Step> {
         let ip = usize::from(at) + 1;
         let Some(OpCode::CallFunc {
-            arg_sources_idx, ..
+            name_idx,
+            arity,
+            arg_sources_idx,
+            literal_native_args,
+            static_arg_types,
         }) = run.body.ops.get(ip)
         else {
             return None;
@@ -164,10 +172,39 @@ impl Interpreter {
         let done = match self.try_imported_multi_cached(run.body, value, n, *arg_sources_idx) {
             Ok(ImportedMultiProbe::Done) => Ok(self.stack.pop().unwrap_or(Value::NIL)),
             Ok(ImportedMultiProbe::Miss(_)) => {
+                let name = run.body.const_sym(*name_idx);
+                // The family of a module that has a `proto` for it.
+                if let ValueView::Sub(data) = value.view()
+                    && let Some(family) = self.imported_proto_family_name(name, &data)
+                {
+                    self.set_pending_callsite_line(None);
+                    let mut static_args = StaticCallSite::of(run.body, *static_arg_types);
+                    // The result is read from the body's own stack.
+                    static_args.owed_arg_result = false;
+                    let kinds = Default::default();
+                    let site =
+                        CallSite::of_op(static_args, *arg_sources_idx, kinds, *literal_native_args);
+                    let no_fns = CompiledFns::default();
+                    let fns = run.fns.unwrap_or(&no_fns);
+                    let caller = (Some(run.body), false);
+                    let done = match self.try_multi_light_call(caller, family, *arity, fns, &site) {
+                        Ok(true) => Some(Ok(self.stack.pop().unwrap_or(Value::NIL))),
+                        Ok(false) => None,
+                        Err(e) => Some(Err(e)),
+                    };
+                    if let Some(done) = done {
+                        self.stack.truncate(base);
+                        return self.spec_sub_done(done, stack);
+                    }
+                }
                 for arg in self.stack.split_off(base) {
                     stack.push(arg)?;
                 }
-                return None;
+                if !self.lex_import_dispatcher_is_by_name_family(name, value) {
+                    return None;
+                }
+                let call = (at + 1, u8::try_from(*arity).ok()?, false);
+                return self.spec_call_sub(run, call, stack, stores, effected);
             }
             Err(e) => Err(e),
         };
