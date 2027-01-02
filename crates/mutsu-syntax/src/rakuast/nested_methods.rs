@@ -162,12 +162,12 @@ impl crate::ast_visit::VisitMut for Hoister {
         {
             *nested_capture_index = Some(index);
             nested_capture_names.clone_from(&self.variables);
-            // A variable of the same name is as near as the routine or nearer.
-            let subs = self.routines.iter().filter(|name| {
-                !name.as_str().starts_with(['&', crate::term_names::TERM_PREFIX])
-                    && !self.routines.iter().any(|other| other.as_str().strip_prefix('&') == Some(name.as_str()))
+            // `&f` among the routines is a variable.
+            let subs = self.variables.iter().filter_map(|name| {
+                let is_variable = self.routines.iter().any(|own| own.as_str() == name);
+                name.strip_prefix('&').filter(|_| !is_variable)
             });
-            *nested_capture_subs = subs.copied().collect();
+            *nested_capture_subs = subs.map(Symbol::intern).collect();
         }
         self.hoisted.push(decl);
     }

@@ -2,6 +2,16 @@ use super::*;
 
 use crate::lexical_import_marks::EVAL_UNIT_MARK;
 
+/// An import region that is being compiled (`open_import_scope_region`).
+pub(super) struct ImportScopeRegion {
+    /// The `OpCode::ImportScope`, when the block needs one.
+    op: Option<usize>,
+    region_mark: usize,
+    chain_mark: usize,
+    /// What was noted of the import sets open around the block.
+    around: Vec<(Symbol, Option<usize>, Option<usize>)>,
+}
+
 impl Compiler {
     /// Whether `stmts` declares a `state` variable at its OWN statement level.
     ///
@@ -102,17 +112,27 @@ impl Compiler {
     /// phaser to that block (`runtime::attach_target`); the region is what
     /// closes both on every exit. Blocks that the compiler inlines (a tail
     /// block, a loop body) have no other scope opcode to hang this on.
+    // Cost: O(s) plus `body`, s = statements of the block.
     pub(super) fn with_import_scope_region(
         &mut self,
         stmts: &[Stmt],
         body: impl FnOnce(&mut Self),
     ) {
+        let region = self.open_import_scope_region(stmts);
+        body(self);
+        self.close_import_scope_region(region);
+    }
+
+    /// Open the region of [`Self::with_import_scope_region`] for a block whose
+    /// compiler is no closure; [`Self::close_import_scope_region`] ends it.
+    // Cost: O(s), s = statements of the block.
+    pub(super) fn open_import_scope_region(&mut self, stmts: &[Stmt]) -> ImportScopeRegion {
         let region_mark = self.import_region_chain.len();
-        let idx = self.emit_import_scope_region(stmts);
+        let op = self.emit_import_scope_region(stmts);
         // The block may open a set that is open around it already, the unit's
         // `use` of the same import list: what was noted of that one holds
         // again behind the block.
-        let around: Vec<_> = match idx {
+        let around: Vec<_> = match op {
             Some(_) => (self.lexical_import_chain.iter())
                 .map(|&id| {
                     let mark = self.lexical_set_decl_mark.get(&id).copied();
@@ -122,9 +142,18 @@ impl Compiler {
             None => Vec::new(),
         };
         let chain_mark = self.enter_lexical_use_block(stmts);
-        body(self);
-        self.lexical_import_chain.truncate(chain_mark);
-        for (id, mark, scope) in around {
+        ImportScopeRegion {
+            op,
+            region_mark,
+            chain_mark,
+            around,
+        }
+    }
+
+    // Cost: O(i), i = the import sets open around the block.
+    pub(super) fn close_import_scope_region(&mut self, region: ImportScopeRegion) {
+        self.lexical_import_chain.truncate(region.chain_mark);
+        for (id, mark, scope) in region.around {
             match mark {
                 Some(mark) => self.lexical_set_decl_mark.insert(id, mark),
                 None => self.lexical_set_decl_mark.remove(&id),
@@ -134,9 +163,9 @@ impl Compiler {
                 None => self.lexical_set_scope.remove(&id),
             };
         }
-        self.import_region_chain.truncate(region_mark);
-        if let Some(idx) = idx {
-            self.code.patch_import_scope_end(idx);
+        self.import_region_chain.truncate(region.region_mark);
+        if let Some(op) = region.op {
+            self.code.patch_import_scope_end(op);
         }
     }
 
@@ -614,6 +643,11 @@ impl Compiler {
                 })
                 .collect();
             self.seed_lexical_import_chain(used);
+            return;
+        }
+        // A closure records the sets around it, so there are none: those of its
+        // call sites belong to blocks inside it.
+        if !origin.is_routine {
             return;
         }
         // Innermost first, so the shared outer sets are a common suffix.
