@@ -128,6 +128,10 @@ impl Compiler {
         method_compiler.hoisted_from_names = std::rc::Rc::clone(&self.next_method_eval_names);
         let block_names = std::mem::take(&mut self.next_method_block_names);
         method_compiler.mean_block_variables(&block_names);
+        // A term of the block is read by name, as one around the type is.
+        let term = |name: &String| crate::term_names::term_spelling(name).map(str::to_string);
+        let terms = self.next_method_eval_names.iter().filter_map(term);
+        method_compiler.enclosing_sigilless.extend(terms);
         method_compiler.body_block_names = block_names;
         self.hand_down_routine_scoped_names(&mut method_compiler);
         // Only the enclosing `my &k` Callable containers are handed down (not the

@@ -58,7 +58,7 @@ impl Interpreter {
                     || (reads.contains(sym)
                         && sym.with_str(|name| {
                             crate::env::is_plain_user_lexical(name)
-                                || (name.starts_with(['@', '%', '&', '$'])
+                                || (name.starts_with(['@', '%', '&', '$', '\\'])
                                     && crate::env::is_user_variable_key(name))
                                 || is_uppercase_scalar_key(name)
                         }))
@@ -123,6 +123,16 @@ impl Interpreter {
                 env.insert(format!("&{}", routine.resolve()), value);
             }
         }
+        // And so are the ones a `use` of the blocks binds.
+        if let Some(code) = data.compiled_code.as_deref()
+            && !spec.import_sets.is_empty()
+        {
+            for (key, value) in self.imported_routines_named_in(code, &spec.import_sets) {
+                if !env.contains_key_sym(key) {
+                    env.insert_sym(key, value);
+                }
+            }
+        }
         // Authoritative, like any declared method's capture: a same-named
         // lexical in the caller must not shadow the block's binding.
         env.insert_sym(
@@ -153,6 +163,35 @@ impl Interpreter {
         self.lexicals
             .nested_method_captures
             .insert((owner, spec.index), env);
+    }
+
+    /// The routines that `code` or a closure in it names and the lexical
+    /// import `sets` bind, each under its `&name` key.
+    // Cost: O(k * s) plus building the code objects, k = the constants of the
+    // code, s = `sets`.
+    fn imported_routines_named_in(
+        &self,
+        code: &crate::opcode::CompiledCode,
+        sets: &[Symbol],
+    ) -> Vec<(Symbol, Value)> {
+        let mut found: Vec<(Symbol, Value)> = Vec::new();
+        let mut pending = vec![code];
+        while let Some(code) = pending.pop() {
+            pending.extend(code.closure_compiled_codes.iter().map(AsRef::as_ref));
+            for constant in &code.constants {
+                let ValueView::Str(name) = constant.view() else {
+                    continue;
+                };
+                let key = Symbol::intern(&format!("&{}", name.as_str()));
+                if found.iter().any(|(known, _)| *known == key) {
+                    continue;
+                }
+                if let Some(value) = self.lexical_import_code_object(sets, Symbol::intern(name.as_str())) {
+                    found.push((key, value));
+                }
+            }
+        }
+        found
     }
 
     /// The capture the first method of `spec`'s group got from this run of

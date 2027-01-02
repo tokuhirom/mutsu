@@ -235,8 +235,8 @@ fn marked_proto_copy(stmt: &Stmt) -> Stmt {
     copy
 }
 
-/// The names of the `sub`s and `proto`s `block` itself declares (a
-/// `SyntheticBlock` shares its scope), added to `out` once each.
+/// The names of the `sub`s, `proto`s and `&` variables `block` itself declares
+/// (a `SyntheticBlock` shares its scope), added to `out` once each.
 fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
     for stmt in crate::ast::scope_members(block) {
         match stmt {
@@ -250,25 +250,54 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
                 is_method: false,
                 ..
             } if !out.contains(name) => out.push(*name),
+            // `my &f := { ... }`.
+            Stmt::VarDecl {
+                name,
+                is_our: false,
+                ..
+            } => {
+                if let Some(code) = name.strip_prefix('&') {
+                    let code = Symbol::intern(code);
+                    if !out.contains(&code) {
+                        out.push(code);
+                    }
+                }
+            }
             _ => {}
         }
     }
 }
 
-/// The variables `block` itself declares (a `SyntheticBlock` shares its
-/// scope), added to `out`.
-// Cost: O(s), s = statements of `block`.
+/// The variables `block` itself declares or imports (a `SyntheticBlock` shares
+/// its scope), added to `out`: a sigilless one under its term key.
+// Cost: O(s + v), s = statements of `block`, v = variables its `use`s export.
 fn collect_block_variables(block: &[Stmt], out: &mut Vec<String>) {
-    out.extend(
-        crate::ast::scope_members(block).filter_map(|stmt| match stmt {
+    for stmt in crate::ast::scope_members(block) {
+        match stmt {
             Stmt::VarDecl {
                 name,
                 is_our: false,
+                marks,
+                constant,
                 ..
-            } => Some(name.clone()),
-            _ => None,
-        }),
-    );
+            } => {
+                let term = marks.sigilless_decl
+                    || (constant.is_some() && !name.starts_with(['$', '@', '%', '&']));
+                out.push(match term {
+                    true => crate::term_names::term_key(name),
+                    false => name.clone(),
+                });
+            }
+            Stmt::Use { module, tags, .. } => out.extend(
+                crate::parser::scanned_exported_vars(module)
+                    .iter()
+                    .flat_map(|vars| vars.iter())
+                    .filter(|var| var.imported_by(tags))
+                    .map(crate::parser::ExportedVar::export_key),
+            ),
+            _ => {}
+        }
+    }
 }
 
 /// Whether `stmt` declares a method of its class, and no `my` or `our` routine.

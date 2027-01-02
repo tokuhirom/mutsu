@@ -848,6 +848,13 @@ impl Compiler {
                         index: *index,
                         group: *group,
                         routines: routines.clone(),
+                        import_sets: self
+                            .lexical_import_chain
+                            .iter()
+                            .skip(self.package_import_mark)
+                            .rev()
+                            .copied()
+                            .collect(),
                     },
                 )));
             }
@@ -1856,7 +1863,11 @@ impl Compiler {
                     } else if let Some(module) = &marks.imported_from {
                         // The variable a `use` of a package body imports.
                         let module_idx = self.code.add_constant(Value::str(module.to_string()));
-                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        let key = match marks.sigilless_decl {
+                            true => crate::term_names::term_key(name),
+                            false => name.clone(),
+                        };
+                        let name_idx = self.code.add_constant(Value::str(key));
                         self.code.emit(OpCode::GetImportedVar {
                             module_idx,
                             name_idx,

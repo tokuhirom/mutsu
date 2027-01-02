@@ -10,8 +10,8 @@
 //! binding's value comes from.
 //!
 //! A `use` in a plain block is the compiler's own (`Compiler::bind_block_imported_vars`),
-//! and so are the constants and types a module exports. A `sub EXPORT` hook's
-//! values are known to the import alone.
+//! and so are the types a module exports. A `sub EXPORT` hook's values are known
+//! to the import alone.
 
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{VisitMut, walk_stmt_mut};
@@ -79,16 +79,16 @@ fn imports_of(stmt: &Stmt, declared: &mut std::collections::HashSet<String>) -> 
         return Vec::new();
     };
     vars.iter()
-        .filter(|var| !var.term && !var.hook && var.imported_by(tags))
+        .filter(|var| !var.hook && var.imported_by(tags))
         .filter_map(|var| {
             let decl = variable_binding(var, Some(module))?;
-            declared.insert(var.name.clone()).then_some(decl)
+            declared.insert(var.export_key()).then_some(decl)
         })
         .collect()
 }
 
-/// `my <name> := <sigil><package>::<name>` for the exported variable `var`,
-/// expanded as the parser expands a binding declaration, or `None` for a name
+/// `my <name> := <sigil><package>::<name>` for the exported variable `var`
+/// (`my \\NAME := ...` for a sigil-less constant), expanded as the parser expands a binding declaration, or `None` for a name
 /// with a twigil, which names no plain package variable. The right-hand side
 /// only selects the bind shape. `from` is the module the value comes from,
 /// when the compiler has no other word of it.
@@ -102,6 +102,19 @@ pub fn variable_binding(var: &ExportedVar, from: Option<&str>) -> Option<Stmt> {
         return None;
     }
     let qualified = format!("{}::{bare}", var.package);
+    let imported_from = from.map(Into::into);
+    if var.term {
+        let marks = crate::ast::var_marks::VarMarks {
+            sigilless_decl: true,
+            bound: true,
+            term: crate::ast::var_marks::TermMark::Bound,
+            imported_from,
+            ..Default::default()
+        };
+        let expr = Expr::BareWord(qualified);
+        let decl = binding(marks, var.name.clone(), expr, true, None);
+        return Some(crate::ast::var_marks::bind_group(vec![decl]));
+    }
     let (expr, bind) = match sigil {
         Some('@') => (Expr::ArrayVar(qualified), None),
         Some(_) => (Expr::HashVar(qualified), None),
@@ -110,13 +123,32 @@ pub fn variable_binding(var: &ExportedVar, from: Option<&str>) -> Option<Stmt> {
             Some(crate::ast::bind_decl::BindKind::Scalar),
         ),
     };
-    Some(crate::ast::bind_decl::expand(Stmt::VarDecl {
-        marks: crate::ast::var_marks::VarMarks {
-            imported_from: from.map(Into::into),
-            ..Default::default()
-        },
+    let marks = crate::ast::var_marks::VarMarks {
+        imported_from,
+        ..Default::default()
+    };
+    Some(crate::ast::bind_decl::expand(binding(
+        marks,
+        var.name.clone(),
+        expr,
+        false,
+        bind,
+    )))
+}
+
+/// `my <name> := <expr>` as the parser leaves it.
+// Cost: O(1).
+fn binding(
+    marks: crate::ast::var_marks::VarMarks,
+    name: String,
+    expr: Expr,
+    has_initializer: bool,
+    bind: Option<crate::ast::bind_decl::BindKind>,
+) -> Stmt {
+    Stmt::VarDecl {
+        marks,
         anonymous: false,
-        name: var.name.clone(),
+        name,
         expr,
         type_constraint: None,
         is_state: false,
@@ -125,9 +157,9 @@ pub fn variable_binding(var: &ExportedVar, from: Option<&str>) -> Option<Stmt> {
         is_export: false,
         export_tags: Vec::new(),
         custom_traits: Vec::new(),
-        has_initializer: false,
+        has_initializer,
         constant: None,
         bind,
         where_constraint: None,
-    }))
+    }
 }

@@ -80,6 +80,7 @@ impl Compiler {
         // An attribute default or a class-body statement calls what the `use`s
         // around the declaration imported (ADR-8751).
         chunk_compiler.lexical_import_chain = self.lexical_import_chain.clone();
+        chunk_compiler.package_import_mark = self.lexical_import_chain.len();
         chunk_compiler.import_region_chain = self.import_region_chain.clone();
         self.hand_down_import_hiders(&mut chunk_compiler);
         self.inherit_deferred_unit_sets(&mut chunk_compiler);

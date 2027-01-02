@@ -21,6 +21,7 @@
 //! keeps the run-time import.
 
 use super::*;
+use crate::rakuast::body_imports::variable_binding;
 
 impl Compiler {
     /// Declare in the enclosing block each variable the `use` of `module`
@@ -144,7 +145,7 @@ impl Compiler {
                 .filter(|var| var.imported_by(tags))
                 .filter_map(|var| {
                     let key = var.export_key();
-                    Some((key.clone(), key, var.hook, Self::imported_var_binding(var)?))
+                    Some((key.clone(), key, var.hook, variable_binding(var, None)?))
                 })
                 .collect();
         // An exported type is a term of the block too (`my \Foo := M::Foo`),
@@ -174,7 +175,7 @@ impl Compiler {
             if bindings.iter().any(|(k, ..)| *k == ty.name) {
                 continue;
             }
-            if let Some(stmt) = Self::imported_var_binding(&term) {
+            if let Some(stmt) = variable_binding(&term, None) {
                 bindings.push((key, ty.name.clone(), false, stmt));
             }
         }
@@ -203,48 +204,6 @@ impl Compiler {
             super::compile_inputs::note_block_imported_vars(module, tags);
         }
         names
-    }
-
-    /// `my <name> := <sigil><package>::<name>` for the exported variable
-    /// `var` (`my \NAME := ...` for a sigil-less constant), expanded as the
-    /// parser expands a binding declaration, or `None` for a name with a
-    /// twigil, which names no plain package variable. The right-hand side
-    /// only selects the bind shape: its value comes from `GetImportedVar`.
-    // Cost: O(n), n = length of the qualified name.
-    fn imported_var_binding(var: &crate::parser::ExportedVar) -> Option<Stmt> {
-        if !var.term {
-            return crate::rakuast::body_imports::variable_binding(var, None);
-        }
-        if !var
-            .name
-            .starts_with(|c: char| c.is_alphabetic() || c == '_')
-        {
-            return None;
-        }
-        let qualified = format!("{}::{}", var.package, var.name);
-        let decl = Stmt::VarDecl {
-            marks: crate::ast::var_marks::VarMarks {
-                sigilless_decl: true,
-                bound: true,
-                term: crate::ast::var_marks::TermMark::Bound,
-                ..Default::default()
-            },
-            anonymous: false,
-            name: var.name.clone(),
-            expr: Expr::BareWord(qualified),
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: true,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-        };
-        Some(crate::ast::var_marks::bind_group(vec![decl]))
     }
 }
 
@@ -497,6 +456,6 @@ impl Compiler {
             };
             return Some(crate::ast::var_marks::bound_decl_group(decl));
         }
-        Self::imported_var_binding(&var)
+        variable_binding(&var, None)
     }
 }
