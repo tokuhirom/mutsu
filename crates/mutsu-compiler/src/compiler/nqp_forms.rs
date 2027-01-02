@@ -767,13 +767,7 @@ impl Compiler {
             if (matches!(op, "bindpos" | "bindkey") && i == 2
                 || matches!(op, "push" | "unshift") && i == 1
                 || matches!(op, "isconcrete_nd" | "clone_nd") && i == 0)
-                && let Some(cell) = self
-                    .return_rw_container_name(arg)
-                    // The topic's container, too (#19997).
-                    .or_else(|| {
-                        (Self::scalar_container_alias_name(arg) == Some("_"))
-                            .then(|| "_".to_string())
-                    })
+                && let Some(cell) = self.nqp_container_operand(arg)
             {
                 self.emit_wrap_var_ref(&cell);
                 self.code.emit(OpCode::CaptureVarCell);
@@ -784,6 +778,15 @@ impl Compiler {
             arity: args.len() as u8,
         });
         true
+    }
+
+    /// The variable whose container an nqp op takes for its operand `arg`: a
+    /// scalar one, the topic's included (#19997).
+    // Cost: O(n), n = name length.
+    fn nqp_container_operand(&self, arg: &Expr) -> Option<String> {
+        self.return_rw_container_name(arg).or_else(|| {
+            (Self::scalar_container_alias_name(arg) == Some("_")).then(|| "_".to_string())
+        })
     }
 
     /// An attribute op whose name operand is a string literal compiles to
@@ -812,13 +815,32 @@ impl Compiler {
         // A plain slot holds the value itself, which has no Scalar to hook.
         // Only with the class `Scalar`: another class's `$!descriptor` is an
         // attribute of the object the variable holds.
-        if name == "$!descriptor"
-            && match &args[1] {
-                Expr::BareWord(class) => class == "Scalar",
-                Expr::Literal(class) => matches!(class.view(),
-                    crate::ast::LitView::Package(c) if c == crate::sym!("Scalar")),
-                _ => false,
+        let of_scalar = match &args[1] {
+            Expr::BareWord(class) => class == "Scalar",
+            Expr::Literal(class) => matches!(class.view(),
+                crate::ast::LitView::Package(c) if c == crate::sym!("Scalar")),
+            _ => false,
+        };
+        // Its `'$!value'` is what the variable holds: read as such, and stored
+        // into the variable's container with no type check
+        // ([`OpCode::NqpAttrC`] with the container as its object).
+        if of_scalar
+            && name == "$!value"
+            && let Some(cell) = self.nqp_container_operand(&args[0])
+        {
+            if op == "getattr" {
+                let id = crate::nqp_op_ids::nqp_op_id("decont");
+                self.compile_expr(&args[0]);
+                if let Some(id) = id {
+                    self.code.emit(OpCode::NqpOp { id, arity: 1 });
+                }
+                return true;
             }
+            self.compile_expr(&args[0]);
+            self.emit_wrap_var_ref(&cell);
+            self.code.emit(OpCode::CaptureVarCell);
+        } else if name == "$!descriptor"
+            && of_scalar
             && let Expr::Var(var) = &args[0]
             && let Some(&slot) = self.local_map.get(var.as_str())
         {
