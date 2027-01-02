@@ -6,7 +6,7 @@ use NearerPackageEnum;
 # The code of a regex reads the enum key of the package around it, and not a
 # constant from outside that package: one the program imported, or declared.
 
-plan 26;
+plan 33;
 
 module Here {
     enum EE (KV => 87);
@@ -76,3 +76,24 @@ module Nearer {
 is Nearer::G.parse('a').made, 62, 'a constant in the code of a rule';
 is Nearer::In::M.new.a, 61, 'a constant of a package inside: an attribute default';
 is Nearer::In::M.m, 61, 'a method';
+
+# The variables of a routine, for a rule declared in it and for blocks in the
+# code of a regex.
+constant KX = 5;
+module Inner {
+    enum EE (KX => 87);
+    grammar G { token TOP { a { make (try { KX.gist }) } } }
+    our sub g(\KX) { my regex r { a { make KX } }; ("a" ~~ /<r>/)<r>.made }
+    our sub h { my \KX = 64; my regex r { a { make KX } }; ("a" ~~ /<r>/)<r>.made }
+    our sub i { my regex r { a { make (try { KX.gist }) } }; ("a" ~~ /<r>/)<r>.made }
+    our sub j(\KX) { ("a" ~~ /a { make (try { KX.gist }) }/).made }
+    our sub k(\KX) { ("a" ~~ /a { make (1,).map({ KX }).head }/).made }
+    our sub l { ("a" ~~ /a { my \KX = 62; make (1,).map({ KX }).head }/).made }
+}
+is Inner::G.parse('a').made, 'KX', 'a block in the code of a rule';
+is Inner::g(66), 66, 'a rule in a sub: its parameter';
+is Inner::h(), 64, 'its variable';
+is Inner::i(), 'KX', 'neither';
+is Inner::j(65), '65', 'a block in the code: a parameter of the sub';
+is Inner::k(63), 63, 'the block of a map';
+is Inner::l(), 62, 'a variable of the code itself';

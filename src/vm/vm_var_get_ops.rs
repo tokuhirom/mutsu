@@ -1743,14 +1743,25 @@ impl Interpreter {
     }
 
     /// The list of the variables of routines and blocks around the literal of a
-    /// regex, where the running code is that of the regex.
-    // Cost: O(1) expected.
+    /// regex, where the running code is that of the regex or a block in it. Not
+    /// for an `EVAL` in it, which sees the variables of the code itself.
+    // Cost: O(d), d = env tiers, in the code of a regex; else O(1).
     fn regex_own_names(&self) -> Option<&str> {
         if !self.regex_state.in_regex_code_block {
             return None;
         }
-        let names = self.env().overlay_get_sym(Self::regex_own_names_key())?;
-        names.as_str()
+        let in_block = self.running_code().is_some_and(|code| !code.is_routine)
+            && !self.at_eval_unit_top_level();
+        let held = |key| match self.env().overlay_get_sym(key) {
+            Some(value) => Some(value),
+            None if in_block => self.env().get_sym(key),
+            None => None,
+        };
+        match held(Self::regex_own_names_key()) {
+            Some(names) => names.as_str(),
+            // The code of a rule around which there is no routine.
+            None => held(Self::regex_package_key()).map(|_| ""),
+        }
     }
 
     /// Whether the running code is that of a regex whose literal is in the scope
