@@ -541,7 +541,14 @@ impl Interpreter {
                 eval_routine_names = code.body_block_free.clone();
                 eval_routine_names.extend(self.carrier_regex_own_names(is_eval_unit));
                 let slots = code.locals.iter().filter(|name| name.starts_with('&'));
-                compiler.seed_enclosing_code_vars(slots.chain(&code.outer_code_var_names));
+                // A `sub` of the rule's package hides one of a scope around it.
+                let vars = slots.chain(&code.outer_code_var_names);
+                let package = self.current_package_sym();
+                compiler.seed_enclosing_code_vars(vars.filter(|name| {
+                    crate::qualified::is_global_package(package)
+                        || code.package == Some(package)
+                        || !self.package_declares_sub(package, &name[1..])
+                }));
             }
         }
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`

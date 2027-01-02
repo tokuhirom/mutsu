@@ -254,8 +254,9 @@ impl Interpreter {
     }
 
     /// The bindings of the running `code`'s routines, and of the code
-    /// variables among its `slots`, that the rule `patterns` mention, with the list that says so (`regex_routines_key`), for the
-    /// rule's captured scope. A routine of the program scope needs none.
+    /// variables among its `slots`, that the rule `patterns` mention, and the
+    /// routines of its type that are `hiding` such a variable, with the list
+    /// that says so (`regex_routines_key`), for the rule's captured scope. A routine of the program scope needs none.
     // Cost: O((r + s) * p) and a binding per routine mentioned, r = the
     // routines `code` declares or holds, s = `slots`, p = the patterns' length.
     pub(crate) fn token_lexsub_bindings(
@@ -263,6 +264,7 @@ impl Interpreter {
         code: &CompiledCode,
         patterns: &[String],
         slots: &[(Symbol, u32)],
+        hiding: &[(Symbol, Value)],
     ) -> Vec<(String, Value)> {
         let mentions = |name: &str| {
             patterns
@@ -283,6 +285,12 @@ impl Interpreter {
         }
         let mut entries = Vec::new();
         let mut list = String::new();
+        for (amp, routine) in hiding {
+            if amp.with_str(|name| mentions(&name[1..])) {
+                Self::add_regex_routine(&mut list, amp.as_str());
+                entries.push((amp.as_str().to_string(), routine.clone()));
+            }
+        }
         for &(amp, slot) in slots {
             let called = amp.with_str(|n| {
                 n.strip_prefix('&').is_some_and(|n| {
@@ -340,6 +348,10 @@ impl Interpreter {
                 // An `our sub` of a block holds the block's routines.
                 if code.is_routine
                     && let Some(val) = self.enclosing_lexsub_binding(code, name)
+                {
+                    bound.push(self.bind_for_eval(name, val));
+                } else if !code.lexsub_refs.contains(&name)
+                    && let Some(val) = self.routine_past_variable(name.as_str())
                 {
                     bound.push(self.bind_for_eval(name, val));
                 }

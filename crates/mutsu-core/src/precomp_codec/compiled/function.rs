@@ -19,6 +19,7 @@ impl Encode for CompiledFunction {
             param_defs,
             return_type,
             return_spec_capture_free,
+            return_spec_is_import,
             return_spec_cache: _,
             frame_needs_memo: _,
             positional_prologue_memo: _,
@@ -70,6 +71,7 @@ impl Encode for CompiledFunction {
         Compat(param_defs).encode(encoder)?;
         return_type.encode(encoder)?;
         return_spec_capture_free.encode(encoder)?;
+        return_spec_is_import.encode(encoder)?;
         fingerprint.encode(encoder)?;
         is_hidden_from_backtrace.encode(encoder)?;
         empty_sig.encode(encoder)?;
@@ -125,6 +127,7 @@ impl Decode<DecodeCtx> for CompiledFunction {
             param_defs: decode_serde(decoder)?,
             return_type: Decode::decode(decoder)?,
             return_spec_capture_free: Decode::decode(decoder)?,
+            return_spec_is_import: Decode::decode(decoder)?,
             return_spec_cache: Default::default(),
             frame_needs_memo: Default::default(),
             positional_prologue_memo: Default::default(),

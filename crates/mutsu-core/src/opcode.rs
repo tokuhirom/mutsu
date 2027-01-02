@@ -1043,6 +1043,11 @@ pub const OUTER_STORE_ONLY: u32 = u32::MAX - 1;
 /// code calls (`Compiler::regex_code_routine_captures`).
 pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 
+/// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: the regex's code
+/// calls `&name`, a routine of the package the literal stands in, which hides
+/// a variable of that name in a scope around the package.
+pub const PACKAGE_SUB_BINDING: u32 = u32::MAX - 3;
+
 /// How a `when` clause's matcher was *written* at the call site.
 ///
 /// A non-matching `when` evaluates to its failed comparison's falsy result
@@ -16372,7 +16377,9 @@ impl CompiledCode {
         for op in &self.ops {
             if let OpCode::LoadRegexClosure { captures, .. } = op {
                 for (sym, slot) in captures.iter() {
-                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with(['&', '\\'])) {
+                    if matches!(*slot, LEXSUB_BINDING | PACKAGE_SUB_BINDING)
+                        || !sym.with_str(|s| s.starts_with(['&', '\\']))
+                    {
                         continue;
                     }
                     if sym.with_str(|s| own.contains(s)) {
@@ -20273,6 +20280,12 @@ pub struct CompiledFunction {
     /// declaration, and not compiled inside an `EVAL` (ADR-21102 §2.1).
     /// `false` when in doubt; only then is the resolved spec cached.
     pub return_spec_capture_free: bool,
+    /// The return type is spelled as a term that a `use` in the package body
+    /// around the routine binds. Registration, which
+    /// knows what the term holds, replaces it by the type it names; a spec left
+    /// as written is a definite return of its value (`--> K`), read in the
+    /// declaring scope.
+    pub return_spec_is_import: bool,
     /// The resolved return type of the last calls (ADR-21102 §2.2).
     pub return_spec_cache: ReturnSpecCache,
     pub fingerprint: u64,
@@ -21254,6 +21267,7 @@ mod compiled_fns_identity {
             param_defs: Default::default(),
             return_type: None,
             return_spec_capture_free: false,
+            return_spec_is_import: false,
             return_spec_cache: Default::default(),
             fingerprint: 1,
             is_hidden_from_backtrace: false,

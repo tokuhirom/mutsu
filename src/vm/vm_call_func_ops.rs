@@ -2311,6 +2311,10 @@ impl Interpreter {
             // The routine in scope hides the one the code holds.
             CodeVarBinding::Local(OpCode::NO_CODE_SLOT) => self
                 .own_declared_routine(code, name_idx)
+                .or_else(|| {
+                    let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+                    self.routine_past_variable(name)
+                })
                 .map_or(CodeVarBinding::ByName, CodeVarBinding::Bound),
             other => other,
         };

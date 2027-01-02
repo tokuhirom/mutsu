@@ -762,7 +762,13 @@ impl Compiler {
         let whatever_sites = std::mem::take(&mut sub_compiler.whatever_closure_sites);
         let return_spec_capture_free =
             return_type.is_some_and(|spec| sub_compiler.return_spec_capture_free(spec));
+        let return_spec_is_import = return_type.is_some_and(|spec| {
+            sub_compiler
+                .body_imported_terms
+                .contains(crate::type_smiley::strip_type_smiley(spec))
+        });
         let return_spec_env_free = return_spec_capture_free
+            && !return_spec_is_import
             && return_type.is_some_and(|spec| sub_compiler.return_spec_env_free(spec));
         // ADR-22584 §2.1: the same question for each typed parameter, as a
         // method body asks it (`helpers_method_body.rs`), so the light path
@@ -787,6 +793,7 @@ impl Compiler {
             param_defs: param_defs.to_vec().into(),
             return_type: resolved_return_type.clone(),
             return_spec_capture_free,
+            return_spec_is_import,
             return_spec_cache: Default::default(),
             fingerprint,
             // A routine without parameters that takes no implicit `*@_` / `*%_`

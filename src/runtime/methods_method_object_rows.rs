@@ -95,6 +95,8 @@ impl Interpreter {
                     carrier.body = std::sync::Arc::new(Vec::new());
                     carrier.compiled_code = None;
                     carrier.compiled_routine = None;
+                    // The object it calls runs its own wrappers.
+                    carrier.routine_cell = Default::default();
                     carrier.env.insert_sym(
                         crate::symbol::wk::assuming_callee_marker(),
                         target.clone(),
