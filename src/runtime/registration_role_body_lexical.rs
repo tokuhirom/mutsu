@@ -302,6 +302,7 @@ impl Interpreter {
         self.types.push_enum_scope();
         // The types of the body that wait for composition so far.
         let mut waiting: Vec<String> = Vec::new();
+        let mut imports = super::role_body_import_binds::RoleBodyImports::of(deferred_body_ops);
         for op in deferred_body_ops {
             if !wanted(&op.raw) {
                 continue;
@@ -378,7 +379,12 @@ impl Interpreter {
                 self.scope_role_body_constant(role_name, name, outer_bindings);
                 continue;
             }
-            if let Err(error) = self.run_eager_role_body_op(op) {
+            let ran = match self.bind_role_body_imports(&mut imports, &op.raw) {
+                Ok(()) => self.run_eager_role_body_op(op),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = ran {
+                self.unbind_role_body_imports(imports);
                 if let Some(saved) = outer_bindings {
                     self.restore_constant_bindings(saved);
                 }
@@ -425,6 +431,7 @@ impl Interpreter {
         }
         self.types.pop_enum_scope();
         self.persist_role_body_lexicals(role_name, &declared_types);
+        self.unbind_role_body_imports(imports);
         self.restore_role_type_bindings(saved_types);
         self.set_current_package(saved_package);
         Ok(())
@@ -454,7 +461,7 @@ impl Interpreter {
     /// The declaring scope's env bindings of a role body constant's name and
     /// term key, to put back once the role's own binding is recorded.
     // Cost: O(1) amortized (two env lookups).
-    fn save_constant_bindings(&self, name: &str) -> Vec<(String, Option<Value>)> {
+    pub(super) fn save_constant_bindings(&self, name: &str) -> Vec<(String, Option<Value>)> {
         [
             name.to_string(),
             format!("{}{}", crate::term_names::TERM_PREFIX, name),
@@ -468,7 +475,7 @@ impl Interpreter {
     }
 
     // Cost: O(1) amortized (two env writes).
-    fn restore_constant_bindings(&mut self, saved: Vec<(String, Option<Value>)>) {
+    pub(super) fn restore_constant_bindings(&mut self, saved: Vec<(String, Option<Value>)>) {
         for (k, v) in saved {
             match v {
                 Some(v) => {
@@ -535,7 +542,7 @@ impl Interpreter {
 /// does not depend on `T`.
 ///
 /// Cost: O(n), n = size of `stmt`'s AST (times the parameter count).
-fn stmt_mentions_role_params(stmt: &Stmt, params: &[String]) -> bool {
+pub(super) fn stmt_mentions_role_params(stmt: &Stmt, params: &[String]) -> bool {
     use crate::ast_visit::{NameKind, Visit, contains_word, walk_expr, walk_stmt};
 
     struct Mentions<'a> {

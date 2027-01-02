@@ -14,7 +14,7 @@
 //!   declares the protocol (`Mu.raku`, `Any.flat`).
 
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, SeqView, Value, ValueView};
 
 /// A call touch: the interpreter, the receiver, the call's arguments. It
 /// answers the method name the receiver is consumed as, or `None` to consume
@@ -83,6 +83,12 @@ fn accepts(
     }
     if matches!(topic.view(), ValueView::Seq(_)) {
         *topic = interp.reify_or_consume_seq_target(topic.clone(), "List")?;
+    }
+    // A List over a source nothing has read is compared as the List.
+    if matches!(target.view(), ValueView::Seq(body)
+        if matches!(body.view(), SeqView::List | SeqView::ItemList))
+    {
+        return Ok(Some("ACCEPTS"));
     }
     Ok(Some("List"))
 }
