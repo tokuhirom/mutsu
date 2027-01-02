@@ -1681,7 +1681,9 @@ impl Interpreter {
         let Some(file) = key.with_str(|key| self.module_scope_lexical(key)) else {
             return false;
         };
-        if !crate::runtime::values_identical(&file, term) {
+        // The copy is the file's own container. What the frame bound itself (a
+        // parameter, a `my \KV`) is not, also when it holds the same value.
+        if !term.is_container_ref() || !file.same_binding(term) {
             return false;
         }
         let enum_val = self.enum_bare_value(name);

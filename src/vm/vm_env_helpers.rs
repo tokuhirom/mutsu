@@ -536,8 +536,12 @@ impl Interpreter {
                 debug_assert_eq!(
                     narrow.is_some(),
                     // The cascade also asks the `our` store, which has one
-                    // value for a term that several scopes declare.
+                    // value for a term that several scopes declare, and the
+                    // file's lexicals, which are not this package's.
                     !self.lexicals.our_table().is_repeated_term(candidate)
+                        && self
+                            .unit_scope_lexical(candidate.as_str(), Some(candidate))
+                            .is_none()
                         && self
                             .get_env_with_main_alias_sym(candidate.as_str(), candidate)
                             .is_some(),
