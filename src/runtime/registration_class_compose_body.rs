@@ -611,6 +611,7 @@ impl Interpreter {
         }
         let saved_types = self.save_role_type_bindings(base_role_name, &role.deferred_body);
         let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        let around = self.enter_role_body_names(&role.deferred_body);
         let result = match trait_err {
             Some(err) => Err(err),
             None => self.run_composed_role_deferred_body_inner(
@@ -621,6 +622,7 @@ impl Interpreter {
                 role_arg_values,
             ),
         };
+        self.module.role_body_names = around;
         drop(readonly_scope);
         self.restore_role_type_bindings(saved_types);
         for k in &borrowed {

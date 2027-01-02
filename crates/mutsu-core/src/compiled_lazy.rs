@@ -224,6 +224,9 @@ impl AdaptInputs {
         let mut adapted = compiled.clone();
         adapted.params = self.params.clone();
         adapted.param_defs = self.param_defs.clone();
+        if adapted.return_spec_is_import && adapted.return_type == self.return_type {
+            adapted.return_spec_capture_free = false;
+        }
         adapted.return_type.clone_from(&self.return_type);
         adapted.empty_sig = self.empty_sig;
         adapted.is_rw = self.is_rw;

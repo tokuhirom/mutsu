@@ -99,6 +99,7 @@ mod refused_parents;
 pub(crate) mod removed_operators;
 pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
+pub(crate) mod role_body_names;
 mod role_concretizations;
 mod rw_writeback_slots;
 mod same_structure;

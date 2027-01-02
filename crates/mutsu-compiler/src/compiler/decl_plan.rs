@@ -45,6 +45,7 @@ impl Compiler {
         // a chunk before the mainline has stored the constant (#21992).
         chunk_compiler.outer_constant_values = self.visible_constant_values();
         chunk_compiler.type_body_constants = self.type_body_constants_of_chunk();
+        self.inherit_imported_terms(&mut chunk_compiler);
         chunk_compiler.declaring_scopes = self.declaring_scopes.clone();
         chunk_compiler.type_body_subs = self.type_body_subs.clone();
         chunk_compiler
@@ -589,6 +590,7 @@ impl Compiler {
             panic!("add_class_decl_plan expects ClassDecl");
         };
         let saved_aliases = self.enter_type_body_native_names(body);
+        let saved_imports = self.enter_type_body_imported_terms(body);
         let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
         let trait_args = self.compile_decl_trait_args(custom_traits);
         // The body's own `use fatal` covers all of it.
@@ -750,6 +752,9 @@ impl Compiler {
             plan.outer_types = outer_types;
             plan.box_outer_slots(&attr_reads);
             plan.box_outer_slots(&closure_reads);
+        }
+        if let Some(saved) = saved_imports {
+            self.imported_terms = saved;
         }
         if let Some(saved) = saved_aliases {
             self.type_aliases = saved;
@@ -1523,6 +1528,7 @@ impl Compiler {
             panic!("add_role_decl_plan expects RoleDecl");
         };
         let saved_aliases = self.enter_type_body_native_names(body);
+        let saved_imports = self.enter_type_body_imported_terms(body);
         let trait_args = self.compile_decl_trait_args(custom_traits);
         let routines_around = self.enter_type_body_routines(body);
         let saved_constants = self.enter_type_body_constants(body, None);
@@ -1709,6 +1715,9 @@ impl Compiler {
             plan.method_decls = decls;
             plan.outer_types = outer_types;
             plan.hides_outer = hides_outer;
+        }
+        if let Some(saved) = saved_imports {
+            self.imported_terms = saved;
         }
         if let Some(saved) = saved_aliases {
             self.type_aliases = saved;
