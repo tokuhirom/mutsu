@@ -6,8 +6,10 @@ for. `$o.x<a><b>.push(3)`, `$o.x<a><b> := $r`, `f()<a><b> = 1` and
 `(my $z := $x)<a><b> = 1` used to die or to lose the write.
 
 - `EVAL(q/$y/) = 5`, `EVAL(q/$y/)++` and `my $r := EVAL q/$y/` reach `$y`.
+  `q/$y/.EVAL` and `EVALFILE` answer a value.
 - `@a »+=» 1` answers `@a` itself, so `(@a »+=» 1)[0] = 7` and
-  `for (@a »+=» 1) { $_++ }` write its elements.
+  `for (@a »+=» 1) { $_++ }` write its elements. Beside a list on the right the
+  answer is a new array with the same elements, and `@a »=» 3` answers a copy.
 - `@a.lazy[0]++`, `@a.lazy[0, 1] = 5, 6` and `@a.lazy.head = 5` write the
   elements of `@a`. A step on an element that is a plain value is refused.
 - An element store into a type object or `Nil` names it in the error, as
