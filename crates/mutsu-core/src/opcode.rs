@@ -20217,6 +20217,12 @@ pub struct CompiledFunction {
     /// declaration, and not compiled inside an `EVAL` (ADR-21102 §2.1).
     /// `false` when in doubt; only then is the resolved spec cached.
     pub return_spec_capture_free: bool,
+    /// The return type is spelled as a term that a `use` in the package body
+    /// around the routine binds. Registration, which
+    /// knows what the term holds, replaces it by the type it names; a spec left
+    /// as written is a definite return of its value (`--> K`), read in the
+    /// declaring scope.
+    pub return_spec_is_import: bool,
     /// The resolved return type of the last calls (ADR-21102 §2.2).
     pub return_spec_cache: ReturnSpecCache,
     pub fingerprint: u64,
@@ -21198,6 +21204,7 @@ mod compiled_fns_identity {
             param_defs: Default::default(),
             return_type: None,
             return_spec_capture_free: false,
+            return_spec_is_import: false,
             return_spec_cache: Default::default(),
             fingerprint: 1,
             is_hidden_from_backtrace: false,

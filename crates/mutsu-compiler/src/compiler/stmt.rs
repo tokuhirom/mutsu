@@ -1875,9 +1875,15 @@ impl Compiler {
                     } else if let Some(module) = &marks.imported_from {
                         // The variable a `use` of a package body imports.
                         let module_idx = self.code.add_constant(Value::str(module.to_string()));
-                        let key = match marks.sigilless_decl {
-                            true => crate::term_names::bareword_target_key(name),
-                            false => name.clone(),
+                        let key = if marks.sigilless_decl {
+                            // Fixed once imported, as `bind_block_imported_vars`
+                            // says of a block's `use`.
+                            let bare = name.strip_prefix('\\').unwrap_or(name);
+                            self.imported_terms.insert(bare.to_string());
+                            self.body_imported_terms.insert(bare.to_string());
+                            crate::term_names::bareword_target_key(name)
+                        } else {
+                            name.clone()
                         };
                         let name_idx = self.code.add_constant(Value::str(key));
                         self.code.emit(OpCode::GetImportedVar {

@@ -2534,6 +2534,9 @@ pub struct Compiler {
     /// The [`Self::imported_terms`] of the frames around this one that no
     /// frame in between re-binds as another sigilless name.
     enclosing_imported_terms: std::collections::HashSet<String>,
+    /// Those of them that a `use` in a package body around this code bound,
+    /// which are lexicals of that body.
+    body_imported_terms: std::collections::HashSet<String>,
     /// Term names visible at the EVAL call site. A type the EVAL declares
     /// under one of these names must outrank the caller's term binding.
     eval_outer_term_names: std::collections::HashSet<String>,
@@ -3283,6 +3286,7 @@ impl Compiler {
             next_method_eval_names: std::rc::Rc::from([]),
             imported_terms: std::collections::HashSet::new(),
             enclosing_imported_terms: std::collections::HashSet::new(),
+            body_imported_terms: std::collections::HashSet::new(),
             eval_outer_term_names: std::collections::HashSet::new(),
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
@@ -4509,6 +4513,8 @@ impl Compiler {
     /// Hand `sub` the terms a `use` bound that are visible here.
     // Cost: O(t), t = imported terms in scope.
     fn inherit_imported_terms(&self, sub: &mut Compiler) {
+        sub.body_imported_terms
+            .extend(self.body_imported_terms.iter().cloned());
         sub.enclosing_imported_terms.extend(
             self.imported_terms
                 .iter()

@@ -71,6 +71,30 @@ impl Compiler {
         }
     }
 
+    /// Enter a class or role body: the sigil-less constants its own `use`s
+    /// bind are imported terms of its methods (`Pointer[uint8]` of one
+    /// parameterizes the type). Returns the enclosing scope's terms when there
+    /// are any.
+    // Cost: O(n), n = statements of `body`; plus a copy of the terms when it
+    // imports one.
+    pub(super) fn enter_type_body_imported_terms(
+        &mut self,
+        body: &[Stmt],
+    ) -> Option<std::collections::HashSet<String>> {
+        let mut saved = None;
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::VarDecl { name, marks, .. } = stmt
+                && marks.sigilless_decl
+                && marks.imported_from.is_some()
+            {
+                saved.get_or_insert_with(|| self.enclosing_imported_terms.clone());
+                let bare = name.strip_prefix('\\').unwrap_or(name);
+                self.enclosing_imported_terms.insert(bare.to_string());
+            }
+        }
+        saved
+    }
+
     /// The binding declarations a `use` of `module` with `tags` adds to the
     /// scope holding it, by the parse-time scan: what an `EVAL`'s lexical
     /// cleanup counts among the snippet's own lexicals.
