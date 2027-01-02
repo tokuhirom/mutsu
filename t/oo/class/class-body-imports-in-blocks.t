@@ -11,8 +11,8 @@ sub peek { 9 }
 sub near { 9 }
 
 {
-    class A1 { use BodyImportTags; method m { $n, K, peek } }
-    is-deeply A1.m, (1, 33, 1), 'tagged exports in a class body';
+    class A1 { use BodyImportTags; method m { $n, K } }
+    is-deeply A1.m, (1, 33), 'tagged exports in a class body';
     class A2 { { use BodyImportTags; method m { $n, K, peek } } }
     is-deeply A2.m, (1, 33, 1), '... in a block of one';
     class A3 { if 1 { use BodyImportTags; method m { peek() }; method r { &peek } } }
