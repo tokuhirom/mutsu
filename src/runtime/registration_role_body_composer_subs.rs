@@ -241,9 +241,22 @@ impl Interpreter {
                 .collect(),
             None => Vec::new(),
         };
+        // A type of the body is bound beside them: its name means the type
+        // where a variable has it too (`my role R {}; my $R`).
+        let types: Vec<(String, Value)> = match self.lexicals.package_lexicals.read().get(home.as_str()) {
+            Some(statics) => cells
+                .iter()
+                .filter_map(|(name, _)| {
+                    let key = crate::term_names::lexical_type_key(name);
+                    statics.get(key.as_str()).map(|value| (key, value.clone()))
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         // The composition's value parameters (`:$prefix`) are bound the same
         // way: the role's own registration was made without them (#15100).
         let mut cells = cells;
+        cells.extend(types);
         cells.extend(params.iter().cloned());
         // With no body lexicals to close over, the role's own registration
         // already serves every composer that does not shadow one of its subs.
@@ -511,7 +524,9 @@ impl crate::runtime::lexical_state::LexicalState {
     /// statics of the composition scope `scope` too, sharing the same cells: a
     /// role method or sub running in the scope reads and writes the body's
     /// lexicals there, and must see what one running in `class` did.
-    // Cost: O(v), v = `declared`.
+    /// So are the types and sigilless terms of the body, and the declared types
+    /// of the variables: the scope does not see what else the class holds.
+    // Cost: O(s), s = the statics of `class`.
     fn share_role_body_statics_with_scope(
         &mut self,
         class: &str,
@@ -519,16 +534,39 @@ impl crate::runtime::lexical_state::LexicalState {
         declared: &HashSet<String>,
     ) {
         let shared: Vec<(String, Value)> = match self.package_lexicals.read().get(class) {
-            Some(statics) => declared
+            Some(statics) => statics
                 .iter()
-                .filter_map(|name| {
-                    statics
-                        .get(name.as_str())
-                        .map(|value| (name.clone(), value.clone()))
+                .filter(|(key, _)| {
+                    let name = key
+                        .strip_prefix(crate::term_names::TERM_PREFIX)
+                        .or_else(|| key.strip_prefix(crate::term_names::LEXICAL_TYPE_PREFIX))
+                        .unwrap_or(key.as_str());
+                    declared.contains(key.as_str()) || declared.contains(name)
                 })
+                .map(|(key, value)| (key.clone(), value.clone()))
                 .collect(),
             None => return,
         };
+        let types: Vec<(String, String)> = match self.class_body_static_types.read().get(class) {
+            Some(types) => shared
+                .iter()
+                .filter_map(|(name, _)| {
+                    let lane = match name.starts_with(['@', '%']) {
+                        true => crate::runtime::runtime_var_meta::type_meta_key_for_sym(
+                            Symbol::intern(name),
+                        )
+                        .resolve(),
+                        false => name.clone(),
+                    };
+                    types.get(&lane).map(|tc| (lane, tc.clone()))
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        if !types.is_empty() {
+            self.class_body_static_types
+                .write(|t| t.entry(scope.to_string()).or_default().extend(types));
+        }
         if shared.is_empty() {
             return;
         }
