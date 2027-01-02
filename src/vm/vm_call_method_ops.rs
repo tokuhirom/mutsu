@@ -1413,7 +1413,7 @@ impl Interpreter {
                         );
                         Ok(produced)
                     } else if let Some(evaluated) =
-                        self.try_str_eval_method(&target, method_sym, &args)
+                        self.try_str_eval_method(code, &target, method_sym, &args)
                     {
                         crate::vm::vm_stats::record_dispatch_entry_outcome(
                             "callmethod",

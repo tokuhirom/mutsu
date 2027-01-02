@@ -8158,6 +8158,12 @@ impl Interpreter {
                     *ip += 2;
                     return Ok(());
                 }
+                let right = match code.ops.get(*ip + 1) {
+                    Some(OpCode::AssignThroughTargets(crate::opcode::ThroughSource::Hyper)) => {
+                        self.stack.last().cloned()
+                    }
+                    _ => None,
+                };
                 self.run_take_deferring_op(|vm| {
                     let mutated = vm.exec_hyper_func_op(
                         code,
@@ -8171,6 +8177,7 @@ impl Interpreter {
                     if *writeback {
                         vm.stack.push(Value::truth(mutated));
                     }
+                    vm.topic_state.hyper_assigned = right.map(|right| (right, false));
                     Ok(())
                 })?;
                 self.suspend_after_take_deferring_op(code, *ip)?;
@@ -8211,7 +8218,11 @@ impl Interpreter {
             // Cost: O(r), r = leaves of the result.
             OpCode::AssignThroughTargets(source) => {
                 self.sync_source_line(code, *ip);
-                self.exec_assign_through_targets(*source)?;
+                let sunk = matches!(
+                    code.ops.get(*ip + 1),
+                    Some(OpCode::Pop | OpCode::SinkPop(..) | OpCode::SinkPopAssign)
+                );
+                self.exec_assign_through_targets(*source, sunk)?;
                 *ip += 1;
             }
 

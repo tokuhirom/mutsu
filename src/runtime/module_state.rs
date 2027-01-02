@@ -85,7 +85,8 @@ pub(crate) struct ModuleWorld {
     /// Which module declarations resolve where: the #7797 package grants and
     /// ADR-11136's GLOBAL-merge provenance and merges
     /// (`runtime::module_merge::ModuleVisibility`).
-    pub(crate) module_visibility: crate::runtime::world_cell::WorldCell<module_merge::ModuleVisibility>,
+    pub(crate) module_visibility:
+        crate::runtime::world_cell::WorldCell<module_merge::ModuleVisibility>,
     /// Routines installed by a prelude spliced into a host compunit
     /// (`PRELUDE_SUB_TRAIT`, e.g. NativeCall's `nativecast`/`nativesizeof`).
     /// They deliberately live under `GLOBAL` for every compunit that uses them
@@ -247,8 +248,7 @@ pub(crate) struct ModuleWorld {
     /// An exported variable/constant a module re-exports from another module
     /// (`UNIT::EXPORT::{$tag} := Other::EXPORT::{$tag}`): `(module, name)` ->
     /// the module that owns the value.
-    pub(crate) reexported_var_owners:
-        WorldTable<HashMap<(String, String), String>>,
+    pub(crate) reexported_var_owners: WorldTable<HashMap<(String, String), String>>,
     /// Trait-modified routine values (e.g. a sub with a custom `is` trait that
     /// mixed a role into it) keyed by package and routine name. Captured at
     /// `is export` registration time so `import` can restore the `&name` env
@@ -278,8 +278,7 @@ pub(crate) struct ModuleWorld {
     /// name: what `CompUnit::Handle.export-sub` answers once the load is over
     /// and the registry's `GLOBAL::EXPORT` has been handed back to the
     /// enclosing compunit (#15371).
-    pub(crate) module_export_hooks:
-        WorldTable<HashMap<String, Vec<std::sync::Arc<FunctionDef>>>>,
+    pub(crate) module_export_hooks: WorldTable<HashMap<String, Vec<std::sync::Arc<FunctionDef>>>>,
     /// Exports each module registered while it was the module currently being
     /// loaded (attributed via `module_load_stack`), mapping module -> name ->
     /// tags. Unlike `exported_subs["GLOBAL"]`, which pools every unit-module
@@ -294,14 +293,12 @@ pub(crate) struct ModuleWorld {
     /// visible to a direct importer, but declarations from the module's
     /// dependencies are not. The load stack lets registration attribute the
     /// type to the correct compunit while nested modules are loading.
-    pub(crate) module_owned_types:
-        WorldTable<HashMap<String, runtime_module::ModuleOwnedTypes>>,
+    pub(crate) module_owned_types: WorldTable<HashMap<String, runtime_module::ModuleOwnedTypes>>,
     /// The imported families each module added a `multi` to, by module
     /// (`runtime::joined_families`).
     pub(crate) joined_families:
         WorldTable<HashMap<String, Vec<crate::runtime::joined_families::JoinedFamily>>>,
 }
-
 
 impl ModuleWorld {
     /// The same tables for a spawned thread: every slot is shared, never
@@ -359,7 +356,6 @@ impl ModuleWorld {
     }
 }
 
-
 pub(crate) struct ModuleState {
     /// Operator sub names (infix:<..>, prefix:<..>, etc.) that have been
     /// imported into the current lexical scope via `use Module`. Used to
@@ -379,7 +375,8 @@ pub(crate) struct ModuleState {
     pub(crate) next_mainline_doc_names: rustc_hash::FxHashSet<String>,
     /// The importer keys each materialized pending import alias installed,
     /// by base name: a scope restore keeps them (ADR-21203 §2.4).
-    pub(crate) materialized_alias_keys: rustc_hash::FxHashMap<crate::symbol::Symbol, Vec<crate::symbol::Symbol>>,
+    pub(crate) materialized_alias_keys:
+        rustc_hash::FxHashMap<crate::symbol::Symbol, Vec<crate::symbol::Symbol>>,
     /// The compilation units that imported an operator candidate family,
     /// keyed by operator name and then by the candidates' declaring unit. An
     /// operator candidate that a `use` imported is visible only to its
@@ -398,8 +395,7 @@ pub(crate) struct ModuleState {
     /// call in the package would rank them with its own
     /// (`runtime/unit_multi_scope.rs`, #23058), and so are the families of
     /// two modules that share a name (#23082).
-    pub(crate) package_multi_names:
-        std::sync::Arc<rustc_hash::FxHashMap<Symbol, HashSet<Symbol>>>,
+    pub(crate) package_multi_names: std::sync::Arc<rustc_hash::FxHashMap<Symbol, HashSet<Symbol>>>,
     /// Bumped whenever `operator_import_units` gains an entry, so a memo of an
     /// operator-visibility answer (`bare_multi_plan_cache`) can key on it.
     pub(crate) operator_import_gen: u64,
@@ -432,6 +428,10 @@ pub(crate) struct ModuleState {
     /// call the `EVAL` routine, so the unit has one more frame between it and
     /// the calling scope. Taken as the unit starts (`push_eval_caller_frames`).
     pub(crate) eval_through_caller: bool,
+    /// For each `EVAL` unit that runs, whether it was started so
+    /// (`eval_through_caller`): the routine between answers the unit's value,
+    /// not the container its last statement names.
+    pub(crate) evals_through_caller: Vec<bool>,
     /// The routine depth of the `load-source` unit being run, taken from
     /// `standalone_eval_unit` as the unit starts: only a compile at that
     /// depth (the unit's own) is the standalone one.
@@ -523,8 +523,7 @@ pub(crate) struct ModuleState {
     /// Each loaded package-less module's own `multi`/`proto` candidates, kept
     /// so a re-`use` can put them back for the module's `sub EXPORT` after an
     /// import-scope pop dropped them (#11246).
-    pub(crate) module_own_families:
-        HashMap<String, crate::runtime::unit_multi_scope::OwnFamilies>,
+    pub(crate) module_own_families: HashMap<String, crate::runtime::unit_multi_scope::OwnFamilies>,
     /// Package names declared via `package X {}` during the current module
     /// loading chain. Saved/restored around each top-level `use_module_with_tags`
     /// call so it only contains packages from the current loading chain.
@@ -1023,6 +1022,7 @@ impl ModuleState {
             repo_consultation: None,
             standalone_eval_unit: false,
             eval_through_caller: false,
+            evals_through_caller: Vec::new(),
             standalone_eval_unit_depth: None,
             stash_unit_exports: HashMap::new(),
             parse_time_repo_consulted: Vec::new(),
@@ -1136,6 +1136,7 @@ impl ModuleState {
             repo_consultation: None,
             standalone_eval_unit: false,
             eval_through_caller: false,
+            evals_through_caller: Vec::new(),
             standalone_eval_unit_depth: None,
             stash_unit_exports: self.stash_unit_exports.clone(),
             parse_time_repo_consulted: Vec::new(),
@@ -1263,11 +1264,13 @@ pub(crate) struct LexicalImportTables {
     /// id (`OpCode::UseModule::lexical_set_idx`) and then by routine name.
     /// Filled the first time such a `use` runs; the `OpCode::LexImportCall`
     /// sites lexically inside its scope read it.
-    pub(crate) sets: FxHashMap<Symbol, std::sync::Arc<FxHashMap<Symbol, super::lexical_imports::LexicalImport>>>,
+    pub(crate) sets:
+        FxHashMap<Symbol, std::sync::Arc<FxHashMap<Symbol, super::lexical_imports::LexicalImport>>>,
     /// The multi candidates each set binds per family, merged with those of
     /// the earlier `use`s of its scope: a later `use` of the same family name
     /// adds its candidates to the earlier ones rather than hiding them.
-    pub(crate) families: FxHashMap<Symbol, FxHashMap<Symbol, Vec<std::sync::Arc<crate::ast::FunctionDef>>>>,
+    pub(crate) families:
+        FxHashMap<Symbol, FxHashMap<Symbol, Vec<std::sync::Arc<crate::ast::FunctionDef>>>>,
     /// The values a `sub EXPORT` hook returned for the names the importing
     /// block declares itself, keyed by set id and then by the name's
     /// declaration key (`x`, `@a`, the term key of a sigilless one). Refilled

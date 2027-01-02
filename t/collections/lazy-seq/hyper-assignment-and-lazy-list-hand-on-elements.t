@@ -3,7 +3,7 @@ use Test;
 # The value of a hyper assignment is its left side, and a lazy list hands on the
 # element containers of its source (#25518).
 
-plan 92;
+plan 102;
 
 my @out;
 sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
@@ -558,4 +558,64 @@ sub out(|c) { @out.push(c.list.map(*.gist).join); Nil }
     @out = ();
     constant C = (1,2); try { C »+=» 1 }; out $!.^name;
     is @out.join('~'), 'X::Assignment::RO', 'constant C = (1,2); try { C »+=» 1 }; say $!.^name';
+}
+
+{
+    @out = ();
+    my @a = 1,2,3; (@a »=» 3)[0] = 48; out @a;
+    is @out.join('~'), '[3 3 3]', 'my @a = 1,2,3; (@a »=» 3)[0] = 48; out @a;';
+}
+
+{
+    @out = ();
+    my %a = a => 1; (%a »=» 3)<a> = 48; out %a;
+    is @out.join('~'), '{a => 3}', 'my %a = a => 1; (%a »=» 3)<a> = 48; out %a;';
+}
+
+{
+    @out = ();
+    my @a = 1,2,3; my $r = @a »+=» (1, 2, 3); $r.push(5); @a[0] = 9; out $r, @a;
+    is @out.join('~'), '[9 4 6 5][9 4 6]', 'my @a = 1,2,3; my $r = @a »+=» (1, 2, 3); $r.push(5); @a[0] = 9; out $r, @a;';
+}
+
+{
+    @out = ();
+    my @a = 1,2,3; my $r = @a »+=» 1; $r.push(5); @a[0] = 9; out $r, @a;
+    is @out.join('~'), '[9 3 4 5][9 3 4 5]', 'my @a = 1,2,3; my $r = @a »+=» 1; $r.push(5); @a[0] = 9; out $r, @a;';
+}
+
+{
+    @out = ();
+    my @a = [1,2],[3,4]; my $r = @a »+=» ((1,2),(3,4)); $r[0].push(6); $r[1][0] = 9; out $r, @a;
+    is @out.join('~'), '[[2 4 6] [9 8]][[2 4] [9 8]]', 'my @a = [1,2],[3,4]; my $r = @a »+=» ((1,2),(3,4)); $r[0].push(6); $r[1][0] = 9; out $r, @a;';
+}
+
+{
+    @out = ();
+    my @a = [1,2],[3,4]; my $r = @a »+=» (1,2); $r.push(5); $r[0].push(6); out $r, @a;
+    is @out.join('~'), '[[2 3 6] [5 6] 5][[2 3 6] [5 6]]', 'my @a = [1,2],[3,4]; my $r = @a »+=» (1,2); $r.push(5); $r[0].push(6); out $r, @a;';
+}
+
+{
+    @out = ();
+    my $a = [1,2,3]; my $r = ($a »=» (4,5,6)); $r.push(5); $r[0] = 9; out $r, $a;
+    is @out.join('~'), '[9 5 6 5][9 5 6]', 'my $a = [1,2,3]; my $r = ($a »=» (4,5,6)); $r.push(5); $r[0] = 9; out $r, $a;';
+}
+
+{
+    @out = ();
+    my Int @a = 1,2,3; out (@a »+=» (1,2,3)).WHAT;
+    is @out.join('~'), '(Array[Int])', 'my Int @a = 1,2,3; out (@a »+=» (1,2,3)).WHAT;';
+}
+
+{
+    @out = ();
+    my @a = 1,2,3; (@a »+=» (1,2,3)) = 7, 8; out @a;
+    is @out.join('~'), '[2 4 6]', 'my @a = 1,2,3; (@a »+=» (1,2,3)) = 7, 8; out @a;';
+}
+
+{
+    @out = ();
+    sub infix:<pl>($a, $b) { my @i = 1, 2; @i »+=» 1; $a + $b }; my @a = 1,2,3; my $r = @a »pl=» (1,2,3); $r.push(5); out $r, @a;
+    is @out.join('~'), '[2 4 6 5][2 4 6]', 'sub infix:<pl>($a, $b) { my @i = 1, 2; @i »+=» 1; $a + $b }; my @a = 1,2,3; my $r = @a »pl=» (1,2,3); $r.push(5); out $r, @a;';
 }

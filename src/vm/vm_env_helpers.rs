@@ -2713,8 +2713,13 @@ impl Interpreter {
                 self.locals[i].view(),
                 ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
             );
+            // The carrier gave a `$` variable its container (`EVAL '$x = 6'`
+            // hands on that of `$x`), which the slot is to share.
+            let new_is_its_cell = bare.is_none()
+                && env_val.is_container_ref()
+                && crate::env::is_plain_user_lexical(name);
             if Self::is_writeback_safe_scalar(&self.locals[i])
-                || (new_is_scalar && !slot_is_bind_cell)
+                || ((new_is_scalar || new_is_its_cell) && !slot_is_bind_cell)
             {
                 self.locals[i] = env_val;
                 continue;

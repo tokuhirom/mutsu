@@ -165,7 +165,10 @@ impl Interpreter {
             if width > 1 && vm.store_each_hyper_pair(op, dl, dr, assigning)? {
                 return Ok(width);
             }
+            let right = (width == 2).then(|| vm.stack.last().cloned()).flatten();
             vm.exec_hyper_op(op, dl, dr, assigning)?;
+            // After the operator, which may run a hyper assignment itself.
+            vm.topic_state.hyper_assigned = right.map(|right| (right, op.as_str() == "="));
             Ok(1)
         };
         if self.hyper_names_operand(code, ip) {

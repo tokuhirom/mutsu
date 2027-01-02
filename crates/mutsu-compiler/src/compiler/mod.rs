@@ -2510,6 +2510,9 @@ pub struct Compiler {
     use_declared_names: std::collections::HashSet<String>,
     /// True for an `EVAL`'d unit (`mark_as_eval_unit`).
     in_eval_unit: bool,
+    /// This `EVAL` unit answers the value of its last statement, never a
+    /// container: `$source.EVAL`, `EVALFILE`.
+    pub eval_answers_value: bool,
     /// This code is compiled inside an `EVAL` unit, at any depth: its compiler
     /// does not see the declarations of the scope the `EVAL` runs in.
     in_eval_lineage: bool,
@@ -3269,6 +3272,7 @@ impl Compiler {
             hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
+            eval_answers_value: false,
             in_eval_lineage: false,
             outside_eval_names: std::rc::Rc::from([]),
             hoisted_from_names: std::rc::Rc::from([]),
@@ -8143,7 +8147,7 @@ impl Compiler {
     // Cost: O(1) plus `compile`.
     fn with_eval_container_tail(&mut self, compile: impl FnOnce(&mut Self)) {
         let rw_tail = self.rw_tail;
-        self.rw_tail |= self.in_eval_unit && self.unit_tail_on_stack;
+        self.rw_tail |= self.in_eval_unit && self.unit_tail_on_stack && !self.eval_answers_value;
         compile(self);
         self.rw_tail = rw_tail;
     }

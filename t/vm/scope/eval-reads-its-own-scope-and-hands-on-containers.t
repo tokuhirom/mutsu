@@ -1,6 +1,6 @@
 use Test;
 
-plan 24;
+plan 34;
 
 # An EVAL reads the variables its code can see, not a caller's of the same
 # name, and hands on their containers. Each line is a program of its own: the
@@ -58,3 +58,28 @@ prints 'my $v; sub f { say EVAL(\'$v = 7\'); 1 }; { my $v = [9]; f; say $v }; sa
     '7~[9]~7';
 prints 'my $v = 1; sub f { say EVAL(\'($v)\'); 1 }; {  f; say $v }; say $v',
     '1~1~1';
+
+# The arguments of a call at the end of an EVAL go over as they do elsewhere.
+prints 'multi m(byte $a) { "byte" }; multi m(Int $a) { "Int" }; my $b = buf8.new(1); say EVAL(\'m($b[0])\')',
+    'byte';
+prints 'multi n(@a) { n(@a[0], @a[1]) }; multi n(byte $a, byte $b) { $a + $b }; my $b = buf8.new(1, 2, 3);'
+    ~ ' say EVAL(\'n($b[1..2])\'); sub r() is rw { n($b[1..2]) }; say r()',
+    '5~5';
+
+# `.EVAL` answers a value; only `EVAL(...)` hands on a container.
+prints 'my $x = 1; { my $x = [1, 2]; EVAL(q/$x = 6/); say $x }; say $x',
+    '6~1';
+prints 'my $x = 1; { my $x = [1, 2]; EVAL(q/$x .= elems/); say $x }; say $x',
+    '2~1';
+prints 'my $x = 1; { my $x = {a => 1}; EVAL(q/$x/) = 6; say $x }; say $x',
+    '6~1';
+prints 'my $x = 1; { my $x = [1, 2]; q/$x = 6/.EVAL; $x++; say $x }; say $x',
+    '7~1';
+prints 'my $x = 1; for q/$x/.EVAL { $x = 5; say $_ }',
+    '1';
+prints 'my $x = 1; my $y := q/EVAL q<$x>/.EVAL; $x = 5; say $y',
+    '1';
+prints 'my $x = 1; my $y := EVAL q/BEGIN q<1>.EVAL; $x/; $x = 5; say $y',
+    '5';
+prints 'my $x = 1; sub f($y is rw) { $y++ }; try f(q/$x/.EVAL); say $!.^name; say $x',
+    'X::Parameter::RW~1';

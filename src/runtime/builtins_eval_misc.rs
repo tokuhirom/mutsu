@@ -1,5 +1,5 @@
-use crate::value::ItemValueExt;
 use super::*;
+use crate::value::ItemValueExt;
 use crate::value::ValueView;
 
 /// Where a REPL session's unit is compiled ([`Interpreter::builtin_eval_repl_unit`]).
@@ -44,13 +44,18 @@ impl Interpreter {
             )));
         }
         let value = positional.cloned().unwrap_or(Value::NIL);
-        self.env.insert_sym(crate::symbol::wk::made(), value.clone());
+        self.env
+            .insert_sym(crate::symbol::wk::made(), value.clone());
         self.regex_state.action_made = Some(value.clone());
         Ok(value)
     }
 
     pub(super) fn builtin_made(&self) -> Result<Value, RuntimeError> {
-        Ok(self.env.get_sym(crate::symbol::wk::made()).cloned().unwrap_or(Value::NIL))
+        Ok(self
+            .env
+            .get_sym(crate::symbol::wk::made())
+            .cloned()
+            .unwrap_or(Value::NIL))
     }
 
     pub(crate) fn builtin_callframe(
@@ -271,8 +276,6 @@ impl Interpreter {
         Value::make_instance(crate::sym!("Control::Caller"), attrs)
     }
 
-
-
     /// Absolutify a compilation-unit name for `$?FILE`, which is always an
     /// absolute path even when the unit's own name is relative (`EVAL_0`,
     /// or a relative `:filename`). An already-absolute name is left alone.
@@ -357,7 +360,8 @@ impl Interpreter {
                 .enter_eval(depth, Symbol::intern(&path), package, line, file)
         };
         let saved_file = self.env.get("?FILE").cloned();
-        self.env.insert("?FILE".to_string(), Value::str(path.clone()));
+        self.env
+            .insert("?FILE".to_string(), Value::str(path.clone()));
         let mut result = self.with_eval_through_caller(|interp| interp.eval_eval_string(&code));
         self.routine_stack.side.leave(side_frames_saved);
         if let Err(ref mut e) = result
@@ -424,7 +428,8 @@ impl Interpreter {
         let saved = std::mem::replace(&mut self.module.eval_through_caller, true);
         let result = eval(self);
         self.module.eval_through_caller = saved;
-        result
+        // The last statement may be an `EVAL` call, which answers a container.
+        result.map(|value| value.deref_container())
     }
 
     /// `EVAL` of a source string as a REPL session's unit
@@ -440,7 +445,11 @@ impl Interpreter {
         code: &str,
         parent: Option<Symbol>,
     ) -> Result<Value, RuntimeError> {
-        self.builtin_eval_in(&[Value::str(code.to_string())], Some(ReplUnit { parent }), &[])
+        self.builtin_eval_in(
+            &[Value::str(code.to_string())],
+            Some(ReplUnit { parent }),
+            &[],
+        )
     }
 
     // Cost: as `builtin_eval`.
@@ -489,20 +498,26 @@ impl Interpreter {
                 }));
             }
             if !prologue.is_empty() {
-                crate::runtime::parse_time_outer_vars::inject_closure_prologue(&mut stmts, prologue);
+                crate::runtime::parse_time_outer_vars::inject_closure_prologue(
+                    &mut stmts, prologue,
+                );
             }
             // The tree is the unit `$*CU` names while it compiles.
-            let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(crate::rakuast::Item::from_value(first_arg));
+            let _unit = crate::unit_source_text::UnitSourceTextGuard::enter_tree(
+                crate::rakuast::Item::from_value(first_arg),
+            );
             // The tree's Pod belongs to EVAL; the caller's is restored afterwards.
             let docs = crate::rakuast_model::eval_docs::collect(node);
             let finish = crate::rakuast::unit_finish::read(node);
-            let finish = matches!(finish.view(), crate::rakuast::ItemView::Str(_)).then_some(finish);
+            let finish =
+                matches!(finish.view(), crate::rakuast::ItemView::Str(_)).then_some(finish);
             // A parsed tree's Pod may need its source (table, comment, margin):
             // the writer cannot produce those shapes.
             let Some(pod) = crate::rakuast::origin_pod_source(node)
                 .or_else(|| crate::rakuast::pod_source(node))
             else {
-                let result = self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value()));
+                let result =
+                    self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value()));
                 if result.is_ok() {
                     self.record_evaluated_package_types(node);
                 }
@@ -511,7 +526,8 @@ impl Interpreter {
             let previous_pod = self.env.get("=pod").cloned();
             self.env.remove("=pod");
             self.collect_pod_sources(&pod);
-            let result = self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value()));
+            let result =
+                self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value()));
             if result.is_ok() {
                 self.record_evaluated_package_types(node);
             }
@@ -563,7 +579,10 @@ impl Interpreter {
                 // `EVAL($code where Blob|Cool|Callable|RakuAST::Node)`: an object
                 // that is `Cool` is its text, and any other one is refused.
                 ValueView::Instance { class_name, .. }
-                    if self.types.user_declared_classes.contains(class_name.as_str()) =>
+                    if self
+                        .types
+                        .user_declared_classes
+                        .contains(class_name.as_str()) =>
                 {
                     if self.type_matches_value("Cool", first_arg) {
                         let text = self.text_of_object(first_arg)?;
@@ -590,10 +609,7 @@ impl Interpreter {
                 let mut attrs = std::collections::HashMap::new();
                 attrs.insert("lang".to_string(), Value::str(lang));
                 attrs.insert("message".to_string(), Value::str(message.clone()));
-                let ex = Value::make_instance(
-                    crate::sym!("X::Eval::NoSuchLang"),
-                    attrs,
-                );
+                let ex = Value::make_instance(crate::sym!("X::Eval::NoSuchLang"), attrs);
                 let mut err = RuntimeError::new(message);
                 err.exception = Some(Box::new(ex));
                 return Err(err);
@@ -630,14 +646,16 @@ impl Interpreter {
             let state = self.classify_eval_context_routine(ctx);
             self.eval.context_routine.replace(state)
         });
-        let check_only = crate::runtime::call_helpers::named_value(args, "check").is_some_and(|v| v.truthy());
+        let check_only =
+            crate::runtime::call_helpers::named_value(args, "check").is_some_and(|v| v.truthy());
         // Each EVAL is its own compilation unit with its own name: the explicit
         // `:filename` argument, or a synthesized `EVAL_<N>` (N a per-process
         // counter consumed only when a name is actually synthesized). The name
         // is what `Code.file` reports, while `$?FILE` reports it absolutified
         // against `$*CWD` -- the same as-invoked / absolute split the mainline
         // compilation unit already has.
-        let explicit_name = crate::runtime::call_helpers::named_value(args, "filename").map(|v| v.to_string_value());
+        let explicit_name = crate::runtime::call_helpers::named_value(args, "filename")
+            .map(|v| v.to_string_value());
         let synthesized = explicit_name.is_none();
         let unit_name = explicit_name.unwrap_or_else(next_eval_unit_name);
         let saved_env_file = self.env.get("?FILE").cloned();
@@ -704,7 +722,11 @@ impl Interpreter {
             .and_then(|unit| {
                 // The program's revision is recorded under its path.
                 let main = unit == crate::runtime::main_unit();
-                let file = if main { self.io.program_path_sym } else { Some(unit) };
+                let file = if main {
+                    self.io.program_path_sym
+                } else {
+                    Some(unit)
+                };
                 crate::parser::unit_revisions::unit_language_revision(file?)
             })
             .map(|revision| {
@@ -739,9 +761,7 @@ impl Interpreter {
                         // SAFETY: the context points at a live callframe. Its
                         // routine's CompiledCode remains alive until that
                         // callframe returns.
-                        unsafe {
-                            &*(code as *const crate::opcode::CompiledCode)
-                        }
+                        unsafe { &*(code as *const crate::opcode::CompiledCode) }
                     });
                 let mut selected = std::collections::HashMap::new();
                 for (name, value) in frame.env.flattened_static_view().iter() {
@@ -754,14 +774,14 @@ impl Interpreter {
                             .iter()
                             .enumerate()
                             .any(|(slot, local)| local == name && code.declares_slot(slot));
-                        let uppercase_scalar = name.as_str().chars().next().is_some_and(char::is_uppercase);
+                        let uppercase_scalar =
+                            name.as_str().chars().next().is_some_and(char::is_uppercase);
                         has_declared_slot
                             || (!uppercase_scalar && code.my_declared_sym.contains(name))
                             || (code.free_var_syms.contains(name)
-                                && frame.env.frame_capture_holds_name(
-                                    name.as_str(),
-                                    Some(*name),
-                                ))
+                                && frame
+                                    .env
+                                    .frame_capture_holds_name(name.as_str(), Some(*name)))
                     }) {
                         selected.insert(*name, value.clone());
                     }
@@ -829,7 +849,10 @@ impl Interpreter {
         }
         // A variable whose declaration did record its type has the record in
         // the frame's own env, which the snippet's tier does not reach.
-        if let Some(frame) = context_arg.as_ref().and_then(|ctx| self.eval_context_frame(ctx)) {
+        if let Some(frame) = context_arg
+            .as_ref()
+            .and_then(|ctx| self.eval_context_frame(ctx))
+        {
             for (name, _) in selected_lexicals.iter().chain(&context_flushed) {
                 let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(*name);
                 if !context_type_records.iter().any(|(known, _)| known == name)
@@ -1059,7 +1082,10 @@ fn found_after_parse(e: &RuntimeError) -> bool {
 pub(super) fn place_compile_failure(e: &mut RuntimeError, compile_name: String, code: &str) {
     // A trait is applied at BEGIN time, whose errors name the unit without its
     // folder.
-    let compile_name = match (e.exception.as_deref().map(Value::view), compile_name.rsplit_once('/')) {
+    let compile_name = match (
+        e.exception.as_deref().map(Value::view),
+        compile_name.rsplit_once('/'),
+    ) {
         (Some(ValueView::Instance { class_name, .. }), Some((_, unit)))
             if class_name.as_str() == "X::Comp::Trait::Unknown" && unit.starts_with("EVAL_") =>
         {
@@ -1070,11 +1096,9 @@ pub(super) fn place_compile_failure(e: &mut RuntimeError, compile_name: String, 
     if e.source_text().is_none() {
         e.set_source_file_text(compile_name.clone(), code.to_string());
     }
-    if let Some(ValueView::Instance { attributes, .. }) =
-        e.exception.as_ref().map(|exc| exc.view())
+    if let Some(ValueView::Instance { attributes, .. }) = e.exception.as_ref().map(|exc| exc.view())
     {
-        attributes
-            .insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
+        attributes.insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
         attributes.insert_if_absent("file".to_string(), Value::str(compile_name));
         // It is a compile-time error, which `X::Comp.gist` reports as
         // `===SORRY!===` with its position (#19994).
