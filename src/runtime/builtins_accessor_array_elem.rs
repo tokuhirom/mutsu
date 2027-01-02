@@ -91,10 +91,7 @@ impl Interpreter {
         {
             return None;
         }
-        // As the general path: the invocant's attribute cell is the one
-        // address every thread storing through this object agrees on.
-        let attrs_addr = crate::gc::Gc::as_ptr(&attributes) as usize;
-        let guard = crate::value::container_lock::ContainerStructGuard::acquire(attrs_addr);
+        let guard = super::builtins_accessor_elem_in_place::attribute_store_guard(&attributes, &method);
         let current = match self.try_plain_accessor_value(target, method_sym)? {
             Ok(current) => current,
             Err(e) => return Some(Err(e)),

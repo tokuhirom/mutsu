@@ -441,6 +441,12 @@ impl Value {
     /// hands out. One with elements exists already.
     // Cost: O(1).
     pub fn note_read_empty(&self) {
+        if self.is_vivified() {
+            return;
+        }
+        // Another thread may be editing the elements.
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, self);
         match self.view() {
             ValueView::Array(data, _) if data.items().is_empty() => data.which_id.note_vivified(),
             ValueView::Hash(data) if data.is_empty() => data.which_id.note_vivified(),
