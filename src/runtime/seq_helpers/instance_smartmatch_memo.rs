@@ -50,47 +50,6 @@ impl Interpreter {
         self.remembered_type_check(&(class, type_name, MemoCheck::InstanceSmartmatch))
     }
 
-    /// `$obj ~~ C[T]` where `$obj` is an instance of the very class the mixin
-    /// type object `right` creates its instances as (`CArray[num64].new`):
-    /// `Some(true)`, the answer of the protocol's arm for that shape, when no
-    /// earlier arm can answer (the type composes no `ACCEPTS`). `None`
-    /// otherwise.
-    // Cost: O(1): a header read, a generation read and a word compare when
-    // the pair is the one judged last; else also the composition's `ACCEPTS`
-    // probe and `mixin_class_of_type_object`'s word cache.
-    pub(crate) fn instance_of_own_mixin_type(
-        &mut self,
-        left: &Value,
-        right: &Value,
-    ) -> Option<bool> {
-        if !right.is_mixin_value() {
-            return None;
-        }
-        let class = left.plain_instance_class()?;
-        // The verdict reads the class name and the registry's roles alone.
-        let generation = self.types.registry_decl_generation();
-        if let Some((seen_class, seen, at, verdict)) = &self.caches.own_mixin_type
-            && *seen_class == class
-            && *at == generation
-            && seen.nanbox_bits() == right.nanbox_bits()
-        {
-            return *verdict;
-        }
-        let verdict = self.own_mixin_type_verdict(class, right);
-        self.caches.own_mixin_type = Some((class, right.clone(), generation, verdict));
-        verdict
-    }
-
-    // Cost: O(1) expected: the composition's `ACCEPTS` probe and
-    // `mixin_class_of_type_object`'s word cache.
-    fn own_mixin_type_verdict(&self, class: Symbol, right: &Value) -> Option<bool> {
-        if !class.as_str().contains("+{") || self.types.mixin_composes_method(right, "ACCEPTS") {
-            return None;
-        }
-        let made = self.types.mixin_class_of_type_object(right)?;
-        (made == class.as_str()).then_some(true)
-    }
-
     /// `@list ~~ C` / `@list ~~ C[T]` for a built-in `Array` or `List` value
     /// against a class the program (or a module) registered: `Some(false)`.
     /// A built-in list is an instance of no registered class (a subclass of

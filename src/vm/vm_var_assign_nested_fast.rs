@@ -50,6 +50,12 @@ use super::*;
 use crate::value::container_lane::LaneGuard;
 use crate::value::container_lock::container_node_addr;
 
+/// The container a chained store starts from.
+enum Root {
+    Array(crate::gc::Gc<crate::value::ArrayData>),
+    Hash(crate::gc::Gc<crate::value::HashData>),
+}
+
 /// The destination reached by the FIRST subscript: the intermediate container
 /// the second subscript then indexes into.
 enum NestedStep {
@@ -78,7 +84,8 @@ impl Interpreter {
     /// - a plain scalar rvalue from the same allow-list the single-subscript
     ///   lanes use, which is what makes the preamble's `fetch_proxy_for_store`
     ///   and itemization hooks the identity;
-    /// - the root is an `@`/`%` name that resolves, in env, to a plain mutable
+    /// - the root is a `$` variable that holds a plain mutable `Array` or `Hash`
+    ///   (`scalar_nested_root`), or an `@`/`%` name that resolves, in env, to one,
     ///   `Array`/`ItemArray` or `Hash` with no embedded type metadata, no native
     ///   backing, no declared constraint, no `is default` and not readonly, and
     ///   which no unit lexical, `our` package mirror or `:=` bind pair also
@@ -136,120 +143,14 @@ impl Interpreter {
         ) {
             return None;
         }
-        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        // The root's own kind follows its sigil, and the FIRST subscript must
-        // address it the way that kind is addressed. A `%h[0]` / `@a<k>` root
-        // step is not a shape this lane has reasoned about.
-        let root_is_array = match var_name.as_bytes().first() {
-            Some(b'@') => true,
-            Some(b'%') => false,
-            _ => return None,
-        };
-        if self.named_store_may_own(var_name) {
-            return None;
-        }
-        if root_is_array != inner_positional {
-            return None;
-        }
-        // ADR-0039 slice 1 and the `env_root_descended_mut_tracked` precedence
-        // order: a captured unit lexical and the running routine's own package
-        // `our` mirror both outrank the bare env key this lane reads, and the
-        // bare key belongs to whatever scope *loaded* the module. Reading env
-        // for a name either of them claims is how the single-subscript lane
-        // wrote the loading script's array instead of the module's
-        // (`t/modules/our-container-bare-name-resolution.t`). All three probes
-        // open with their own emptiness gate.
-        if self.unit_lexical_container_cell(var_name).is_some()
-            || self.unit_lexical_slot(var_name, None).is_some()
-            || self.our_package_container_key(var_name).is_some()
+        let (root, root_guard) = match crate::vm::vm_value_helpers::const_str(code, name_idx)
+            .as_bytes()
+            .first()?
         {
-            return None;
-        }
-        // A `:=` bind pair naming this root means the frame may hold a second
-        // local slot for it whose value this lane has not checked.
-        if self.bind_pair_names_container(code, var_name) {
-            return None;
-        }
-        let var_sym = code.const_sym(name_idx);
-        // `is default(...)`, a `:=`-bound-container readonly mark and a declared
-        // type constraint are all cheap (an empty-map short-circuit and two
-        // interned-symbol probes) and all mean the body's machinery is needed:
-        // a default decides what a `Nil` store writes, a constraint decides what
-        // an autovivified intermediate container is allowed to be.
-        if self.var_default(var_name).is_some()
-            || self.lexicals.is_readonly_sym(var_sym)
-            || self.decl_has_type_constraint(self.store_decl(code, target_slot, false), var_sym)
-        {
-            return None;
-        }
-        // The root container, read from env. The `Gc` handle is cloned out so
-        // the env borrow ends here; every check below, and the commit, needs
-        // `&mut self`.
-        //
-        // A `:=`-bound root arrives as a `ContainerRef` rather than the
-        // container itself, and a user-object / `Seq` / `LazyList` / `Pair` root
-        // has its own descent in the body. All of them decline here.
-        enum Root {
-            Array(crate::gc::Gc<crate::value::ArrayData>),
-            Hash(crate::gc::Gc<crate::value::HashData>),
-        }
-        // Other threads stay out of the root while it is looked at, then out of
-        // the row while it is checked and written.
-        let (root, root_guard) = {
-            let v = self.env().get_sym(var_sym)?;
-            let guard = LaneGuard::node(container_node_addr(v)?)?;
-            let root = match v.view() {
-                ValueView::Array(items, kind) if root_is_array => {
-                    // A `List`/`ItemList` is immutable as a container and
-                    // `Shaped`/`Lazy` have their own store rules.
-                    if !matches!(
-                        kind,
-                        crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray
-                    ) {
-                        return None;
-                    }
-                    Root::Array(items.clone())
-                }
-                ValueView::Hash(map) if !root_is_array => Root::Hash(map.clone()),
-                _ => return None,
-            };
-            (root, guard)
+            b'@' | b'%' => self.named_nested_root(code, name_idx, inner_positional, target_slot)?,
+            b'&' | b'!' | b'.' | b'*' | b'$' | b'\\' | b'?' => return None,
+            _ => self.scalar_nested_root(code, name_idx, inner_positional, target_slot)?,
         };
-        // A typed container (`my Int @a`, `my Str %h`) needs the body's
-        // constraint check, and a natively-backed array (ADR-0015/ADR-0030)
-        // keeps `items` as a seed that only the sync chokepoint may read.
-        match &root {
-            Root::Array(items) => {
-                // A jagged array (#19282) checks and makes rows on a store.
-                if items.has_type_meta() || items.has_native_backing() || items.shape.is_some() {
-                    return None;
-                }
-            }
-            Root::Hash(map) => {
-                if map.has_type_meta() {
-                    return None;
-                }
-            }
-        }
-        // Dual-store coherence: a local slot for this name must hold the SAME
-        // backing node as env, so the single in-place write below is seen by
-        // both halves. A diverged slot (a stale COW copy, a deferred
-        // vivification token, an unrelated shadow) falls through to the body,
-        // which has the machinery to reconcile it. `Nil` is an untouched slot,
-        // with nothing to diverge.
-        if let Some(slot) = self.find_local_slot(code, var_name) {
-            let coherent = match (&root, self.locals[slot].view()) {
-                (Root::Array(items), ValueView::Array(local, ..)) => {
-                    crate::gc::Gc::ptr_eq(items, &local)
-                }
-                (Root::Hash(map), ValueView::Hash(local)) => crate::gc::Gc::ptr_eq(map, &local),
-                (_, ValueView::Nil) => true,
-                _ => false,
-            };
-            if !coherent {
-                return None;
-            }
-        }
         // Step one: the element the FIRST subscript addresses. It must already
         // exist -- an autovivifying descent has to pick the new container's
         // kind, apply the right native fill and materialize the hole set, which
@@ -391,6 +292,153 @@ impl Interpreter {
         drop(displaced);
         self.stack.push(stored);
         Some(Ok(()))
+    }
+
+    /// The Array or Hash of the `@`/`%` variable a chained store starts from,
+    /// when the env entry of the name is it, with the guard of its node.
+    // Cost: O(1) (interned probes, each behind an emptiness gate).
+    fn named_nested_root(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        inner_positional: bool,
+        target_slot: Option<u32>,
+    ) -> Option<(Root, LaneGuard)> {
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        // The root's own kind follows its sigil, and the FIRST subscript must
+        // address it the way that kind is addressed. A `%h[0]` / `@a<k>` root
+        // step is not a shape this lane has reasoned about.
+        let root_is_array = match var_name.as_bytes().first() {
+            Some(b'@') => true,
+            Some(b'%') => false,
+            _ => return None,
+        };
+        if self.named_store_may_own(var_name) {
+            return None;
+        }
+        if root_is_array != inner_positional {
+            return None;
+        }
+        // ADR-0039 slice 1 and the `env_root_descended_mut_tracked` precedence
+        // order: a captured unit lexical and the running routine's own package
+        // `our` mirror both outrank the bare env key this lane reads, and the
+        // bare key belongs to whatever scope *loaded* the module. Reading env
+        // for a name either of them claims is how the single-subscript lane
+        // wrote the loading script's array instead of the module's
+        // (`t/modules/our-container-bare-name-resolution.t`). All three probes
+        // open with their own emptiness gate.
+        if self.unit_lexical_container_cell(var_name).is_some()
+            || self.unit_lexical_slot(var_name, None).is_some()
+            || self.our_package_container_key(var_name).is_some()
+        {
+            return None;
+        }
+        // A `:=` bind pair naming this root means the frame may hold a second
+        // local slot for it whose value this lane has not checked.
+        if self.bind_pair_names_container(code, var_name) {
+            return None;
+        }
+        let var_sym = code.const_sym(name_idx);
+        // `is default(...)`, a `:=`-bound-container readonly mark and a declared
+        // type constraint are all cheap (an empty-map short-circuit and two
+        // interned-symbol probes) and all mean the body's machinery is needed:
+        // a default decides what a `Nil` store writes, a constraint decides what
+        // an autovivified intermediate container is allowed to be.
+        if self.var_default(var_name).is_some()
+            || self.lexicals.is_readonly_sym(var_sym)
+            || self.decl_has_type_constraint(self.store_decl(code, target_slot, false), var_sym)
+        {
+            return None;
+        }
+        // The root container, read from env. The `Gc` handle is cloned out so
+        // the env borrow ends here; every check below, and the commit, needs
+        // `&mut self`.
+        //
+        // A root that a closure took along or a `:=` bound is in a cell. A
+        // user-object / `Seq` / `LazyList` / `Pair` root has its own descent
+        // in the body.
+        //
+        // Other threads stay out of the root while it is looked at, then out of
+        // the row while it is checked and written.
+        let (root, root_guard) = {
+            let v = self.env().get_sym(var_sym)?.deref_container();
+            let guard = LaneGuard::node(container_node_addr(&v)?)?;
+            (plain_root(&v, root_is_array)?, guard)
+        };
+        // Dual-store coherence: a local slot for this name must hold the SAME
+        // backing node as env, so the single in-place write below is seen by
+        // both halves. A diverged slot (a stale COW copy, a deferred
+        // vivification token, an unrelated shadow) falls through to the body,
+        // which has the machinery to reconcile it. `Nil` is an untouched slot,
+        // with nothing to diverge.
+        if let Some(slot) = self.find_local_slot(code, var_name) {
+            let local = self.locals[slot].deref_container();
+            let coherent = match (&root, local.view()) {
+                (Root::Array(items), ValueView::Array(local, ..)) => {
+                    crate::gc::Gc::ptr_eq(items, &local)
+                }
+                (Root::Hash(map), ValueView::Hash(local)) => crate::gc::Gc::ptr_eq(map, &local),
+                (_, ValueView::Nil) => true,
+                _ => false,
+            };
+            if !coherent {
+                return None;
+            }
+        }
+        Some((root, root_guard))
+    }
+
+    /// As [`Self::named_nested_root`] for a `$` variable (`$m[$i][$j] = $v`),
+    /// which holds the Array or the Hash: the store changes that container and
+    /// not the variable, so the declaration of the variable has no say.
+    // Cost: O(1); without a slot as `env_shows_another`.
+    fn scalar_nested_root(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        inner_positional: bool,
+        target_slot: Option<u32>,
+    ) -> Option<(Root, LaneGuard)> {
+        let held = match target_slot {
+            Some(slot) => self.locals.get(slot as usize)?.deref_container(),
+            None if self.env_shows_another(code, name_idx) => return None,
+            None => self
+                .env()
+                .get_sym(code.const_sym(name_idx))?
+                .deref_container(),
+        };
+        let held = held.descalarize();
+        let guard = LaneGuard::node(container_node_addr(held)?)?;
+        Some((plain_root(held, inner_positional)?, guard))
+    }
+}
+
+/// `held` as the root of a chained store whose first subscript is a `[ ]` or
+/// (`positional` false) a `{ }`: a mutable Array or Hash without a type, a
+/// shape or native storage, which need the body's checks.
+// Cost: O(1).
+fn plain_root(held: &Value, positional: bool) -> Option<Root> {
+    match held.view() {
+        // A `List`/`ItemList` is immutable as a container and `Shaped`/`Lazy`
+        // have their own store rules. A natively-backed array
+        // (ADR-0015/ADR-0030) keeps `items` as a seed that only the sync
+        // chokepoint may read, and a jagged one (#19282) makes rows on a store.
+        ValueView::Array(items, kind)
+            if positional
+                && matches!(
+                    kind,
+                    crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray
+                )
+                && !items.has_type_meta()
+                && !items.has_native_backing()
+                && items.shape.is_none() =>
+        {
+            Some(Root::Array(items.clone()))
+        }
+        ValueView::Hash(map) if !positional && !map.has_type_meta() => {
+            Some(Root::Hash(map.clone()))
+        }
+        _ => None,
     }
 }
 
