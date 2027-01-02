@@ -112,6 +112,9 @@ impl Interpreter {
                 if let Some(result) = self.call_method_object_own_chain(&am, args) {
                     return Some(result);
                 }
+                if let Some(result) = self.autothread_method_object_call(target, &am, args) {
+                    return Some(result);
+                }
                 // The invocant is the value its variable holds: a variable
                 // spread through a capture (`sub k(|c) { $m(|c) }`) arrives
                 // as its container, which the owner-type test below would
@@ -325,6 +328,9 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Some(result) = self.try_method_object_lane(target, args) {
+            return Some(result);
+        }
         let ValueView::Instance {
             class_name,
             attributes,

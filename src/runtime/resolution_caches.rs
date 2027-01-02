@@ -460,6 +460,9 @@ pub(crate) struct ResolutionCaches {
         Option<Arc<crate::vm::vm_method_call_plan::MethodCallPlan>>,
     >,
     pub(crate) method_call_plans_generation: u64,
+    /// What the Method objects called last stand for
+    /// (`vm_method_object_lane`).
+    pub(crate) method_object_targets: crate::vm::vm_method_object_lane::MethodObjectTargets,
     /// ADR-12875 D4: per deferred call into a candidate (`callsame` and
     /// friends), the plan of the candidate's frame (`None`: unplannable),
     /// valid for the registry write generation in

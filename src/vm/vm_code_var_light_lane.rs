@@ -39,7 +39,7 @@ impl Interpreter {
             _ => return None,
         };
         let ValueView::Sub(data) = target.view() else {
-            return None;
+            return self.code_var_method_object(code, &target, arity as usize, arg_sources_idx);
         };
         let arity = arity as usize;
         if self.stack.len() < arity {
@@ -65,6 +65,10 @@ impl Interpreter {
         }
         // A block or closure whose body the light closure call can run.
         if data.compiled_routine.is_none() {
+            // A primed Method object.
+            if data.compiled_code.is_none() && !data.assumed_positional.is_empty() {
+                return self.code_var_method_object(code, &target, arity, arg_sources_idx);
+            }
             let start = self.stack.len() - arity;
             let result = self.try_code_var_closure_light(
                 code,
@@ -100,6 +104,13 @@ impl Interpreter {
         } else {
             // A primed routine: its body called with the primers in front.
             let args = super::vm_closure_light_primed::with_primers(&data, &self.stack[start..])?;
+            // The general call threads a Junction over the merged arguments.
+            if args
+                .iter()
+                .any(super::vm_lex_import_light_call::arg_needs_general_call)
+            {
+                return None;
+            }
             if !self.value_call_light_admits(&data, cf, &args) {
                 return None;
             }
