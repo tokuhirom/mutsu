@@ -1738,13 +1738,15 @@ impl Interpreter {
                 // asked `~~ CArray[num64]`) fails before the role list is
                 // built. A parameterized role is matched with its arguments:
                 // `C.^mixin(R[Str]).new` is not a `C.^mixin(R[Int])`.
-                self.smart_match_inner(left, base.as_ref(), err)
+                let matched = self.smart_match_inner(left, base.as_ref(), err)
                     && Self::mixin_type_object_parts(right).is_some_and(|parts| {
                         parts
                             .iter()
                             .skip(1)
                             .all(|part| self.smart_match_inner(left, part, err))
-                    })
+                    });
+                self.note_mixin_type_witness(matched);
+                matched
             }
             (_, ValueView::Mixin(pun_inner, pun_mixins))
                 if pun_mixins.keys().any(|k| k.starts_with("__mutsu_role__"))
