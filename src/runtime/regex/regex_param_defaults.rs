@@ -128,7 +128,11 @@ impl Interpreter {
         }
         let def = std::sync::Arc::clone(def);
         let scope = self.install_subrule_token_capture(name, pkg, None);
-        let completed = self.args_with_defaults(&def.param_defs, args, at.map(|at| (at, pkg)));
+        // A default means what is around the rule's declaration.
+        let code_package = self.types.rule_code_package(&def);
+        let completed = self.in_rule_package(Some(code_package), pkg, |interp| {
+            interp.args_with_defaults(&def.param_defs, args, at.map(|at| (at, pkg)))
+        });
         self.restore_subrule_dynamic_params(scope.unwrap_or_default());
         completed
     }

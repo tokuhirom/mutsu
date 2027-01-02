@@ -121,6 +121,22 @@ impl Interpreter {
         }
     }
 
+    /// Bind the captured declaring scope of rule candidate `def` in `env`, over
+    /// the bindings it has, for a caller that restores `env` afterwards.
+    // Cost: O(c), c = the captured variables; one relaxed load when no rule
+    // has a capture.
+    pub(in crate::runtime::regex) fn bind_token_def_capture(&mut self, def: &FunctionDef) {
+        if !ANY_TOKEN_CAPTURE.load(Ordering::Relaxed) {
+            return;
+        }
+        let captured = self.types.routines().token_capture(def).cloned();
+        for (key, value) in captured.iter().flat_map(|c| c.iter()) {
+            if key != Self::regex_own_names_key().as_str() {
+                self.env.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
     /// Tell the rule about to run which variables of its declaring routine it
     /// holds (`regex_own_names_key`, `names`), noting the shadowed list in
     /// `saved`. `with_regex_rule_package_context` hands the list to the code of

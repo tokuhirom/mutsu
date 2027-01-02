@@ -39,9 +39,7 @@ impl Interpreter {
                         .map(|def| crate::qualified::qualified(def.package, def.name));
                     let patterns = defs
                         .iter()
-                        .filter_map(|def| {
-                            crate::runtime::regex::regex_token_closure::rule_body_pattern(&def.body)
-                        })
+                        .filter_map(|def| self.rule_capture_text(&def.body, &def.param_defs))
                         .collect();
                     (key, patterns)
                 })
@@ -75,14 +73,22 @@ impl Interpreter {
             };
             for op in def.deferred_body.iter() {
                 own.extend(op.declared_vars.iter().copied());
-                let (Stmt::TokenDecl { name, body, .. } | Stmt::RuleDecl { name, body, .. }) =
-                    &op.raw
+                let (Stmt::TokenDecl {
+                    name,
+                    param_defs,
+                    body,
+                    ..
+                }
+                | Stmt::RuleDecl {
+                    name,
+                    param_defs,
+                    body,
+                    ..
+                }) = &op.raw
                 else {
                     continue;
                 };
-                let Some(pattern) =
-                    crate::runtime::regex::regex_token_closure::rule_body_pattern(body)
-                else {
+                let Some(pattern) = self.rule_capture_text(body, param_defs) else {
                     continue;
                 };
                 match rules.iter_mut().find(|(known, _)| known == name) {
@@ -109,6 +115,43 @@ impl Interpreter {
             let key = crate::qualified::qualified(role, name);
             self.capture_token_env(code, key, &patterns, &around);
         }
+    }
+
+    /// The text that tells which variables around a rule it may name: its
+    /// pattern, and the variables its signature's defaults and `where` clauses
+    /// read. `None` without a pattern.
+    // Cost: O(p + n), p = the pattern's length, n = the names the signature's
+    // code reads; a signature compiled for no chunk yet is compiled here.
+    pub(crate) fn rule_capture_text(
+        &self,
+        body: &[Stmt],
+        params: &[crate::ast::ParamDef],
+    ) -> Option<String> {
+        let mut text = crate::runtime::regex::regex_token_closure::rule_body_pattern(body)?;
+        for pd in params
+            .iter()
+            .filter(|pd| pd.default.is_some() || pd.where_constraint.is_some())
+        {
+            let Some(chunks) = self.param_chunks(pd) else {
+                continue;
+            };
+            for chunk in chunks.where_chunk.iter().chain(&chunks.default_chunk) {
+                let code = &chunk.code;
+                for name in code.free_var_syms.iter().chain(&code.free_var_writes) {
+                    let name = name.as_str();
+                    if params.iter().any(|pd| pd.storage_name() == name) {
+                        continue;
+                    }
+                    let sigil = if name.starts_with(['@', '%', '&', '$']) {
+                        ""
+                    } else {
+                        "$"
+                    };
+                    text.push_str(&format!(" {sigil}{name}"));
+                }
+            }
+        }
+        Some(text)
     }
 
     /// Capture rule `key`'s declaring scope: the frame variables among
