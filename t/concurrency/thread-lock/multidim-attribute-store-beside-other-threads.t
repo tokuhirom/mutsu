@@ -6,9 +6,10 @@ use Test;
 # `{3;4;5}`) used to be written without the lock. Every row ends with a store
 # after the threads are done, which shows a damaged container.
 
-plan 12;
+plan 16;
 
-class Held { has %.h is rw; has @.a is rw }
+class Held { has %.h is rw; has @.a is rw; has %.o{Int} is rw }
+class Plain { }
 
 sub together(&one, &other) {
     for ^3 {
@@ -41,6 +42,14 @@ is together({ $^o.h{1;2} = $^i }, { $^o.h = (a => $^i) }), 'ok',
     'a hash that another thread replaces';
 is together({ $^o.a[1;2] = $^i }, { $^o.a = (1, $^i) }), 'ok',
     'an array that another thread replaces';
+is together({ $^o.h<z> = 1.5; $o.h{1.5;$^i % 9} = $i }, { $^o.h{1.5;$^i % 7} = $i }), 'ok',
+    'a fraction as the key beside a fraction as an element';
+is together({ $^o.h<z> = Plain.new; $o.h{1e0;$^i % 9} = $i }, { $^o.h{True;$^i % 7} = $i }), 'ok',
+    'other numbers as the key beside an object';
+is together({ $^o.h<y> = {}; $o.h{*;$^i % 9} = $i }, { $^o.h<z> = Plain.new; $o.h{"y";$^i % 7} = $i }), 'ok',
+    'all elements, an object among them';
+is together({ $^o.o{$^i % 4;$i % 9} = $i }, { $^o.o{$^i % 4;$i % 7} = $i }), 'ok',
+    'a hash with typed keys';
 
 # No lock is held while a method of the program runs.
 class Waits {
