@@ -426,6 +426,26 @@ impl SpecBody {
                     typed.push(slot);
                     SOp::TempSet(local_index(&declared, slot)?)
                 }
+                // The temporary that holds what `$o.children` returned while
+                // its argument runs: declared here, stored by its binding.
+                OpCode::SetVarDynamic { .. }
+                    if declared.len() < MAX_SPEC_LOCALS
+                        && let Some(slot) =
+                            super::vm_spec_body_hash::call_result_decl(body, i, &plan.locals)
+                        && !declared.contains(&slot) =>
+                {
+                    declared.push(slot);
+                    typed.push(slot);
+                    i += 1;
+                    continue;
+                }
+                OpCode::MarkBindContext
+                    if let Some(k) = super::vm_spec_body_hash::call_result_bind(body, i)
+                        .and_then(|slot| local_index(&declared, slot)) =>
+                {
+                    width = 4;
+                    SOp::TempSet(k)
+                }
                 // `my %h` (its store is `HashDecl`).
                 OpCode::SetVarDynamic { .. }
                     if declared.len() < MAX_SPEC_LOCALS

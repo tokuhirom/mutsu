@@ -383,3 +383,54 @@ pub(super) fn with_temp_slot(
         ))
     .then_some(*slot)
 }
+
+/// The slot of the temporary that body op `at` declares for what a call
+/// returned (`$o.children.push: ...`), which no source names.
+// Cost: O(n), n = bytes of the name.
+pub(super) fn call_result_decl(
+    body: &CompiledCode,
+    at: usize,
+    locals: &[crate::vm::vm_method_frame_plan::LocalInit],
+) -> Option<u32> {
+    use crate::vm::vm_method_frame_plan::LocalInit;
+    let OpCode::SetVarDynamic {
+        dynamic: false,
+        local_slot: Some(slot),
+        type_follows: false,
+        bind_declaration: true,
+        shadows_by_name: false,
+        ..
+    } = body.ops.get(at)?
+    else {
+        return None;
+    };
+    (holds_call_result(body, *slot)
+        && matches!(
+            locals.get(*slot as usize),
+            Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+        ))
+    .then_some(*slot)
+}
+
+/// The slot of such a temporary that the four ops from body op `at` bind.
+// Cost: O(n), n = bytes of the name.
+pub(super) fn call_result_bind(body: &CompiledCode, at: usize) -> Option<u32> {
+    let [
+        OpCode::MarkBindContext,
+        OpCode::MarkVarDeclContext,
+        OpCode::MarkScalarBindContext,
+        OpCode::SetLocal(slot),
+    ] = body.ops.get(at..at + 4)?
+    else {
+        return None;
+    };
+    holds_call_result(body, *slot).then_some(*slot)
+}
+
+/// Whether local `slot` is such a temporary.
+// Cost: O(n), n = bytes of the name.
+pub(super) fn holds_call_result(body: &CompiledCode, slot: u32) -> bool {
+    body.locals
+        .get(slot as usize)
+        .is_some_and(|name| crate::ast::call_result::is_call_result_name(name))
+}
