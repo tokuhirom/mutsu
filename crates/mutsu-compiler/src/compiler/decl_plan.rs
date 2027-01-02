@@ -743,7 +743,7 @@ impl Compiler {
             plan.box_outer_slots(&closure_reads);
         }
         if let Some(saved) = saved_imports {
-            self.enclosing_imported_terms = saved;
+            self.imported_terms = saved;
         }
         if let Some(saved) = saved_aliases {
             self.type_aliases = saved;
@@ -1684,7 +1684,7 @@ impl Compiler {
             plan.hides_outer = hides_outer;
         }
         if let Some(saved) = saved_imports {
-            self.enclosing_imported_terms = saved;
+            self.imported_terms = saved;
         }
         if let Some(saved) = saved_aliases {
             self.type_aliases = saved;

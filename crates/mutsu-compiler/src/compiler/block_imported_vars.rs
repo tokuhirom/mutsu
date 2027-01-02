@@ -96,8 +96,8 @@ impl Compiler {
 
     /// Enter a class or role body: the sigil-less constants its own `use`s
     /// bind are imported terms of its methods (`Pointer[uint8]` of one
-    /// parameterizes the type). Returns the enclosing scope's terms when there
-    /// are any.
+    /// parameterizes the type), also where this frame has a sigil-less variable
+    /// of the name. Returns the frame's own terms when there are any.
     // Cost: O(n), n = statements of `body`; plus a copy of the terms when it
     // imports one.
     pub(super) fn enter_type_body_imported_terms(
@@ -110,9 +110,9 @@ impl Compiler {
                 && marks.sigilless_decl
                 && marks.imported_from.is_some()
             {
-                saved.get_or_insert_with(|| self.enclosing_imported_terms.clone());
+                saved.get_or_insert_with(|| self.imported_terms.clone());
                 let bare = name.strip_prefix('\\').unwrap_or(name);
-                self.enclosing_imported_terms.insert(bare.to_string());
+                self.imported_terms.insert(bare.to_string());
             }
         }
         saved
