@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.32,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -30,7 +30,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 14,
-        "secs": 0.49,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -44,7 +44,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.35,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -58,7 +58,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.34,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -72,7 +72,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.26,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -82,11 +82,11 @@
       "cmp": "no_baseline",
       "path": "t/06-lib-resolution.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/vips-native-resolution-2-1798851953' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/vips-native-resolution-2-1798901978' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.61,
+        "secs": 0.85,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -100,7 +100,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.28,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -110,11 +110,11 @@
       "cmp": "no_baseline",
       "path": "t/08-cold-start-race.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/vips-native-cold-2-1798851956.raku: Read-only file system",
+        "first_failure": "Failed to open file /tmp/vips-native-cold-2-1798901982.raku: Read-only file system",
         "nok": 0,
         "ok": 7,
         "plan": 17,
-        "secs": 0.56,
+        "secs": 0.72,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -128,7 +128,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.27,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -138,11 +138,11 @@
       "cmp": "no_baseline",
       "path": "t/10-build-shim.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/vips-native-build-shim-2-1798851959' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/vips-native-build-shim-2-1798901986' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 1.25,
+        "secs": 1.46,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -152,11 +152,11 @@
       "cmp": "no_baseline",
       "path": "t/11-build-platform.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/vips-native-build-platform-2-1798851963' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/vips-native-build-platform-2-1798901990' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 7,
-        "secs": 1.14,
+        "secs": 1.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -178,7 +178,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.6,
+        "secs": 0.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -200,7 +200,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.29,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -214,7 +214,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.32,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -230,7 +230,7 @@
     "date": "2027-01-02",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "9c8c7287",
+    "mutsu_commit": "83cb300c",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

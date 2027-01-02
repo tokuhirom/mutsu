@@ -7,18 +7,19 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.9%** (1380/1381) |
-| file parity | 98.7% (5498/5573) |
-| assertion parity | 99.7% |
-| accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
+| **dist parity** (published headline) | **99.8%** (1370/1373) |
+| file parity | 99.9% (5499/5506) |
+| assertion parity | 100.0% |
+| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `green` | 1380 |
-| `no_baseline` | 362 |
-| `partial` | 1 |
+| `blocked_load` | 7 |
+| `green` | 1370 |
+| `no_baseline` | 364 |
+| `partial` | 3 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
 ## Regressed since the previous ledger
@@ -30,7 +31,14 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-_None._
+- `CSS::Font::Resources` 0.0.11: green → blocked_load
+- `CSS::Module` 0.7.8: green → blocked_load
+- `CSS::Properties` 0.10.11: green → blocked_load
+- `CSS::Specification` 0.6.0: green → blocked_load
+- `CSS::Specification::Compiler` 0.0.2: green → partial (1 file lost parity: `t/link.t`)
+- `CSS::Stylesheet` 0.1.5: green → blocked_load
+- `CSS::TagSet` 0.1.4: green → blocked_load
+- `Shareable` 0.0.1: green → partial (1 file lost parity: `t/01-methods.t`)
 
 ## Distributions
 
@@ -59,6 +67,7 @@ _None._
 | `AI::CitationAuditKit` | 1.0.0 | no_baseline | — |
 | `AI::FANN` | 0.2.0 | no_baseline | — |
 | `AI::Gator` | 0.0.14 | green | 2/2 |
+| `AI::GIF::Maker` | 0.1.0 | no_baseline | — |
 | `AI::MentionMatrix` | 1.0.0 | no_baseline | — |
 | `AI::MentionToolsCompare` | 1.0.0 | no_baseline | — |
 | `Air` | 0.1.32 | green | 2/2 |
@@ -99,7 +108,7 @@ _None._
 | `apotd` | 1.0.0 | no_baseline | — |
 | `App::AizuOnlineJudge` | 1.001001 | no_baseline | — |
 | `App::APOTD` | 1.0.9 | green | 1/1 |
-| `App::Ariza` | 0.3.1 | green | 2/2 |
+| `App::Ariza` | 0.4.0 | green | 2/2 |
 | `App::Backup` | 0.2.8 | green | 1/1 |
 | `App::Browser` | 0.0.4 | green | 1/1 |
 | `App::ByWord` | 0.0.5 | green | 2/2 |
@@ -216,7 +225,7 @@ _None._
 | `Benchmark` | 2.1 | green | 2/2 |
 | `Benchy` | 1.001001 | green | 1/1 |
 | `Bencode` | 0.2 | green | 1/1 |
-| `BigRoot` | 0.1.1 | green | 3/3 |
+| `BigRoot` | 0.1.1 | green | 2/2 |
 | `Bin::Utils` | 0.0.2 | green | 3/3 |
 | `BinaryHeap` | 2.1.4 | green | 6/6 |
 | `bird` | 0.1.11 | green | 1/1 |
@@ -233,7 +242,7 @@ _None._
 | `Business::CreditCard` | 0.2 | green | 2/2 |
 | `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
-| `Cache::Async` | 0.3.4 | green | 7/7 |
+| `Cache::Async` | 0.3.4 | green | 6/6 |
 | `caelum` | 0.1.1 | no_baseline | — |
 | `Calendar` | 0.0.4 | no_baseline | — |
 | `CBOR::Simple` | 0.1.4 | green | 7/7 |
@@ -342,18 +351,18 @@ _None._
 | `Crypt::SodiumPasswordHash` | 0.0.6 | green | 2/2 |
 | `Crypt::SodiumScrypt` | 0.0.5 | green | 2/2 |
 | `CSS` | 0.1.2 | no_baseline | — |
-| `CSS::Font::Resources` | 0.0.11 | green | 4/4 |
+| `CSS::Font::Resources` | 0.0.11 | blocked_load | — |
 | `CSS::Grammar` | 0.5.0 | green | 6/6 |
 | `CSS::Minifier` | 0.0.14 | green | 7/7 |
-| `CSS::Module` | 0.7.8 | green | 16/16 |
+| `CSS::Module` | 0.7.8 | blocked_load | — |
 | `CSS::Module::CSS3::Selectors` | 0.0.7 | green | 1/1 |
 | `CSS::Nested` | 0.0.1 | green | 1/1 |
-| `CSS::Properties` | 0.10.11 | green | 25/25 |
+| `CSS::Properties` | 0.10.11 | blocked_load | — |
 | `CSS::Selector::To::XPath` | 0.0.9 | green | 4/4 |
-| `CSS::Specification` | 0.6.0 | green | 2/2 |
-| `CSS::Specification::Compiler` | 0.0.2 | green | 2/2 |
-| `CSS::Stylesheet` | 0.1.5 | green | 9/9 |
-| `CSS::TagSet` | 0.1.4 | green | 3/3 |
+| `CSS::Specification` | 0.6.0 | blocked_load | — |
+| `CSS::Specification::Compiler` | 0.0.2 | partial | 1/2 |
+| `CSS::Stylesheet` | 0.1.5 | blocked_load | — |
+| `CSS::TagSet` | 0.1.4 | blocked_load | — |
 | `CSS::Writer` | 0.3.4 | green | 5/5 |
 | `CSV-AutoClass` | 0.1.0 | green | 2/2 |
 | `CSV-Autoclass` | 0.2.0 | green | 1/1 |
@@ -710,7 +719,7 @@ _None._
 | `HomoGlypher` | 1.8.7 | green | 5/5 |
 | `HowToUseModuleResources` | 0.0.2 | green | 1/1 |
 | `HR::TemplateKit` | 1.0.0 | no_baseline | — |
-| `HTML::Canvas` | 0.1.5 | no_baseline | — |
+| `HTML::Canvas` | 0.1.5 | blocked_load | — |
 | `HTML::Canvas::To::PDF` | 0.0.13 | no_baseline | — |
 | `HTML::Component` | 0.0.1 | green | 1/1 |
 | `HTML::Entity::Fast` | 0.0.5 | green | 1/1 |
@@ -728,7 +737,7 @@ _None._
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -1046,8 +1055,8 @@ _None._
 | `Math::Zeckendorf` | 0.0.5 | green | 1/1 |
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
-| `MCP::Client` | 0.6.2 | green | 24/24 |
-| `MCP::Server` | 0.7.2 | green | 24/24 |
+| `MCP::Client` | 0.6.2 | green | 25/25 |
+| `MCP::Server` | 0.7.2 | green | 23/23 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1108,7 +1117,7 @@ _None._
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
 | `MuseAI::CueGrid` | 0.1.0 | no_baseline | — |
 | `MuseAudio::CueSheet` | 0.1.0 | no_baseline | — |
-| `Mux` | 0.0.4 | green | 2/2 |
+| `Mux` | 0.0.4 | green | 1/1 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.4 | green | 35/35 |
 | `MVC::Keayl::Admin` | 0.9.3 | green | 3/3 |
@@ -1245,7 +1254,7 @@ _None._
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
+| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.8 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1417,7 +1426,7 @@ _None._
 | `SDL2-ttf` | 0.0.3 | no_baseline | — |
 | `Seedance3AI::ShotSpec` | 0.1.0 | green | 1/1 |
 | `SelectiveImporting` | 0.1.3 | blocked_load | — |
-| `Selkie` | 0.99.0 | partial | 161/236 |
+| `Selkie` | 0.99.0 | partial | 232/237 |
 | `Selkie::MCP` | 0.1.0 | green | 2/2 |
 | `Selkie::UI` | 0.0.4 | no_baseline | — |
 | `SEO::PackageBand` | 1.0.0 | no_baseline | — |
@@ -1429,7 +1438,7 @@ _None._
 | `Session::Lock` | 0.1.0 | no_baseline | — |
 | `Set::Equality` | 0.0.8 | green | 2/2 |
 | `SHAI` | 5 | green | 2/2 |
-| `Shareable` | 0.0.1 | green | 2/2 |
+| `Shareable` | 0.0.1 | partial | 1/2 |
 | `Shell::Command` | 1.2 | green | 1/1 |
 | `Shell::DSL` | 0.0.4 | no_baseline | — |
 | `SHISHI::Moscow::DecorCalc` | 1.0.0 | no_baseline | — |
@@ -1494,9 +1503,9 @@ _None._
 | `static` | 0.0.1 | green | 14/14 |
 | `Staticish` | 0.0.9 | green | 4/4 |
 | `Statistics` | 0.0.6 | no_baseline | — |
-| `Statistics::Distributions` | 0.1.8 | green | 3/3 |
+| `Statistics::Distributions` | 0.1.8 | green | 4/4 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
-| `Stomp` | 0.1.0 | green | 4/4 |
+| `Stomp` | 0.1.0 | green | 5/5 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
 | `String::Color` | 0.0.11 | green | 1/1 |
 | `String::Fields` | 0.0.7 | green | 1/1 |
@@ -1540,7 +1549,7 @@ _None._
 | `Template::Mojo` | 0.2.2 | green | 5/5 |
 | `Template::Mustache` | 1.2.7 | green | 13/13 |
 | `Template::Nest::Fast` | 0.3.0 | green | 10/10 |
-| `Template::Nest::XS` | 0.1.10 | green | 8/8 |
+| `Template::Nest::XS` | 0.1.10 | no_baseline | — |
 | `Template::Protone` | 0.1.4 | green | 3/3 |
 | `Term::Choose` | 2.0.7 | green | 5/5 |
 | `Term::Choose::Util` | 1.4.8 | green | 3/3 |
@@ -1775,7 +1784,7 @@ _None._
 | `WWW::OpenRouter` | 0.0.3 | no_baseline | — |
 | `WWW::PaLM` | 0.1.9 | no_baseline | — |
 | `WWW::Playwright` | 0.9.2 | green | 2/2 |
-| `WWW::TypeSafeAI` | 0.0.1 | green | 1/1 |
+| `WWW::TypeSafeAI` | 0.0.2 | green | 1/1 |
 | `WWW::WolframAlpha` | 0.1.2 | no_baseline | — |
 | `WWW::XAI` | 0.1.3 | no_baseline | — |
 | `WWW::YouTube` | 0.0.9 | no_baseline | — |

@@ -12,60 +12,15 @@
     "unresolved": []
   },
   "dist": "CSS::Specification",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 0.76,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/00basic.t",
-      "raku": {
-        "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 7.41,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 47,
-        "plan": 47,
-        "secs": 0.5,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/defs.t",
-      "raku": {
-        "nok": 0,
-        "ok": 47,
-        "plan": 47,
-        "secs": 10.48,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
+  "files": [],
   "load": {
     "CSS::Specification": "ok",
     "CSS::Specification::AST": "ok",
     "CSS::Specification::Actions": "ok",
-    "CSS::Specification::Base::Actions": "ok",
+    "CSS::Specification::Base::Actions": "An exception X::TypeCheck::Assignment+{X::Comp} occurred while evaluating a BEGIN:",
     "CSS::Specification::Base::Grammar": "ok",
     "CSS::Specification::Defs": "ok",
-    "CSS::Specification::Defs::Actions": "ok",
+    "CSS::Specification::Defs::Actions": "Failed to parse module 'CSS::Specification::Defs::Actions': An exception X::TypeCheck::Assignment+{X::Comp} occurred while evaluating a BEGIN:",
     "CSS::Specification::Extended": "ok"
   },
   "measured": {
@@ -73,7 +28,7 @@
     "date": "2027-01-02",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "9c8c7287",
+    "mutsu_commit": "83cb300c",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -84,12 +39,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/SS/CSS_SPECIFICATION/3bd1765cd4215cdc9804035aceff3a5df4370cb9.tar.gz"
   },
-  "status": "green",
+  "status": "blocked_load",
   "totals": {
-    "baseline_assertions": 84,
-    "baseline_files": 2,
-    "mutsu_assertions": 84,
-    "parity_files": 2,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.6.0"

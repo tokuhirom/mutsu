@@ -38,86 +38,19 @@
     "unresolved": []
   },
   "dist": "CSS::TagSet",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 22,
-        "plan": 22,
-        "secs": 4.27,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/tag-set-pango.t",
-      "raku": {
-        "nok": 0,
-        "ok": 22,
-        "plan": 22,
-        "secs": 5.57,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 11,
-        "plan": 11,
-        "secs": 17.2,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/tag-set-pdf.t",
-      "raku": {
-        "nok": 0,
-        "ok": 11,
-        "plan": 11,
-        "secs": 7.44,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 15.01,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/tag-set-xhtml.t",
-      "raku": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 7.91,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
+  "files": [],
   "load": {
-    "CSS::TagSet": "ok",
-    "CSS::TagSet::Pango": "ok",
-    "CSS::TagSet::TaggedPDF": "ok",
-    "CSS::TagSet::XHTML": "ok"
+    "CSS::TagSet": "raku_also_fails",
+    "CSS::TagSet::Pango": "Failed to parse module 'CSS::TagSet::Pango': Failed to parse module 'CSS::TagSet': Failed to parse module 'CSS::Media': Failed to parse module 'CSS::Module::CSS3': Failed to parse module 'CSS::Module:",
+    "CSS::TagSet::TaggedPDF": "Failed to parse module 'CSS::TagSet::TaggedPDF': Failed to parse module 'CSS::TagSet': Failed to parse module 'CSS::Media': Failed to parse module 'CSS::Module::CSS3': Failed to parse module 'CSS::Mod",
+    "CSS::TagSet::XHTML": "Failed to parse module 'CSS::TagSet::XHTML': Failed to parse module 'CSS::TagSet': Failed to parse module 'CSS::Media': Failed to parse module 'CSS::Module::CSS3': Failed to parse module 'CSS::Module:"
   },
   "measured": {
     "attempts": 3,
     "date": "2027-01-02",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "9c8c7287",
+    "mutsu_commit": "83cb300c",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -128,12 +61,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/SS/CSS_TAGSET/095dbd2cdc57ece26ec7cdf31726aabd1d0a88df.tar.gz"
   },
-  "status": "green",
+  "status": "blocked_load",
   "totals": {
-    "baseline_assertions": 45,
-    "baseline_files": 3,
-    "mutsu_assertions": 45,
-    "parity_files": 3,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.1.4"
