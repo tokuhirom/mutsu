@@ -320,6 +320,10 @@ impl Interpreter {
         // is in `restore_let_value`. Gated on the same toggle as the boxing it
         // supports, so the default build is byte-identical to before.
         let old_val = match old_val.view() {
+            // A rebound `@`/`%` variable has a binding cell in front.
+            ValueView::ContainerRef(_) if name.starts_with(['@', '%']) => {
+                old_val.clone().into_deref()
+            }
             ValueView::ContainerRef(arc) => arc.load(),
             _ => old_val.clone(),
         };

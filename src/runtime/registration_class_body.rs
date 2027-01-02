@@ -291,6 +291,16 @@ impl Interpreter {
                 ..
             } = op
             {
+                // Until the body ends, its sub hides the code variable of the
+                // name that the code around the class has.
+                for plan in chunk.code.sub_decl_plans.iter().filter(|plan| !plan.multi) {
+                    let own = Symbol::intern(&format!("&{}", plan.name));
+                    if let Some(around) = cx.saved_env.get_sym(own)
+                        && self.env.get_sym(own).is_some_and(|now| now.same_binding(around))
+                    {
+                        self.env.remove(own.as_str());
+                    }
+                }
                 self.run_class_sub_chunk(defer_class_subs, chunk, |this| {
                     this.run_compiled_block_raw(&chunk.code, &chunk.fns)
                 })?;
@@ -994,7 +1004,15 @@ impl Interpreter {
             );
         }
         let hidden = self.bindings_hidden_by_block(cx, stmt, chunk);
+        // A `sub` of a bare block hides one around the class, as in any block.
+        let is_block = matches!(stmt, Stmt::Block(_));
+        if is_block {
+            self.push_block_scope_depth();
+        }
         let result = self.run_class_body_chunk_or_raw(chunk, std::slice::from_ref(stmt));
+        if is_block {
+            self.pop_block_scope_depth();
+        }
         for (name, binding) in hidden {
             match binding {
                 Some(binding) => {

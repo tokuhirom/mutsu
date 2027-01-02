@@ -120,12 +120,18 @@ impl Interpreter {
         let Some(code) = self.running_code() else {
             return Some(found);
         };
+        let in_module = self.module.code_is_loaded_module_code(code);
         if text.starts_with('&')
-            || !self.module.code_is_loaded_module_code(code)
+            || !(in_module || text.starts_with(['@', '%']))
             || (self.env().get_sym_in_frame(lane).is_some()
-                && !self.names_file_variable_beside_hiding_block(code, name))
+                && !(in_module && self.names_file_variable_beside_hiding_block(code, name)))
         {
             return Some(found);
+        }
+        // In the program itself an untyped variable of a routine can have the
+        // name of a typed one around it.
+        if !in_module {
+            return (!self.record_is_of_a_caller(name, &found)).then_some(found);
         }
         // A variable of an enclosing routine has its record next to it, never
         // in that of the unit, whose variable of the name it hides.

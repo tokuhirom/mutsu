@@ -939,7 +939,8 @@ pub struct NestedMethodCaptureSpec {
     /// The index of the first method hoisted from the same block; filed in
     /// the capture so the block's methods can share their writes.
     pub group: u32,
-    /// The routines the enclosing blocks declare.
+    /// The routines the enclosing blocks declare: `f` for a `sub f`, `&f` for a
+    /// `my &f`.
     pub routines: Vec<Symbol>,
     /// The constants the enclosing blocks declare whose value the compiler
     /// knows: the term key and the value's index in the constant pool.
@@ -16788,11 +16789,12 @@ impl CompiledCode {
             self.our_locals.iter().map(|(slot, _)| *slot).collect();
         for syms in &self.escaping_our_sub_captures {
             for sym in syms {
+                // A block's `my` can have the name of an `our` around it.
                 let is_our_local = sym.with_str(|s| {
-                    self.locals
-                        .iter()
-                        .position(|l| l == s)
-                        .is_some_and(|slot| our_slots.contains(&slot))
+                    let mut named = self.locals.iter().enumerate().filter(|(_, l)| *l == s);
+                    let first = named.next();
+                    first.is_some_and(|(slot, _)| our_slots.contains(&slot))
+                        && named.all(|(slot, _)| our_slots.contains(&slot))
                 });
                 if is_our_local && !self.is_one_constant_of_several(*sym) {
                     continue;

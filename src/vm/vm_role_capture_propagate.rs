@@ -175,7 +175,13 @@ impl crate::runtime::type_state::TypeState {
                         continue;
                     };
                     if let Some(env) = &row.env {
-                        def.captured_env = Some(env.clone());
+                        let mut env = env.clone();
+                        if def.nested_capture_index.is_some()
+                            && let Some(body) = &def.compiled_code
+                        {
+                            super::vm_register_ops::keep_block_names(def, body, &mut env);
+                        }
+                        def.captured_env = Some(env);
                     }
                     if let Some(code) = &row.code {
                         def.compiled_code = Some(code.clone());
