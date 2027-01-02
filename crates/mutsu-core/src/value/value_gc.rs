@@ -893,6 +893,19 @@ impl HashData {
 }
 
 impl SubData {
+    /// The return type this code object shows as its own. One that
+    /// `.assuming` made declares none (rakudo), though what it returns is
+    /// still checked against its routine's (the env entry itself).
+    // Cost: O(1), one env probe.
+    pub fn shown_return_type(&self) -> Option<&Value> {
+        let primed = !self.assumed_positional.is_empty()
+            || !self.assumed_named.is_empty()
+            || self.name.as_str().starts_with("assumed.");
+        (!primed)
+            .then(|| self.env.get_sym(crate::symbol::well_known::return_type()))
+            .flatten()
+    }
+
     #[allow(dead_code)]
     pub fn visit_gc_children(&self, visitor: &mut dyn RootVisitor) {
         self.env.visit_values(visitor);

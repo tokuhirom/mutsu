@@ -23,8 +23,9 @@
 use super::*;
 use crate::rakuast::body_imports::variable_binding;
 
-/// The imported terms of one frame, as they were before a package body.
+/// The sigil-less names of one frame, as they were before a package body.
 pub(super) struct ImportedTerms {
+    sigilless: std::collections::HashSet<String>,
     own: std::collections::HashSet<String>,
     body: std::collections::HashSet<String>,
 }
@@ -77,19 +78,34 @@ impl Compiler {
         }
     }
 
-    /// The imported terms of the code around a package body that is compiled
+    /// The sigil-less names of the code around a package body that is compiled
     /// inline, to give back to [`Self::leave_body_imported_terms`].
-    // Cost: O(t), t = imported terms of this frame.
+    // Cost: O(t), t = sigil-less names and imported terms of this frame.
     pub(super) fn imported_terms_around_body(&self) -> ImportedTerms {
         ImportedTerms {
+            sigilless: self.sigilless_locals.clone(),
             own: self.imported_terms.clone(),
             body: self.body_imported_terms.clone(),
         }
     }
 
-    /// End a package body: what its own `use`s imported is no term after it.
-    // Cost: O(t), t = imported terms of this frame.
-    pub(super) fn leave_body_imported_terms(&mut self, around: ImportedTerms) {
+    /// End the package body `body`: what it declared, and what its own `use`s
+    /// imported, is no term after it. The name may be a type there (`AT[Int]`).
+    /// A term it exports stays one: an `import` of the package brings it back.
+    // Cost: O(t + b), t = sigil-less names and imported terms of this frame,
+    // b = statements of the body.
+    pub(super) fn leave_body_imported_terms(&mut self, around: ImportedTerms, body: &[Stmt]) {
+        let exported = body.iter().filter_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                is_export: true,
+                ..
+            } => self.sigilless_locals.get(name).cloned(),
+            _ => None,
+        });
+        let mut sigilless = around.sigilless;
+        sigilless.extend(exported);
+        self.sigilless_locals = sigilless;
         self.imported_terms = around.own;
         self.body_imported_terms = around.body;
     }

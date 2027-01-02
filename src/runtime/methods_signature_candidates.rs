@@ -534,8 +534,7 @@ impl Interpreter {
                     }
                 });
         let return_type = data
-            .env
-            .get("__mutsu_return_type")
+            .shown_return_type()
             .and_then(|v| match v.view() {
                 ValueView::Str(s) => Some(s.to_string()),
                 _ => None,

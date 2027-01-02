@@ -87,13 +87,15 @@ impl Interpreter {
             if !data.is_bare_block {
                 next.name = assumed_name(data.name);
             }
-            // The routine it calls checks what it returns; the primed one
-            // declares nothing of its own.
-            next.env.remove("__mutsu_return_type");
             // A primed `WhateverCode` is a plain `Block`.
             if Self::is_whatever_code_value(target) {
                 next.env.remove("__mutsu_callable_type");
                 next.is_bare_block = true;
+            }
+            // A block has no name to tell that it is primed
+            // (`SubData::shown_return_type`) when nothing is assumed.
+            if data.is_bare_block && args.is_empty() {
+                next.env.remove("__mutsu_return_type");
             }
             let mut incoming_named = std::collections::HashMap::new();
             let mut given_positionals = 0;
