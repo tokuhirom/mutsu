@@ -4,6 +4,7 @@
 //! `vm_spec_exec_nested` runs them.
 
 use super::vm_spec_body::SOp;
+use super::vm_spec_body_ladder::LadderRegion;
 use super::vm_spec_free::{SpecFree, read_index};
 use super::*;
 use crate::opcode::LexFreeKind;
@@ -23,10 +24,10 @@ pub(super) struct SpecTopic {
     pub(super) depth: usize,
 }
 
-/// The local slot and the `GivenLeave` op of the region that the `GivenEnter`
-/// at body op `at` starts, when its ops only compute.
+/// The region that the `GivenEnter` at body op `at` starts, when its ops only
+/// compute.
 // Cost: O(n), n = the region's ops.
-pub(super) fn topic_region(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
+pub(super) fn topic_region(body: &CompiledCode, at: usize) -> Option<LadderRegion> {
     let OpCode::GivenEnter {
         slot,
         topic_readonly: true,
@@ -38,7 +39,15 @@ pub(super) fn topic_region(body: &CompiledCode, at: usize) -> Option<(u32, usize
     };
     for (ip, op) in body.ops.iter().enumerate().skip(at + 1) {
         match op {
-            OpCode::GivenLeave => return Some((*slot, ip)),
+            OpCode::GivenLeave => {
+                return Some(LadderRegion {
+                    slot: *slot,
+                    leave: ip,
+                    start: at,
+                    after_calls: Vec::new(),
+                    foreign: Vec::new(),
+                });
+            }
             OpCode::GetLocal(_)
             | OpCode::GetLexFree { .. }
             | OpCode::GetBareWord(..)

@@ -92,7 +92,7 @@ pub(crate) struct TopicState {
     /// enough).
     pub(crate) when_matched: Box<Cell<bool>>,
     pub(crate) in_smartmatch_rhs: bool,
-    /// The next `DoGivenExpr` op, and the op of its body it starts at: set by
+    /// The next `DoGivenExpr` or `GivenEnter` op, and the op of its body it starts at: set by
     /// a frame that continues a specialized body stopped inside a `given`
     /// (`vm_spec_body_given`), and taken by that op.
     pub(crate) given_starts_at: Option<(usize, usize)>,
@@ -278,6 +278,16 @@ pub(crate) struct TopicState {
 }
 
 impl TopicState {
+    /// The op the body of the `given` at op `ip` starts at: the next one,
+    /// unless a stopped specialized body left another (`given_starts_at`).
+    // Cost: O(1).
+    pub(crate) fn given_start(&mut self, ip: usize) -> usize {
+        match self.given_starts_at.take() {
+            Some((at, from)) if at == ip => from,
+            _ => ip + 1,
+        }
+    }
+
     /// A spawned thread starts with no topic binding, loop or `given` in
     /// progress (as `spawn_clone` did field by field).
     // Cost: O(1).
