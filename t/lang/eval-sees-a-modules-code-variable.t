@@ -3,7 +3,7 @@ use Test;
 # The code of an `EVAL` in a sub of a module sees a `my &z` of the module's
 # body, as the sub itself does (#26170).
 
-plan 26;
+plan 35;
 
 module M {
     my &z = { 3 };
@@ -78,3 +78,28 @@ module H {
 }
 is H::g(), ('inner', 'inner'), 'one of a block in a sub hides that of the package';
 is H::h(), ('body', 'body'), '... and only there';
+
+# An EVAL in a block of the sub: a variable of the sub is nearer than the body's.
+module P {
+    my &f = { 7 };
+    our sub parameter(&f = { 80 }) { (1,).map({ EVAL 'f()' }).join }
+    our sub block    { { my &f = { 80 }; return (1,).map({ EVAL 'f()' }).join } }
+    our sub closure(&f = { 80 }) { my $c = { my $d = { EVAL 'f()' }; $d() }; $c() }
+    our sub gathered(&f = { 80 }) { (gather { take EVAL 'f()' }).join }
+    our sub by-name(&f = { 80 }) { (1,).map({ ::('&f')() }).join }
+    our sub inner(&f = { 80 }) { my sub g { EVAL 'f()' }; g() }
+    our sub body     { my $c = { EVAL 'f()' }; $c() }
+}
+is P::parameter(), 80, 'a parameter, in a block of .map';
+is P::block(), 80, 'a variable of a block, in a block of .map';
+is P::closure(), 80, 'a parameter, in a closure of a closure';
+is P::gathered(), 80, 'a parameter, in a gather';
+is P::by-name(), 80, 'a parameter, looked up by name in a block';
+is P::inner(), 80, 'a parameter, in a sub of the sub';
+is P::body(), 7, 'the variable of the body, in a closure';
+
+# So is a sub of a package further in.
+use lib $?FILE.IO.parent(2).add('lib');
+use CodeVariableBesidePackageSub;
+is inner-sub-by-name(), 65, 'a sub of an inner package, looked up by name';
+is outer-variable-by-name(), 64, '... and only there';
