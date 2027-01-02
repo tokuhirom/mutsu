@@ -79,7 +79,7 @@ fn imports_of(stmt: &Stmt, declared: &mut std::collections::HashSet<String>) -> 
         return Vec::new();
     };
     vars.iter()
-        .filter(|var| !var.hook && var.imported_by(tags))
+        .filter(|var| var.imported_by(tags))
         .filter_map(|var| {
             let decl = variable_binding(var, Some(module))?;
             declared.insert(var.export_key()).then_some(decl)
@@ -103,12 +103,14 @@ pub fn variable_binding(var: &ExportedVar, from: Option<&str>) -> Option<Stmt> {
     }
     let qualified = format!("{}::{bare}", var.package);
     let imported_from = from.map(Into::into);
+    let imported_by_hook = var.hook && from.is_some();
     if var.term {
         let marks = crate::ast::var_marks::VarMarks {
             sigilless_decl: true,
             bound: true,
             term: crate::ast::var_marks::TermMark::Bound,
             imported_from,
+            imported_by_hook,
             ..Default::default()
         };
         let expr = Expr::BareWord(qualified);
@@ -125,6 +127,7 @@ pub fn variable_binding(var: &ExportedVar, from: Option<&str>) -> Option<Stmt> {
     };
     let marks = crate::ast::var_marks::VarMarks {
         imported_from,
+        imported_by_hook,
         ..Default::default()
     };
     Some(crate::ast::bind_decl::expand(binding(

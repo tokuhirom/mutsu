@@ -151,6 +151,11 @@ impl Compiler {
         // declared-method capture closes over the enclosing `my &k` instead of
         // resolving the name against whichever frame calls the method (#11046).
         self.inherit_outer_code_var_names(&mut method_compiler);
+        let code_vars = self.next_method_eval_names.iter();
+        method_compiler
+            .code
+            .outer_code_var_names
+            .extend(code_vars.filter(|name| name.starts_with('&')).cloned());
         // A routine of the block or routine body around the type is that
         // scope's `&name` binding for the method, as for a closure there.
         method_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
@@ -187,8 +192,13 @@ impl Compiler {
         // A lexical type of the same name (`constant RIS = Int; my class RIS
         // { method me { RIS } }`) and the invocant (`constant self`) shadow
         // such a constant in the method.
+        // And so does a term of a block the method was hoisted from.
+        let block_terms = std::rc::Rc::clone(&self.next_method_eval_names);
         let shadows = |name: &&str| {
             *name == "self"
+                || block_terms
+                    .iter()
+                    .any(|key| crate::term_names::term_spelling(key) == Some(*name))
                 || self.lexical_types_in_scope.contains(*name)
                 || lexical_type_name.is_some_and(|n| n == *name)
                 || lexical_type_short_name.is_some_and(|n| n == *name)

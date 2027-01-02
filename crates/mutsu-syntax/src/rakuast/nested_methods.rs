@@ -236,7 +236,8 @@ fn marked_proto_copy(stmt: &Stmt) -> Stmt {
 }
 
 /// The names of the `sub`s, `proto`s and `&` variables `block` itself declares
-/// (a `SyntheticBlock` shares its scope), added to `out` once each.
+/// (a `SyntheticBlock` shares its scope), and the term keys of its constants,
+/// added to `out` once each.
 fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
     for stmt in crate::ast::scope_members(block) {
         match stmt {
@@ -250,13 +251,16 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
                 is_method: false,
                 ..
             } if !out.contains(name) => out.push(*name),
-            // `my &f := { ... }`.
+            // `my &f := { ... }`, `constant K = ...`.
             Stmt::VarDecl {
                 name,
                 is_our: false,
+                constant,
                 ..
             } => {
-                if let Some(code) = name.strip_prefix('&') {
+                if constant.is_some() && !name.starts_with(['$', '@', '%', '&']) {
+                    out.push(Symbol::intern(&crate::term_names::term_key(name)));
+                } else if let Some(code) = name.strip_prefix('&') {
                     let code = Symbol::intern(code);
                     if !out.contains(&code) {
                         out.push(code);
@@ -288,13 +292,23 @@ fn collect_block_variables(block: &[Stmt], out: &mut Vec<String>) {
                     false => name.clone(),
                 });
             }
-            Stmt::Use { module, tags, .. } => out.extend(
-                crate::parser::scanned_exported_vars(module)
-                    .iter()
-                    .flat_map(|vars| vars.iter())
-                    .filter(|var| var.imported_by(tags))
-                    .map(crate::parser::ExportedVar::export_key),
-            ),
+            Stmt::Use {
+                module,
+                tags,
+                imports,
+                ..
+            } => {
+                out.extend(
+                    crate::parser::scanned_exported_vars(module)
+                        .iter()
+                        .flat_map(|vars| vars.iter())
+                        .filter(|var| var.imported_by(tags))
+                        .map(crate::parser::ExportedVar::export_key),
+                );
+                // An operator is looked up in the import sets.
+                let routines = imports.iter().filter(|name| !name.contains(':'));
+                out.extend(routines.map(|name| format!("&{name}")));
+            }
             _ => {}
         }
     }

@@ -172,6 +172,10 @@ impl Interpreter {
     ) {
         let set = code.const_sym(set_idx);
         let name = code.const_sym(name_idx);
+        // As in `exec_get_imported_var_op`.
+        self.coherence
+            .pending_rw_writeback_sources
+            .retain(|source| source != name.as_str());
         let value = self
             .module
             .lexical_import_hook_value(set, name)

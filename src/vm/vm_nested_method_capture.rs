@@ -12,7 +12,7 @@
 //! the block's variables, this op adds the block's routines, and files the
 //! result for the hoisted method to take.
 
-use crate::opcode::NestedMethodCaptureSpec;
+use crate::opcode::{CompiledCode, NestedMethodCaptureSpec};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
@@ -23,7 +23,11 @@ impl Interpreter {
     // of one `&name` resolution (`resolve_code_var`), m = the package's
     // methods (only when the marker runs in a routine body, not the package
     // body).
-    pub(super) fn exec_capture_nested_method_env_op(&mut self, spec: &NestedMethodCaptureSpec) {
+    pub(super) fn exec_capture_nested_method_env_op(
+        &mut self,
+        marker: &CompiledCode,
+        spec: &NestedMethodCaptureSpec,
+    ) {
         let Some(closure) = self.stack.pop() else {
             return;
         };
@@ -122,6 +126,9 @@ impl Interpreter {
             if !value.is_nil() {
                 env.insert(format!("&{}", routine.resolve()), value);
             }
+        }
+        for (key, idx) in &spec.constants {
+            env.insert_sym(*key, marker.constants[*idx as usize].clone());
         }
         // And so are the ones a `use` of the blocks binds.
         if let Some(code) = data.compiled_code.as_deref()
