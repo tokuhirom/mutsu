@@ -494,7 +494,7 @@ impl Interpreter {
                 if self.capture_declared_method_envs(code, &qualified_name, &around) || adopted {
                     self.types.registry_mut().bump_method_generation();
                 }
-                self.capture_declared_token_envs(code, &qualified_name, &around);
+                self.capture_declared_token_envs(code, &qualified_name, &body_names.subs, &around);
                 self.capture_declared_class_subs(code, &qualified_name, body_names, &around);
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
@@ -1184,7 +1184,12 @@ impl Interpreter {
             if closes_over_entry {
                 self.compile_class_methods(&storage_name);
                 self.capture_declared_method_envs(code, &storage_name, method_outer_lexical_slots);
-                self.capture_declared_token_envs(code, &storage_name, method_outer_lexical_slots);
+                self.capture_declared_token_envs(
+                    code,
+                    &storage_name,
+                    &body_names.subs,
+                    method_outer_lexical_slots,
+                );
             }
             if !is_hoisted_shell {
                 if !reuse_site && !*is_stub {
@@ -1204,7 +1209,12 @@ impl Interpreter {
                     method_outer_lexical_slots,
                 );
                 // A grammar's rules close over this frame too (#17872).
-                self.capture_declared_token_envs(code, &storage_name, method_outer_lexical_slots);
+                self.capture_declared_token_envs(
+                    code,
+                    &storage_name,
+                    &body_names.subs,
+                    method_outer_lexical_slots,
+                );
                 self.capture_declared_class_subs(
                     code,
                     &storage_name,

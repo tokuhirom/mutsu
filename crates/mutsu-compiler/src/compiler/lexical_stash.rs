@@ -700,6 +700,10 @@ impl Compiler {
         if !self.scope_routine_decls.contains(&(level, name)) {
             self.scope_routine_decls.push((level, name));
         }
+        let open = self.local_scopes.last_mut().map(std::rc::Rc::make_mut);
+        if let Some(frame) = self.pending_scope_frame.as_mut().or(open) {
+            frame.note_routine(name);
+        }
     }
 
     /// Note that the innermost scope frame declares the `my regex` `name`.

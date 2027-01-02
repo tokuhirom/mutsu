@@ -152,6 +152,20 @@ impl super::Compiler {
         if !frame.is_empty() {
             self.enclosing_scopes.push(std::rc::Rc::new(frame));
         }
+        // And a name that a routine of the package hides a variable of means
+        // the routine here as well.
+        let mut hidden = super::lex_scope::ScopeFrame::new();
+        let mut hiding = super::lex_scope::ScopeFrame::new();
+        visit_code(origin, &mut |c| {
+            for name in package_routines_over_variables(c) {
+                hidden.insert(format!("&{}", name.resolve()), None);
+                hiding.note_routine(name);
+            }
+        });
+        if !hidden.is_empty() {
+            self.enclosing_scopes.push(std::rc::Rc::new(hidden));
+            self.enclosing_scopes.push(std::rc::Rc::new(hiding));
+        }
         // A block-declared routine the body read through its binding stays
         // one (`block_lexsubs.rs`); the closure carries it in its captured env.
         visit_code(origin, &mut |c| {
@@ -162,6 +176,35 @@ impl super::Compiler {
             }
         });
     }
+}
+
+/// The names `code` calls or reads that mean a routine of the package past a
+/// `&name` variable of a scope around it (`Compiler::hides_held_code`), not a
+/// routine of a block or of `code` itself.
+// Cost: O(n + c * (l + p)), n = the ops, c = such calls and reads, l = the held
+// routines, p = the `sub` plans.
+fn package_routines_over_variables(code: &CompiledCode) -> Vec<Symbol> {
+    use crate::opcode::OpCode;
+    let reads = code.ops.iter().filter_map(|op| match op {
+        OpCode::CallOnCodeVar {
+            name_idx,
+            local_slot: Some(OpCode::NO_CODE_SLOT),
+            ..
+        }
+        | OpCode::GetCodeVarLocal {
+            name_idx,
+            slot: OpCode::NO_CODE_SLOT,
+        } => Some(code.const_sym(*name_idx)),
+        _ => None,
+    });
+    code.routine_shadowed_calls
+        .iter()
+        .copied()
+        .chain(reads)
+        .filter(|name| {
+            !code.lexsub_refs.contains(name) && code.sub_decl_plans_named(*name).next().is_none()
+        })
+        .collect()
 }
 
 /// A closure body the runtime compiles again from its AST runs without an
