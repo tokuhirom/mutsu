@@ -1216,7 +1216,7 @@ impl Compiler {
             self.compile_chained_store_operands(&[inner_index], index, value, |c| {
                 c.compile_bind_index_value(value);
             });
-            let target_slot = self.local_map.get(&name).copied();
+            let target_slot = self.chained_store_slot(&name);
             let name_idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::IndexAssignExprNested {
                 name_idx,

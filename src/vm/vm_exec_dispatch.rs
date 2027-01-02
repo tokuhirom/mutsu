@@ -6840,6 +6840,7 @@ impl Interpreter {
                 inner_positional,
                 target_slot,
             } => {
+                let target_slot = &Self::frame_delete_slot(code, *target_slot);
                 if let Some(done) = self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
                 {
                     return done;

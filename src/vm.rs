@@ -1069,6 +1069,7 @@ mod vm_spec_native_reads;
 mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
+mod vm_spec_nested_store;
 mod vm_spec_ops;
 mod vm_spec_order;
 #[cfg(feature = "jit")]
