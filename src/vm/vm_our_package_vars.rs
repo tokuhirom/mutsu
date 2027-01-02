@@ -107,6 +107,23 @@ impl Interpreter {
         })
     }
 
+    /// [`Self::our_package_container_key`] for a removal from `name` through the
+    /// running code's local `slot`: `None` when that slot holds a container
+    /// other than the package's (a block's own variable of the name).
+    // Cost: as `our_package_container_key`.
+    pub(super) fn our_container_key_at(&self, name: &str, slot: Option<u32>) -> Option<String> {
+        let key = self.our_package_container_key(name)?;
+        if let Some(local) = slot.and_then(|slot| self.locals.get(slot as usize))
+            && let Some(held) = self.get_our_var(&key)
+            && !local
+                .deref_container()
+                .same_binding(&held.deref_container())
+        {
+            return None;
+        }
+        Some(key)
+    }
+
     /// The container of the `our` variable `name`, an `@` or a `%`, that a
     /// routine `code` of the current package means, when the env shows another
     /// variable of the name as a cell: one of the routine's caller, which a
@@ -327,6 +344,11 @@ impl Interpreter {
         // an `rsplit_once` per step — both are decided by text the source
         // fixed once (#8899).
         let cur_sym = self.current_package_sym();
+        // An `EVAL` in a role's method runs under the class's package; the
+        // variable of the role's body is nearer than the class's.
+        if self.role_body_lexical_home(cur_sym, name).is_some() {
+            return None;
+        }
         let frame = self.routine_stack().last();
         // The class of a method declared in `package A { class B { … } }` is
         // nearer than `A`, which is its `lexical_package` (#25054). So is the
@@ -340,7 +362,8 @@ impl Interpreter {
         let candidates = [
             nested_package,
             frame.and_then(|f| f.lexical_package),
-            self.running_method_class(),
+            self.running_method_class()
+                .filter(|_| !self.is_composition_scope(cur_sym)),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -364,6 +387,9 @@ impl Interpreter {
                 || crate::qualified::is_routine_scoped_package(package)
             {
                 break;
+            }
+            if package != owner && !self.package_body_encloses(owner, package) {
+                continue;
             }
             // The same exclusions and memoized key used by the VM's read
             // and write paths; no caller-frame names enter this lookup.

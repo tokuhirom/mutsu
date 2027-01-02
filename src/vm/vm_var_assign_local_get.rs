@@ -65,7 +65,7 @@ impl Interpreter {
 
         if let Some(idx) = local_idx {
             self.locals[idx as usize] = cell.clone();
-            self.set_env_with_main_alias_sym(name, sym, cell.clone());
+            self.publish_slot_cell(code, idx as usize, cell.clone());
         } else {
             self.set_env_with_main_alias(name, cell.clone());
         }
