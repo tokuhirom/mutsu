@@ -68,8 +68,7 @@ impl Interpreter {
         // in another frame or on another thread (`Q::<@a> := [...]`)
         // lands there, and this frame's env may hold a stale copy.
         let package_val = if crate::qualified::is_package_array(code.const_sym(name_idx)) {
-            self.qualified_our_var_read(code.const_sym(name_idx))
-                .or_else(|| self.our_var_pseudo_unqualified(name))
+            self.package_aggregate_read(code.const_sym(name_idx))
         } else {
             None
         };
@@ -269,8 +268,7 @@ impl Interpreter {
         // element write in another frame persisted it there, and this
         // frame's env may hold a stale copy or none (#10901).
         let package_val = if crate::qualified::is_package_hash(name_sym) {
-            self.get_our_var(name)
-                .or_else(|| self.our_var_pseudo_unqualified(name))
+            self.package_aggregate_read(name_sym)
         } else {
             None
         };
