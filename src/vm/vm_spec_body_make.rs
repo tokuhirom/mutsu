@@ -125,7 +125,17 @@ pub(super) fn make_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             if !matches!(ops.get(j), Some(OpCode::MakePair)) {
                 return None;
             }
-            let copied = match (ops.get(j + 1), ops.get(j + 2), ops.get(j + 3)) {
+            // The receiver held in a temporary meanwhile is read again before
+            // the call.
+            let call = match (ops.get(j + 3), ops.get(j + 4)) {
+                (Some(OpCode::GetLocal(held)), Some(OpCode::ReplaceBelow(2)))
+                    if super::vm_spec_body_hash::holds_call_result(body, *held) =>
+                {
+                    j + 5
+                }
+                _ => j + 3,
+            };
+            let copied = match (ops.get(j + 1), ops.get(j + 2), ops.get(call)) {
                 (
                     Some(OpCode::ContainerizePair),
                     Some(OpCode::SetLocalDecl {
