@@ -5142,9 +5142,8 @@ impl Interpreter {
     // Cost: O(1), plus one by-name lookup.
     fn seed_unset_slot(&mut self, slot: usize, name: &str, name_sym: Symbol, type_follows: bool) {
         let callers = self.env().get_sym(name_sym);
-        // The declaration itself seeds the entry of a name that is nowhere,
-        // but for a code variable.
-        if callers.is_none() && !name.starts_with('&') {
+        // The declaration itself seeds the entry of a name that is nowhere.
+        if callers.is_none() {
             return;
         }
         // A method's entry can also have filled the slot from that entry.
