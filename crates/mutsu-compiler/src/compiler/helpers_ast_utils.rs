@@ -980,6 +980,20 @@ impl Compiler {
             .filter(|term| self.bareword_names_type(&Expr::BareWord(term.to_string())))
             .map(str::to_string)
             .collect();
+        let routines = self.lexsubs_for_eval_site();
+        // A `sub` of the package hides a `&name` of a scope around the package:
+        // the unit needs the binding as well.
+        let hiding: Vec<Symbol> = names
+            .iter()
+            .filter_map(|name| name.strip_prefix('&'))
+            .filter(|name| {
+                !self.local_map.contains_key(format!("&{name}").as_str())
+                    && self.hides_package_variable(name)
+            })
+            .map(Symbol::intern)
+            .chain(self.eval_caller_vars.recompiled_routines.iter().copied())
+            .filter(|name| !routines.contains(name))
+            .collect();
         let site = crate::opcode::EvalScope {
             type_terms,
             types_over_terms: self.words_of_types_over_terms(),
@@ -987,7 +1001,7 @@ impl Compiler {
             own_native_names: self.own_native_named_types(),
             code_vars: self.code_vars_called_by_name(&names),
             names,
-            routines: self.lexsubs_for_eval_site(),
+            routines: routines.iter().chain(&hiding).copied().collect(),
             scopes: self.outside_scopes_here(),
             import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
             hidden_imports: self.hidden_imports_here(),
@@ -998,7 +1012,7 @@ impl Compiler {
             self.share_code_variable(name);
         }
         // The unit can name any of them, so this body captures them all.
-        for &name in &site.routines {
+        for &name in &routines {
             self.note_lexsub_code_var(name.as_str());
         }
         let scopes = &mut self.code.eval_scopes;
@@ -1020,12 +1034,12 @@ impl Compiler {
         // Sorted: the names come out of hash sets, and the list is part of
         // the precompiled unit, which must be byte-identical across compiles.
         // So do those of a block in the package's body. An `our` is in the
-        // store itself.
+        // store itself; a constant is its scope's all the same.
         let mut fresh: Vec<&String> = self
             .routine_scoped_names_here()
             .chain(&self.body_block_names)
             .chain(self.hoisted_from_names.iter())
-            .filter(|name| !self.nearest_is_our(name))
+            .filter(|name| !self.nearest_is_our(name) || self.names_constant(name))
             .collect();
         fresh.sort_unstable();
         let fresh: Vec<crate::symbol::Symbol> = fresh
