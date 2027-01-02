@@ -736,16 +736,27 @@ impl Compiler {
     /// Whether `name` (with its `&`) is a routine's name rather than a code
     /// variable in scope here, so that an assignment to it is refused. A
     /// `my &k` of an enclosing frame or package body is an ordinary container.
-    // Cost: O(1), a few set probes.
+    // Cost: a few set probes, and that of `declares_routine_here`.
     pub(super) fn code_name_is_routine(&self, name: &str) -> bool {
         name.starts_with('&')
             && !name.contains("::")
             && !self.local_map.contains_key(name)
-            && !self.enclosing_local_names.contains(name)
+            && (self.declares_routine_here(name)
+                || (!self.enclosing_local_names.contains(name)
+                    && !self.code.outer_code_var_names.contains(name)))
             && !self.package_body_lexicals.contains(name)
             && !self.class_body_static_code_vars.contains(name)
             && !self.class_body_our_code_vars.contains(name)
             && !name.starts_with("&!")
+    }
+
+    /// Whether this body declares the routine of `name` (with its `&`), which
+    /// hides a variable of a scope further out.
+    // Cost: O(r), r = active routine declarations.
+    fn declares_routine_here(&self, name: &str) -> bool {
+        let bare = Symbol::intern(&name[1..]);
+        let mut own = self.scope_routine_decls.iter();
+        own.any(|(_, decl)| *decl == bare)
     }
 
     /// Whether a bare `name` read here names a routine an enclosing block

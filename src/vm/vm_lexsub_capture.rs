@@ -124,10 +124,11 @@ impl Interpreter {
             }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
-            // in the env its closure carries.
+            // in the env its closure carries. So does the `my &g` around an
+            // `EVAL`, in the cell it shares with the unit's code.
             if entry.is_none()
                 && let Some(val) = self.env().get_sym(amp)
-                && matches!(val.view(), ValueView::Sub(_))
+                && matches!(val.view(), ValueView::Sub(_) | ValueView::ContainerRef(_))
             {
                 *entry = Some(val.clone());
             }
@@ -373,7 +374,8 @@ impl Interpreter {
     /// Run the `EVAL` call after `ip` with the routines of its scope bound by
     /// name. The bindings end with the call: a sub of an inner block that
     /// declares a routine of the name reads its own. Answers the next `ip`.
-    // Cost: as `bind_eval_site_lexsubs`, plus the call when it bound something.
+    // Cost: as `bind_eval_site_lexsubs` and `bind_rebound_code_variables_for_eval`,
+    // plus the call when it bound something.
     pub(super) fn exec_eval_site(
         &mut self,
         code: &CompiledCode,
@@ -397,6 +399,7 @@ impl Interpreter {
         }
         let bound = self.bind_eval_site_lexsubs(code, site);
         if !looks_up {
+            self.bind_rebound_code_variables_for_eval(code);
             self.eval.site = Some((std::ptr::from_ref(code) as usize, site));
         }
         let mut next_ip = ip + 1;

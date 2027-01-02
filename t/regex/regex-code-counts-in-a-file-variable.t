@@ -4,7 +4,7 @@ use Test;
 # of the name the callers have. No nearer variable can be meant, so the literal
 # needs no closure (#26155).
 
-plan 9;
+plan 12;
 
 my $n = 0;
 sub count { "x" ~~ m/x { $n++ }/ }
@@ -27,3 +27,9 @@ is $n, 2, '... changes the variable of the file too';
 
 sub nearer { my $n = 5; "x" ~~ m/x { $n++ }/; $n }
 is nearer(), 6, 'a variable of the sub is nearer';
+
+sub call(&c) { c() }
+sub nested { my $n = 5; "x" ~~ m/x { call({ $n = 75 }) }/; $n }
+is nearer(), 6, '... and stays so';
+is nested(), 75, 'a block in the code changes the variable of the sub';
+is $n, 2, '... and not that of the file';
