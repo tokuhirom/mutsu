@@ -709,8 +709,7 @@ impl Interpreter {
                 )
             }) {
                 // One the body stores into would leave the tier's entry behind.
-                if cc.is_whatever_code
-                    || shape.written_params & (1u64 << i) != 0
+                if shape.written_params & (1u64 << i) != 0
                     || !self.light_params_can_be_named(data, cc)
                 {
                     return None;
