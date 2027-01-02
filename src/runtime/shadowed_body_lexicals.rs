@@ -13,7 +13,73 @@
 use super::registration_class_body_exit::share_body_static_scalar;
 use super::*;
 
+/// The names of the variables declared in the code it walks.
+#[derive(Default)]
+struct OwnDeclarations(std::collections::HashSet<String>);
+
+impl<'ast> crate::ast_visit::Visit<'ast> for OwnDeclarations {
+    fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+        if matches!(kind, crate::ast_visit::NameKind::VarDecl) {
+            self.0.insert(name.to_string());
+        }
+    }
+}
+
 impl Interpreter {
+    /// What the names of the variables that the blocks of `stmt`, a statement
+    /// of a class body, declare are bound to around it. A block leaves its own
+    /// under them, where the class's variable of the name is read from when the
+    /// body ends, and the one of the code around the class afterwards:
+    /// `class C { my $z = 4; { my $z = 7; our sub h { $z } }; method m { $z } }`.
+    // Cost: O(1) for a statement without a block; else O(n + l), n = size of
+    // the part of it outside the blocks, l = the chunk's locals.
+    pub(super) fn bindings_hidden_by_block(
+        &mut self,
+        cx: &super::registration_class_body::ClassBodyCx<'_>,
+        stmt: &Stmt,
+        chunk: Option<&crate::opcode::CompiledDeclExpr>,
+    ) -> Vec<(Symbol, Option<Value>)> {
+        let Some(chunk) = chunk.filter(|_| {
+            matches!(
+                stmt,
+                Stmt::Block(_)
+                    | Stmt::If { .. }
+                    | Stmt::For { .. }
+                    | Stmt::While { .. }
+                    | Stmt::Loop { .. }
+                    | Stmt::Given { .. }
+                    | Stmt::When { .. }
+            )
+        }) else {
+            return Vec::new();
+        };
+        let mut own = OwnDeclarations::default();
+        crate::ast::scope_scan::walk_stmt_own_scope(&mut own, stmt);
+        (chunk.code.locals.iter())
+            .filter(|name| !own.0.contains(name.as_str()))
+            .filter(|name| crate::env::is_plain_user_lexical(name.trim_start_matches(['@', '%'])))
+            .flat_map(|name| {
+                let sym = Symbol::intern(name);
+                let Some(mut binding) = self.env.get_sym(sym).cloned() else {
+                    return vec![(sym, None)];
+                };
+                let around_class =
+                    (cx.saved_env.get_sym(sym)).is_some_and(|around| around.same_binding(&binding));
+                // What the block assigns before its own declaration stays. A
+                // variable around the class may live in a slot, which would
+                // not know of the cell.
+                if !name.starts_with(['@', '%']) && !binding.is_container_ref() && !around_class {
+                    binding = binding.into_container_ref();
+                    self.env.insert_sym(sym, binding.clone());
+                }
+                // Its declared type goes with it.
+                let type_key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym);
+                let declared = self.env.get_sym(type_key).cloned();
+                vec![(sym, Some(binding)), (type_key, declared)]
+            })
+            .collect()
+    }
+
     /// Put the body's variables the statement `code` shadows in the package
     /// store, sharing their containers with the env. Returns the names put
     /// there: one the store already holds (a body run again) stays as it is.

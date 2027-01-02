@@ -941,6 +941,12 @@ pub struct NestedMethodCaptureSpec {
     pub group: u32,
     /// The routines the enclosing blocks declare.
     pub routines: Vec<Symbol>,
+    /// The constants the enclosing blocks declare whose value the compiler
+    /// knows: the term key and the value's index in the constant pool.
+    pub constants: Vec<(Symbol, u32)>,
+    /// The lexical import sets of the `use`s in the enclosing blocks, the
+    /// innermost first.
+    pub import_sets: Vec<Symbol>,
 }
 
 /// Payload of `OpCode::RuntimeHasDecl`. A `has $.x` that reaches the VM (rather

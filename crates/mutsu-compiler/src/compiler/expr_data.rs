@@ -1168,6 +1168,14 @@ impl Compiler {
                     self.emit_core_routine_fallback(&key);
                 }
                 OuterStash::Any => self.emit_outers_var_access(bare),
+                // Every unit has an `EXPORT` package in its pad, whether it
+                // exports anything or not.
+                OuterStash::Unit if bare == "EXPORT" => {
+                    let package = self
+                        .code
+                        .add_constant(Value::package(crate::sym!("EXPORT")));
+                    self.code.emit(OpCode::LoadConst(package));
+                }
                 OuterStash::Unit => self.emit_unit_var_access(bare),
             }
             self.bind_terminal = saved_terminal;

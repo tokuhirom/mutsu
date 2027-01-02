@@ -8777,7 +8777,7 @@ impl Interpreter {
             }
             // Cost: O(e + f + n * r), e = the closure's env entries, f = the body's free variables, n = the enclosing blocks' routines, r = one `&name` resolution.
             OpCode::CaptureNestedMethodEnv(spec) => {
-                self.exec_capture_nested_method_env_op(spec);
+                self.exec_capture_nested_method_env_op(code, spec);
                 *ip += 1;
             }
             // Cost: O(s), s = the number of suggestions copied into the error.

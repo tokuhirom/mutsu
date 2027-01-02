@@ -12,7 +12,7 @@
 //! the block's variables, this op adds the block's routines, and files the
 //! result for the hoisted method to take.
 
-use crate::opcode::NestedMethodCaptureSpec;
+use crate::opcode::{CompiledCode, NestedMethodCaptureSpec};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
@@ -23,7 +23,11 @@ impl Interpreter {
     // of one `&name` resolution (`resolve_code_var`), m = the package's
     // methods (only when the marker runs in a routine body, not the package
     // body).
-    pub(super) fn exec_capture_nested_method_env_op(&mut self, spec: &NestedMethodCaptureSpec) {
+    pub(super) fn exec_capture_nested_method_env_op(
+        &mut self,
+        marker: &CompiledCode,
+        spec: &NestedMethodCaptureSpec,
+    ) {
         let Some(closure) = self.stack.pop() else {
             return;
         };
@@ -58,7 +62,7 @@ impl Interpreter {
                     || (reads.contains(sym)
                         && sym.with_str(|name| {
                             crate::env::is_plain_user_lexical(name)
-                                || (name.starts_with(['@', '%', '&', '$'])
+                                || (name.starts_with(['@', '%', '&', '$', '\\'])
                                     && crate::env::is_user_variable_key(name))
                                 || is_uppercase_scalar_key(name)
                         }))
@@ -123,6 +127,19 @@ impl Interpreter {
                 env.insert(format!("&{}", routine.resolve()), value);
             }
         }
+        for (key, idx) in &spec.constants {
+            env.insert_sym(*key, marker.constants[*idx as usize].clone());
+        }
+        // And so are the ones a `use` of the blocks binds.
+        if let Some(code) = data.compiled_code.as_deref()
+            && !spec.import_sets.is_empty()
+        {
+            for (key, value) in self.imported_names_in(code, &spec.import_sets) {
+                if !env.contains_key_sym(key) {
+                    env.insert_sym(key, value);
+                }
+            }
+        }
         // Authoritative, like any declared method's capture: a same-named
         // lexical in the caller must not shadow the block's binding.
         env.insert_sym(
@@ -153,6 +170,44 @@ impl Interpreter {
         self.lexicals
             .nested_method_captures
             .insert((owner, spec.index), env);
+    }
+
+    /// The routines and hook terms that `code` or a closure in it names and the
+    /// lexical import `sets` bind, each under its `&name` or term key.
+    // Cost: O(k * s) plus building the code objects, k = the constants of the
+    // code, s = `sets`.
+    fn imported_names_in(
+        &self,
+        code: &crate::opcode::CompiledCode,
+        sets: &[Symbol],
+    ) -> Vec<(Symbol, Value)> {
+        let mut found: Vec<(Symbol, Value)> = Vec::new();
+        let mut pending = vec![code];
+        while let Some(code) = pending.pop() {
+            pending.extend(code.closure_compiled_codes.iter().map(AsRef::as_ref));
+            for constant in &code.constants {
+                let ValueView::Str(name) = constant.view() else {
+                    continue;
+                };
+                let key = Symbol::intern(&format!("&{}", name.as_str()));
+                if found.iter().any(|(known, _)| *known == key) {
+                    continue;
+                }
+                if let Some(value) =
+                    self.lexical_import_code_object(sets, Symbol::intern(name.as_str()))
+                {
+                    found.push((key, value));
+                }
+                // A term of a `sub EXPORT` hook that its block does not declare
+                // (`Compiler::bind_block_imported_vars` leaves out a name that
+                // looks like a type's).
+                let name = Symbol::intern(name.as_str());
+                if let Some(value) = self.lexical_import_hook_term(sets, name) {
+                    found.push((crate::term_names::term_key_sym(name), value));
+                }
+            }
+        }
+        found
     }
 
     /// The capture the first method of `spec`'s group got from this run of
