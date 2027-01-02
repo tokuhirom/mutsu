@@ -5695,7 +5695,7 @@ impl Interpreter {
                     if target_slot.is_some() {
                         push(self)?;
                     } else {
-                        self.with_own_lexical_seeded(code, *target_name_idx, push)?;
+                        self.with_own_lexical_seeded(code, (*target_name_idx, None), push)?;
                     }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
@@ -6032,7 +6032,7 @@ impl Interpreter {
                         .stack
                         .last()
                         .and_then(super::vm_one_item_subscript::slice_length);
-                    let deleted = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    let deleted = self.with_own_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
@@ -6080,7 +6080,7 @@ impl Interpreter {
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let stored = self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
-                    vm.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    vm.with_own_lexical_seeded(code, (*name_idx, *target_slot), |vm| {
                         vm.exec_multi_dim_index_assign_op(
                             code,
                             *name_idx,
@@ -6111,7 +6111,7 @@ impl Interpreter {
                     self.vivify_typed_scalar(code, *name_idx, *target_slot, positional, None)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                let stored = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                let stored = self.with_own_lexical_seeded(code, (*name_idx, *target_slot), |vm| {
                     vm.exec_multi_dim_index_assign_nested_op(
                         code,
                         (*name_idx, *target_slot),
@@ -6592,7 +6592,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6621,7 +6621,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6943,7 +6943,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6972,7 +6972,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,

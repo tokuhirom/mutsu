@@ -341,7 +341,7 @@ impl Interpreter {
                 .import_target_package
                 .replace(role_name.to_string());
             let mark = self.module.deferred_body_import_mark();
-            let result = self.run_role_deferred_use_stmt(|this| match &op.chunk {
+            let result = self.run_role_deferred_use_stmt(deferred_body_ops, |this: &mut Self| match &op.chunk {
                 Some(chunk) => this.run_compiled_block_raw(&chunk.code, &chunk.fns),
                 None => this.run_block_raw(std::slice::from_ref(&op.raw)),
             });
