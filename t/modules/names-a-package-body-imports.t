@@ -83,7 +83,7 @@ throws-like { Native::p() }, X::TypeCheck::Return, 'Pointer as a return type';
 # What a scope inside the body declares hides the import of its name.
 module Inner {
     use BodyImportConstants;
-    our sub constant-in-sub { my constant AT = Num; my AT $x = 1e0; $x }
+    our sub constant-in-sub { my constant IT = Num; my IT $x = 1e0; $x }
     our sub subset-in-sub { my subset EC of Cool; my EC $x = 5; $x }
     { my constant AT = Num; our sub constant-around(--> AT) { 1e0 } }
     our sub capture(::AT $x, AT $y) { $y.^name ~ $x.^name }
