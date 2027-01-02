@@ -12,7 +12,7 @@ impl Interpreter {
             {
                 self.types.dispatcher_return_type(data.package, data.name)
             }
-            ValueView::Sub(data) => match data.env.get("__mutsu_return_type").map(Value::view) {
+            ValueView::Sub(data) => match data.shown_return_type().map(Value::view) {
                 Some(ValueView::Str(rt)) => Some(rt.to_string()),
                 _ => None,
             },

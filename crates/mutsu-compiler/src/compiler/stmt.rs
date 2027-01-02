@@ -4652,7 +4652,7 @@ impl Compiler {
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
                     self.compile_package_body_stmts(body, has_handler);
-                    self.leave_body_imported_terms(outer_imports);
+                    self.leave_body_imported_terms(outer_imports, body);
                     self.fatalize_calls = saved_fatalize_calls;
                     self.fatal_pragma_cancelled = saved_fatal_cancelled;
                     self.type_body_constants = outer_constants;
@@ -4689,10 +4689,10 @@ impl Compiler {
                 }
             }
 
-            Stmt::PackageRuntimeBody { .. } => {
+            Stmt::PackageRuntimeBody { body, .. } => {
                 let outer_imports = self.imported_terms_around_body();
                 self.compile_package_runtime_body(stmt);
-                self.leave_body_imported_terms(outer_imports);
+                self.leave_body_imported_terms(outer_imports, body);
             }
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
