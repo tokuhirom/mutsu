@@ -1,3 +1,4 @@
+use crate::runtime::registration_role_composition_scope::role_of_composition_scope;
 use super::*;
 
 /// Built-in parametric container/role-like type names that accept `[T]` (or
@@ -425,7 +426,6 @@ impl Interpreter {
         // The scope of a role's body in a class stands where the role does, not
         // in the class.
         if self.is_composition_scope(class) {
-            use crate::runtime::registration_role_composition_scope::role_of_composition_scope;
             return role_of_composition_scope(class).is_none_or(|role| {
                 crate::qualified::package_ancestors(role).any(|around| around == outer)
             });
@@ -496,13 +496,21 @@ impl Interpreter {
     // Cost: O(s), s = the statics of `class_name` and its enclosing packages.
     pub(crate) fn collect_class_body_statics(&self, class_name: &str) -> Vec<(Symbol, Value)> {
         let mut out = Vec::new();
-        // A role body's scope in a class sees the class's statics, then its own.
-        if let Some((class, _)) = class_name.rsplit_once("::&role:") {
-            let mut out = self.collect_class_body_statics(class);
+        let class = Symbol::intern(class_name);
+        // A role body's scope in a class stands where the role is written: it
+        // sees the statics of the packages around the role, then its own.
+        if let Some(role) = self
+            .is_composition_scope(class)
+            .then(|| role_of_composition_scope(class))
+            .flatten()
+        {
+            let around: Vec<Symbol> = crate::qualified::package_ancestors(role).skip(1).collect();
+            for outer in around.into_iter().rev() {
+                self.collect_own_class_body_statics(outer.as_str(), &mut out);
+            }
             self.collect_own_class_body_statics(class_name, &mut out);
             return out;
         }
-        let class = Symbol::intern(class_name);
         let enclosing: Vec<Symbol> = crate::qualified::package_ancestors(class)
             .skip(1)
             .filter(|outer| self.package_body_encloses(class, *outer))

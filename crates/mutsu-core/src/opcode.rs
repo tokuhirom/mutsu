@@ -8078,13 +8078,31 @@ impl ClassBodyNames {
         names
     }
 
-    /// The variables that `body` names ([`Self::named`]).
+    /// Whether the code whose names are `named` names `var`, or can: an
+    /// `EVAL` or a symbolic lookup in it reaches every variable around it.
+    // Cost: O(n), n = `named`.
+    pub fn may_name(named: &[Symbol], var: Symbol) -> bool {
+        named.iter().any(|name| {
+            *name == var || *name == crate::sym!("&EVAL") || *name == crate::sym!("&EVALFILE")
+        })
+    }
+
+    /// The variables that `body` names ([`Self::named`]), and `&EVAL` when it
+    /// can name others ([`Self::may_name`]).
     // Cost: O(n), n = size of `body`.
     fn named_in(body: &[Stmt]) -> Vec<Symbol> {
         #[derive(Default)]
         struct Named {
             seen: std::collections::HashSet<Symbol>,
             names: Vec<Symbol>,
+        }
+        impl Named {
+            fn note(&mut self, name: &str) {
+                let name = Symbol::intern(name);
+                if self.seen.insert(name) {
+                    self.names.push(name);
+                }
+            }
         }
         impl<'ast> crate::ast_visit::Visit<'ast> for Named {
             fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
@@ -8093,16 +8111,52 @@ impl ClassBodyNames {
                     NameKind::ArrayVar => "@",
                     NameKind::HashVar => "%",
                     NameKind::Var | NameKind::AssignTarget | NameKind::TempTarget => "",
+                    NameKind::Call if matches!(name, "EVAL" | "EVALFILE") => "&",
+                    NameKind::Symbolic => {
+                        let any = crate::sym!("&EVAL");
+                        if self.seen.insert(any) {
+                            self.names.push(any);
+                        }
+                        return;
+                    }
                     _ => return,
                 };
                 if name.starts_with(['!', '.', '*']) {
                     return;
                 }
                 let sigil = if name.starts_with(sigil) { "" } else { sigil };
-                let name = Symbol::intern(&format!("{sigil}{name}"));
-                if self.seen.insert(name) {
-                    self.names.push(name);
+                self.note(&format!("{sigil}{name}"));
+            }
+
+            // What a pattern interpolates outside its code blocks, and the
+            // variable that `::(NAME)` may be.
+            fn visit_expr(&mut self, expr: &'ast Expr) {
+                if let Expr::IndirectTypeLookup(name)
+                | Expr::IndirectTypeLookupAssign { expr: name, .. } = expr
+                    && !matches!(&**name, Expr::Literal(text)
+                        if !text.to_value().to_string_value().starts_with(['$', '@', '%', '&']))
+                {
+                    self.note("&EVAL");
                 }
+                if let Expr::Literal(literal) = expr
+                    && matches!(literal.view(), crate::ast::LitView::Regex { .. })
+                {
+                    let value = literal.to_value();
+                    let pattern = match value.view() {
+                        ValueView::Regex(pattern) => Some(pattern.to_string()),
+                        ValueView::RegexWithAdverbs(a) => Some(a.pattern.to_string()),
+                        _ => None,
+                    };
+                    for pattern in pattern.iter() {
+                        for name in CompiledCode::regex_interpolated_var_names(pattern)
+                            .iter()
+                            .chain(&CompiledCode::regex_kebab_var_names(pattern))
+                        {
+                            self.note(name);
+                        }
+                    }
+                }
+                crate::ast_visit::walk_expr(self, expr);
             }
         }
         let mut scan = Named::default();

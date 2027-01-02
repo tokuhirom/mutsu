@@ -625,12 +625,7 @@ impl Interpreter {
             // A method EVAL compiles under its declaring package even if
             // dispatch left the caller's package current. Keep class-body
             // EVAL in its current package (#17609).
-            .or_else(|| {
-                self.routine_stack
-                    .last()
-                    .filter(|frame| frame.is_method)
-                    .map(|frame| frame.package.resolve())
-            })
+            .or_else(|| self.method_unit_package())
             .map(|pkg| {
                 let saved = self.current_package();
                 self.set_current_package(pkg);
