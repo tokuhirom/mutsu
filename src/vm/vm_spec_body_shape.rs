@@ -40,6 +40,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::BareWord(_)
         | SOp::HashVar(_)
         | SOp::CArrayNew { .. }
+        | SOp::TermType(_)
         | SOp::Capture(_)
         | SOp::CodeArgPlain(_)
         | SOp::AttrElems(_)
@@ -73,6 +74,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::AttrHashStore(_)
         | SOp::IndexArgCode(_)
         | SOp::HashStore(_)
+        | SOp::CArrayNewOf
         | SOp::CArrayStore(_) => (2, 1),
         SOp::HashRowStore(_) | SOp::ChainStore { .. } => (3, 1),
         // (The region's value is accounted for by its own ops.)

@@ -4,7 +4,7 @@ use lib $?FILE.IO.parent(3).add('lib-file-scalars');
 # A sub's own `my @v := ...` was checked against, or stored into, the variable
 # of that name the file declares.
 
-plan 38;
+plan 40;
 
 sub answer(&code) { (try code()) // $!.^name }
 
@@ -16,6 +16,8 @@ sub answer(&code) { (try code()) // $!.^name }
     is answer(&array-bind-in-a-block), '["x"]', 'array bind in a block';
     is answer(&hash-bind-in-a-block), '{:b("x")}', 'hash bind in a block';
     is answer(&bind-in-a-nested-sub), '["x"]', 'bind in a nested sub';
+    is answer(&files-array-after-a-loop), 'X::TypeCheck::Binding', 'files array after a loop';
+    is answer(&files-hash-after-a-loop), 'X::TypeCheck::Binding', 'files hash after a loop';
     is answer(&own-type), 'Array[Str].new("x")', 'own type';
     is answer(&own-type-refuses), 'X::TypeCheck::Binding', 'own type refuses';
     is answer(&bound-again), '[5]', 'bound again';

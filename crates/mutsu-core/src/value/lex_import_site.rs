@@ -96,6 +96,9 @@ impl AbsentWord {
 pub struct LexImportSiteCaches {
     words: OnceLock<Box<[Word]>>,
     absent: OnceLock<Box<[AbsentWord]>>,
+    /// Per operator constant, whether the family bound for it takes nothing
+    /// but a `CArray` first ([`LexImportSiteCaches::operator_takes_carrays`]).
+    carrays: OnceLock<Box<[AbsentWord]>>,
     /// Per operator constant, the dispatcher an import set of the chain
     /// bound for it: `(generation, chain, dispatcher)`.
     dispatchers: OnceLock<Box<[DispatcherWord]>>,
@@ -150,6 +153,35 @@ impl LexImportSiteCaches {
         chain_idx: u32,
     ) {
         if let Some(word) = self.absent_words(sites).get(idx) {
+            word.store(generation, chain_idx);
+        }
+    }
+
+    /// Whether the family that `chain_idx` binds for operator constant `idx`
+    /// under `generation` is remembered as one whose every candidate takes a
+    /// `CArray` first, as NativeCall's `postcircumfix:<[ ]>` does.
+    // Cost: O(1), four atomic loads.
+    #[inline]
+    pub fn operator_takes_carrays(&self, idx: usize, generation: u64, chain_idx: u32) -> bool {
+        self.carrays
+            .get()
+            .and_then(|words| words.get(idx))
+            .is_some_and(|word| word.matches(generation, chain_idx))
+    }
+
+    /// Remember what [`Self::operator_takes_carrays`] answers.
+    // Cost: O(1), a few atomic stores; the first call allocates O(sites).
+    pub fn remember_operator_takes_carrays(
+        &self,
+        sites: usize,
+        idx: usize,
+        generation: u64,
+        chain_idx: u32,
+    ) {
+        let words = self
+            .carrays
+            .get_or_init(|| (0..sites).map(|_| AbsentWord::default()).collect());
+        if let Some(word) = words.get(idx) {
             word.store(generation, chain_idx);
         }
     }

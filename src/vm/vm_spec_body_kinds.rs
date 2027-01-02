@@ -133,6 +133,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::OwnDelete(_)
             | SOp::TopicCell(_)
         | SOp::CArrayNew { .. }
+        | SOp::TermType(_)
+        | SOp::CArrayNewOf
         | SOp::PlainList
         | SOp::SeedSet { .. }
         | SOp::SlipRefill(_)
@@ -310,6 +312,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::OwnDelete(_)
             | SOp::TopicCell(_)
             | SOp::CArrayNew { .. }
+            | SOp::TermType(_)
+            | SOp::CArrayNewOf
             | SOp::CArrayStore(_)
             | SOp::PlainList
             | SOp::SeedSet { .. }

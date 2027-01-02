@@ -1152,7 +1152,8 @@ impl Interpreter {
     /// Whether a value call of the program-scope routine `cf` (the code
     /// object `data`) may bind `args` on the positional light path, exactly
     /// as a direct call of it would (#18083). Shared by the value-call chain
-    /// and the `&code` call lane (#9912).
+    /// and the `&code` call lane (#9912). `args` has the primers of a primed
+    /// `data` in place.
     pub(super) fn value_call_light_admits(
         &self,
         data: &crate::value::SubData,
@@ -1189,8 +1190,6 @@ impl Interpreter {
                         || (given < declared
                             && cf.light_required_positionals.is_some_and(|n| n <= given))
                 }
-                && data.assumed_positional.is_empty()
-                && data.assumed_named.is_empty()
                 && !args.iter().any(|a| a.is_string_pair_value())
                 && self.is_positional_light_call_eligible_where(
                     cf,
@@ -1466,7 +1465,10 @@ impl Interpreter {
             // arguments admit it (#18083). A nested routine reads its
             // declaring frame through the code object's captured env, which
             // only the closure path installs.
-            if self.value_call_light_admits(&data, &cf, &args) {
+            if data.assumed_positional.is_empty()
+                && data.assumed_named.is_empty()
+                && self.value_call_light_admits(&data, &cf, &args)
+            {
                 let name_sym = data.name;
                 return self.call_compiled_function_positional_light(
                     &cf,

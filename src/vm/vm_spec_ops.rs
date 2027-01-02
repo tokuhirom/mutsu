@@ -704,6 +704,11 @@ pub(super) enum SOp {
     CodeArgPlain(u8),
     /// `C[T].new` of the `len` body ops from `at` (`vm_spec_carray`).
     CArrayNew { at: u16, len: u8 },
+    /// The type object the sigilless term of name constant `.0` holds
+    /// (an imported `CArray`).
+    TermType(u32),
+    /// `CArray[$type].new` (the class, the element type).
+    CArrayNewOf,
     /// `$array[$i] = v` (index, value) into the typed `CArray` the body's
     /// `my` `k` holds (an effect).
     CArrayStore(u8),

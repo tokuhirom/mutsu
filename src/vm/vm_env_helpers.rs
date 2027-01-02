@@ -3528,7 +3528,13 @@ impl Interpreter {
                 None => continue,
             };
             if cur.is_container_ref() {
-                self.seat_cell_in_owner(Symbol::intern(&name), &cur);
+                // Code of a stored regex finds the container of its own
+                // scope's variable here. Its owner has it already, and the
+                // frame that runs the match can have another variable of the
+                // name (#26162).
+                if !self.regex_state.in_regex_code_block {
+                    self.seat_cell_in_owner(Symbol::intern(&name), &cur);
+                }
                 continue;
             }
             if matches!(

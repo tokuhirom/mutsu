@@ -99,6 +99,31 @@ impl LightItemBlock {
     }
 }
 
+/// Whether the value a subscript pushed just before `next` is an operand of a
+/// later op of the same branch (`@c[$i] * f()`), never the branch's value.
+// Cost: O(1).
+fn is_operand_before(next: Option<&OpCode>) -> bool {
+    matches!(
+        next,
+        Some(
+            OpCode::LoadConst(_)
+                | OpCode::JumpIfFalse(_)
+                | OpCode::GetLocal(_)
+                | OpCode::GetUpvalue { .. }
+                | OpCode::Add
+                | OpCode::Sub
+                | OpCode::Mul
+                | OpCode::Div
+                | OpCode::NumEq
+                | OpCode::NumNe
+                | OpCode::NumLt
+                | OpCode::NumLe
+                | OpCode::NumGt
+                | OpCode::NumGe
+        )
+    )
+}
+
 /// The argument the element `item` is to the parameter `at` of the block `data`: its value when the
 /// element is a cell and every parameter takes the value alone. An aggregate
 /// in a cell keeps it, which itemizes it, unless the parameter takes it apart.
@@ -271,7 +296,7 @@ impl Interpreter {
         // The kernel takes no body that answers the container of a variable,
         // and the loops over an array hand it none that declares one.
         let mut no_kernel = false;
-        for op in &cc.ops {
+        for (at, op) in cc.ops.iter().enumerate() {
             match op {
                 OpCode::WrapVarRef { .. } => no_kernel = true,
                 OpCode::SetLocalDecl { .. } => no_kernel |= Self::may_be_cell_leaf(cc),
@@ -279,7 +304,9 @@ impl Interpreter {
                 OpCode::Index { .. }
                 | OpCode::IndexUpvalue { .. }
                 | OpCode::KeyUpvalue { .. }
-                | OpCode::KeyUpvalueAt { .. } => subscripts = true,
+                | OpCode::KeyUpvalueAt { .. } => {
+                    subscripts |= !is_operand_before(cc.ops.get(at + 1));
+                }
                 _ => {}
             }
         }

@@ -111,11 +111,16 @@ impl Interpreter {
 
     /// `LexImportBuiltinOp` of constant `name` under import chain `chain`
     /// finds no operator: no import set binds one, or the site's memo knows
-    /// this chain binds none (`exec_lex_import_builtin_op_site`).
+    /// this chain binds none (`exec_lex_import_builtin_op_site`). Or only
+    /// NativeCall's `[ ]` over a `CArray`, which no subscript of a compiled
+    /// body reads: each takes an Array or a List, or stops.
     // Cost: O(1).
     pub(super) fn spec_no_op_import(&self, body: &CompiledCode, (chain, name): (u32, u32)) -> bool {
         !crate::runtime::lexical_operator_import_flag::operator_import_possible()
             || self.module.lex_import_site_known_absent(body, chain, name)
+            || self
+                .module
+                .lex_import_site_takes_carrays_only(body, chain, name)
     }
 
     /// `$o.x` of a plain object, or `T.x`, whose class (or an ancestor) declares
