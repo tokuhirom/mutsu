@@ -153,18 +153,10 @@ impl Compiler {
             Self::visit_param_chunks(&cf.param_defs, &mut |chunk| {
                 in_signature.extend_from_slice(&chunk.code.free_var_syms);
             });
-            // So can the string of an `EVAL` in a sub that outlives the block,
-            // or in a closure of such a sub.
-            if !self.is_routine && !self.lexically_in_routine && cf.code.static_name_lookup {
+            // So can the string of an `EVAL` in the sub, or in a closure of it:
+            // by name it would find a variable of the block that calls the sub.
+            if cf.code.static_name_lookup {
                 in_signature.extend(self.evalled_around(&cf.code));
-            } else if cf.code.static_name_lookup {
-                // In a routine the string finds the variable by name, but for
-                // one that the package's body declares too. A method does not
-                // know those.
-                let names = self.evalled_around(&cf.code).into_iter();
-                in_signature.extend(names.filter(|sym| {
-                    self.lexically_in_method || self.around_body_declares(sym.as_str())
-                }));
             }
             let free = cf.code.free_var_syms.iter();
             let called = cf.code.lexsub_refs.iter();
