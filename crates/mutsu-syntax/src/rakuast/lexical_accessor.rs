@@ -121,6 +121,7 @@ pub fn expand(stmt: &Stmt) -> Option<[Stmt; 2]> {
         export_tags: Vec::new(),
         nested_capture_index: None,
         nested_capture_names: Vec::new(),
+        nested_capture_subs: Vec::new(),
         spans: None,
     };
     Some([decl, accessor])

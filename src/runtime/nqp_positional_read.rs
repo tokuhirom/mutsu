@@ -9,10 +9,16 @@ use crate::value::{RuntimeError, Value, ValueView};
 /// `nqp::decont($x)`: strip the container off a value. Raku's `.item` twin at
 /// the nqp level. An aliasing element cell (`%h.values[0]`, a `.pairs` value)
 /// is a container too: the result is the object it holds, so
-/// `nqp::decont(.value) =:= SENTINEL` compares objects (#18812).
+/// `nqp::decont(.value) =:= SENTINEL` compares objects (#18812). So is the
+/// item mark a `$` variable leaves on an aggregate: `nqp::decont($list)` is the
+/// List, which fills an array.
 // Cost: O(1).
 pub(crate) fn nqp_decont(v: Value) -> Value {
-    crate::runtime::types::unwrap_varref_value(v).deref_container()
+    let v = crate::runtime::types::unwrap_varref_value(v).deref_container();
+    if v.is_scalar_leaf() || v.is_lazy_match_value() {
+        return v;
+    }
+    v.deitemize_element()
 }
 
 impl Interpreter {

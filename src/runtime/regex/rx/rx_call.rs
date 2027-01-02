@@ -120,7 +120,8 @@ pub(super) fn subject_has_no_marks(chars: &[char]) -> bool {
 }
 
 impl Interpreter {
-    /// Resolve the `<subrule>` call `name` made from `pkg` at a position where
+    /// Resolve the `<subrule>` call `name` made from `pkg`, by a rule whose code
+    /// runs in `code_package`, at a position where
     /// the caller's captures are `caps`. A call with arguments evaluates them
     /// here, once, and a bridged call hands them to the walk's producer, so
     /// user code in an argument never runs twice. `None` when an argument
@@ -143,7 +144,7 @@ impl Interpreter {
         &mut self,
         name: &NamedAtom,
         site: Option<u32>,
-        pkg: Symbol,
+        (pkg, code_package): (Symbol, Option<Symbol>),
         caps: &crate::runtime::regex_types::RegexCaptures,
         chars: &[char],
         pos: usize,
@@ -163,7 +164,16 @@ impl Interpreter {
                 .take_rule_self()
                 .unwrap_or(RuleSelf::EnteredAt { from: pos, pos });
             let self_mark = self.enter_rule_self(needs_self, rule_self, chars, pkg);
-            let evaluated = self.eval_regex_call_args(&spec.arg_exprs, caps, chars, pos);
+            // The arguments are code of the calling rule.
+            let eval = |interp: &mut Self| {
+                interp.eval_regex_call_args(&spec.arg_exprs, caps, chars, pos)
+            };
+            let evaluated = match code_package {
+                Some(declared) if declared != pkg => {
+                    self.in_rule_package(Some(declared), pkg, eval)
+                }
+                _ => eval(self),
+            };
             if let Some(mark) = self_mark {
                 self.end_scoped_fixtures(mark);
             }

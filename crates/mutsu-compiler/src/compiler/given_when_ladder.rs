@@ -54,6 +54,7 @@ impl super::Compiler {
             super::given_topic_slot::topic_slot_closed(cb, topic_readonly)
                 && !Self::has_inline_scope_phasers(cb)
                 && !Self::has_catch_or_control(cb)
+                && Self::import_region_start(cb).is_none()
                 && Self::inlined_body_caret_placeholders(cb).is_empty()
         };
         // Whether a clause body or matcher runs no user code at all.

@@ -248,6 +248,7 @@ impl Interpreter {
             !is_eval_unit
                 || self.eval.context_routine.is_some()
                 || frame.package == self.current_package_sym()
+                || frame.is_method && self.method_unit_package().is_none()
         });
         let (scope, enclosing_package) = if let Some(frame) = frame {
             (

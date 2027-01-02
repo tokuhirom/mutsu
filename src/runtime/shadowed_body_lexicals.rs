@@ -25,14 +25,66 @@ impl<'ast> crate::ast_visit::Visit<'ast> for OwnDeclarations {
     }
 }
 
+/// The names that the code it walks binds (`:=`) where no block of that code
+/// declares them: they stand for a variable around it.
+#[derive(Default)]
+struct OuterBinds {
+    declared: Vec<std::collections::HashSet<String>>,
+    bound: std::collections::HashSet<String>,
+}
+
+impl OuterBinds {
+    fn note(&mut self, name: &str) {
+        if !self.declared.iter().any(|names| names.contains(name)) {
+            self.bound.insert(name.to_string());
+        }
+    }
+}
+
+impl<'ast> crate::ast_visit::Visit<'ast> for OuterBinds {
+    fn visit_stmts(&mut self, body: &'ast [Stmt]) {
+        let declared = crate::ast::scope_members(body).filter_map(|stmt| match stmt {
+            Stmt::VarDecl { name, .. } => Some(name.clone()),
+            _ => None,
+        });
+        self.declared.push(declared.collect());
+        crate::ast_visit::walk_stmts(self, body);
+        self.declared.pop();
+    }
+
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::Assign {
+            name,
+            op: crate::ast::AssignOp::Bind,
+            ..
+        } = stmt
+        {
+            self.note(name);
+        }
+        crate::ast_visit::walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::AssignExpr {
+            name,
+            is_bind: true,
+            ..
+        } = expr
+        {
+            self.note(name);
+        }
+        crate::ast_visit::walk_expr(self, expr);
+    }
+}
+
 impl Interpreter {
     /// What the names of the variables that the blocks of `stmt`, a statement
     /// of a class body, declare are bound to around it. A block leaves its own
     /// under them, where the class's variable of the name is read from when the
     /// body ends, and the one of the code around the class afterwards:
     /// `class C { my $z = 4; { my $z = 7; our sub h { $z } }; method m { $z } }`.
-    // Cost: O(1) for a statement without a block; else O(n + l), n = size of
-    // the part of it outside the blocks, l = the chunk's locals.
+    // Cost: O(1) for a statement without a block; else O(n * d + l), n = size of
+    // the statement, d = the depth of its blocks, l = the chunk's locals.
     pub(super) fn bindings_hidden_by_block(
         &mut self,
         cx: &super::registration_class_body::ClassBodyCx<'_>,
@@ -55,6 +107,10 @@ impl Interpreter {
         };
         let mut own = OwnDeclarations::default();
         crate::ast::scope_scan::walk_stmt_own_scope(&mut own, stmt);
+        // One it binds anew stays bound.
+        let mut binds = OuterBinds::default();
+        crate::ast_visit::Visit::visit_stmt(&mut binds, stmt);
+        own.0.extend(binds.bound);
         (chunk.code.locals.iter())
             .filter(|name| !own.0.contains(name.as_str()))
             .filter(|name| crate::env::is_plain_user_lexical(name.trim_start_matches(['@', '%'])))

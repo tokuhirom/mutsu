@@ -3811,6 +3811,9 @@ pub enum Stmt {
         /// method, inside the package body.
         #[serde(default)]
         nested_capture_names: Vec<String>,
+        /// Those of `nested_capture_names` that are routines (`f` of a `sub f`).
+        #[serde(default)]
+        nested_capture_subs: Vec<Symbol>,
         /// Where the name, signature and block were written (ADR-10723
         /// Stage 2); `None` for a declaration nobody wrote.
         #[serde(default)]

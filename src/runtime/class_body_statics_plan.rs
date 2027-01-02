@@ -86,7 +86,13 @@ impl Interpreter {
         }
         let writes: Arc<[(Symbol, Value)]> = self.collect_class_body_statics(class_name).into();
         let mut own = Vec::new();
-        self.collect_own_class_body_statics(class_name, &mut own);
+        // What is around the role of a composition scope is not around the class
+        // that runs its code.
+        if self.is_composition_scope(key) {
+            own.extend_from_slice(&writes);
+        } else {
+            self.collect_own_class_body_statics(class_name, &mut own);
+        }
         let plan = StaticsPlan {
             tier: crate::env::Env::seed_tier_for_writes(&writes),
             writes,

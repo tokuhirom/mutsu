@@ -87,6 +87,19 @@ pub(crate) fn pattern_names_var(pattern: &str, key: &str) -> bool {
     })
 }
 
+impl crate::runtime::routine_tables::RoutineTables {
+    /// The captured declaring scope of rule candidate `def`. A rule of a role
+    /// closes over what is around the role, whichever class composes it.
+    // Cost: O(1), a map probe or two.
+    fn token_capture(&self, def: &FunctionDef) -> Option<&std::sync::Arc<Vec<(String, Value)>>> {
+        let of = |package| {
+            let key = crate::qualified::qualified(package, def.name);
+            self.token_captures.get(&key)
+        };
+        def.composed_role.and_then(of).or_else(|| of(def.package))
+    }
+}
+
 impl Interpreter {
     /// Bind the captured declaring scope of rule candidate `def` in `env` where
     /// `env` has no binding of that name, for a caller that restores `env`
@@ -99,11 +112,26 @@ impl Interpreter {
         }
         let captured = self
             .types.routines()
-            .token_captures
-            .get(&crate::qualified::qualified(def.package, def.name))
+            .token_capture(def)
             .cloned();
         for (key, value) in captured.iter().flat_map(|c| c.iter()) {
             if !self.env.contains_key(key) {
+                self.env.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
+    /// Bind the captured declaring scope of rule candidate `def` in `env`, over
+    /// the bindings it has, for a caller that restores `env` afterwards.
+    // Cost: O(c), c = the captured variables; one relaxed load when no rule
+    // has a capture.
+    pub(in crate::runtime::regex) fn bind_token_def_capture(&mut self, def: &FunctionDef) {
+        if !ANY_TOKEN_CAPTURE.load(Ordering::Relaxed) {
+            return;
+        }
+        let captured = self.types.routines().token_capture(def).cloned();
+        for (key, value) in captured.iter().flat_map(|c| c.iter()) {
+            if key != Self::regex_own_names_key().as_str() {
                 self.env.insert(key.clone(), value.clone());
             }
         }
@@ -150,10 +178,7 @@ impl Interpreter {
             let registry = self.types.routines();
             defs.iter()
                 .filter_map(|def| {
-                    registry
-                        .token_captures
-                        .get(&crate::qualified::qualified(def.package, def.name))
-                        .cloned()
+                    registry.token_capture(def).cloned()
                 })
                 .flat_map(|entries| entries.iter().cloned().collect::<Vec<_>>())
                 .collect()
@@ -201,8 +226,7 @@ impl Interpreter {
         let registry = self.types.routines();
         defs.iter().any(|def| {
             registry
-                .token_captures
-                .get(&crate::qualified::qualified(def.package, def.name))
+                .token_capture(def)
                 .is_some_and(|entries| !entries.is_empty())
         })
     }

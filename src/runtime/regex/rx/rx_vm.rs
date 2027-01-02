@@ -821,7 +821,7 @@ impl Interpreter {
                         if !name.spec().arg_exprs.is_empty() {
                             publish_rule_self!();
                         }
-                        match with_rule_dispatch!(program, self.rx_call_resolve(name, site, pkg, levels.top().caps(), chars, pos)) {
+                        match with_rule_dispatch!(program, self.rx_call_resolve(name, site, (pkg, code_package!()), levels.top().caps(), chars, pos)) {
                             None => false,
                             Some(ResolvedCall {
                                 verdict,
