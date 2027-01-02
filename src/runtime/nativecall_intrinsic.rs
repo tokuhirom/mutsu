@@ -192,7 +192,7 @@ pub(crate) fn is_pinned_nativecall_types_source(path: &str) -> bool {
 /// the answer.
 // Cost: O(c) to count the candidates, c = the family's; O(c) file checks on a
 // new dispatcher.
-fn subscript_family_is_pinned(dispatcher: &Value) -> bool {
+pub(crate) fn subscript_family_is_pinned(dispatcher: &Value) -> bool {
     thread_local! {
         // The dispatcher is held, so its address names no other value.
         static LAST: std::cell::RefCell<Option<(Value, usize, bool)>> =

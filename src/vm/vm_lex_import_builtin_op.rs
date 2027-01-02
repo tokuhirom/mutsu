@@ -42,6 +42,13 @@ impl Interpreter {
         {
             return Ok(ip + 1);
         }
+        if self
+            .module
+            .lex_import_site_takes_carrays_only(code, chain_idx, name_idx)
+            && self.subscript_target_is_list(code, ip + 1)
+        {
+            return Ok(ip + 1);
+        }
         let sites = code.constants.len();
         let generation = self.module.lexical_imports.generation();
         let memoizable = self.module.builtin_op_fallback_depth == 0;
@@ -79,6 +86,7 @@ impl Interpreter {
                 chain_idx,
                 dispatcher.clone(),
             );
+            Self::note_carray_subscript_import(code, (chain_idx, name_idx), generation, dispatcher);
         }
         let mut next_ip = ip + 1;
         let Some(dispatcher) = dispatcher else {

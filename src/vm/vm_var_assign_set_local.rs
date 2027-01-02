@@ -1277,7 +1277,12 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) {
-        if code.binds_slot_in_routine(idx) {
+        if crate::env_key_names::is_plain_code_lexical_name(name)
+            && code.declares_slot(idx)
+            && self.in_eval_unit_code()
+        {
+            self.set_env_plain_lexical(name, code.locals_sym.get(idx).copied(), value);
+        } else if self.binds_own_slot(code, idx) {
             self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), value);
         } else {
             self.set_env_with_main_alias(name, value);
@@ -4453,11 +4458,14 @@ impl Interpreter {
                 let sym = code.locals_sym.get(idx).copied();
                 self.set_env_plain_lexical(name, sym, val.clone());
             }
-        } else if is_vardecl
+        } else if (is_vardecl
             && !is_bind
             && !is_rebind
             && !is_constant
             && (code.is_routine || code.declared_in_routine)
+            || (is_vardecl || is_bind)
+                && Self::declares_variable_of(code, idx)
+                && self.in_eval_unit_code())
             && crate::env_key_names::is_plain_code_lexical_name(name)
         {
             // A routine's own `my &c = ...` declaration: a fresh binding of a
@@ -4467,6 +4475,8 @@ impl Interpreter {
             // The one-Symbol insert a plain scalar declaration takes, instead
             // of the by-name writer's intern and alias probes (~3k Ir per
             // declaration in a closure-bearing light frame, #20479).
+            // An `EVAL` runs in the frame of its caller, whose cell of the
+            // name must not take the value (#26191).
             let sym = code.locals_sym.get(idx).copied();
             self.set_env_plain_lexical(name, sym, val.clone());
         } else if skip_env_write && code.is_plain_container_local(idx) {
@@ -4477,12 +4487,14 @@ impl Interpreter {
             && (code.is_routine
                 || code.declared_in_routine
                 || code.lexically_in_routine
-                || code.hiding_block_slots.contains(&(idx as u32)))
-            && (is_vardecl || code.declares_slot(idx))
+                || code.hiding_block_slots.contains(&(idx as u32))
+                || self.in_eval_unit_code())
+            && (is_vardecl || Self::declares_variable_of(code, idx))
         {
             // A variable the running routine declares itself is its own
             // binding: never the compunit's same-named variable (#19887). Nor
-            // is one that hides it (`where { do { my @e = 3 }; ... }`).
+            // is one that hides it (`where { do { my @e = 3 }; ... }`), or one
+            // that an `EVAL` declares (#26191).
             self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), val.clone());
         } else {
             self.set_env_with_main_alias_sym(name, code.locals_sym.get(idx).copied(), val.clone());

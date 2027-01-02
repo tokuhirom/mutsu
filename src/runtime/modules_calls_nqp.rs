@@ -27,7 +27,7 @@ mod nqp_container_test;
 mod box_target;
 mod cstr_repr;
 mod compunit_scope;
-mod constraint_meta;
+pub(crate) mod constraint_meta;
 mod container_element_proxy;
 mod supply_tappable;
 mod find_method_fallback;

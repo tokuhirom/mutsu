@@ -2994,6 +2994,9 @@ impl Interpreter {
                     // The code of a pattern runs in the scope of its match, and
                     // the variable it finds there is not its constant (#25706).
                     self.set_env_pattern_constant(&name, val.clone());
+                } else if constant_decl && self.in_eval_unit_code() {
+                    // Nor is a file's variable the constant of an `EVAL`.
+                    self.set_env_routine_own(&name, val.clone());
                 } else if fresh_binding_decl {
                     // See the `fresh_binding_decl` comment above: this store
                     // must not write through a same-named outer captured
@@ -8777,7 +8780,7 @@ impl Interpreter {
             }
             // Cost: O(e + f + n * r), e = the closure's env entries, f = the body's free variables, n = the enclosing blocks' routines, r = one `&name` resolution.
             OpCode::CaptureNestedMethodEnv(spec) => {
-                self.exec_capture_nested_method_env_op(spec);
+                self.exec_capture_nested_method_env_op(code, spec);
                 *ip += 1;
             }
             // Cost: O(s), s = the number of suggestions copied into the error.

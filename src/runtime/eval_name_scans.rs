@@ -415,6 +415,15 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
         if let Stmt::SetLine(n, _) = stmt {
             self.line = *n;
         }
+        // A method hoisted out of a nested block: the block still has its
+        // code, where the names of the block are in scope.
+        if let Stmt::MethodDecl {
+            nested_capture_index: Some(_),
+            ..
+        } = stmt
+        {
+            return;
+        }
         self.unit_package |= matches!(stmt, Stmt::Package { is_unit: true, .. });
         // `also is TRAIT(ARG);` in a `unit module` names a trait.
         if self.unit_package

@@ -803,6 +803,19 @@ pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
                 _ => None,
             };
         }
+        // The two halves of a rational: `Rat`, `FatRat`, and the `Rat` inside
+        // a `RatStr`.
+        _ if matches!(bare, "numerator" | "denominator")
+            && let Some((numerator, denominator)) =
+                crate::value::rat_parts::to_big_rat_parts(obj)
+            && !matches!(obj.view(), ValueView::Int(_) | ValueView::BigInt(_)) =>
+        {
+            return Some(Value::from_bigint(if bare == "numerator" {
+                numerator
+            } else {
+                denominator
+            }));
+        }
         // A value with roles mixed in keeps their attributes in its role
         // cell (`nqp::getattr($r, $r.WHAT, '$!entry-point')` on a routine
         // that does NativeCall's `Native`), the rest on the inner value.

@@ -843,11 +843,30 @@ impl Compiler {
                 routines,
             } => {
                 self.compile_expr(closure);
+                // The closure holds the value of a constant, not its name.
+                let (mut names, mut constants) = (Vec::new(), Vec::new());
+                for key in routines {
+                    let Some(term) = crate::term_names::term_spelling(key.as_str()) else {
+                        names.push(*key);
+                        continue;
+                    };
+                    if let Some(value) = self.constant_value(term).cloned() {
+                        constants.push((*key, self.code.add_constant(value)));
+                    }
+                }
                 self.code.emit(OpCode::CaptureNestedMethodEnv(Box::new(
                     crate::opcode::NestedMethodCaptureSpec {
                         index: *index,
                         group: *group,
-                        routines: routines.clone(),
+                        routines: names,
+                        constants,
+                        import_sets: self
+                            .lexical_import_chain
+                            .iter()
+                            .skip(self.package_import_mark)
+                            .rev()
+                            .copied()
+                            .collect(),
                     },
                 )));
             }
@@ -1856,7 +1875,11 @@ impl Compiler {
                     } else if let Some(module) = &marks.imported_from {
                         // The variable a `use` of a package body imports.
                         let module_idx = self.code.add_constant(Value::str(module.to_string()));
-                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        let key = match marks.sigilless_decl {
+                            true => crate::term_names::bareword_target_key(name),
+                            false => name.clone(),
+                        };
+                        let name_idx = self.code.add_constant(Value::str(key));
                         self.code.emit(OpCode::GetImportedVar {
                             module_idx,
                             name_idx,

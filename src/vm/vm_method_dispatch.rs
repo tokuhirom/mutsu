@@ -3066,6 +3066,9 @@ fn captured_name_reachable(
     sym: Symbol,
 ) -> bool {
     (cc.mentions_name_memo(sym) != Some(false)
+        // A term is captured under its term key and mentioned by its name.
+        || crate::term_names::term_spelling(sym.as_str())
+            .is_some_and(|term| cc.mentions_name_memo(Symbol::intern(term)) != Some(false))
         || sym.starts_with("__mutsu_")
         || !signature_reads_only_builtins(method_def))
         && !method_def.param_syms().contains(&sym)

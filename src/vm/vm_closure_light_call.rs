@@ -181,6 +181,26 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         loop_item: bool,
     ) -> Option<Result<Value, RuntimeError>> {
+        let sources = self.dispatch.pending_call_arg_sources();
+        let sources_any = sources.is_some_and(|sources| {
+            sources.len() == args.len() && sources.iter().any(Option::is_some)
+        });
+        let how = (sources_any, loop_item, false);
+        self.call_closure_light_with(data, cc, args, compiled_fns, how)
+    }
+
+    /// [`Self::try_call_closure_light`], told whether the call's site knows a
+    /// variable among `args` (`sources_any`), and whether `args` has the
+    /// primers of a `.assuming`-made closure in place (`primed`).
+    // Cost: as `try_call_closure_light`.
+    pub(super) fn call_closure_light_with(
+        &mut self,
+        data: &crate::gc::Gc<crate::value::SubData>,
+        cc: &CompiledCode,
+        args: &[Value],
+        compiled_fns: &CompiledFns,
+        (sources_any, loop_item, primed): (bool, bool, bool),
+    ) -> Option<Result<Value, RuntimeError>> {
         let shape = cc
             .light_closure_shape
             .get_or_init(|| LightClosureShape::of(cc));
@@ -197,12 +217,6 @@ impl Interpreter {
             return Some(Ok(self.cell_leaf_item(cc, answer)));
         }
         let param_syms = data.param_name_syms();
-        let sources_any = self
-            .dispatch
-            .pending_call_arg_sources()
-            .is_some_and(|sources| {
-                sources.len() == args.len() && sources.iter().any(Option::is_some)
-            });
         // A destructured argument (`.map(-> ($a, $b) {...})`) is taken apart
         // into one value per slot.
         let parts = param_syms.light_parts_params.as_ref();
@@ -245,7 +259,7 @@ impl Interpreter {
             (args, laid_out),
             // A call whose site knows a variable among the arguments hands over
             // their values; only a loop's items are the containers.
-            (sources_any, loop_item || !sources_any),
+            (sources_any, loop_item || !sources_any, primed),
         )?;
         // A loop binds the parameters of a body that calls methods by name for
         // less than an env tier costs, but not those of a list of variables.
@@ -344,6 +358,16 @@ impl Interpreter {
             return None;
         }
         let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
+        if !data.assumed_positional.is_empty() {
+            if kinds.named || kinds.slip {
+                return None;
+            }
+            let any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
+            let result =
+                self.try_primed_closure_light(&data, &cc, start..end, any, compiled_fns)?;
+            self.stack.truncate(keep);
+            return Some(result);
+        }
         // A body that only computes on machine integers needs no frame.
         #[cfg(feature = "jit")]
         if !kinds.named
@@ -429,7 +453,7 @@ impl Interpreter {
             ),
             // Of a call laid out for another signature, which argument is a
             // variable is lost.
-            (sources_any, laid_out.is_none() && !kinds.slip),
+            (sources_any, laid_out.is_none() && !kinds.slip, false),
         )?;
         if super::vm_closure_topic_twin::callee_may_name_topic(shape) && !admitted.needs_names {
             if !self.light_params_can_be_named(&data, &cc) {
@@ -500,6 +524,13 @@ impl Interpreter {
             else {
                 return false;
             };
+            // NativeCall's `[ ]` is a few routines over a `CArray`.
+            if self
+                .module
+                .lex_import_site_takes_carrays_only(cc, *chain_idx, *name_idx)
+            {
+                return false;
+            }
             cc.lexical_import_chains
                 .get(*chain_idx as usize)
                 .and_then(|chain| {
@@ -518,6 +549,7 @@ impl Interpreter {
     /// Whether the call qualifies, and how its arguments bind. Reads only.
     /// `filled`: the signature `args` were laid out for (`SpreadArgs::fill`).
     /// `terms_bound`: the arguments of `\x` parameters are the containers.
+    /// `primed`: `args` has the closure's positional primers in place.
     fn closure_light_admits<'p>(
         &self,
         data: &'p crate::value::SubData,
@@ -525,7 +557,7 @@ impl Interpreter {
         shape: &LightClosureShape,
         param_syms: &'p crate::value::ParamNameSyms,
         (args, filled): (&[Value], Option<&'p [crate::vm::LightDefParam]>),
-        (sources_any, terms_bound): (bool, bool),
+        (sources_any, terms_bound, primed): (bool, bool, bool),
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
         // (`claim_task_root`), nor be the task's root frame, so an `await`
@@ -561,7 +593,7 @@ impl Interpreter {
                     .any(|name| name.with_str(crate::local_read_names::possible))))
             || (shape.lex_import_ops && self.light_body_has_live_operator_import(cc))
             || !self.lexicals.escaping_our_lexical_names.is_empty()
-            || !data.assumed_positional.is_empty()
+            || !(primed || data.assumed_positional.is_empty())
             || !data.assumed_named.is_empty()
             || args.len() != shape.params as usize
             || (shape.bare && !(data.is_bare_block && args.is_empty()))

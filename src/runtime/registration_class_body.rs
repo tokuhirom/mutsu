@@ -930,43 +930,6 @@ impl Interpreter {
             && (self.types.has_class(&package) || self.types.has_role(&package))
     }
 
-    /// What the names of the variables that a block of a class body declares
-    /// are bound to around it. The block leaves its own under them, where the
-    /// class's variable of the name is read from when the body ends:
-    /// `class C { my $z = 4; { my $z = 7; our sub h { $z } }; method m { $z } }`.
-    // Cost: O(l), l = locals of the block's chunk; two env probes for each.
-    fn bindings_hidden_by_block(
-        &mut self,
-        stmt: &Stmt,
-        chunk: Option<&crate::opcode::CompiledDeclExpr>,
-    ) -> Vec<(Symbol, Option<Value>)> {
-        let (Stmt::Block(..), Some(chunk)) = (stmt, chunk) else {
-            return Vec::new();
-        };
-        chunk
-            .code
-            .locals
-            .iter()
-            .filter(|name| {
-                crate::env::is_plain_user_lexical(name.trim_start_matches(['@', '%']))
-            })
-            .filter_map(|name| {
-                let sym = Symbol::intern(name);
-                let mut binding = self.env.get_sym(sym)?.clone();
-                // What the block assigns before its own declaration stays.
-                if !name.starts_with(['@', '%']) && !binding.is_container_ref() {
-                    binding = binding.into_container_ref();
-                    self.env.insert_sym(sym, binding.clone());
-                }
-                // Its declared type goes with it.
-                let type_key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym);
-                let declared = self.env.get_sym(type_key).cloned();
-                Some([(sym, Some(binding)), (type_key, declared)])
-            })
-            .flatten()
-            .collect()
-    }
-
     /// Any other class-body statement: validate anonymous-method attribute
     /// references, then execute the statement with the class visible in the
     /// registry.
@@ -1030,7 +993,7 @@ impl Interpreter {
                 Value::package(Symbol::intern(cx.name)),
             );
         }
-        let hidden = self.bindings_hidden_by_block(stmt, chunk);
+        let hidden = self.bindings_hidden_by_block(cx, stmt, chunk);
         let result = self.run_class_body_chunk_or_raw(chunk, std::slice::from_ref(stmt));
         for (name, binding) in hidden {
             match binding {

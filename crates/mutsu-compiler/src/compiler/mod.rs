@@ -1374,6 +1374,9 @@ pub struct Compiler {
     /// compiled while it is non-empty gets an `OpCode::LexImportCall`
     /// prefix. Nested routines and closures inherit it.
     lexical_import_chain: Vec<Symbol>,
+    /// How many of them stand around the package whose body this compiles
+    /// (`NestedMethodCaptureSpec::import_sets` lists the others).
+    package_import_mark: usize,
     /// The import regions (`OpCode::ImportScope::region`) of the blocks
     /// enclosing the code being compiled, outermost first. Nested routines
     /// and closures inherit it and record it as
@@ -3024,6 +3027,7 @@ impl Compiler {
             fatalize_exempt: Vec::new(),
             fatal_slice_indices: Vec::new(),
             lexical_import_chain: Vec::new(),
+            package_import_mark: 0,
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),
             lexical_set_scope: HashMap::new(),

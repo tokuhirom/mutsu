@@ -240,9 +240,12 @@ impl Interpreter {
         };
         // `clone` binds an `@` attribute to an itemized Array as it is
         // (`.clone(tasks => $arr)`), where `new` would wrap the item
-        // as one element.
+        // as one element. An itemized Seq is listed likewise.
         let checked = if sigil == '@' {
-            checked.deitemize_for_sigil_bind()
+            match checked.view() {
+                ValueView::Seq(_) => crate::value::flat::deitemize_flat_operand(&checked),
+                _ => checked.deitemize_for_sigil_bind(),
+            }
         } else {
             checked
         };

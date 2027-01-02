@@ -2039,21 +2039,8 @@ impl Compiler {
                     continue;
                 }
                 if is_value && let Stmt::Call { name, args, .. } = stmt {
-                    let positional: Option<Vec<Expr>> = args
-                        .iter()
-                        .map(|arg| match arg {
-                            crate::ast::CallArg::Positional(expr) => Some(expr.clone()),
-                            _ => None,
-                        })
-                        .collect();
-                    if let Some(positional_args) = positional {
-                        sub_compiler.compile_expr(&Expr::Call {
-                            name: *name,
-                            args: positional_args,
-                            listop: false,
-                        });
-                        continue;
-                    }
+                    sub_compiler.compile_tail_stmt_call_value(*name, args);
+                    continue;
                 }
                 if is_value && sub_compiler.compile_tail_builtin_value(stmt) {
                     continue;

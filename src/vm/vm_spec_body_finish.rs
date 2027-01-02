@@ -202,6 +202,8 @@ pub(super) fn ops_ask_names(ops: &[SOp]) -> bool {
                 | SOp::BareWord(_)
                 | SOp::ImportWord { .. }
                 | SOp::CArrayNew { .. }
+                | SOp::TermType(_)
+                | SOp::CArrayNewOf
                 | SOp::NoOpImport { .. }
                 | SOp::Reduce { .. }
                 | SOp::PairOf { .. }
