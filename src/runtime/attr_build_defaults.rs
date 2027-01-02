@@ -888,6 +888,12 @@ impl Interpreter {
         let Some(captured) = captured_env else {
             return self.eval_decl_trait_arg(arg);
         };
+        if role.is_none_or(|args| args.iter().next().is_none())
+            && is_read_in_its_own_frame(arg)
+            && self.running_scope_has_terms(captured)
+        {
+            return self.eval_decl_trait_arg(arg);
+        }
         use crate::vm::vm_block_env::{BlockEnvSave, ClosedBlockEnv};
         let save = match self.open_block_env_tier() {
             save @ BlockEnvSave::Tier(_) => save,
@@ -924,6 +930,68 @@ impl Interpreter {
         }
         *self.env_mut() = base;
         result
+    }
+
+    /// Whether `captured` holds constants only and the running scope, or that
+    /// of its module, reads the same under their names: an evaluation needs no
+    /// scope of its own. A container counts only as itself, because a default
+    /// can write to it (`has $.a = KV++`). An enum key, a type or a routine of
+    /// the name could be nearer here.
+    // Cost: O(c * (d + p)), c = names in `captured`, d = env tiers, p =
+    // packages the running code could belong to; O(1) expected where it holds
+    // anything else.
+    fn running_scope_has_terms(
+        &mut self,
+        captured: &crate::env_capture_view::CapturedScope,
+    ) -> bool {
+        captured.iter().all(|(key_sym, value)| {
+            let same = |own: &Value| {
+                own.same_binding(value)
+                    || !own.is_container_ref()
+                        && !value.is_container_ref()
+                        && crate::runtime::values_identical(own, value)
+            };
+            key_sym.with_str(|key| {
+                crate::runtime::term_names::term_spelling(key).is_some_and(|name| {
+                    (match self.env.get_sym(*key_sym) {
+                        Some(own) => same(own),
+                        // (What a package imported under the name is nearer.)
+                        None => {
+                            !self.module.module_imported_lexical_names.contains_name(key)
+                                && self.module_scope_lexical(key).is_some_and(|own| same(&own))
+                        }
+                    }) && self.enum_bare_value(name).is_none()
+                        && self.env.get_sym(super::dispatch_key::amp_sym(Symbol::intern(name))).is_none()
+                        && self.names_no_type(name)
+                })
+            })
+        })
+    }
+
+    /// Whether no type is known as `name` here (`!has_type`), remembered for
+    /// the registry's generation and the running packages. What neither of
+    /// them tells is asked every time: the env, an import, and a `my` type,
+    /// which a block hides and shows.
+    // Cost: O(1) expected once remembered; else that of `has_type`.
+    fn names_no_type(&mut self, name: &str) -> bool {
+        let sym = Symbol::intern(name);
+        if crate::symbol::may_have_lexical_storage(sym)
+            || self.types.is_my_scoped_type_name(name)
+            || self.types.hides_type_name(name)
+            || self.env.get_sym(sym).is_some()
+            || self.module.package_symbol_alias(name).is_some()
+        {
+            return !self.has_type(name);
+        }
+        let asked = (self.types.registry_write_generation(), self.running_package_context());
+        if self.caches.names_of_no_type.get(&sym) == Some(&asked) {
+            return true;
+        }
+        let none = !self.has_type(name);
+        if none {
+            self.caches.names_of_no_type.insert(sym, asked);
+        }
+        none
     }
 
     /// [`Self::eval_decl_trait_arg_with_captured_env`] when no block tier can
@@ -996,6 +1064,16 @@ fn attr_slot_still_seed(cur: &Value, seed: &Value) -> bool {
         (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
         _ => false,
     }
+}
+
+/// Whether `arg` has no closure and no `EVAL`, which could look its names up
+/// by the package they stand in.
+// Cost: O(1).
+fn is_read_in_its_own_frame(arg: &DeclTraitArg) -> bool {
+    let DeclTraitArg::Compiled(chunk) = arg else {
+        return false;
+    };
+    chunk.code.closure_compiled_codes.is_empty() && chunk.code.eval_reachable_syms().next().is_none()
 }
 
 /// The plain lexicals a declaration expression names, each paired with the

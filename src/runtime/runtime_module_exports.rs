@@ -1200,7 +1200,7 @@ impl Interpreter {
                 if self.repeats_file_import()
                     && let Some(value) = self.imported_var_value(module, &name, tags)
                 {
-                    self.note_body_import(&name, &value);
+                    self.note_body_import(&name, &value, false);
                 }
                 self.note_block_bound_import(&name);
                 self.note_block_import_tag(module, &name, tags);
@@ -1260,7 +1260,7 @@ impl Interpreter {
                     && !crate::qualified::is_qualified_str(&target)
                 {
                     let previous = self.env.get(&env_target).cloned();
-                    self.note_body_import(&env_target, &value);
+                    self.note_body_import(&env_target, &value, true);
                     self.module.module_imported_names.push((
                         env_target.clone(),
                         value.clone(),

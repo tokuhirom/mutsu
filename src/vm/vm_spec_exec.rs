@@ -372,13 +372,15 @@ impl Interpreter {
     ) -> Box<SpecResume> {
         let stop_ip = ip;
         let mut items = stack.take_all();
+        let (ip, given_from) = run
+            .spec
+            .given_resume(ip, drain, locals.as_slice(), &mut items);
         let ip = super::vm_spec_body_nested::topic_resume(
             &run.spec.topics,
             ip,
             locals.as_slice(),
             &mut items,
         );
-        let (ip, given_from) = run.spec.given_resume(ip, drain, &mut items);
         let in_try = super::vm_spec_try::try_resume(run.body, &run.spec.tries, ip, &mut items);
         let (ip, for_resume) = match in_try {
             Some((ip, state)) => (ip, Some(state)),

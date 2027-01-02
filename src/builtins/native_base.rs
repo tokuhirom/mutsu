@@ -139,7 +139,7 @@ fn returns_the_instance(payload: &Value, method: &str) -> bool {
 ///
 /// [`native_base_payload`]: crate::value::numeric_payload::native_base_payload
 // Cost: O(1) (at most seven attribute-map lookups).
-fn subclass_payload(target: &Value) -> Option<Value> {
+pub(crate) fn subclass_payload(target: &Value) -> Option<Value> {
     if let Some(payload) = crate::value::numeric_payload::native_base_payload(target) {
         return Some(payload);
     }

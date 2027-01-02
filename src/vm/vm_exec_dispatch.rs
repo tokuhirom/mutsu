@@ -7187,7 +7187,7 @@ impl Interpreter {
                     topic_readonly,
                     catch.is_some().then_some(*ip as u32),
                 );
-                *ip += 1;
+                *ip = self.topic_state.given_start(*ip);
             }
             // Cost: O(1) amortized, one topic scope record and a slot clear.
             OpCode::GivenLeave => {

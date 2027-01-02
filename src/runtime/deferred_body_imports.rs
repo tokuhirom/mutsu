@@ -19,6 +19,8 @@
 //! `AlphaOpaque` at construction time, and the bareword degrades to the plain
 //! string `"AlphaOpaque"` (#8842).
 
+use std::collections::{HashMap, HashSet};
+
 use super::{Interpreter, ValueMap};
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
@@ -29,13 +31,46 @@ pub(crate) struct BodyImport {
     name: String,
     value: Value,
     package: Symbol,
+    /// Whether `module_imported_names` has an entry of this import too.
+    logged: bool,
+}
+
+/// How a package of a module's file has a name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NameOrigin {
+    /// A `use` that the package sees imported it.
+    Import,
+    /// A `use` in the body of another package of the file did. It is found for
+    /// what runs without a package of its own; any other meaning is nearer.
+    ImportOfOtherBody,
+    /// The file declares it, over the import of another package.
+    Declared,
+}
+
+impl NameOrigin {
+    /// Of a name the file imports; `body_only` if only bodies of packages do.
+    // Cost: O(1).
+    pub(crate) fn of_file_import(body_only: bool) -> Self {
+        if body_only { Self::ImportOfOtherBody } else { Self::Import }
+    }
+
+    /// Of a name that a package has a meaning of its own for.
+    // Cost: O(1).
+    pub(crate) fn of_body(imported: bool) -> Self {
+        if imported { Self::Import } else { Self::Declared }
+    }
+
+    // Cost: O(1).
+    pub(crate) fn is_import(self) -> bool {
+        self != Self::Declared
+    }
 }
 
 impl Interpreter {
     /// Note that a `use` imported `name` into the package that is running, when
-    /// a module is being loaded.
+    /// a module is being loaded; `logged` as in [`BodyImport`].
     // Cost: O(|name|).
-    pub(crate) fn note_body_import(&mut self, name: &str, value: &Value) {
+    pub(crate) fn note_body_import(&mut self, name: &str, value: &Value, logged: bool) {
         if self.module.module_load_stack.is_empty() || self.current_package_is_global() {
             return;
         }
@@ -44,6 +79,7 @@ impl Interpreter {
             name: name.to_string(),
             value: value.clone(),
             package,
+            logged,
         });
     }
 
@@ -78,6 +114,30 @@ impl Interpreter {
             .collect()
     }
 
+    /// The names that only a `use` in the body of a package imports: every entry
+    /// of `imported` of the name is one of `body`.
+    // Cost: O(b + i), b = body imports, i = imported names; O(1) without body
+    // imports.
+    pub(crate) fn body_only_imports(
+        body: &[BodyImport],
+        imported: &[(String, Value, Option<Value>)],
+    ) -> HashSet<String> {
+        let mut left: HashMap<&str, isize> = HashMap::new();
+        for import in body.iter().filter(|import| import.logged) {
+            *left.entry(import.name.as_str()).or_default() += 1;
+        }
+        if left.is_empty() {
+            return HashSet::new();
+        }
+        for (name, ..) in imported {
+            if let Some(left) = left.get_mut(name.as_str()) {
+                *left -= 1;
+            }
+        }
+        let only = left.into_iter().filter(|(_, left)| *left == 0);
+        only.map(|(name, _)| name.to_string()).collect()
+    }
+
     /// Record what the names of `imports` mean in each plain package (`module
     /// B { .. }`) that is none of the types `owners`: a routine of one finds
     /// the names of the whole file otherwise.
@@ -110,7 +170,7 @@ impl Interpreter {
                 .or_default();
             for (name, value, imported) in meanings {
                 values.insert(name.clone(), value);
-                names.insert(name, imported);
+                names.insert(name, NameOrigin::of_body(imported));
             }
         }
     }
@@ -202,8 +262,8 @@ impl crate::runtime::module_state::ModuleState {
             .or_default();
         for (name, _) in &imported {
             let bare = name.strip_prefix(['$', '@', '%']).unwrap_or(name);
-            names.entry(bare.to_string()).or_insert(true);
-            names.entry(name.clone()).or_insert(true);
+            names.entry(bare.to_string()).or_insert(NameOrigin::Import);
+            names.entry(name.clone()).or_insert(NameOrigin::Import);
         }
     }
 }

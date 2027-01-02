@@ -581,10 +581,7 @@ impl Interpreter {
         // The read-only mark of a pointy block's parameter ends with the block.
         let _readonly_guard = restore_outer_topic
             .then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
-        let body_start = match self.topic_state.given_starts_at.take() {
-            Some((at, from)) if at == *ip => from,
-            _ => *ip + 1,
-        };
+        let body_start = self.topic_state.given_start(*ip);
         let end = body_end as usize;
 
         self.capture_tagged_topic_element(code, &topic);

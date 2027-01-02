@@ -1,8 +1,8 @@
 use Test; use lib $?FILE.IO.parent(3).child('lib');
 # A module's names, used by a program that has an enum value of the name.
 enum EP (KV => 74);
-use DefaultsBesideConstants;
-plan 42;
+use DefaultsBesideConstants; use ConstantsOfAnotherBody;
+plan 46;
 
 for 1..2 -> $round {
     my $m = DefaultsBesideConstants::Nearer::M.new;
@@ -34,4 +34,7 @@ for 1..2 -> $round {
     is ((1, 2).map({ DefaultsBesideConstants::Objects::f($_) }).map({ .j, .k })), ((1, 1), (2, 2)),
         "the parameter of a routine ($round)";
     is (.j, .k given DefaultsBesideConstants::Sigilless::M.new), ([3], [3]), "a sigilless variable of a package ($round)";
+    is ConstantsOfAnotherBody::Without::evaluated(), 'KV', "not what another body imports ($round)";
+    is (ConstantsOfAnotherBody::With::plain(), ConstantsOfAnotherBody::With::evaluated()), (7, 7),
+        "the body that imports it ($round)";
 }

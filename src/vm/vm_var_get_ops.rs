@@ -1,5 +1,6 @@
 use super::*;
 use crate::meta_ns::MetaNs;
+use crate::runtime::deferred_body_imports::NameOrigin;
 
 /// The `Package(Any)` a declaration seeds into `env` before its binding is
 /// made. A package-qualified term key (`\Graph::Indexed`) is only ever declared
@@ -1708,7 +1709,9 @@ impl Interpreter {
             && !crate::qualified::is_qualified(name_sym)
         {
             let enum_key = Symbol::intern(&crate::runtime::enum_bare_names::enum_bare_key(name));
-            if self.env().overlay_get_sym(enum_key).is_none() {
+            if self.env().overlay_get_sym(enum_key).is_none()
+                && !self.is_file_term_around_own_enum(name, key, own)
+            {
                 return Some(own.clone());
             }
         }
@@ -1717,7 +1720,13 @@ impl Interpreter {
         {
             return None;
         }
-        let term = key.with_str(|key| self.module_imported_lexical(key))?;
+        let term = key.with_str(|key| {
+            let names = &self.module.module_imported_lexical_names;
+            let origin = self.lookup_in_running_package(names, key)?;
+            (*origin == NameOrigin::Import)
+                .then(|| self.module_scope_lexical(key))
+                .flatten()
+        })?;
         let enum_val = self.enum_bare_value(name)?;
         let ValueView::Enum { enum_type, .. } = enum_val.view() else {
             return None;
@@ -1727,6 +1736,63 @@ impl Interpreter {
         crate::qualified::package_parent(enum_type)
             .is_none()
             .then_some(term)
+    }
+
+    /// Whether `term`, a term of the running frame, is only a copy of what the
+    /// file declares as `key`, where a package of the running code declares an
+    /// enum with the key `name`, and none inside that package has a term of the
+    /// name: the enum is nearer. A block of a regex has such copies.
+    // Cost: O(1) where no module declares the term; else O(p), p = packages
+    // the running routine could belong to.
+    fn is_file_term_around_own_enum(&self, name: &str, key: Symbol, term: &Value) -> bool {
+        let Some(file) = key.with_str(|key| self.module_scope_lexical(key)) else {
+            return false;
+        };
+        // The copy is the file's own container. What the frame bound itself (a
+        // parameter, a `my \KV`) is not, also when it holds the same value.
+        if !term.is_container_ref() || !file.same_binding(term) {
+            return false;
+        }
+        let enum_val = self.enum_bare_value(name);
+        let Some(ValueView::Enum { enum_type, .. }) = enum_val.as_ref().map(Value::view) else {
+            return false;
+        };
+        let Some(home) = crate::qualified::package_parent(enum_type) else {
+            return false;
+        };
+        let inside_home = self.running_package_candidates().into_iter().flatten();
+        let mut inside_home = inside_home.filter_map(|own| {
+            let own = crate::qualified::package_ancestors(Symbol::intern(own));
+            let own: Vec<Symbol> = own.collect();
+            let home_at = own.iter().position(|package| *package == home)?;
+            Some(own[..home_at].to_vec())
+        });
+        inside_home.next().is_some_and(|inside| {
+            !inside
+                .into_iter()
+                .any(|package| self.package_has_term(package, key))
+        })
+    }
+
+    /// Whether the body of `package` itself declares or imports the term `key`.
+    // Cost: O(1) expected, three probes.
+    fn package_has_term(&self, package: Symbol, key: Symbol) -> bool {
+        key.with_str(|name| {
+            let imported = self
+                .module
+                .module_imported_lexical_names
+                .get(package.as_str());
+            let imported = imported.and_then(|names| names.get(name));
+            imported == Some(&NameOrigin::Import)
+        }) || {
+            let held = self.lexicals.package_lexicals.read();
+            key.with_str(|name| {
+                held.get(package.as_str())
+                    .is_some_and(|names| names.get(name).is_some())
+            })
+        } || self
+            .get_our_var_sym(crate::qualified::qualified_var(package, key))
+            .is_some()
     }
 
     /// The type the running package (or an enclosing one) declares under
