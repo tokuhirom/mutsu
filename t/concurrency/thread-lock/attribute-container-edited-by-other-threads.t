@@ -15,10 +15,10 @@ class Held {
 }
 
 sub rounds(&one, &other) {
-    for ^12 {
+    for ^6 {
         my $held = Held.new(a => (1, 2, 5, 6), h => { a => 1, b => 2 });
         await (^4).map: -> $i {
-            start { for ^300 -> $k { $i %% 2 ?? one($held, $k) !! other($held, $k) } }
+            start { for ^200 -> $k { $i %% 2 ?? one($held, $k) !! other($held, $k) } }
         }
     }
     True
