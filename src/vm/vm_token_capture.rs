@@ -4,6 +4,10 @@
 use super::*;
 use crate::symbol::Symbol;
 
+/// The `&name` of a variable around a type, and the routine of the type's body
+/// that hides it.
+type HidingRoutine = (Symbol, Value);
+
 impl Interpreter {
     /// Capture, for every rule `owner` declares, the declaring frame's
     /// variables its pattern names, as shared cells: the rule analogue of
@@ -64,7 +68,7 @@ impl Interpreter {
         &mut self,
         owner: Symbol,
         around: &[(Symbol, u32)],
-    ) -> (Vec<(Symbol, Value)>, Vec<(Symbol, u32)>) {
+    ) -> (Vec<HidingRoutine>, Vec<(Symbol, u32)>) {
         let mut hiding = Vec::new();
         let mut slots = Vec::with_capacity(around.len());
         for &(amp, slot) in around {
@@ -204,7 +208,7 @@ impl Interpreter {
         key: Symbol,
         patterns: &[String],
         outer_lexical_slots: &[(Symbol, u32)],
-        hiding: &[(Symbol, Value)],
+        hiding: &[HidingRoutine],
     ) {
         {
             let slots: Vec<(Symbol, usize)> = outer_lexical_slots
