@@ -103,7 +103,7 @@ impl Interpreter {
     // Cost: O(n), n = length of the names.
     pub(crate) fn names_our_scalar_only(&self, stash: &str, word: &str) -> bool {
         let package = match stash {
-            "OUR" => self.current_package_sym(),
+            "OUR" => self.our_stash_package(),
             "GLOBAL" => crate::symbol::wk::global_package(),
             _ => return false,
         };

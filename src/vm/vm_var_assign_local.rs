@@ -724,8 +724,8 @@ impl Interpreter {
     /// scoped `our` variables overlaid so a var stored only in the `our` store
     /// (not mirrored in env) is still present.
     pub(crate) fn our_pseudo_stash(&mut self) -> Value {
-        let cur = self.current_package();
-        loan_env!(self, package_stash_value(&cur))
+        let cur = self.our_stash_package();
+        loan_env!(self, package_stash_value(cur.as_str()))
     }
 
     pub(crate) fn add_sigil_prefix(name: &str) -> String {
