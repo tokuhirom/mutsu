@@ -2266,7 +2266,9 @@ impl Env {
     ) -> Option<Env> {
         use crate::env_capture_view::Layer;
         use crate::symbol::flags;
-        let mut nodes: Vec<&Env> = Vec::with_capacity(4);
+        // Room for the chain of nested calls: growing to it from four cost
+        // three allocations per capture (#22212).
+        let mut nodes: Vec<&Env> = Vec::with_capacity(32);
         let mut cur = Some(self);
         while let Some(env) = cur {
             if env.tombstones.is_some() {
