@@ -141,9 +141,18 @@ impl Compiler {
         }
         let body = [Stmt::Expr(expr.clone())];
         self.hand_down_routine_scoped_names(&mut chunk_compiler);
+        chunk_compiler.in_decl_chunk = true;
         let routine_names = chunk_compiler.routine_scoped_names.clone();
+        // The package's term of the name is further out, as it is for what a
+        // routine declares.
+        let nearer = self.terms_of_blocks_in_package_body();
+        chunk_compiler.routine_scoped_names.extend(nearer);
+        let own_names = chunk_compiler.routine_scoped_names.clone();
+        let mut constants = chunk_compiler.enclosing_term_constants.clone();
+        constants.retain(|name| !chunk_compiler.enclosing_sigilless.contains(name));
         let (mut code, fns) = chunk_compiler.compile(&body);
-        Self::note_routine_scoped_free(&mut code, &routine_names);
+        Self::note_routine_scoped_free(&mut code, &own_names);
+        code.decl_chunk_terms = Some(self.terms_bound_once(&code, &routine_names, &constants));
         // The registration binds what a closure in the expression calls too.
         code.inherit_child_lexsub_refs();
         self.note_lexsub_origins(&mut code);

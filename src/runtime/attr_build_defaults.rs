@@ -1053,10 +1053,10 @@ fn captured_lexical_cells(
 }
 
 /// The term keys (`\K`) of the bare words `code` reads: the names a constant
-/// is bound under.
+/// is bound under. Also those the compiler found bound once.
 // Cost: O(o), o = the chunk's ops.
 fn bareword_term_keys(code: &crate::opcode::CompiledCode) -> Vec<Symbol> {
-    let mut keys: Vec<Symbol> = Vec::new();
+    let mut keys: Vec<Symbol> = code.decl_chunk_terms.clone().unwrap_or_default();
     for op in &code.ops {
         if let crate::opcode::OpCode::GetBareWord(idx, _) | crate::opcode::OpCode::GetBareWordOverScalar(idx, _) = op {
             let key = crate::term_names::term_key_sym(code.const_sym(*idx));

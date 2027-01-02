@@ -2866,7 +2866,9 @@ impl Interpreter {
             // same-named slot clobbers the live value with an uninitialized
             // sibling's. The per-write mirror (`flush_local_to_env`) keeps env
             // tracking the live slot instead. All-false with the gate off.
-            if code.dup_named_locals.get(i).copied().unwrap_or(false) {
+            if code.dup_named_locals.get(i).copied().unwrap_or(false)
+                || crate::opcode::is_lex_free_slot(name)
+            {
                 continue;
             }
             if self.begin_value_slot_is_behind(i, name) {
@@ -2947,7 +2949,9 @@ impl Interpreter {
     /// three) keeps publishing exactly as before.
     pub(super) fn sync_env_from_locals_needed(&mut self, code: &CompiledCode) {
         for (i, name) in code.locals.iter().enumerate() {
-            if code.dup_named_locals.get(i).copied().unwrap_or(false) {
+            if code.dup_named_locals.get(i).copied().unwrap_or(false)
+                || crate::opcode::is_lex_free_slot(name)
+            {
                 continue;
             }
             if self.begin_value_slot_is_behind(i, name) {
