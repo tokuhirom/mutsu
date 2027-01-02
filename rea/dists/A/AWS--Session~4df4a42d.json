@@ -31,23 +31,22 @@
   "dist": "AWS::Session",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in assignment to $!timeout; expected Int but got Any (Any)",
         "nok": 0,
-        "ok": 0,
+        "ok": 3,
         "plan": 3,
-        "secs": 0.48,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/credentials-env.t",
       "raku": {
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 27.85,
+        "secs": 27.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -61,30 +60,29 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 51.76,
+        "secs": 51.93,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in assignment to $!timeout; expected Int but got Any (Any)",
         "nok": 0,
-        "ok": 0,
+        "ok": 2,
         "plan": 2,
-        "secs": 0.27,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/credentials.t",
       "raku": {
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 21.83,
+        "secs": 20.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -96,7 +94,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 4.45,
+        "secs": 3.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -106,7 +104,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 30.2,
+        "secs": 29.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -120,7 +118,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 2.81,
+        "secs": 2.33,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -139,10 +137,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "05115a36",
+    "mutsu_commit": "df381e81",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -153,13 +151,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/AWS%3A%3ASession/AWS%3A%3ASession%3Aver%3C0.8.0%3E%3Aauth%3Ccpan%3AHANENKAMP%3E.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 6,
     "baseline_files": 3,
-    "mutsu_assertions": 1,
-    "parity_files": 1,
-    "regressed_files": 2
+    "mutsu_assertions": 6,
+    "parity_files": 3,
+    "regressed_files": 0
   },
   "version": "0.8.0"
 }
