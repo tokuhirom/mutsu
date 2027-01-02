@@ -109,9 +109,31 @@ impl Compiler {
     ) {
         let region_mark = self.import_region_chain.len();
         let idx = self.emit_import_scope_region(stmts);
+        // The block may open a set that is open around it already, the unit's
+        // `use` of the same import list: what was noted of that one holds
+        // again behind the block.
+        let around: Vec<_> = match idx {
+            Some(_) => (self.lexical_import_chain.iter())
+                .map(|&id| {
+                    let mark = self.lexical_set_decl_mark.get(&id).copied();
+                    (id, mark, self.lexical_set_scope.get(&id).copied())
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         let chain_mark = self.enter_lexical_use_block(stmts);
         body(self);
         self.lexical_import_chain.truncate(chain_mark);
+        for (id, mark, scope) in around {
+            match mark {
+                Some(mark) => self.lexical_set_decl_mark.insert(id, mark),
+                None => self.lexical_set_decl_mark.remove(&id),
+            };
+            match scope {
+                Some(scope) => self.lexical_set_scope.insert(id, scope),
+                None => self.lexical_set_scope.remove(&id),
+            };
+        }
         self.import_region_chain.truncate(region_mark);
         if let Some(idx) = idx {
             self.code.patch_import_scope_end(idx);
