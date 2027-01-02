@@ -1102,8 +1102,11 @@ impl Interpreter {
                 {
                     continue;
                 }
-                // A package's own variable is no variable of a caller.
-                if is_eval_unit && self.means_package_variable(&name) {
+                // A package's own variable is no variable of a caller, and
+                // neither is one that the sub or the closure around the
+                // `EVAL` holds.
+                if is_eval_unit && (self.means_package_variable(&name) || self.sub_holds_cell(*sym) || self.frame_held_cell(*sym).is_some())
+                {
                     continue;
                 }
                 if is_eval_unit {

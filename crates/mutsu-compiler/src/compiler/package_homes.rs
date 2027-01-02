@@ -540,15 +540,6 @@ impl Compiler {
         }
     }
 
-    /// Whether the body of the package around this routine declares `name`.
-    // Cost: O(s), s = the scopes open around the routine from the body on.
-    pub(super) fn around_body_declares(&self, name: &str) -> bool {
-        self.around_body.as_ref().is_some_and(|around| {
-            let mut body = around.scopes.iter().filter(|(body, _)| *body);
-            around.own.contains(name) || body.any(|(_, frame)| frame.declares(name))
-        })
-    }
-
     /// The table for a signature expression (a default, a `where`) of a
     /// routine declared here, whose signature declares `bound`.
     // Cost: as `inherit_package_homes`, plus O(h * b), h = the table, b = |bound|.
