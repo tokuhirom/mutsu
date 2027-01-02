@@ -270,12 +270,13 @@ impl Interpreter {
         if pkg_guard.is_some() && self.lexicals.class_has_package_lexicals(def_package) {
             let (routine, block) = (&cf.code.routine_scoped_free, &cf.code.body_block_free);
             // Nor does the class's variable stand for one of a block in its body.
-            let evalled = &cf.code.eval_routine_scoped_names;
-            let nearer = if block.is_empty() && evalled.is_empty() {
-                std::borrow::Cow::Borrowed(routine.as_slice())
-            } else {
-                std::borrow::Cow::Owned([routine.as_slice(), block, evalled].concat())
-            };
+            let mut nearer = std::borrow::Cow::Borrowed(routine.as_slice());
+            if !block.is_empty() {
+                nearer.to_mut().extend_from_slice(block);
+            }
+            if !cf.code.eval_routine_scoped_names.is_empty() {
+                nearer.to_mut().extend(cf.code.evalled_outer_names());
+            }
             self.inject_class_body_statics_saving_except(
                 def_package,
                 &mut shadowed_by_statics,

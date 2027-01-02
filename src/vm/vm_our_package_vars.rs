@@ -42,6 +42,7 @@
 //! stores. See `our_package_scalar_cell`.
 
 use super::*;
+use crate::runtime::registration_role_composition_scope::composer_and_role;
 
 impl Interpreter {
     /// The container that the root package's stash holds for the scalar `key`,
@@ -293,6 +294,30 @@ impl Interpreter {
             .map(|(_, held)| held)
     }
 
+    /// Whether the array or hash `name` that code of a package stores is a
+    /// variable of the package's body, and not the file's `our` one of the
+    /// name: the code declares it (`declares`), the package has it, or the env
+    /// shows another container than the `our` store of the file.
+    // Cost: O(1) for a scalar and outside a package; else as
+    // `package_body_has_nearer`.
+    pub(super) fn container_of_package_body(&self, name: Symbol, declares: bool) -> bool {
+        let text = name.as_str();
+        if !text.starts_with(['@', '%'])
+            || crate::qualified::is_global_package(self.current_package_sym())
+            || crate::qualified::is_qualified(name)
+        {
+            return false;
+        }
+        let shows_another = || {
+            let shown = self.env().get_sym(name).map(Value::deref_container);
+            let ours = self
+                .get_our_var_sym(name)
+                .map(|held| held.deref_container());
+            matches!((shown, ours), (Some(shown), Some(ours)) if !shown.same_binding(&ours))
+        };
+        declares || self.package_body_has_nearer(text) || shows_another()
+    }
+
     /// Whether the running code means an enclosing `my` by `name`, although the
     /// package has a variable of the name (`CompiledCode::my_over_our`, #23622).
     // Cost: O(m), m = the names the chunk records (none for most units).
@@ -385,11 +410,17 @@ impl Interpreter {
                 && crate::qualified::package_ancestors(f.package).any(|p| p == around))
             .then_some(f.package)
         });
+        // The code of a role's body does not see the variables of the class
+        // that takes it, whose package the method's frame names.
+        let composer = self
+            .is_composition_scope(cur_sym)
+            .then(|| composer_and_role(cur_sym))
+            .flatten()
+            .map(|(class, _)| class);
         let candidates = [
             nested_package,
             frame.and_then(|f| f.lexical_package),
-            self.running_method_class()
-                .filter(|_| !self.is_composition_scope(cur_sym)),
+            self.running_method_class().filter(|_| composer.is_none()),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -398,6 +429,7 @@ impl Interpreter {
         candidates
             .into_iter()
             .flatten()
+            .filter(|candidate| composer != Some(*candidate))
             .find_map(|candidate| self.our_package_var_entry_in(name_sym, candidate, &probe))
     }
 

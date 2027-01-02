@@ -134,7 +134,13 @@ impl Interpreter {
         self.env()
             .get_sym(Self::regex_routines_key())
             .and_then(Value::as_str)
-            .map(|names| names.split(' ').filter(|n| !n.is_empty()).map(Symbol::intern).collect())
+            .map(|names| {
+                names
+                    .split(' ')
+                    .filter(|n| !n.is_empty())
+                    .map(Symbol::intern)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -150,7 +156,9 @@ impl Interpreter {
             .and_then(Value::as_str)
             .map(|names| {
                 let names = names.split(' ').filter(|n| !n.is_empty());
-                names.map(|n| Symbol::intern(n.trim_start_matches('='))).collect()
+                names
+                    .map(|n| Symbol::intern(n.trim_start_matches('=')))
+                    .collect()
             })
             .unwrap_or_default()
     }
@@ -161,7 +169,10 @@ impl Interpreter {
     // `carrier_regex_own_names`.
     fn names_hiding_held(&self, is_eval_unit: bool) -> Vec<Symbol> {
         if is_eval_unit {
-            return self.running_code().map(|c| self.open_own_names(c)).unwrap_or_default();
+            return self
+                .running_code()
+                .map(|c| self.open_own_names(c))
+                .unwrap_or_default();
         }
         self.env()
             .get_sym(Self::regex_own_names_key())
@@ -187,9 +198,7 @@ impl Interpreter {
     /// EVAL uses its explicit context rule.
     // Cost: O(p), p = package name length.
     pub(super) fn carrier_package_context(&self, is_eval_unit: bool) -> CarrierPackageContext {
-        if !is_eval_unit
-            && let Some(package) = self.env().get_sym(Self::regex_package_key())
-        {
+        if !is_eval_unit && let Some(package) = self.env().get_sym(Self::regex_package_key()) {
             let package = package.to_string_value();
             let distribution = self
                 .env()
@@ -214,7 +223,8 @@ impl Interpreter {
         }
         // A `load-source` unit is a compunit of its own: it is not written
         // inside the routine that called the loader.
-        if is_eval_unit && self.module.standalone_eval_unit_depth == Some(self.routine_stack.len()) {
+        if is_eval_unit && self.module.standalone_eval_unit_depth == Some(self.routine_stack.len())
+        {
             return CarrierPackageContext {
                 scope: "GLOBAL".to_string(),
                 enclosing_package: None,
@@ -240,7 +250,10 @@ impl Interpreter {
                 }),
             )
         } else {
-            (current_package.clone(), is_eval_unit.then(|| current_package.clone()))
+            (
+                current_package.clone(),
+                is_eval_unit.then(|| current_package.clone()),
+            )
         };
         let distribution = self.module.current_distribution.clone().or_else(|| {
             self.module
@@ -364,11 +377,20 @@ impl Interpreter {
             // its code may assign (#24508).
             let names = assigned_code_names(body);
             compiler.seed_eval_caller_code_vars(
-                names.iter().filter(|name| self.is_code_variable(name)).map(String::as_str),
+                names
+                    .iter()
+                    .filter(|name| self.is_code_variable(name))
+                    .map(String::as_str),
             );
         }
         if is_eval_unit {
             compiler.mark_as_eval_unit();
+            compiler.eval_answers_value = self
+                .module
+                .evals_through_caller
+                .last()
+                .copied()
+                .unwrap_or(false);
             if let [scope] = self.eval_scope_names()
                 && crate::compiler::Compiler::names_outer_scope(body)
             {
@@ -458,7 +480,9 @@ impl Interpreter {
                         .map(String::as_str),
                 );
                 compiler.seed_eval_lexsubs(
-                    self.eval_scope_names().iter().flat_map(|scope| scope.routines.iter().copied()),
+                    self.eval_scope_names()
+                        .iter()
+                        .flat_map(|scope| scope.routines.iter().copied()),
                     body,
                 );
                 // The routines around the `EVAL` call are around the unit too:
@@ -482,9 +506,11 @@ impl Interpreter {
                 });
                 eval_routine_names.extend_from_slice(&of_body_blocks);
                 compiler.seed_body_block_names(&of_body_blocks);
-                compiler
-                    .routine_scoped_names
-                    .extend(eval_routine_names.iter().map(|sym| sym.as_str().to_string()));
+                compiler.routine_scoped_names.extend(
+                    eval_routine_names
+                        .iter()
+                        .map(|sym| sym.as_str().to_string()),
+                );
             }
         } else {
             // A body nothing owns (a regex code block, a `where` clause run by
@@ -510,8 +536,8 @@ impl Interpreter {
         }
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
-        compiler.eval_context_dead_routine = is_eval_unit
-            && self.eval.context_routine == Some(EvalContextRoutineState::Dead);
+        compiler.eval_context_dead_routine =
+            is_eval_unit && self.eval.context_routine == Some(EvalContextRoutineState::Dead);
         if is_eval_unit {
             compiler.seed_outer_code_var_names(self.eval_site_amp_lexicals());
             // The EVAL unit's enclosing scopes are the seeded names, so a
@@ -571,7 +597,8 @@ impl Interpreter {
         if let Some(saved) = saved_version {
             crate::parser::set_current_language_version(&saved);
         }
-        self.lexicals.inherit_frame_lexical_for_body(body, &mut code, &mut fns);
+        self.lexicals
+            .inherit_frame_lexical_for_body(body, &mut code, &mut fns);
         // ADR-0037 Slice 4: bake the resolved target callable id onto this
         // unit's own `CompiledCode` (not a `Compiler` field, and not an
         // `OpCode::Return` payload -- see the ADR's §5 Slice 4 note on the
@@ -585,8 +612,7 @@ impl Interpreter {
         // unit's own mainline -- exactly `EVAL`'s own compilation unit, not
         // a routine the snippet itself declares.
         if is_eval_unit
-            && let Some(EvalContextRoutineState::Live(Some(target_id))) =
-                self.eval.context_routine
+            && let Some(EvalContextRoutineState::Live(Some(target_id))) = self.eval.context_routine
         {
             code.eval_context_target_callable_id = Some(target_id);
         }
@@ -1021,9 +1047,12 @@ impl Interpreter {
                 if let Some(value) = self.env.get_sym(*sym).cloned()
                     && !value.is_container_ref()
                 {
-                    self.env.insert_sym(*sym, Value::container_ref(crate::gc::Gc::new(
-                        crate::value::ContainerCell::new(value),
-                    )));
+                    self.env.insert_sym(
+                        *sym,
+                        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                            value,
+                        ))),
+                    );
                     if !code.free_var_writes.contains(sym) {
                         out.push(sym.resolve());
                     }
@@ -1225,8 +1254,11 @@ impl Interpreter {
                 // And the `sub`s of the class bodies the block ran.
                 let added = self.routine_keys_missing_from(&saved_functions);
                 self.keep_global_our_protos(&saved_proto_functions);
-                let class_body =
-                    self.class_body_routines_to_keep(&added, &saved_functions, &saved_proto_functions);
+                let class_body = self.class_body_routines_to_keep(
+                    &added,
+                    &saved_functions,
+                    &saved_proto_functions,
+                );
                 if !class_body.functions.is_empty() {
                     crate::runtime::cow_table_mut(&mut saved_functions)
                         .map_mut()
@@ -1366,7 +1398,6 @@ impl Interpreter {
         // is none of its own.
         result.map(|last_value| last_value.unwrap_or(Value::NIL))
     }
-
 }
 
 pub(crate) fn composed_result_to_args(value: Value, prefer_single: bool) -> Vec<Value> {
@@ -1476,6 +1507,11 @@ impl Interpreter {
                     || s.starts_with(['@', '%', '&', '$'])
                     || code.locals.iter().any(|l| l == s)
             }) {
+                continue;
+            }
+            // The unit reads its file's variable, and the env has the one of
+            // that name a caller declared.
+            if sym.with_str(|name| self.unit_lexical_container(name).is_some()) {
                 continue;
             }
             if let Some(value) = self.env.get_sym(*sym).cloned()

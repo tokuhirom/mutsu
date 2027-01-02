@@ -128,6 +128,11 @@ pub struct VarMarks {
     /// part of [`VarMarks::is_plain`]: the declaration compiles as the plain
     /// one it is.
     pub user_traits_lifted: bool,
+    /// The declaration is the import of a `use` in a type's or package's body
+    /// (`rakuast::body_imports`): it binds the variable the named module
+    /// exports under the declared name, and the initializer is there for the
+    /// shape of the bind only. Not part of [`VarMarks::is_plain`].
+    pub imported_from: Option<Box<str>>,
     /// Where a single variable's `my`/`our`/`state` declaration was written,
     /// for the worry about declaring it again. Not part of
     /// [`VarMarks::is_plain`]: it changes no execution path.

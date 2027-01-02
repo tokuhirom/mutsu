@@ -2017,6 +2017,9 @@ pub struct Compiler {
     /// are in `CompiledCode::body_block_free` although the code names them
     /// nowhere.
     pub(super) evalled_block_names: std::collections::BTreeSet<String>,
+    /// The scope of the `EVAL` on the left of the assignment being compiled
+    /// (`EVAL($code) = 5`), until the op that makes the call is emitted.
+    pub(super) assigned_eval_scope: Option<u32>,
     /// While the run-time half of a split package body compiles: how many
     /// scopes are open directly in it. Those opened further in are its blocks.
     split_body_scopes: Option<usize>,
@@ -2507,6 +2510,9 @@ pub struct Compiler {
     use_declared_names: std::collections::HashSet<String>,
     /// True for an `EVAL`'d unit (`mark_as_eval_unit`).
     in_eval_unit: bool,
+    /// This `EVAL` unit answers the value of its last statement, never a
+    /// container: `$source.EVAL`, `EVALFILE`.
+    pub eval_answers_value: bool,
     /// This code is compiled inside an `EVAL` unit, at any depth: its compiler
     /// does not see the declarations of the scope the `EVAL` runs in.
     in_eval_lineage: bool,
@@ -3165,6 +3171,7 @@ impl Compiler {
             body_statement_is_block: false,
             body_block_names: std::collections::HashSet::new(),
             evalled_block_names: std::collections::BTreeSet::new(),
+            assigned_eval_scope: None,
             split_body_scopes: None,
             next_method_block_names: std::collections::HashSet::new(),
             in_closure_body: false,
@@ -3265,6 +3272,7 @@ impl Compiler {
             hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
+            eval_answers_value: false,
             in_eval_lineage: false,
             outside_eval_names: std::rc::Rc::from([]),
             hoisted_from_names: std::rc::Rc::from([]),
@@ -4183,6 +4191,9 @@ impl Compiler {
         let shadowed = self.scope_routine_decls.iter().any(|&(level, decl)| {
             decl == sym && local_level.is_none_or(|bound_at| level > bound_at)
         });
+        // So is one that a block around this body declares, inside the scope
+        // of the binding: the body holds it (`inherit_block_lexsubs`).
+        let shadowed = shadowed || local_level.is_none() && self.enclosing_lexsubs.contains(&sym);
         if shadowed {
             AmpBinding::ShadowedByRoutine
         } else if self.import_hides_amp(name) {
@@ -7896,7 +7907,23 @@ impl Compiler {
                             // (`compile_routine_tail_expr`: an `is rw` routine
                             // body recompiled through the interpreter carrier
                             // still returns its tail's container, ADR-0059.)
-                            self.with_escape(true, |c| c.compile_routine_tail_expr(expr));
+                            let compile = |c: &mut Self| {
+                                c.with_escape(true, |c| c.compile_routine_tail_expr(expr));
+                            };
+                            // A constant is its value (`constant c = 4`), and
+                            // `Array.[0]` reads a type object.
+                            let named = match expr {
+                                Expr::Index { target, .. } => target.as_ref(),
+                                _ => expr,
+                            };
+                            if matches!(named, Expr::BareWord(name)
+                                if !self.sigilless_locals.contains(name.as_str())
+                                    && !self.enclosing_sigilless.contains(name.as_str()))
+                            {
+                                compile(self);
+                            } else {
+                                self.with_eval_container_tail(compile);
+                            }
                             self.emit_unit_tail_result();
                             continue;
                         }
@@ -7926,7 +7953,9 @@ impl Compiler {
                         // used to answer whatever `$_` held (#20797).
                         Stmt::Assign { name, .. } if self.unit_tail_on_stack => {
                             self.compile_stmt(stmt);
-                            self.emit_tail_var_stmt_value(stmt, name, true);
+                            self.with_eval_container_tail(|c| {
+                                c.emit_tail_var_stmt_value(stmt, name, true);
+                            });
                             self.emit_unit_tail_result();
                             continue;
                         }
@@ -8006,13 +8035,15 @@ impl Compiler {
                             is_statement_modifier,
                             ..
                         } => {
-                            self.compile_routine_tail_if(
-                                cond,
-                                then_branch,
-                                else_branch,
-                                binding_var,
-                                *is_statement_modifier,
-                            );
+                            self.with_eval_container_tail(|c| {
+                                c.compile_routine_tail_if(
+                                    cond,
+                                    then_branch,
+                                    else_branch,
+                                    binding_var,
+                                    *is_statement_modifier,
+                                );
+                            });
                             self.emit_unit_tail_result();
                             continue;
                         }
@@ -8030,6 +8061,13 @@ impl Compiler {
                             } else {
                                 var_name
                             };
+                            if self.in_eval_unit && Self::is_plain_lexical_name(&var_name) {
+                                self.with_eval_container_tail(|c| {
+                                    c.emit_tail_var_stmt_value(stmt, &var_name, true);
+                                });
+                                self.emit_unit_tail_result();
+                                continue;
+                            }
                             let slot = self.alloc_local(&var_name);
                             self.code.emit(OpCode::GetLocal(slot));
                             self.emit_unit_tail_result();
@@ -8105,6 +8143,16 @@ impl Compiler {
             self.code.shadowed_body_lexicals.push(name);
         }
         self.take_compiled()
+    }
+
+    /// Compile the tail of a unit. That of an `EVAL` answers the container it
+    /// names, as an `is rw` routine's does: `EVAL(q/$y/) = 5`.
+    // Cost: O(1) plus `compile`.
+    fn with_eval_container_tail(&mut self, compile: impl FnOnce(&mut Self)) {
+        let rw_tail = self.rw_tail;
+        self.rw_tail |= self.in_eval_unit && self.unit_tail_on_stack && !self.eval_answers_value;
+        compile(self);
+        self.rw_tail = rw_tail;
     }
 
     /// Dispose of a compilation unit's tail value: into `$_` (the

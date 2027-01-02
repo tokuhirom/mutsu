@@ -70,6 +70,26 @@ impl Interpreter {
         })
     }
 
+    /// A key subscript on top of the stack whose aggregate is a list, read as
+    /// a container (`sub f is rw { @a<x> }`): the Failure of a plain read in
+    /// place of the two. `false` leaves them.
+    // Cost: O(1) for another aggregate; else as `keyless_key_read`.
+    pub(super) fn refuse_key_of_list_on_top(&mut self) -> bool {
+        let [.., target, index] = self.stack.as_slice() else {
+            return false;
+        };
+        if !target.with_deref(|held| held.descalarize().is_array_view_value()) {
+            return false;
+        }
+        let (target, index) = (target.deref_container(), index.clone());
+        let Some(failure) = self.keyless_key_read(target.descalarize(), &index) else {
+            return false;
+        };
+        self.stack.truncate(self.stack.len() - 2);
+        self.stack.push(failure);
+        true
+    }
+
     /// `target{dim; ...}` of a keyless value: the first dimension already
     /// fails, once per key. Always a List, as such a subscript is a slice
     /// before 6.e.

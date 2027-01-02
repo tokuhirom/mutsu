@@ -270,6 +270,17 @@ pub fn term_rebind_error(term: &str) -> ParseFailure {
     build_rebind_error(term, Rebind::Term, 0)
 }
 
+/// The `X::Bind::Rebind` for `name := ...`, a name with a package in front: a
+/// type of this program or of the core cannot be rebound, nor can any other term.
+// Cost: O(s * |name| + t), s = the open scopes, t = the types in them.
+pub fn qualified_rebind_error(name: &str) -> ParseFailure {
+    let is_type = crate::parser::stmt::simple::is_user_declared_type(name)
+        || crate::parser::stmt::simple::has_type_in_package(name)
+        || crate::known_compound_types::is_known_compound_type(name);
+    let why = if is_type { Rebind::Type } else { Rebind::Term };
+    build_rebind_error(name, why, 0)
+}
+
 /// Build the compile-time error rakudo raises for a `:=` to a name its
 /// declaration fixed: `X::Bind::Rebind`, whose `target` is the name.
 fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {

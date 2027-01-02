@@ -1853,6 +1853,14 @@ impl Compiler {
                                 OpCode::GetHookExport { set_idx, name_idx }
                             }
                         });
+                    } else if let Some(module) = &marks.imported_from {
+                        // The variable a `use` of a package body imports.
+                        let module_idx = self.code.add_constant(Value::str(module.to_string()));
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.code.emit(OpCode::GetImportedVar {
+                            module_idx,
+                            name_idx,
+                        });
                     } else if sigilless_bind_vardecl
                         && let Expr::BareWord(src) = expr
                         && self
@@ -2210,6 +2218,19 @@ impl Compiler {
                 }
                 let mut late_publish = None;
                 if *is_state {
+                    // `state $n = f()` copies what the `is rw` `f` answers.
+                    if !scalar_bind_decont
+                        && !bind_vardecl
+                        && *has_initializer
+                        && marks.term == TermMark::No
+                        && !name.starts_with(['@', '%', '&'])
+                        && matches!(
+                            expr.peel_parens(),
+                            Expr::Call { .. } | Expr::CallOn { .. } | Expr::MethodCall { .. }
+                        )
+                    {
+                        self.code.emit(OpCode::DerefResult);
+                    }
                     if scalar_bind_decont
                         && marks.term == TermMark::No
                         && let Some(tc) = type_constraint

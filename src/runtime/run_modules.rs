@@ -1798,8 +1798,36 @@ impl Interpreter {
             } else {
                 Vec::new()
             };
+            // The `our` variables of a file without `unit` are lexical names of
+            // the file as well: its routines read its own `$x`, whatever `$x`
+            // the program that loads it declares. The store shares the
+            // container with the package variable.
+            let file_our_variables: Vec<(String, Value)> = if unit_name.is_none() {
+                facts
+                    .unit_our_var_names
+                    .iter()
+                    .filter(|name| !unit_lex_names.contains(name))
+                    .filter_map(|name| {
+                        let held = self.get_our_var_sym(Symbol::intern(name))?;
+                        if held.is_container_ref() {
+                            Some((name.clone(), held))
+                        } else if name.starts_with(['@', '%']) {
+                            // The cell holds the package variable's own array
+                            // or hash, which a store refills in place.
+                            Some((name.clone(), held.into_container_ref()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let lexical_bucket = unit_name.clone().or_else(|| {
-                (!unit_lex_names.is_empty() || !file_scope_constants.is_empty()).then(|| {
+                (!unit_lex_names.is_empty()
+                    || !file_scope_constants.is_empty()
+                    || !file_our_variables.is_empty())
+                .then(|| {
                     self.lexicals.compunit_lexical_units.write(|units| {
                         units.insert(module_unit_for_loading_stack);
                     });
@@ -1813,6 +1841,13 @@ impl Interpreter {
                     let cell = Self::unit_constant_cell(&constant_kinds, &name, value);
                     self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(name, cell);
+                    });
+                }
+                for (name, container) in file_our_variables {
+                    self.lexicals.unit_lexicals_write(|t| {
+                        t.entry(unit.to_string())
+                            .or_default()
+                            .insert(name, container);
                     });
                 }
             }

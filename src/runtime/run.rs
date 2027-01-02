@@ -1525,6 +1525,8 @@ impl Interpreter {
         compiler.static_class_hidden = self.current_class_is_hidden();
         if role_body {
             compiler.enter_role_body();
+            // The body's other statements are compiled apart from this one.
+            compiler.set_detached_from_scopes();
         }
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(compile_unit);
         let (mut code, mut fns) = compiler.compile(stmts);

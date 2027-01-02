@@ -400,9 +400,19 @@ impl Interpreter {
     /// (3.14)"). Falls back to the value-less wording when the name cannot be
     /// resolved to a value from here.
     pub(crate) fn immutable_value_error(&self, name: &str) -> RuntimeError {
-        match self.env().get(name) {
-            Some(value) => RuntimeError::assignment_to_bound_value(value.clone()),
+        match self.variable_or_package_constant(Symbol::intern(name)) {
+            Some(value) => RuntimeError::assignment_to_bound_value(value),
             None => RuntimeError::assignment_ro(Some(name)),
+        }
+    }
+
+    /// What the variable `sym` of the env holds, or the constant `K::@B` of a
+    /// loaded module, which the env does not hold.
+    // Cost: one env probe; for a name it misses, `toplevel_package_symbol`.
+    pub(crate) fn variable_or_package_constant(&self, sym: Symbol) -> Option<Value> {
+        match self.env().get_sym(sym) {
+            Some(value) => Some(value.clone()),
+            None => self.toplevel_package_symbol_sym(sym),
         }
     }
 
@@ -1896,6 +1906,16 @@ impl crate::runtime::lexical_state::LexicalState {
     #[inline]
     pub(crate) fn mark_readonly_sym(&mut self, sym: Symbol) {
         self.mark_readonly_sym_with(sym, ReadonlyKind::Alias);
+    }
+
+    /// Mark the constant `K::@B` of a package. Its qualified name means the
+    /// constant anywhere, so the mark does not end with the scope that is open:
+    /// it is kept out of the journal.
+    // Cost: O(1).
+    pub(crate) fn mark_package_constant(&mut self, sym: Symbol) {
+        self.readonly_vars
+            .borrow_mut()
+            .insert(sym, ReadonlyKind::ImmutableValue);
     }
 
     /// Mark an already-interned name as readonly with an explicit kind. The

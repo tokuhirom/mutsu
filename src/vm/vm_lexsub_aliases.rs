@@ -668,20 +668,53 @@ impl Interpreter {
 
     /// Whether a block that is open in the sub declares `name` itself: the
     /// running code is that block's, or a unit in it
-    /// (`CompiledCode::hides_held`).
+    /// (`CompiledCode::hides_held`), or a block or unit that runs in it and
+    /// does not say.
     // Cost: O(h), h = the names that blocks of the sub hide, mostly none; for
     // one of them O(b), b = the open blocks.
     #[inline]
     pub(super) fn unit_hides_held(&self, name: &str) -> bool {
         self.running_code().is_some_and(|code| {
             let named = |sym: &&Symbol| sym.as_str() == name;
-            code.hides_held.iter().any(|sym| named(&sym))
-                || code
-                    .hiding_locals
-                    .iter()
-                    .find(named)
-                    .is_some_and(|sym| self.local_in_scope(code, *sym))
+            if code.hides_held.iter().any(|sym| named(&sym)) {
+                return true;
+            }
+            match code.hiding_locals.iter().find(named) {
+                Some(sym) => self.local_in_scope(code, *sym),
+                None => {
+                    !self.lexicals.lexsub_hidden_inside.is_empty()
+                        && self.hidden_in_open_block(name)
+                }
+            }
         })
+    }
+
+    /// [`Self::unit_hides_held`] for code other than the sub's own: of a name
+    /// that a block of the sub declares too, whether such a block is open. A
+    /// block of a caller that is open counts as well, and the look-up then goes
+    /// through the env.
+    // Cost: O(1) for any other name, else O(b), b = the open blocks.
+    fn hidden_in_open_block(&self, name: &str) -> bool {
+        // The sub's own code: no slot of the name hides one (`hiding_locals`).
+        if self.routine_stack().last().is_some_and(|f| !f.is_block) {
+            return false;
+        }
+        let Some((frame, sym)) = self.lexsub_alias_frame().zip(Symbol::lookup(name)) else {
+            return false;
+        };
+        if !self
+            .lexicals
+            .lexsub_hidden_inside
+            .contains(&(frame.name, sym))
+        {
+            return false;
+        }
+        let topic = &self.topic_state;
+        let mut blocks = self.lexicals.block_declared_vars.all_frames().iter();
+        let mut loops = topic.loop_local_vars.all_frames().iter();
+        blocks.any(|names| names.contains(&sym))
+            || loops.any(|names| names.contains(&sym))
+            || topic.value_blocks.iter().any(|b| b.hiding.contains(&sym))
     }
 
     /// The frame of the running sub, also in a block of it that runs in place
@@ -984,6 +1017,9 @@ impl crate::runtime::lexical_state::LexicalState {
                 .push((a.var, a.alias));
             if let Some(owner) = owner {
                 crate::runtime::cow_table_mut(&mut self.lexsub_alias_owners).insert(a.alias, owner);
+            }
+            if a.hidden_inside && !self.lexsub_hidden_inside.contains(&(sub, a.var)) {
+                crate::runtime::cow_table_mut(&mut self.lexsub_hidden_inside).insert((sub, a.var));
             }
         }
     }
