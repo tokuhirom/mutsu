@@ -124,7 +124,7 @@ impl Interpreter {
             return;
         }
         let declaring = crate::qualified::package_ancestors(package).find(|&around| {
-            self.has_our_var(crate::qualified::qualified(around, name).as_str())
+            self.has_our_var(crate::qualified::qualified_var(around, name).as_str())
                 || self
                     .lexicals
                     .package_lexicals
@@ -139,7 +139,7 @@ impl Interpreter {
 
     // Cost: O(1), two table probes.
     fn bind_our_var_of(&mut self, package: Symbol, name: Symbol, container: &Value) {
-        let qualified = crate::qualified::qualified(package, name).as_str();
+        let qualified = crate::qualified::qualified_var(package, name).as_str();
         if self.has_our_var(qualified) {
             self.set_our_var(qualified.to_string(), container.clone());
             self.env_mut()

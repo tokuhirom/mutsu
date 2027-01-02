@@ -682,7 +682,7 @@ impl Interpreter {
         // a Slot place and needs no temporary env binding.
         // Everything below finds the container by name in the env, the lane of
         // shared arrays and the struct guard too.
-        self.with_own_lexical_seeded(code, name_idx, |vm| {
+        self.with_own_lexical_seeded(code, (name_idx, target_slot), |vm| {
             vm.store_with_held_key_seeded(
                 code,
                 name_idx,

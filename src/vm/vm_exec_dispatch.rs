@@ -2078,8 +2078,15 @@ impl Interpreter {
                 }
                 // The captured source of the bind came as its cell
                 // (`hidden_bind_source`).
-                if is_rebind && bind_source.is_none() && val.is_container_ref() {
+                if is_rebind
+                    && (bind_source.is_none() && val.is_container_ref()
+                        // An `@`/`%` variable holds the aggregate itself.
+                        || name.starts_with(['@', '%']))
+                {
                     self.bind_our_var_of_method_class(name_sym, &val);
+                    if name.starts_with(['@', '%']) {
+                        self.bind_our_var_of_package(name_sym, &val);
+                    }
                 }
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
@@ -5688,7 +5695,7 @@ impl Interpreter {
                     if target_slot.is_some() {
                         push(self)?;
                     } else {
-                        self.with_own_lexical_seeded(code, *target_name_idx, push)?;
+                        self.with_own_lexical_seeded(code, (*target_name_idx, None), push)?;
                     }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
@@ -6051,7 +6058,7 @@ impl Interpreter {
                         .stack
                         .last()
                         .and_then(super::vm_one_item_subscript::slice_length);
-                    let deleted = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    let deleted = self.with_own_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
@@ -6099,7 +6106,7 @@ impl Interpreter {
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let stored = self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
-                    vm.with_own_lexical_seeded(code, *name_idx, |vm| {
+                    vm.with_own_lexical_seeded(code, (*name_idx, *target_slot), |vm| {
                         vm.exec_multi_dim_index_assign_op(
                             code,
                             *name_idx,
@@ -6130,7 +6137,7 @@ impl Interpreter {
                     self.vivify_typed_scalar(code, *name_idx, *target_slot, positional, None)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                let stored = self.with_own_lexical_seeded(code, *name_idx, |vm| {
+                let stored = self.with_own_lexical_seeded(code, (*name_idx, *target_slot), |vm| {
                     vm.exec_multi_dim_index_assign_nested_op(
                         code,
                         (*name_idx, *target_slot),
@@ -6611,7 +6618,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6640,7 +6647,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6962,7 +6969,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -6991,7 +6998,7 @@ impl Interpreter {
                     if slot.is_none() {
                         self.settle_captured_element(code.const_sym(*name_idx));
                     }
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    self.with_package_lexical_seeded(code, (*name_idx, *slot), |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
                                 code,
@@ -7328,18 +7335,11 @@ impl Interpreter {
                 if let Some(class_name) = self.types.defining_class.clone() {
                     self.register_runtime_attribute(&class_name, spec)?;
                     *ip += 1;
-                } else if self
-                    .types
-                    .registry()
-                    .classes
-                    .get(&spec.enclosing_class)
-                    .is_some_and(|class_def| {
-                        class_def
-                            .attributes
-                            .iter()
-                            .any(|a| a.name == spec.decl.name && a.sigil == spec.decl.sigil)
-                            || class_def.class_level_attrs.contains_key(&spec.decl.name)
-                    })
+                } else if self.type_declares_attribute(&spec.enclosing_class, &spec.decl)
+                    || self.type_declares_attribute(
+                        self.lexical_closure_package_sym().as_str(),
+                        &spec.decl,
+                    )
                     || self.package_body_accepts_attributes()
                 {
                     // A lexical or nested class is stored under a name of

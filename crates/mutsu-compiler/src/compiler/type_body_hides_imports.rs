@@ -85,6 +85,27 @@ impl Compiler {
         hidden
     }
 
+    /// Record [`Self::hidden_imports_here`] for a site that looks a routine up
+    /// at run time: those of the routine `only`, or all of them
+    /// (`CompiledCode::site_hidden_imports`).
+    // Cost: O(1) without an import set; else as `hidden_imports_here`, plus
+    // O(s * h), s = such sites of the chunk, h = the hidden imports.
+    pub(super) fn note_site_hidden_imports(&mut self, only: Option<&str>) {
+        if self.lexical_import_chain.is_empty() && self.hidden_imports.is_empty() {
+            return;
+        }
+        let mut hidden = self.hidden_imports_here();
+        hidden.retain(|&(_, of)| only.is_none_or(|name| of.as_str() == name));
+        if hidden.is_empty() {
+            return;
+        }
+        let chain = self.lexical_import_chain.iter().rev().copied().collect();
+        let site = crate::opcode::SiteImports { chain, hidden };
+        if !self.code.site_hidden_imports.contains(&site) {
+            self.code.site_hidden_imports.push(site);
+        }
+    }
+
     /// Compile a unit from which `hidden` (`(set, name)`) imports are hidden.
     // Cost: O(h), h = `hidden`.
     pub fn seed_hidden_imports(&mut self, hidden: Vec<(Symbol, Symbol)>) {

@@ -45,7 +45,7 @@ impl Interpreter {
             )?;
         }
         let bound = self.nested_bind_expression_value(2);
-        let stored = self.with_own_lexical_seeded(code, name_idx, |vm| {
+        let stored = self.with_own_lexical_seeded(code, (name_idx, target_slot), |vm| {
             vm.with_slip_root_as_list(code, name_idx, target_slot, |vm| {
                 vm.sync_source_line(code, ip);
                 vm.exec_index_assign_expr_nested_op(
@@ -117,7 +117,7 @@ impl Interpreter {
             )?;
         }
         let bound = self.nested_bind_expression_value(depth as usize);
-        let stored = self.with_own_lexical_seeded(code, name_idx, |vm| {
+        let stored = self.with_own_lexical_seeded(code, (name_idx, target_slot), |vm| {
             vm.with_slip_root_as_list(code, name_idx, target_slot, |vm| {
                 vm.exec_index_assign_deep_nested_op(
                     code,

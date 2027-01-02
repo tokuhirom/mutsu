@@ -5547,7 +5547,7 @@ impl Compiler {
     /// Whether a scope around the code being compiled declares `name`, or may
     /// declare it for all this compile can tell.
     // Cost: as `EnclosingNames::contains`.
-    fn enclosing_scope_may_declare(&self, name: &str) -> bool {
+    pub(super) fn enclosing_scope_may_declare(&self, name: &str) -> bool {
         if self.modified_statement_names.contains(name) {
             return false;
         }
