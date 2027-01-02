@@ -15,6 +15,19 @@ use crate::value::container_lock::{
 };
 use crate::vm::vm_var_deferred_token::chain_read_guard;
 
+/// The methods by which an object of the program's takes part in a store below
+/// it. Without one of them the store is refused.
+const SUBSCRIPT_METHODS: [&str; 8] = [
+    "AT-KEY",
+    "AT-POS",
+    "ASSIGN-KEY",
+    "ASSIGN-POS",
+    "BIND-KEY",
+    "BIND-POS",
+    "EXISTS-KEY",
+    "EXISTS-POS",
+];
+
 impl Interpreter {
     /// Mutate the container held by `var_name` in place, then write the result
     /// back to every store that holds it.
@@ -234,14 +247,34 @@ impl Interpreter {
             }
             ValueView::Hash(map) => {
                 builtin(map.value_type.as_deref())
-                    && map.key_type.is_none()
-                    && match single_key(dim) {
-                        Some(key) => map.get(key.as_str()).is_none_or(below),
+                    && builtin(map.key_type.as_deref())
+                    && match elements_of_key(&map, dim) {
+                        Some(mut named) => named.all(below),
                         None => map.values().all(below),
                     }
             }
             // A store below a plain value is refused.
-            ValueView::Int(_) | ValueView::Str(_) | ValueView::Num(_) | ValueView::Bool(_) => true,
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Str(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Bool(_)
+            | ValueView::Enum { .. } => true,
+            ValueView::Instance { class_name, .. } => {
+                self.types
+                    .user_declared_classes
+                    .contains(class_name.as_str())
+                    && crate::builtins::native_base::subclass_payload(&level).is_none()
+                    && SUBSCRIPT_METHODS.iter().all(|method| {
+                        self.types
+                            .registry()
+                            .class_has_user_method_readonly(class_name.as_str(), method)
+                            == Some(false)
+                    })
+            }
             _ => false,
         }
     }
@@ -319,17 +352,26 @@ fn selected_indexes(dim: &Value, len: usize) -> Option<impl Iterator<Item = usiz
     )
 }
 
-/// The key that `dim`, a string or a whole number, names in a hash with string
-/// keys. `None` for a subscript that may select several elements. An element
-/// beside the named one may be of any shape, so looking at all of them would
-/// answer for a level that the store does not touch.
-// Cost: O(l), l = length of the key.
-fn single_key(dim: &Value) -> Option<String> {
-    match dim.view() {
-        ValueView::Str(key) => Some(key.to_string()),
-        ValueView::Int(key) => Some(key.to_string()),
-        _ => None,
+/// What `dim`, a single subscript, names in `map`: the element under its text
+/// and, for a hash with keys of any type, the one under its identity. `None`
+/// for a subscript that may select several elements. An element beside the
+/// named one may be of any shape, so looking at all of them would answer for a
+/// level that the store does not touch.
+// Cost: O(l) expected, l = length of the key.
+fn elements_of_key<'a>(
+    map: &'a crate::value::HashData,
+    dim: &Value,
+) -> Option<impl Iterator<Item = &'a Value>> {
+    if matches!(dim.view(), ValueView::Whatever) || !is_plain_key(dim) {
+        return None;
     }
+    let by_text = map.get(Value::hash_key_encode(dim).as_str());
+    let by_identity = map
+        .key_type
+        .is_some()
+        .then(|| map.get(crate::runtime::utils::value_which_key(dim).as_str()))
+        .flatten();
+    Some(by_text.into_iter().chain(by_identity))
 }
 
 /// The elements of `level` that `dim` may select: those of a whole number, a
@@ -342,8 +384,8 @@ fn rows_at(level: &Value, dim: &Value) -> Vec<Value> {
             Some(picked) => picked.filter_map(|i| items.get(i).cloned()).collect(),
             None => items.iter().cloned().collect(),
         },
-        (ValueView::Hash(map), _) => match single_key(dim) {
-            Some(key) => map.get(key.as_str()).cloned().into_iter().collect(),
+        (ValueView::Hash(map), _) => match elements_of_key(&map, dim) {
+            Some(named) => named.cloned().collect(),
             None => map.values().cloned().collect(),
         },
         _ => Vec::new(),
@@ -362,7 +404,7 @@ fn len_of_level(root: &Value, path: &[Value]) -> Option<i64> {
             (ValueView::Array(items, kind), ValueView::Int(i)) if !kind.is_lazy() => {
                 items.get(usize::try_from(i).ok()?).cloned()
             }
-            (ValueView::Hash(map), _) => map.get(single_key(key)?.as_str()).cloned(),
+            (ValueView::Hash(map), _) => elements_of_key(&map, key)?.next().cloned(),
             _ => return None,
         };
         // A thread holds one guard at a time.
