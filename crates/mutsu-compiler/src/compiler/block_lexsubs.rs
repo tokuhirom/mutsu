@@ -791,6 +791,16 @@ impl Compiler {
         self.enclosing_lexsubs.contains(&name) && own.any(|(_, decl)| *decl == name)
     }
 
+    /// Whether `&name` read here means a routine that hides a code variable or
+    /// a held routine of a scope around it: one of this body
+    /// ([`Self::hides_enclosing_lexsub`]) or of the package it stands in.
+    // Cost: as `reads_enclosing_lexsub` and `amp_binding_state`.
+    pub(super) fn hides_held_code(&self, name: &str) -> bool {
+        self.hides_enclosing_lexsub(name)
+            || self.amp_binding_state(name) == super::AmpBinding::ShadowedByRoutine
+                && !self.reads_enclosing_lexsub(Symbol::intern(name))
+    }
+
     /// The slot a `&name` read or call here takes its value from: the one of
     /// the `my &name` of this body. A routine of a nearer block hides the
     /// variable, and the read resolves it ([`OpCode::NO_CODE_SLOT`]).

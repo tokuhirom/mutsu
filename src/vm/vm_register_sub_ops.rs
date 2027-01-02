@@ -1841,7 +1841,7 @@ impl Interpreter {
         {
             let key =
                 crate::qualified::qualified(self.current_package_sym(), Symbol::intern(&name));
-            self.capture_token_env(code, key, &[pattern], &plan.visible_slots);
+            self.capture_token_env(code, key, &[pattern], &plan.visible_slots, &[]);
         }
         // A declaration whose pattern interpolates a defining-frame lexical
         // (`<{$x}>`, `<$x>`) must snapshot it now, while that frame is still

@@ -166,6 +166,14 @@ impl Interpreter {
         None
     }
 
+    /// The routine that `name` means past a `&name` variable of a scope around
+    /// the package the running code stands in.
+    // Cost: as `resolve_code_var`.
+    pub(super) fn routine_past_variable(&self, name: &str) -> Option<Value> {
+        let routine = self.resolve_code_var_unshadowed(name);
+        matches!(routine.view(), ValueView::Sub(_)).then_some(routine)
+    }
+
     /// The code object of the `my sub` the constant `name_idx` names, when
     /// `code` itself declares one. It is what the chunk's own `&name` means,
     /// whatever an enclosing caller bound under that name in env: a method that
@@ -274,6 +282,12 @@ impl Interpreter {
             && let own = self.resolve_code_var_unshadowed(name)
             && !own.is_nil()
         {
+            self.stack.push(own);
+            return Ok(());
+        }
+        // A routine of the package the code stands in hides the variable.
+        if hides_held && let Some(own) = self.routine_past_variable(name) {
+            let own = self.keep_composition_scope(own);
             self.stack.push(own);
             return Ok(());
         }

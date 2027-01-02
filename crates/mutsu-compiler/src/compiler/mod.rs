@@ -1497,6 +1497,10 @@ pub struct Compiler {
     /// The routines the type body whose methods are being compiled declares
     /// (`body_routine_names`).
     type_body_routine_names: Vec<Symbol>,
+    /// The `sub`s of each class or role body around the code compiled here,
+    /// the innermost last, with how many scopes are around that body
+    /// (`Self::routine_of_scope_hides`).
+    type_body_subs: Vec<(usize, std::rc::Rc<HashSet<Symbol>>)>,
     /// The routines of the type bodies around the code being compiled that hide
     /// an import (`type_body_hides_imports.rs`).
     type_body_import_hiders: Vec<Symbol>,
@@ -3054,6 +3058,7 @@ impl Compiler {
             enclosing_rules: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
+            type_body_subs: Vec::new(),
             type_body_import_hiders: Vec::new(),
             hidden_imports: Default::default(),
             outer_routine_names: Vec::new(),
@@ -4193,7 +4198,9 @@ impl Compiler {
         });
         // So is one that a block around this body declares, inside the scope
         // of the binding: the body holds it (`inherit_block_lexsubs`).
-        let shadowed = shadowed || local_level.is_none() && self.enclosing_lexsubs.contains(&sym);
+        let shadowed = shadowed
+            || local_level.is_none()
+                && (self.enclosing_lexsubs.contains(&sym) || self.routine_of_scope_hides(sym, key));
         if shadowed {
             AmpBinding::ShadowedByRoutine
         } else if self.import_hides_amp(name) {
@@ -4201,6 +4208,26 @@ impl Compiler {
         } else {
             AmpBinding::Visible
         }
+    }
+
+    /// Whether a scope around this body declares the routine `name` nearer than
+    /// any of them binds its `key` (`&name`): a package's `sub f` inside a
+    /// `my &f` of the file.
+    // Cost: O(s), s = the scopes around the body.
+    fn routine_of_scope_hides(&self, name: Symbol, key: &str) -> bool {
+        let of_type = self
+            .type_body_subs
+            .iter()
+            .rev()
+            .find(|(_, subs)| subs.contains(&name))
+            .map(|(scopes_around, _)| *scopes_around);
+        let scopes = self.enclosing_scopes.iter().enumerate();
+        scopes
+            .rev()
+            .find(|(_, frame)| frame.contains_key(key) || frame.declares_routine(name))
+            .map_or(of_type.is_some(), |(at, frame)| {
+                !frame.contains_key(key) || of_type.is_some_and(|around| at < around)
+            })
     }
 
     /// Hand a nested body's compiler the chain it is being compiled inside, so a
@@ -4524,6 +4551,7 @@ impl Compiler {
         }
         sub.enclosing_scopes = self.full_scope_chain();
         sub.declaring_scopes = self.declaring_scopes.clone();
+        sub.type_body_subs = self.type_body_subs.clone();
         sub.routine_answers = self.routine_answers.clone();
         self.inherit_my_over_our(sub);
         self.add_homes_declared_below(sub);

@@ -48,14 +48,33 @@ impl Interpreter {
                 .filter_map(|(key, patterns)| key.map(|k| (k, patterns)))
                 .collect()
         };
+        if rules.is_empty() {
+            return;
+        }
+        // A `sub f` of the type's body hides a `&f` of the frame around it: the
+        // rule's code holds the routine instead.
+        let mut hiding = Vec::new();
+        let mut slots = Vec::with_capacity(outer_lexical_slots.len());
+        for &(amp, slot) in outer_lexical_slots {
+            let key = amp.with_str(|name| {
+                let sub = Symbol::intern(name.strip_prefix('&')?);
+                Some(crate::qualified::qualified(owner_sym, sub))
+            });
+            let def = key.and_then(|key| self.types.routines().functions.get(&key).cloned());
+            match def {
+                Some(def) => hiding.push((amp, self.sub_value_from_function_def((*def).clone()))),
+                None => slots.push((amp, slot)),
+            }
+        }
         for (key, patterns) in rules {
-            self.capture_token_env(code, key, &patterns, outer_lexical_slots);
+            self.capture_token_env(code, key, &patterns, &slots, &hiding);
         }
     }
 
     /// Capture rule `key`'s declaring scope: the frame variables among
     /// `outer_lexical_slots` that one of its candidate `patterns` names, boxed
-    /// into shared cells and kept in `Registry::token_captures`.
+    /// into shared cells and kept in `Registry::token_captures`. `hiding` are
+    /// the routines of the rule's type that hide a variable of the frame.
     // Cost: O(p * s), p = the patterns' total length, s = the slots.
     pub(crate) fn capture_token_env(
         &mut self,
@@ -63,6 +82,7 @@ impl Interpreter {
         key: Symbol,
         patterns: &[String],
         outer_lexical_slots: &[(Symbol, u32)],
+        hiding: &[(Symbol, Value)],
     ) {
         {
             let slots: Vec<(Symbol, usize)> = outer_lexical_slots
@@ -132,7 +152,7 @@ impl Interpreter {
                 let key = Self::regex_own_names_key().resolve().to_string();
                 entries.push((key, Value::str(own_names)));
             }
-            entries.extend(self.token_lexsub_bindings(code, patterns, outer_lexical_slots));
+            entries.extend(self.token_lexsub_bindings(code, patterns, outer_lexical_slots, hiding));
             entries.extend(self.hold_rules_around_type(code, key, patterns));
             if entries.is_empty() {
                 return;
