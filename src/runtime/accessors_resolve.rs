@@ -764,6 +764,18 @@ impl Interpreter {
                 return found;
             }
         }
+        // `&OUR::f` is the one in the package the code is written in, where
+        // that has one.
+        if let Some(bare) = name.strip_prefix("OUR::")
+            && let package = self.our_stash_package()
+            && !crate::qualified::is_global_package(package)
+        {
+            let real = Self::qualify_stash_name(package.as_str(), bare);
+            let found = self.resolve_code_var_scoped(&real, env);
+            if !found.is_nil() {
+                return found;
+            }
+        }
         // Handle package-qualified names: strip pseudo-package prefixes and
         // resolve the bare function name.
         let bare_name = Self::strip_pseudo_packages(name);

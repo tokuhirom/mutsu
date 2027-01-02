@@ -322,7 +322,9 @@ impl Interpreter {
             }
             if name.starts_with('&') {
                 Self::add_regex_routine(&mut routines, &name);
-            } else if facts.has_code
+            }
+            if (!name.starts_with('&') || is_local && code.my_declared_sym.contains(sym))
+                && facts.has_code
                 && (is_local && in_routine || code.is_routine_scoped_free(*sym))
             {
                 let own = is_local || code.hides_held.contains(sym);

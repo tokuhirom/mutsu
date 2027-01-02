@@ -3,7 +3,7 @@ use Test;
 # What an `EVAL` declares is its own: a variable of the same name around it
 # keeps its value, and the code of the `EVAL` means the nearer one.
 
-plan 17;
+plan 23;
 
 {
     my $s = 38;
@@ -65,3 +65,26 @@ plan 17;
     is (1,).map({ my $q = 91; in-start() }).join, '74', '... in a `start` block';
     is in-closure(), 74, '... called directly';
 }
+
+{
+    my &s = { 1 };
+    sub regex-writes-code { EVAL(Q｢my &s = { 5 }; "x" ~~ /x { &s = { 9 } }/; s()｣) }
+    sub outer-code { s() }
+    is regex-writes-code(), 9, 'the code of a regex writes the code variable of the EVAL';
+    is outer-code(), 1, '... and not the one around the sub';
+}
+
+my Int $n = 38;
+module M {
+    my Int $n = 18;
+    sub f() { (1, 2).map({ EVAL(Q｢$n += 3; $n｣) }).join(',') }
+    our sub h { $n }
+    {
+        my $n = 28;
+        my $cc = { f() };
+        is $cc(), '21,24', 'an EVAL in a `.map` block of a sub called from a closure beside a namesake';
+        is $n, 28, '... leaves the variable beside the closure alone';
+    }
+}
+is M::h(), 24, '... and writes the one of the module';
+is $n, 38, '... and not the one of the file';
