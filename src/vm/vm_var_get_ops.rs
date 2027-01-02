@@ -1326,10 +1326,7 @@ impl Interpreter {
                 // name is the type.
                 && !(Interpreter::strip_pseudo_packages(name) != name
                     && (self.has_type(Interpreter::strip_pseudo_packages(name))
-                        || self
-                            .env()
-                            .get(Interpreter::strip_pseudo_packages(name))
-                            .is_some_and(|v| matches!(v.view(), ValueView::Package(_)))))
+                        || self.pseudo_scoped_type(name).is_some()))
             {
                 // `OUR::x` reads the running package's stash, where a name it
                 // does not hold is an undefined element.
@@ -1352,11 +1349,7 @@ impl Interpreter {
                 // A lexical class of the compunit is bound under its bare name
                 // to its (mangled) storage name: that is the type `UNIT::name`
                 // / `MY::name` denotes.
-                let lexical_type = (bare != name)
-                    .then(|| self.env().get(bare).cloned())
-                    .flatten()
-                    .filter(|v| matches!(v.view(), ValueView::Package(_)));
-                if let Some(lexical_type) = lexical_type {
+                if let Some(lexical_type) = self.pseudo_scoped_type(name) {
                     lexical_type
                 } else if bare != name
                     && (self.has_type(bare)
