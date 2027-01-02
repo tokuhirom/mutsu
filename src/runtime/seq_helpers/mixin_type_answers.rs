@@ -45,16 +45,25 @@ pub(crate) struct MixinTypeAnswer {
 /// The most pairs the table holds before it starts over.
 const MIXIN_TYPE_ANSWERS_CAP: usize = 256;
 
-/// The table, with the registry generation it was filled under. `held` keeps
-/// the type objects whose words are keys alive.
+/// The table, with the registry generation it was filled under. Each entry
+/// holds the type object whose word is in its key, which keeps the word its.
 #[derive(Default)]
 pub(crate) struct MixinTypeAnswers {
     generation: u64,
-    answers: rustc_hash::FxHashMap<(MatchLeft, u64), MixinTypeAnswer>,
-    held: Vec<Value>,
+    answers: rustc_hash::FxHashMap<(MatchLeft, u64), (MixinTypeAnswer, Value)>,
 }
 
 impl MixinTypeAnswers {
+    // Cost: O(1) expected.
+    fn get(&self, generation: u64, left: MatchLeft, right: &Value) -> Option<MixinTypeAnswer> {
+        if self.generation != generation {
+            return None;
+        }
+        self.answers
+            .get(&(left, right.nanbox_bits()))
+            .map(|(answer, _)| *answer)
+    }
+
     // Cost: O(1) amortized.
     fn insert(
         &mut self,
@@ -65,11 +74,10 @@ impl MixinTypeAnswers {
     ) {
         if self.generation != generation || self.answers.len() >= MIXIN_TYPE_ANSWERS_CAP {
             self.answers.clear();
-            self.held.clear();
             self.generation = generation;
         }
-        self.held.push(right.clone());
-        self.answers.insert((left, right.nanbox_bits()), answer);
+        self.answers
+            .insert((left, right.nanbox_bits()), (answer, right.clone()));
     }
 }
 
@@ -98,14 +106,11 @@ impl Interpreter {
         }
         let key = match_left(left)?;
         let generation = self.types.registry_decl_generation();
-        let table = &self.caches.mixin_type_answers;
-        if table.generation == generation
-            && let Some(answer) = table.answers.get(&(key, right.nanbox_bits()))
+        if let Some(MixinTypeAnswer {
+            matched,
+            any_instance,
+        }) = self.caches.mixin_type_answers.get(generation, key, right)
         {
-            let MixinTypeAnswer {
-                matched,
-                any_instance,
-            } = *answer;
             return match key {
                 MatchLeft::Instance(class) if !any_instance && matched.is_some() => self
                     .memo_receiver_class(left, class)
@@ -151,8 +156,8 @@ impl Interpreter {
     /// After a full match of `left` against the mixin type object `right` that
     /// answered `matched`, remember the answer when the conditions in the
     /// module docs hold, or that it cannot be remembered.
-    // Cost: O(p + a), p = parts of the two types, a = their role arguments:
-    // once per pair and registry generation.
+    // Cost: O(p + a), p = parts of the two types, a = their role arguments,
+    // once per pair and registry generation; then O(1).
     pub(crate) fn remember_mixin_type_match(
         &mut self,
         left: &Value,
@@ -163,6 +168,17 @@ impl Interpreter {
         let Some(key) = match_left(left) else {
             return;
         };
+        let generation = self.types.registry_decl_generation();
+        // Settled by an earlier match, which a left side or a type that runs
+        // the protocol each time does not change.
+        if self
+            .caches
+            .mixin_type_answers
+            .get(generation, key, right)
+            .is_some()
+        {
+            return;
+        }
         let holds = self.types.class_type_checks.is_empty()
             && match key {
                 MatchLeft::Instance(class) => {
@@ -177,7 +193,6 @@ impl Interpreter {
             matched: holds.then_some(matched),
             any_instance: false,
         };
-        let generation = self.types.registry_decl_generation();
         self.caches
             .mixin_type_answers
             .insert(generation, key, right, answer);
@@ -228,5 +243,27 @@ impl Interpreter {
             }
         }
         !text.contains(['[', ':']) && self.admitted_type_names_itself(text, name, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pair_inserted_again_takes_no_more_room() {
+        let mut table = MixinTypeAnswers::default();
+        let left = MatchLeft::TypeObject(Symbol::intern("Int"));
+        let right = Value::package(Symbol::intern("Str"));
+        let answer = MixinTypeAnswer {
+            matched: None,
+            any_instance: false,
+        };
+        for _ in 0..3 {
+            table.insert(1, left, &right, answer);
+        }
+        assert_eq!(table.answers.len(), 1);
+        assert!(table.get(1, left, &right).is_some());
+        assert!(table.get(2, left, &right).is_none());
     }
 }
