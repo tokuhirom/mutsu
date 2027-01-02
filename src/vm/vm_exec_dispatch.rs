@@ -1517,7 +1517,9 @@ impl Interpreter {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first
                     // so that typed container assignment sees a Set/Bag/Mix,
                     // not a Hash with element-level type errors.
-                    self.coerce_hash_var_value(None, &name, raw_val, attr_site.as_ref())?
+                    self.with_own_lexical_seeded(code, (*name_idx, None), |vm| {
+                        vm.coerce_hash_var_value(None, &name, raw_val, attr_site.as_ref())
+                    })?
                 } else if name.starts_with('@') {
                     if is_bind_ctx || is_rebind {
                         // `:=` bind (e.g. `@!attr := @x.List`, `our @a := ...`)
@@ -1650,8 +1652,12 @@ impl Interpreter {
                     // element type and make the bound container's own type the
                     // one in effect — the same as the SetLocal bind path.
                     self.bind_container_by_name(&name, &val)?;
+                } else if name.starts_with('%') && !is_attr_twigil {
+                    val = self.with_own_lexical_seeded(code, (*name_idx, None), |vm| {
+                        vm.hash_stored_by_name(&name, name_sym, val)
+                    })?;
                 } else if name.starts_with('%')
-                    && !(is_attr_twigil && (is_bind_ctx || is_rebind))
+                    && !(is_bind_ctx || is_rebind)
                     && (loan_env!(self, var_type_constraint_sym(name_sym)).is_some()
                         || match &attr_site {
                             // The attribute's declared type was read once above.
@@ -1664,17 +1670,7 @@ impl Interpreter {
                             _ => loan_env!(self, var_hash_key_constraint(&name)).is_some(),
                         })
                 {
-                    val = if is_attr_twigil {
-                        self.coerce_typed_container_assignment(None, &name, val, false)?
-                    } else {
-                        // `%h = ...` reached by name (a closure writing a
-                        // captured typed hash): coerce AND keep the container's
-                        // `Hash[T]` identity, the `%` twin of the `@` branch
-                        // below (Data::Reshapers' `my Hash %r; lives-ok { %r =
-                        // f() }`).
-                        let old = self.get_env_with_main_alias(&name).unwrap_or(Value::NIL);
-                        self.hash_container_writethrough_value(None, &name, val, &old)?
-                    };
+                    val = self.coerce_typed_container_assignment(None, &name, val, false)?;
                 } else if name.starts_with('@')
                     && name.len() > 1
                     && !name.contains("__")
