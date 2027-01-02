@@ -797,6 +797,8 @@ impl Compiler {
         chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         chunk_compiler.enclosing_package = Some(package.package.clone());
         chunk_compiler.set_current_package(package.scope.clone());
+        // The caller's package is still the current one while it runs.
+        chunk_compiler.code.package = Some(chunk_compiler.compile_time_package_sym());
         chunk_compiler.is_routine = true;
         chunk_compiler.lexically_in_routine = true;
         // It runs before the routine's code does, so a `return` has nothing to
