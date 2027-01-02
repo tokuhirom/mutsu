@@ -1960,6 +1960,13 @@ impl Interpreter {
                 env.insert_sym(*sym, cell);
             }
         }
+        for sym in self.evalled_outer_names(cc) {
+            if !self.env().frame_capture_holds(sym)
+                && let Some(cell) = mainline.get(sym.as_str())
+            {
+                env.insert_sym(sym, cell.clone());
+            }
+        }
     }
 
     /// Register the deferred routines among `cc`'s bare callees, which

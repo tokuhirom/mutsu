@@ -940,6 +940,30 @@ impl Interpreter {
                 env.insert_sym(*sym, cell);
             }
         }
+        for sym in self.evalled_outer_names(cc) {
+            if !self.env().frame_capture_holds(sym)
+                && let Some(cell) = self.lexsub_alias_slot_sym(sym.as_str(), Some(sym))
+            {
+                env.insert_sym(sym, cell.clone());
+            }
+        }
+    }
+
+    /// The names that an `EVAL` in the block `cc` can read although `cc` does
+    /// not, without those of variables of the running code.
+    // Cost: O(1) for a block without an `EVAL`; else as `eval_reachable_syms`,
+    // times O(f), f = `cc`'s free names.
+    pub(super) fn evalled_outer_names(&self, cc: &CompiledCode) -> Vec<Symbol> {
+        if !cc.static_name_lookup {
+            return Vec::new();
+        }
+        let declared = |sym: &Symbol| {
+            self.running_code()
+                .is_some_and(|code| self.local_in_scope(code, *sym))
+        };
+        cc.eval_reachable_syms()
+            .filter(|sym| !cc.free_var_syms.contains(sym) && !declared(sym))
+            .collect()
     }
 }
 

@@ -396,7 +396,22 @@ impl Interpreter {
             && cc.static_name_lookup
         {
             for name in cc.eval_reachable_syms() {
-                if own_cell_captures.contains(&name) || !code.local_slots_of(name).is_empty() {
+                if own_cell_captures.contains(&name) {
+                    continue;
+                }
+                // The routine's own variable, in the cell that the capture of
+                // its scope gave it.
+                if self.local_in_scope(code, name) {
+                    let shared = env.get_sym(name).is_some_and(|held| {
+                        held.is_container_ref()
+                            && code.local_slots_of(name).iter().any(|&slot| {
+                                let local = self.locals.get(slot as usize);
+                                local.is_some_and(|local| local.same_binding(held))
+                            })
+                    });
+                    if shared && code.is_routine {
+                        own_cell_captures.push(name);
+                    }
                     continue;
                 }
                 let held = self

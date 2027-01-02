@@ -1094,7 +1094,9 @@ impl Interpreter {
         if self.lexicals.mainline_lexical_subs.is_empty() {
             return None;
         }
-        let frame = self.routine_stack().last()?;
+        // A `try` block runs in the sub.
+        let mut frames = self.routine_stack().iter().rev();
+        let frame = frames.find(|frame| !frame.runs_in_place())?;
         // Subs capture through a bucket, methods do not: one that shares the
         // name of a sub is no such sub.
         if frame.is_block || frame.is_method {
@@ -4138,6 +4140,8 @@ impl Interpreter {
             // and the sub holds the variable: the env can have that of a block
             // which called the sub.
             && self.lexsub_alias_slot_sym(name, name_sym).is_none()
+            && (self.unit_hides_held(name)
+                || !self.env().frame_capture_holds_name(name, name_sym))
     }
 
     /// Whether the running routine declares `name` and its frame binds it in

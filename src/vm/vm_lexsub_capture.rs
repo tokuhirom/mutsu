@@ -826,6 +826,34 @@ impl Interpreter {
                 cells.push((*sym, cell));
             }
         }
+        // An `EVAL` in the sub can name any variable around its declaration.
+        if cf.code.static_name_lookup && view_plan.is_none() {
+            // Declarations of the name that mean different variables are told
+            // apart nowhere here: those are left to the look-up by name.
+            let differs = |a: &crate::opcode::LexSubFreeAlias| {
+                code.sub_decl_plans_named(data.name).any(|plan| {
+                    let mut aliases = plan.lexsub_free_aliases.iter();
+                    aliases.any(|other| other.var == a.var && other.var_slot != a.var_slot)
+                })
+            };
+            let plans = code.sub_decl_plans_named(data.name);
+            for a in plans.flat_map(|plan| &plan.lexsub_free_aliases) {
+                let Some(slot) = a.var_slot.map(|slot| slot as usize) else {
+                    continue;
+                };
+                let name = a.var.as_str();
+                if cells.iter().any(|(s, _)| *s == a.var)
+                    || name.starts_with('&')
+                    || code.locals.get(slot).is_none_or(|local| local != name)
+                    || differs(a)
+                {
+                    continue;
+                }
+                if let Some(cell) = self.box_local_for_lexsub_capture(code, slot, name) {
+                    cells.push((a.var, cell));
+                }
+            }
+        }
         let mut siblings: Vec<(Symbol, Value)> = Vec::new();
         let own_entry = building.len();
         building.push(LexsubCapture {

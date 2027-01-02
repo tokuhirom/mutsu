@@ -3879,6 +3879,16 @@ impl Compiler {
                         .is_some_and(|cf| cf.code.locals.iter().any(|l| l == name))
                 })
             };
+            // One that only blocks of the body declare is the outer one in the
+            // rest of it.
+            let only_in_blocks = |name: &str| {
+                let sym = crate::symbol::Symbol::intern(name);
+                keys.iter().all(|key| {
+                    self.compiled_functions
+                        .get(key)
+                        .is_none_or(|cf| cf.code.local_hides_outer(sym))
+                })
+            };
             let declared_later = |name: &str| {
                 let nearest = self.local_scopes.iter().rev().find(|f| f.declares(name));
                 in_mainline_block && nearest.is_some_and(|frame| !frame.contains_key(name))
@@ -3889,7 +3899,7 @@ impl Compiler {
                 .filter(|(name, _)| {
                     crate::env::is_user_variable_key(name)
                         && !name.starts_with("__")
-                        && !declared_in_body(name)
+                        && (!declared_in_body(name) || only_in_blocks(name))
                         && !declared_later(name)
                 })
                 .collect();
