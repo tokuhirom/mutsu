@@ -2,7 +2,7 @@ use Test;
 
 # `OUR::` names the package the code is written in, for a `:=` as for a read.
 
-plan 13;
+plan 17;
 
 class C1 { method a { &OUR::v := { 12 }; OUR::<&v>() } }
 is C1.a, 12, 'a code variable bound in a method';
@@ -36,3 +36,22 @@ is both(), 1, '... which leaves the one of the file alone';
 
 class C5 { method bind { &OUR::both := { 46 }; &OUR::both() } }
 is C5.bind, 46, 'a class that declares none gets one by the `:=`';
+
+package P2 {
+    our &v = { 61 };
+    our sub bind { &OUR::v := { 63 }; 1 }
+    our sub read { &OUR::v() }
+    our sub nested { sub q { (1,).map({ &OUR::v() }).join }; q() }
+}
+P2::bind();
+is P2::read(), 63, 'a `:=` in one sub of a package is seen in another';
+is P2::nested(), '63', '... and in a block of a sub in a sub';
+
+role R2 {
+    method bind { sub q { &OUR::w := { 43 }; 1 }; q() }
+    method bound { OUR::<&w>.defined }
+}
+class D2 does R2 { my &w = { 46 } }
+nok D2.bound, 'a class with a `my` variable of the name';
+D2.bind;
+ok D2.bound, '... after a `:=` in a sub of a method of its role';

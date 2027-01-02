@@ -836,11 +836,15 @@ impl Interpreter {
             return current;
         };
         // A lexical package is stored under a name of its own (`A\0<id>`).
+        // So is the scope of a role's body in a class that has variables.
         let stored = |package: &Symbol| {
             package
                 .as_str()
                 .split_once('\0')
                 .is_some_and(|(name, _)| name == written.as_str())
+                || crate::runtime::registration_role_composition_scope::role_of_composition_scope(
+                    *package,
+                ) == Some(written)
         };
         [Some(current), self.running_method_class()]
             .into_iter()

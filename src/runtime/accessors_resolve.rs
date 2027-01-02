@@ -764,18 +764,6 @@ impl Interpreter {
                 return found;
             }
         }
-        // `&OUR::f` is the one in the package the code is written in, where
-        // that has one.
-        if let Some(bare) = name.strip_prefix("OUR::")
-            && let package = self.our_stash_package()
-            && !crate::qualified::is_global_package(package)
-        {
-            let real = Self::qualify_stash_name(package.as_str(), bare);
-            let found = self.resolve_code_var_scoped(&real, env);
-            if !found.is_nil() {
-                return found;
-            }
-        }
         // Handle package-qualified names: strip pseudo-package prefixes and
         // resolve the bare function name.
         let bare_name = Self::strip_pseudo_packages(name);
@@ -1442,7 +1430,7 @@ impl Interpreter {
     // Cost: O(1) hash probes, plus the key's length.
     fn package_has_code_symbol(&self, name: &str, bare: &str) -> bool {
         let package = if leading_pseudo_packages(name).1 == Some("OUR") {
-            self.current_package_sym()
+            self.our_stash_package()
         } else {
             crate::symbol::wk::global_package()
         };
@@ -1460,7 +1448,7 @@ impl Interpreter {
     /// one.
     // Cost: O(1) hash probes, plus the key's length.
     pub(crate) fn package_code_variable(&self, name: &str, bare: &str) -> Option<Value> {
-        let package = self.current_package_sym();
+        let package = self.our_stash_package();
         let value = if leading_pseudo_packages(name).1 == Some("OUR")
             && !crate::qualified::is_global_package(package)
         {
