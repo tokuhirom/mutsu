@@ -14,6 +14,23 @@ use crate::value::SubData;
 pub(super) type EigenstateCall<'a> =
     dyn FnMut(&mut Interpreter, Vec<Value>, usize) -> Result<Value, RuntimeError> + 'a;
 
+/// The names of the argument variables for the call with an eigenstate at `at`.
+/// An eigenstate is a value: its parameter must not bind the variable that
+/// holds the Junction.
+// Cost: O(a), a = arguments.
+pub(super) fn sources_beside_eigenstate(
+    sources: Option<&std::sync::Arc<ArgSourceNames>>,
+    at: usize,
+) -> Option<std::sync::Arc<ArgSourceNames>> {
+    sources.map(|sources| {
+        let mut names = (***sources).clone();
+        if let Some(name) = names.get_mut(at) {
+            *name = None;
+        }
+        ArgSourceNames::shared(names)
+    })
+}
+
 impl Interpreter {
     /// If an argument is a Junction that its parameter in `param_defs` does
     /// not take whole, make the call once per eigenstate and answer the
@@ -41,6 +58,18 @@ impl Interpreter {
             return Ok(None);
         }
         let at = self.pick_autothread_junction_index(args, &threading);
+        self.call_per_eigenstate(args, at, call)
+    }
+
+    /// Make the call once per eigenstate of the Junction at `at` and answer
+    /// the Junction of the results; `None` where no Junction stands there.
+    // Cost: O(a) plus one call per eigenstate.
+    pub(super) fn call_per_eigenstate(
+        &mut self,
+        args: &[Value],
+        at: usize,
+        call: &mut EigenstateCall<'_>,
+    ) -> Result<Option<Value>, RuntimeError> {
         let Some((kind, eigenstates, key)) = Self::extract_junction_from_arg(&args[at]) else {
             return Ok(None);
         };
@@ -82,15 +111,7 @@ impl Interpreter {
             let sources = self.dispatch.take_pending_call_arg_sources_shared();
             let threaded =
                 self.thread_over_junction(&cf.param_defs, &args, &mut |me, args, at| {
-                    // An eigenstate is a value: its parameter must not bind the
-                    // variable that holds the Junction.
-                    let sources = sources.as_ref().map(|sources| {
-                        let mut names = (***sources).clone();
-                        if let Some(name) = names.get_mut(at) {
-                            *name = None;
-                        }
-                        ArgSourceNames::shared(names)
-                    });
+                    let sources = sources_beside_eigenstate(sources.as_ref(), at);
                     me.dispatch.set_pending_call_arg_sources_shared(sources);
                     me.call_activation_routine((data, cf), args, name_sym, compiled_fns, site)
                 })?;

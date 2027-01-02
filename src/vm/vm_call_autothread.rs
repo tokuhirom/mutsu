@@ -31,7 +31,9 @@ impl Interpreter {
             .map(|(i, _)| i)
             .collect();
 
-        if junction_indices.is_empty() {
+        // A wrapped routine is called through its wrappers, and each of them
+        // threads by the parameters it declares.
+        if junction_indices.is_empty() || self.wrapped_sub_for_call_mut(name).is_some() {
             return Ok(None);
         }
 
@@ -1136,18 +1138,22 @@ pub(super) fn unwrap_junction_value(
 pub(super) fn arg_is_junction(arg: &Value) -> bool {
     // A chain of wrappers around one value, at most a few deep.
     fn holds(v: &Value) -> bool {
-        match v.view() {
-            ValueView::Junction { .. } => true,
-            ValueView::Scalar(inner) => matches!(inner.view(), ValueView::Junction { .. }),
-            ValueView::ContainerRef(_) => holds(&v.deref_container()),
-            _ => false,
+        if v.is_junction_value() {
+            return true;
         }
+        if v.is_container_ref() {
+            return holds(&v.deref_container());
+        }
+        v.is_scalar_item_value()
+            && matches!(v.view(), ValueView::Scalar(inner) if inner.is_junction_value())
     }
+    // Tags first: a `view()` of a lazy Match, the argument of every block of a
+    // substitution, would build it.
     let arg = arg.unwrap_varref();
-    match arg.view() {
-        ValueView::Pair(_, value) => holds(value.unwrap_varref()),
-        _ => holds(arg),
+    if arg.is_any_pair_value() {
+        return matches!(arg.view(), ValueView::Pair(_, value) if holds(value.unwrap_varref()));
     }
+    holds(arg)
 }
 
 /// Whether `arg` is a Junction, or a `Proxy`, whose FETCH may answer one: a

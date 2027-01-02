@@ -1190,7 +1190,11 @@ impl Interpreter {
                         || (given < declared
                             && cf.light_required_positionals.is_some_and(|n| n <= given))
                 }
-                && !args.iter().any(|a| a.is_string_pair_value())
+                && !args.iter().any(|a| {
+                    a.is_string_pair_value()
+                        // A Junction threads the call, which the closure entry does.
+                        || crate::vm::vm_call_autothread::arg_is_junction(a)
+                })
                 && self.is_positional_light_call_eligible_where(
                     cf,
                     data.name.as_str(),
