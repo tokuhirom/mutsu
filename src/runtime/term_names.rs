@@ -205,7 +205,36 @@ impl Interpreter {
                     .or(Some(bare))
                     .cloned()
             })
+            .or_else(|| self.exported_lexical_type(name_sym))
             .map(|bound| bound.deref_container())
+    }
+
+    /// The type a module exports as the `my constant` `name` spells in full
+    /// (`my constant MT is export = Hash` of `TM`, as `TM::MT`): the signatures
+    /// of a package body that imports it name it so
+    /// (`parser::type_qualify`), and no package stash holds it.
+    // Cost: O(1) for an unqualified or a registered type's name, else as
+    // `exported_var_value`.
+    pub(super) fn exported_lexical_type(&self, name: Symbol) -> Option<Value> {
+        self.exported_constant(name).filter(is_a_type)
+    }
+
+    /// The value that is no type (`constant K is export = 8` of `TK`) behind
+    /// the spelling `TK::K` of a return type.
+    // Cost: as `exported_lexical_type`.
+    pub(super) fn exported_constant_value(&self, spec: &str) -> Option<Value> {
+        let name = Symbol::lookup(spec)?;
+        self.exported_constant(name)
+            .filter(|held| !is_a_type(held) && !held.is_nil())
+    }
+
+    // Cost: as `exported_lexical_type`.
+    fn exported_constant(&self, name: Symbol) -> Option<Value> {
+        if !crate::qualified::is_qualified(name) || self.has_type_direct(name.as_str()) {
+            return None;
+        }
+        let (module, bare) = crate::qualified::split_qualified(name)?;
+        self.exported_var_value(module.as_str(), &term_key(bare.as_str()))
     }
 
     /// Whether the bare `name` written where a type goes is a `constant` term

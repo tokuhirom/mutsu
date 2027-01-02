@@ -43,6 +43,9 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
         lexical_classes: Vec::new(),
         pinned: Vec::new(),
         routine_depth: 0,
+        units: 0,
+        constants: Vec::new(),
+        in_sub_signature: false,
     };
     let later = unit_core_named_types(stmts, &decls.core_named);
     pass.in_scope(stmts, |pass, stmts| {
@@ -126,6 +129,9 @@ impl UnitQualify {
             lexical_classes: vec![std::mem::take(&mut self.lexical_classes)],
             pinned: vec![pinned],
             routine_depth: 0,
+            units: self.open_units.len(),
+            constants: Vec::new(),
+            in_sub_signature: false,
         };
         pass.note_unit_package_classes(stmt);
         pass.visit_stmt_mut(stmt);
@@ -221,6 +227,24 @@ fn lexical_type(stmt: &Stmt, global: bool) -> Option<&str> {
             is_lexical: true,
             ..
         } => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+/// The name of a type or a constant that `stmt` declares, whatever its scope.
+// Cost: O(1).
+fn declared_type_or_constant(stmt: &Stmt) -> Option<&str> {
+    match stmt {
+        Stmt::VarDecl {
+            name,
+            constant: Some(crate::ast::ConstantSigil::Term),
+            ..
+        } => Some(name),
+        Stmt::ClassDecl { name, .. }
+        | Stmt::RoleDecl { name, .. }
+        | Stmt::EnumDecl { name, .. }
+        | Stmt::SubsetDecl { name, .. }
+        | Stmt::Package { name, .. } => Some(name.as_str()),
         _ => None,
     }
 }
@@ -501,6 +525,14 @@ struct Qualify<'d> {
     pinned: Vec<CoreNamed>,
     /// Routine bodies being walked.
     routine_depth: usize,
+    /// How many of `packages` (the outermost ones) are `unit` packages.
+    units: usize,
+    /// The constants the open package blocks import: the number of `scopes`
+    /// open at the `use`, the bare name and the module's own. `None`: a
+    /// declaration there hides the import of the name.
+    constants: Vec<(usize, String, Option<String>)>,
+    /// Whether the signature of a `sub` is being walked.
+    in_sub_signature: bool,
 }
 
 impl Qualify<'_> {
@@ -557,16 +589,52 @@ impl Qualify<'_> {
         }
         self.scopes.push(scope);
         self.lexical_classes.push(classes);
+        let declared = body.as_ref().iter().filter_map(declared_type_or_constant);
+        self.hide_constants(self.scopes.len(), declared);
         f(self, body);
         self.lexical_classes.pop();
         self.scopes.pop();
+        let open = self.scopes.len();
+        self.constants.retain(|(depth, ..)| *depth <= open);
+    }
+
+    /// What the innermost open scope that knows the bare `name` says it is; an
+    /// imported constant counts in the signature of a `sub` only (its body finds
+    /// the import itself when it runs).
+    // Cost: O(s + c), s = open statement lists, c = imported constants.
+    fn in_open_scopes(&self, name: &str) -> Option<&String> {
+        let scope = self.scopes.iter().rposition(|s| s.contains_key(name));
+        let constant = self
+            .in_sub_signature
+            .then(|| self.constants.iter().rfind(|(_, bare, _)| bare == name))
+            .flatten();
+        match (scope, constant) {
+            (Some(at), Some((depth, _, Some(full)))) if at < *depth - 1 => Some(full),
+            (None, Some((.., full))) => full.as_ref(),
+            (Some(at), _) => self.scopes[at].get(name),
+            (None, None) => None,
+        }
+    }
+
+    /// `names`, which a scope `depth` lists deep declares, are not the
+    /// constants an outer block imports under them.
+    // Cost: O(n * c), n = names, c = imported constants (usually none).
+    fn hide_constants<'n>(&mut self, depth: usize, names: impl Iterator<Item = &'n str>) {
+        if self.constants.is_empty() {
+            return;
+        }
+        for name in names {
+            if self.constants.iter().any(|(_, bare, _)| bare == name) {
+                self.constants.push((depth, name.to_string(), None));
+            }
+        }
     }
 
     /// A `use` in a block binds the types it imports in the block's pad, for
     /// the statements after it (ADR-8751): a type name resolves at compile
     /// time, in source order. The unit's own top level is no block, and its
     /// imports stay the run time's.
-    // Cost: O(t), t = the module's exported types.
+    // Cost: O(t), t = the module's exported types and constants.
     fn note_block_use(&mut self, stmt: &Stmt) {
         let Stmt::Use {
             module,
@@ -577,6 +645,23 @@ impl Qualify<'_> {
         else {
             return;
         };
+        // A constant that the block of a package imports may hold a type
+        // (`constant AT is export = Hash`): the block's subs are registered
+        // ahead of the import, and the import ends with the block, so their
+        // signatures name the module's own. A C type's name (`size_t`) is
+        // known without the import.
+        let in_block = self.packages.len() > self.units && self.routine_depth == 0;
+        if in_block && let Some(vars) = super::stmt::simple::scanned_exported_vars(module) {
+            for var in vars.iter().filter(|var| var.term && !var.hook) {
+                if var.imported_by(tags) && !crate::native_types::is_native_type_name(&var.name) {
+                    self.constants.push((
+                        self.scopes.len(),
+                        var.name.clone(),
+                        Some(format!("{}::{}", var.package, var.name)),
+                    ));
+                }
+            }
+        }
         let Some(types) = super::stmt::simple::scanned_exported_types(module) else {
             return;
         };
@@ -591,7 +676,7 @@ impl Qualify<'_> {
     /// its declaration id).
     // Cost: O(s), s = open statement lists.
     fn resolve_import(&self, name: &str) -> Option<String> {
-        let full = self.scopes.iter().rev().find_map(|scope| scope.get(name))?;
+        let full = self.in_open_scopes(name)?;
         (!full.contains('\u{0}')).then(|| full.clone())
     }
 
@@ -602,7 +687,7 @@ impl Qualify<'_> {
         if self.keeps_core_type(name) {
             return Some(format!("CORE::{name}"));
         }
-        if let Some(full) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
+        if let Some(full) = self.in_open_scopes(name) {
             return Some(full.clone());
         }
         for depth in (1..=self.packages.len()).rev() {
@@ -675,7 +760,7 @@ impl Qualify<'_> {
     /// (#24231). Outside any routine it runs in its package.
     // Cost: O(s + d * |name|), s = open statement lists, d = package nesting depth.
     fn resolve_in_routine(&self, name: &str) -> Option<String> {
-        if self.routine_depth == 0 || self.scopes.iter().any(|scope| scope.contains_key(name)) {
+        if self.routine_depth == 0 || self.in_open_scopes(name).is_some() {
             return self.resolve_import(name);
         }
         (1..=self.packages.len()).rev().find_map(|depth| {
@@ -790,6 +875,21 @@ impl VisitMut for Qualify<'_> {
     }
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        let in_sub = matches!(stmt, Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. });
+        let outer_signature = std::mem::replace(&mut self.in_sub_signature, in_sub);
+        let constants = self.constants.len();
+        match stmt {
+            // `::T` of a signature, and a role's parameters.
+            Stmt::SubDecl { param_defs, .. } => {
+                let captures = param_defs.iter().filter_map(|p| p.captured_type_name());
+                self.hide_constants(self.scopes.len(), captures);
+            }
+            Stmt::RoleDecl { type_params, .. } => {
+                let names = type_params.iter().map(String::as_str);
+                self.hide_constants(self.scopes.len(), names);
+            }
+            _ => {}
+        }
         match stmt {
             Stmt::VarDecl {
                 type_constraint, ..
@@ -841,6 +941,7 @@ impl VisitMut for Qualify<'_> {
         }) {
             Some((name, true)) => {
                 self.packages.push(name);
+                self.units += 1;
                 walk_stmt_mut(self, stmt);
             }
             Some((name, false)) => {
@@ -851,6 +952,11 @@ impl VisitMut for Qualify<'_> {
             None => walk_stmt_mut(self, stmt),
         }
         self.routine_depth -= usize::from(in_routine);
+        self.in_sub_signature = outer_signature;
+        // A `use` statement's own imports stay.
+        if !matches!(stmt, Stmt::Use { .. }) {
+            self.constants.truncate(constants);
+        }
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
