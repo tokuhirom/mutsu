@@ -33,12 +33,15 @@ struct ParamTypeEntry {
     keys: ParamTypeKeys,
 }
 
-/// The one-entry cache a method body keeps, synchronized like
-/// [`super::ReturnSpecCache`]: one lock, tagged with the interpreter's
-/// registry write generation (a range of its own per interpreter). A cloned
-/// or decoded chunk starts cold.
+/// The most owners a method body keeps keys for.
+const ENTRIES: usize = 8;
+
+/// The cache a method body keeps, the owner used last first, synchronized like
+/// [`super::ReturnSpecCache`]: one lock, and entries tagged with the
+/// registry's generation. A method of a role has several owners, the classes
+/// that compose the role. A cloned or decoded chunk starts cold.
 #[derive(Debug, Default)]
-pub struct ParamTypeCache(std::sync::Mutex<Option<ParamTypeEntry>>);
+pub struct ParamTypeCache(std::sync::Mutex<Vec<ParamTypeEntry>>);
 
 impl Clone for ParamTypeCache {
     fn clone(&self) -> Self {
@@ -48,21 +51,52 @@ impl Clone for ParamTypeCache {
 
 impl ParamTypeCache {
     /// The keys filled for `owner` in `generation`.
-    // Cost: one uncontended lock and an `Arc` clone.
+    // Cost: one uncontended lock, up to `ENTRIES` word compares and an `Arc`
+    // clone.
     pub fn get(&self, generation: u64, owner: Symbol) -> Option<ParamTypeKeys> {
-        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .as_ref()
-            .filter(|e| e.generation == generation && e.owner == owner)
-            .map(|e| Arc::clone(&e.keys))
+        let mut entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let at = entries
+            .iter()
+            .position(|e| e.generation == generation && e.owner == owner)?;
+        entries.swap(0, at);
+        entries.first().map(|e| Arc::clone(&e.keys))
     }
 
-    // Cost: one uncontended lock.
+    /// Remember the keys of `owner`. Entries of another generation are
+    /// dropped, and the one in the last place when there is no room.
+    // Cost: O(`ENTRIES`), one uncontended lock.
     pub fn set(&self, generation: u64, owner: Symbol, keys: ParamTypeKeys) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(ParamTypeEntry {
-            generation,
-            owner,
-            keys,
-        });
+        let mut entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        entries.retain(|e| e.generation == generation && e.owner != owner);
+        entries.truncate(ENTRIES - 1);
+        entries.insert(
+            0,
+            ParamTypeEntry {
+                generation,
+                owner,
+                keys,
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_owners_keep_their_keys() {
+        let cache = ParamTypeCache::default();
+        let keys = |n: usize| -> ParamTypeKeys { (0..n).map(|_| None).collect() };
+        let (a, b) = (Symbol::intern("A"), Symbol::intern("B"));
+        cache.set(1, a, keys(1));
+        cache.set(1, b, keys(2));
+        for _ in 0..2 {
+            assert_eq!(cache.get(1, a).map(|k| k.len()), Some(1));
+            assert_eq!(cache.get(1, b).map(|k| k.len()), Some(2));
+        }
+        cache.set(2, a, keys(3));
+        assert!(cache.get(1, b).is_none());
+        assert_eq!(cache.get(2, a).map(|k| k.len()), Some(3));
     }
 }
