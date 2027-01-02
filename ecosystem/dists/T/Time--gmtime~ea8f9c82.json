@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.19,
+        "secs": 0.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -26,38 +26,54 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.76,
+        "secs": 0.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/gmtime.t",
-      "raku": {
-        "first_failure": "is gmtime day in year in range",
-        "nok": 1,
-        "ok": 19,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 20,
         "plan": 20,
-        "secs": 1.27,
+        "secs": 0.2,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/gmtime.t",
+      "raku": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/gmtimevar.t",
-      "raku": {
-        "first_failure": "is gmtime day in year in range",
-        "nok": 1,
-        "ok": 17,
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 18,
         "plan": 18,
-        "secs": 0.81,
+        "secs": 0.12,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
+      },
+      "path": "t/gmtimevar.t",
+      "raku": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     }
   ],
@@ -66,10 +82,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2027-01-01",
+    "date": "2027-01-02",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "9e27d315",
+    "mutsu_commit": "9c8c7287",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -82,10 +98,10 @@
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 13,
-    "baseline_files": 1,
-    "mutsu_assertions": 13,
-    "parity_files": 1,
+    "baseline_assertions": 51,
+    "baseline_files": 3,
+    "mutsu_assertions": 51,
+    "parity_files": 3,
     "regressed_files": 0
   },
   "version": "0.0.8"

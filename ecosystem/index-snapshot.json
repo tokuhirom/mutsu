@@ -1,14 +1,14 @@
 {
-  "fetched": "2027-01-01",
+  "fetched": "2027-01-02",
   "fez": {
-    "dists": 1760,
-    "sha256": "5def91069e8d305e85b240259cb42c549b9eb42961870dac38927491b3b0c604",
+    "dists": 1763,
+    "sha256": "9e13c3e5302294c09dcdd4df01dc3a10c86f95d01a298da4d8bea2bcb1aa4ce1",
     "url": "https://360.zef.pm/"
   },
-  "modules": 15042,
+  "modules": 15058,
   "rea": {
     "dists_added": 915,
-    "sha256": "c85a65298c76443059413e76a19d920688130733769403d63d55e594857af61c",
+    "sha256": "39090085bb919d34198858fa00d675550bdcba90038044bbcc69d1de354f705a",
     "url": "https://raw.githubusercontent.com/Raku/REA/main/META.json"
   }
 }

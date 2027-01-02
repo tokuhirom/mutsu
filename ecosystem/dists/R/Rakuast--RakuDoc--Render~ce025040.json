@@ -45,9 +45,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 21,
-        "plan": 21,
-        "secs": 2.71,
+        "ok": 22,
+        "plan": 22,
+        "secs": 2.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -55,9 +55,9 @@
       "path": "t/05-sanity-test.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 21,
-        "plan": 21,
-        "secs": 39.02,
+        "ok": 22,
+        "plan": 22,
+        "secs": 36.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -73,6 +73,7 @@
     "RakuDoc::Plugin::HTML::FontAwesome": "ok",
     "RakuDoc::Plugin::HTML::Graphviz": "ok",
     "RakuDoc::Plugin::HTML::Hilite": "ok",
+    "RakuDoc::Plugin::HTML::Image": "ok",
     "RakuDoc::Plugin::HTML::Latex": "ok",
     "RakuDoc::Plugin::HTML::LeafletMaps": "ok",
     "RakuDoc::Plugin::HTML::ListFiles": "ok",
@@ -91,10 +92,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2027-01-01",
+    "date": "2027-01-02",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "9e27d315",
+    "mutsu_commit": "9c8c7287",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -103,15 +104,15 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/R/AK/RAKUAST_RAKUDOC_RENDER/dcb5423dd07dd5a41fbac083455b82341ca84789.tar.gz"
+    "url": "https://360.zef.pm/R/AK/RAKUAST_RAKUDOC_RENDER/493a482c9a4eb65f65fff28e283f318ee121448c.tar.gz"
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 21,
+    "baseline_assertions": 22,
     "baseline_files": 1,
-    "mutsu_assertions": 21,
+    "mutsu_assertions": 22,
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "1.2.3"
+  "version": "1.3.0"
 }
