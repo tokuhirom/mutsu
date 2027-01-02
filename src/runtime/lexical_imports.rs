@@ -243,8 +243,14 @@ impl Interpreter {
     /// Whether the importing block declares the variable `name` (its
     /// declaration spelling) itself, bound to the module's package variable,
     /// so the running import writes no env alias for it (ADR-8751).
-    // Cost: O(1).
+    // Cost: O(1); O(v) in a role body's `use`, v = the variables it imports.
     pub(crate) fn block_binds_imported_var(&self, name: &str) -> bool {
+        if let Some((unit, names)) = &self.module.role_body_bound_imports
+            && names.contains(&Symbol::intern(name))
+            && *unit == self.executing_unit_sym_for_module_load()
+        {
+            return true;
+        }
         let Some(capture) = self.module.lexical_import_capture.as_ref() else {
             return false;
         };
