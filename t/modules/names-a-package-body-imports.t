@@ -72,21 +72,13 @@ is Held.m({a => 1}).^name, 'Hash', 'a method of a class whose body imports';
 is Held.q.^name, 'Hash', 'a sub of a class whose body imports';
 is AT[Int].^name, 'Array[Int]', 'the own constant after a class';
 
-module Native {
-    use NativeCall;
-    our sub c(--> CArray) { CArray[int32].new(1, 2) }
-    our sub p(--> Pointer) { 5 }
-}
-is Native::c().elems, 2, 'CArray as a return type';
-throws-like { Native::p() }, X::TypeCheck::Return, 'Pointer as a return type';
-
 # What a scope inside the body declares hides the import of its name.
 module Inner {
     use BodyImportConstants;
     our sub constant-in-sub { my constant IT = Num; my IT $x = 1e0; $x }
     our sub subset-in-sub { my subset EC of Cool; my EC $x = 5; $x }
-    { my constant AT = Num; our sub constant-around(--> AT) { 1e0 } }
-    our sub capture(::AT $x, AT $y) { $y.^name ~ $x.^name }
+    { my constant OC = Num; our sub constant-around(--> OC) { 1e0 } }
+    our sub capture(::OC $x, OC $y) { $y.^name ~ $x.^name }
     our sub variables { my IT $x = 3; my IT @y = 1, 2; "$x {@y.^name}" }
     our sub signature(IT $x --> IT) { $x }
 }
@@ -118,3 +110,11 @@ is Values::mine(), 9, '... from a `my constant`';
 module Declares { constant AT = Str; our sub named { AT.^name } }
 is AT[Int].^name, 'Array[Int]', "the own constant after a body's of its name";
 is Declares::named(), 'Str', '... which the body keeps';
+
+module Native {
+    use NativeCall;
+    our sub c(--> CArray) { CArray[int32].new(1, 2) }
+    our sub p(--> Pointer) { 5 }
+}
+is Native::c().elems, 2, 'CArray as a return type';
+throws-like { Native::p() }, X::TypeCheck::Return, 'Pointer as a return type';
