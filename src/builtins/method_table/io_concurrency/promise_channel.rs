@@ -16,6 +16,12 @@ type Answer = Option<Result<Value, RuntimeError>>;
 
 /// A row of `$owner` reached through its owner, needing the interpreter.
 macro_rules! row {
+    ($owner:literal, $name:literal, $arity:literal, $handler:ident, $named:expr) => {
+        MethodRow {
+            named: $named,
+            ..row!($owner, $name, $arity, $handler)
+        }
+    };
     ($owner:literal, $name:literal, $arity:literal, $handler:ident) => {
         MethodRow {
             owner: $owner,
@@ -33,9 +39,9 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Promise", "result", 0, promise_result),
     row!("Promise", "status", 0, promise_status),
     row!("Promise", "scheduler", 0, promise_scheduler),
-    row!("Promise", "then", 1, promise_then),
-    row!("Promise", "andthen", 1, promise_andthen),
-    row!("Promise", "orelse", 1, promise_orelse),
+    row!("Promise", "then", 1, promise_then, &["synchronous"]),
+    row!("Promise", "andthen", 1, promise_andthen, &["synchronous"]),
+    row!("Promise", "orelse", 1, promise_orelse, &["synchronous"]),
     row!("Promise", "keep", 0, promise_keep),
     row!("Promise", "keep", 1, promise_keep),
     row!("Promise", "break", 0, promise_break),
@@ -168,30 +174,38 @@ fn promise_scheduler(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) 
     Some(Ok(i.promise_scheduler_value(&shared)))
 }
 
-/// `Promise.then` / `.andthen` / `.orelse` (`Interpreter::promise_chain`).
+/// `Promise.then` / `.andthen` / `.orelse` (`Interpreter::promise_chain`),
+/// with rakudo's `:synchronous`.
 // Cost: O(1) excluding the callback, which runs user code.
-fn chain(i: &mut Interpreter, t: &Value, how: PromiseChain, args: &[Value]) -> Answer {
+fn chain(
+    i: &mut Interpreter,
+    t: &Value,
+    how: PromiseChain,
+    args: &[Value],
+    named: Named<'_>,
+) -> Answer {
     let shared = promise(t)?;
     let block = args.first().cloned().unwrap_or(Value::NIL);
-    Some(i.promise_chain(&shared, how, block))
+    let synchronous = named.get("synchronous").is_some_and(Value::truthy);
+    Some(i.promise_chain(&shared, how, block, synchronous))
 }
 
 /// `Promise.then(&code)`: runs the block whatever the status.
 // Cost: O(1) excluding the callback, which runs user code.
-fn promise_then(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    chain(i, t, PromiseChain::Then, args)
+fn promise_then(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    chain(i, t, PromiseChain::Then, args, named)
 }
 
 /// `Promise.andthen(&code)`: runs the block on a kept promise.
 // Cost: O(1) excluding the callback, which runs user code.
-fn promise_andthen(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    chain(i, t, PromiseChain::AndThen, args)
+fn promise_andthen(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    chain(i, t, PromiseChain::AndThen, args, named)
 }
 
 /// `Promise.orelse(&code)`: runs the block on a broken promise.
 // Cost: O(1) excluding the callback, which runs user code.
-fn promise_orelse(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    chain(i, t, PromiseChain::OrElse, args)
+fn promise_orelse(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    chain(i, t, PromiseChain::OrElse, args, named)
 }
 
 /// `Promise.keep($value?)`.

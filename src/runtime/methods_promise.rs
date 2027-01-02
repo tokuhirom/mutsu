@@ -69,8 +69,12 @@ impl Interpreter {
         block: Value,
         should_run: fn(&str) -> bool,
         propagate_kept: bool,
+        synchronous: bool,
     ) -> Result<Value, RuntimeError> {
         let orig = shared.clone();
+        if synchronous && orig.is_resolved() && should_run(&orig.status()) {
+            return self.vm_call_on_value(block, vec![Value::promise(orig)], None);
+        }
         let new_promise = SharedPromise::new_with_class(shared.class_name());
         // Rakudo's `.then` result is `self.new(:$!scheduler)`: it inherits the
         // original's scheduler (ADR-0105 D1).
@@ -144,7 +148,11 @@ impl Interpreter {
                     new_promise.break_with(result, output, stderr);
                 }
             });
-            self.subscribe_to_promise(&orig, waiter, None)?;
+            if synchronous {
+                orig.on_resolve_inline(waiter);
+            } else {
+                self.subscribe_to_promise(&orig, waiter, None)?;
+            }
         }
         Ok(ret)
     }
@@ -204,23 +212,27 @@ impl Interpreter {
     /// `Promise.then` / `.andthen` / `.orelse`: a promise resolved by
     /// `block`'s outcome. `.then` always runs the block, `.andthen` only on a
     /// kept promise (it propagates a broken one), `.orelse` only on a broken
-    /// one (it propagates a kept one).
+    /// one (it propagates a kept one). With `synchronous` the scheduler is
+    /// left out of it: the block runs on the thread that resolves the promise,
+    /// or, when that has happened, here and now, and then its value is the
+    /// answer, with no promise around it (rakudo's `code(self)`).
     // Cost: O(1) excluding the callback, which runs user code.
     pub(crate) fn promise_chain(
         &mut self,
         shared: &SharedPromise,
         chain: PromiseChain,
         block: Value,
+        synchronous: bool,
     ) -> Result<Value, RuntimeError> {
         self.bind_callable_param("&code", &block)?;
         match chain {
             PromiseChain::AndThen => {
-                self.promise_chain_method(shared, block, |s| s == "Kept", false)
+                self.promise_chain_method(shared, block, |s| s == "Kept", false, synchronous)
             }
             PromiseChain::OrElse => {
-                self.promise_chain_method(shared, block, |s| s == "Broken", true)
+                self.promise_chain_method(shared, block, |s| s == "Broken", true, synchronous)
             }
-            PromiseChain::Then => self.promise_chain_method(shared, block, |_| true, true),
+            PromiseChain::Then => self.promise_chain_method(shared, block, |_| true, true, synchronous),
         }
     }
 

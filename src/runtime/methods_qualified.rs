@@ -1044,6 +1044,15 @@ impl Interpreter {
             return Some(self.dispatch_bless_call(&Value::package(inst_class), args));
         }
 
+        // So is a clone: `self.Mu::clone(|%_)` of a class's own `clone` copies
+        // the receiver, with its class.
+        if matches!(qualifier, "Mu" | "Any")
+            && actual_method == "clone"
+            && let Some(copy) = self.native_instance_clone_value(target, &args)
+        {
+            return Some(copy);
+        }
+
         // A qualified call naming a builtin ancestor whose method is not a
         // user method (`$date.Date::succ` from a `class Workdate is Date`
         // whose own `succ` must not be re-entered): view the receiver as a

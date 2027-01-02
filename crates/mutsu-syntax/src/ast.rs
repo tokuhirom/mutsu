@@ -275,6 +275,9 @@ pub enum ParamTarget {
     Anonymous(char),
     /// A literal-value parameter: `multi f(0)`, `-> 'add' { }`.
     Literal,
+    /// Not written at all: the invocant of a method the runtime generates, such
+    /// as an attribute's accessor.
+    Generated,
 }
 
 impl ParamTarget {

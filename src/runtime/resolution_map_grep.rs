@@ -722,11 +722,13 @@ impl Interpreter {
         // as that block too: its scope exit takes the type's name out of
         // scope after each call, where the top-level chunk left it bound
         // in the enclosing scope (#18178). So is one with a `$/` of its own,
-        // and one whose `temp` or `let` each call takes back.
+        // one whose `temp` or `let` each call takes back, and one with a `use`,
+        // which is in force in the block only.
         let normalized_body =
             if crate::compiler::Compiler::has_block_leave_worthy_phasers(&normalized_body)
                 || crate::compiler::Compiler::stmts_declare_lexical_types(&normalized_body)
                 || crate::compiler::Compiler::saves_variables(&normalized_body)
+                || crate::compiler::Compiler::opens_import_region(&normalized_body)
                 || compiler.needs_own_match_var(&normalized_body)
             {
                 let (mut stmts, body): (Vec<_>, Vec<_>) =
