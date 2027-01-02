@@ -2122,12 +2122,12 @@ impl Interpreter {
                 // implicit-Associative check, which sees a `$`-wrapped hash as
                 // a non-Associative and rejects it outright.
                 let raw_popped = raw_popped.deitemize_for_sigil_bind();
-                self.check_associative_bind_value(name, &raw_popped, marks.trait_init())?;
+                let decl = self.bind_store_decl(code, idx, is_vardecl);
+                self.check_associative_bind_value(decl, name, &raw_popped, marks.trait_init())?;
                 // `:=` binding preserves containers — skip coercion. But the
                 // bound container must conform to a typed-hash variable's
                 // declared value type: `my Int %h := <untyped hash>` dies
                 // because the RHS is `Hash[Any,Any]`, not `Associative[Int]`.
-                let decl = self.local_store_decl(code, idx);
                 self.check_hash_bind_value_type(decl, name, &raw_popped)?;
                 raw_popped
             } else if is_constant {
@@ -2150,7 +2150,11 @@ impl Interpreter {
                 // typed array target still requires a declared Positional[T].
                 // Do not accept an untyped Array merely because its current
                 // elements happen to match the target element type.
-                self.check_array_bind_value_type(name, &raw_popped)?;
+                self.check_array_bind_value_type(
+                    self.bind_store_decl(code, idx, is_vardecl),
+                    name,
+                    &raw_popped,
+                )?;
             }
             if (has_explicit_initializer || !is_vardecl)
                 && !is_constant
@@ -3464,7 +3468,8 @@ impl Interpreter {
                     // inherited from this variable's own declaration so it does
                     // not over-constrain the shared container.
                     let constraint = self.types.bound_container_constraint(name, &inner);
-                    self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
+                    let decl = self.bind_store_decl(code, idx, is_vardecl);
+                    self.loan_env_for(|i| i.set_var_bound_type_constraint(decl, name, constraint));
                 }
                 // `my Array $a; my $r := $a`: `$r = 5` is checked as `$a = 5` is.
                 if !effective_source.starts_with(['@', '%', '&'])
@@ -4178,7 +4183,8 @@ impl Interpreter {
             // its trait constraint is what `ApplyVarTrait` reads next.
             let constraint = self.types.bound_container_constraint(name, &val);
             if constraint.is_some() || !marks.trait_init() {
-                self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
+                let decl = self.bind_store_decl(code, idx, is_vardecl);
+                self.loan_env_for(|i| i.set_var_bound_type_constraint(decl, name, constraint));
             }
         }
         // Circular hash reference fixup: when assigning to a hash variable,
@@ -4467,7 +4473,7 @@ impl Interpreter {
             // A plain `@`/`%` lexical is slot-authoritative on the same terms
             // as a plain scalar (ADR-0039 §4.2's third bullet): its readers
             // reach it by slot or upvalue, so the env mirror is skipped.
-        } else if !is_bind
+        } else if (!is_bind || name.starts_with(['%', '&']))
             && (code.is_routine
                 || code.declared_in_routine
                 || code.lexically_in_routine

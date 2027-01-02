@@ -42,12 +42,28 @@ impl Interpreter {
         // The record of the variable the running code means: the env shows a
         // module's code that of its caller's variable of the name.
         let lane = crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym);
-        let stored = self.declared_meta_lane_of(name_sym, lane)?;
-        match stored.view() {
-            ValueView::Str(tc) => Some(tc.as_str().to_owned()),
-            ValueView::Pair(declared, _) => (!declared.is_empty()).then(|| declared.clone()),
-            _ => None,
+        declared_half(&self.declared_meta_lane_of(name_sym, lane)?)
+    }
+
+    /// [`Self::var_declared_type_constraint`] of the variable a bind stores
+    /// into. A slot the code declares is the code's own variable: one of its
+    /// name outside the routine has no say (`my Int @v; sub f { my @v := ["x"] }`
+    /// in a module).
+    // Cost: O(1) for a slot declared untyped; else O(d), d = the running
+    // frame's tiers; by name as `var_declared_type_constraint`.
+    pub(crate) fn decl_declared_type_constraint(
+        &self,
+        decl: crate::vm::StoreDecl<'_>,
+        name: &str,
+    ) -> Option<String> {
+        let Some((code, idx)) = decl else {
+            return self.var_declared_type_constraint(name);
+        };
+        if code.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped {
+            return None;
         }
+        let lane = crate::runtime::runtime_var_meta::type_meta_key_for_sym(Symbol::intern(name));
+        declared_half(self.env.get_record_in_frame(lane)?)
     }
 
     /// Install the element type of the container `name` was just `:=`-bound
@@ -55,10 +71,20 @@ impl Interpreter {
     /// module docs). `constraint` is in [`Self::set_var_type_constraint`]'s
     /// format; `None` means the bound container is untyped.
     // Cost: O(1).
-    pub(crate) fn set_var_bound_type_constraint(&mut self, name: &str, constraint: Option<String>) {
-        let declared = self.var_declared_type_constraint(name);
+    pub(crate) fn set_var_bound_type_constraint(
+        &mut self,
+        decl: crate::vm::StoreDecl<'_>,
+        name: &str,
+        constraint: Option<String>,
+    ) {
+        let declared = self.decl_declared_type_constraint(decl, name);
         self.set_var_type_constraint(name, constraint);
-        let current = self.var_type_constraint(name);
+        let current = match decl {
+            Some(_) => self
+                .own_var_type_constraint_record(Symbol::intern(name))
+                .and_then(|c| c.as_str().map(str::to_owned)),
+            None => self.var_type_constraint(name),
+        };
         if current == declared {
             // The plain `Str` (or absent) lane already says both.
             return;
@@ -73,5 +99,15 @@ impl Interpreter {
             Value::pair(declared.unwrap_or_default(), current),
         );
         crate::runtime::runtime_var_meta::mark_env_type_constraint_seen_for(name_sym);
+    }
+}
+
+/// The declared type a variable's type record holds (see the module docs).
+// Cost: O(n) to copy the type's name.
+fn declared_half(record: &Value) -> Option<String> {
+    match record.view() {
+        ValueView::Str(tc) => Some(tc.as_str().to_owned()),
+        ValueView::Pair(declared, _) => (!declared.is_empty()).then(|| declared.clone()),
+        _ => None,
     }
 }

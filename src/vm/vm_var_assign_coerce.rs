@@ -9,15 +9,18 @@ impl Interpreter {
     /// container directly. Raku therefore requires the RHS to be a declared
     /// `Positional[T]`, not merely an untyped Array whose current elements all
     /// happen to match `T`.
+    ///
+    /// `decl` is the slot that declares the variable, when the store holds one.
     pub(crate) fn check_array_bind_value_type(
         &mut self,
+        decl: StoreDecl<'_>,
         name: &str,
         value: &Value,
     ) -> Result<(), RuntimeError> {
         if !name.starts_with('@') {
             return Ok(());
         }
-        let Some(constraint) = loan_env!(self, var_declared_type_constraint(name)) else {
+        let Some(constraint) = loan_env!(self, decl_declared_type_constraint(decl, name)) else {
             return Ok(());
         };
         if constraint.is_empty() {
@@ -56,7 +59,7 @@ impl Interpreter {
         if !name.starts_with('%') {
             return Ok(());
         }
-        let constraint = loan_env!(self, var_declared_type_constraint(name));
+        let constraint = loan_env!(self, decl_declared_type_constraint(decl, name));
         let Some(constraint) = constraint else {
             return Ok(());
         };
@@ -186,6 +189,7 @@ impl Interpreter {
     /// (`OpCode::StashVarDeclInit`).
     pub(crate) fn check_associative_bind_value(
         &mut self,
+        decl: StoreDecl<'_>,
         name: &str,
         value: &Value,
         trait_init: bool,
@@ -286,7 +290,7 @@ impl Interpreter {
             return Ok(());
         }
         // A typed hash (`my Int %h := ...`) is named by its parameterized type.
-        let expected = match loan_env!(self, var_declared_type_constraint(name)) {
+        let expected = match loan_env!(self, decl_declared_type_constraint(decl, name)) {
             Some(c) if !c.is_empty() => format!("Associative[{c}]"),
             _ => "Associative".to_string(),
         };
