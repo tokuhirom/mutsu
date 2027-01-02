@@ -26,19 +26,19 @@ impl Interpreter {
             if class_name != crate::sym!("Iterator") && self.class_does_role(class_name.as_str(), "Iterator"));
         // The elements are pulled as they are asked for.
         let plain_iterator = iterator.plain_instance_class() == Some(crate::sym!("Iterator"));
-        if (user_iterator || plain_iterator) && container == "List" {
-            return Ok(crate::vm::vm_user_iterator_lazy::deferred_list_over_iterator(
-                iterator.clone(),
-            ));
-        }
-        if (user_iterator || plain_iterator)
-            && container == "Array"
-            && self
-                .call_method_with_values(iterator.clone(), "is-lazy", Vec::new())?
-                .truthy()
-        {
-            let seq = self.native_seq_new(std::slice::from_ref(iterator))?;
-            return self.call_method_with_values(seq, container, Vec::new());
+        if (user_iterator || plain_iterator) && matches!(container, "List" | "Array") {
+            // Rakudo asks a List's iterator this only later: an exception
+            // here is not the caller's.
+            let lazy = self.call_method_with_values(iterator.clone(), "is-lazy", Vec::new());
+            if container == "List" && !lazy.as_ref().is_ok_and(Value::truthy) {
+                return Ok(crate::vm::vm_user_iterator_lazy::deferred_list_over_iterator(
+                    iterator.clone(),
+                ));
+            }
+            if lazy?.truthy() {
+                let seq = self.native_seq_new(std::slice::from_ref(iterator))?;
+                return self.call_method_with_values(seq, container, Vec::new());
+            }
         }
         let items: Vec<Value> = if let ValueView::Instance {
             class_name,

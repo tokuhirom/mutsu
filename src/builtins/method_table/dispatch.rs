@@ -96,10 +96,18 @@ fn call(
     let rerunnable = rerunnable && element_texts.is_none();
     let target = element_texts.as_ref().unwrap_or(target);
     // A path with a `SPEC` class of the user's asks that class, which takes an
-    // interpreter; an entry without one leaves the call to a later entry.
-    if row.owner() == "IO::Path" && crate::runtime::Interpreter::follows_user_spec(target) {
-        let asked = interp?.io_path_through_spec(target, row.name(), positional, named.pairs());
-        return asked.map(|result| (result, false));
+    // interpreter; an entry without one leaves the call to a later entry. A
+    // class that derives from no built-in one with rules has the row's.
+    if row.owner() == "IO::Path"
+        && crate::runtime::Interpreter::follows_user_spec(target)
+        && let Some(result) = interp.as_deref_mut()?.io_path_through_spec(
+            target,
+            row.name(),
+            positional,
+            named.pairs(),
+        )
+    {
+        return Some((result, false));
     }
     let answer = match row.handler() {
         Handler::Pure(f) => Some((f(target, positional), rerunnable)),

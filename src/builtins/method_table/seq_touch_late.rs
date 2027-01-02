@@ -189,7 +189,7 @@ pub(super) fn list_view(
     match super::seq_touch::lazy_unpulled_iterator(interp, body) {
         Err(err) => return Some(Err(err)),
         Ok(true) => return None,
-        Ok(false) if !body.is_cached() && body.unpulled_iterator().is_some() => {
+        Ok(false) if !body.is_cached() && body.is_empty() && body.unpulled_iterator().is_some() => {
             return match body.take_iterator_source() {
                 Err(err) => Some(Err(err)),
                 Ok(iterator) => iterator.map(|iterator| {
