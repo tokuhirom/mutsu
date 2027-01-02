@@ -1297,6 +1297,7 @@ impl Interpreter {
                 self.reapply_composed_nested_method_captures(&ancestor, regex_owner);
                 continue;
             }
+            self.scope_role_names_beside(regex_owner, &ancestor, class_body);
             let (ops, decl_file) = self
                 .types.registry()
                 .roles

@@ -457,7 +457,8 @@ impl Interpreter {
     /// The package that holds the lexicals `role`'s body leaves in `class`:
     /// the class's, whose code reads its statics there, or the composition
     /// scope when the class's body or another role's declares one of the names
-    /// too (`declared`: the role body's own). Each body then keeps its own
+    /// too (`declared`: the role body's own), or the class's code names one,
+    /// which is then a variable around the class. Each body then keeps its own
     /// variable, and the role's methods run in the scope
     /// (`role_method_scope`, #24086).
     // Cost: O(v + b), v = `declared`, b = the names of `class_body`.
@@ -489,6 +490,7 @@ impl Interpreter {
                 || class_body
                     .vars
                     .iter()
+                    .chain(&class_body.named)
                     .any(|name| declared.contains(name.as_str()))
                 || class_body.enum_keys.iter().any(|key| {
                     declared.contains(&crate::runtime::enum_bare_names::enum_bare_key(key.as_str()))
