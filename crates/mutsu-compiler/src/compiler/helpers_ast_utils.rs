@@ -1051,11 +1051,17 @@ impl Compiler {
     /// runs in `scope`: the arguments are evaluated by then, so nothing else
     /// runs in between. A call that compiled to another shape gets none, and
     /// the run-time check then accepts the names of every scope of the chunk.
+    ///
+    /// A call gets one site. An expression that compiles by way of another
+    /// form of itself (`('a' ~ 'b').EVAL`) comes here once per form.
     // Cost: O(1).
     pub(super) fn mark_eval_site(&mut self, scope: u32) {
         let Some(at) = self.code.ops.len().checked_sub(1) else {
             return;
         };
+        if at > 0 && matches!(self.code.ops[at - 1], OpCode::EvalSite(_)) {
+            return;
+        }
         if matches!(
             self.code.ops[at],
             OpCode::CallFunc { .. }

@@ -271,9 +271,21 @@ pub fn block_position(target: &Expr, index: &Expr) -> Expr {
             else_expr: Box::new(Expr::Literal(crate::ast::Literal::int(0))),
         },
     };
+    let block = index.peel_parens();
+    // A `sub` without a signature takes the length only as `@_`.
+    let takes_length = match block {
+        Expr::AnonSub { body, is_block, .. } => {
+            *is_block || crate::ast::body_reads_args_array(body)
+        }
+        _ => true,
+    };
     Expr::CallOn {
-        target: Box::new(index.peel_parens().clone()),
-        args: vec![length],
+        target: Box::new(block.clone()),
+        args: if takes_length {
+            vec![length]
+        } else {
+            Vec::new()
+        },
     }
 }
 
