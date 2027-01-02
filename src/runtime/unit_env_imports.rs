@@ -110,16 +110,28 @@ impl Interpreter {
     /// parents.
     // Cost: O(d) calls of `test`, d = EVAL nesting (at most 64 per anchor).
     fn any_anchor_unit(&self, mut test: impl FnMut(Symbol) -> bool) -> bool {
-        for anchor in [self.executing_unit_sym_for_module_load(), self.current_unit] {
-            let mut unit = Some(anchor);
-            for _ in 0..64 {
-                let Some(sym) = unit else { break };
-                if test(sym) {
-                    return true;
-                }
-                unit = crate::runtime::eval_unit_parent(sym);
-            }
-        }
-        false
+        [self.executing_unit_sym_for_module_load(), self.current_unit]
+            .into_iter()
+            .any(|anchor| unit_or_one_around(anchor, &mut test))
     }
+
+    /// Whether the file that runs, or a unit its `EVAL` is nested in, imported
+    /// env key `key`. While a module's mainline runs, `current_unit` is still
+    /// the importer's, which [`Self::env_key_imported_here`] asks about too.
+    // Cost: as `env_key_imported_here`.
+    pub(crate) fn env_key_imported_by_running_file(&self, key: Symbol) -> bool {
+        self.module.unit_env_imports.get(&key).is_some_and(|entry| {
+            unit_or_one_around(self.executing_unit_sym_for_module_load(), &mut |unit| {
+                entry.units.contains(&unit)
+            })
+        })
+    }
+}
+
+/// Whether `test` holds for `unit` or a unit it is nested in.
+// Cost: O(d) calls of `test`, d = the `EVAL` nesting (at most 64).
+fn unit_or_one_around(unit: Symbol, test: &mut impl FnMut(Symbol) -> bool) -> bool {
+    std::iter::successors(Some(unit), |unit| crate::runtime::eval_unit_parent(*unit))
+        .take(64)
+        .any(test)
 }
