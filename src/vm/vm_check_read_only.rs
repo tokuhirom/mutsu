@@ -178,6 +178,18 @@ impl Interpreter {
             {
                 return Ok(());
             }
+            // A store to the constant `K::@B` that holds a List goes to its
+            // elements, and the first one that is a value refuses it.
+            let sym = code.const_sym(name_idx);
+            if crate::qualified::is_qualified(sym)
+                && let Some(held) = self.variable_or_package_constant(sym)
+                && let ValueView::Array(items, crate::value::ArrayKind::List) =
+                    held.deref_container().view()
+                && let Some(first) = items.first()
+                && !first.is_container_ref()
+            {
+                return Err(RuntimeError::assignment_to_bound_value(first.clone()));
+            }
             // A term that IS its value (`constant term:<$x> =
             // Obj.new`, `constant x = ...`) bound to an object with a
             // user `STORE` is assignable, as a sigilless `my \x` is

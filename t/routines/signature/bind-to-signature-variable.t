@@ -4,7 +4,7 @@ use Test;
 # `:=` to a name that a signature, or its own declaration, has bound for good
 # is refused at compile time.
 
-plan 69;
+plan 72;
 
 sub refused($code, $target, $why, $desc) {
     throws-like $code, X::Bind::Rebind, target => $target, message => $why, $desc;
@@ -71,6 +71,9 @@ my $type = /'Types cannot be rebound'/;
 refused 'class T { }; T := 3',         'T',    $type, 'a class';
 refused 'class U { U := 3 }',          'U',    $type, 'a class inside itself';
 refused 'class V::B { }; V::B := 3',   'V::B', $type, 'a class with a qualified name';
+refused 'X::AdHoc := 3',              'X::AdHoc', $type, 'a core type with a qualified name';
+refused 'module P::M { }; P::M := 3', 'P::M', $type, 'a module with a qualified name';
+refused 'module P { constant B = 1 }; P::B := 3', 'P::B', $term, 'a constant of a package';
 refused 'role R { }; R := 3',          'R',    $type, 'a role';
 refused 'subset S of Int; S := 3',     'S',    $type, 'a subset';
 refused 'module M { }; M := 3',        'M',    $type, 'a module';

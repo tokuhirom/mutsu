@@ -2973,6 +2973,13 @@ impl Interpreter {
                     && crate::qualified::is_qualified(name_sym)
                     && self.at_module_toplevel()
                     && !self.env().contains_key_sym(name_sym);
+                // A term of a package is refused by its spelling.
+                if constant_decl
+                    && crate::qualified::is_qualified(name_sym)
+                    && !name.contains(crate::runtime::term_names::TERM_PREFIX)
+                {
+                    self.lexicals.mark_package_constant(name_sym);
+                }
                 if unit_lexical_write || our_scalar_write {
                     // nothing further: the cell is the only home for this name
                 } else if package_constant {
