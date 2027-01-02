@@ -169,7 +169,6 @@ impl Interpreter {
     /// right one by [`Self::with_own_lexical_seeded`] must stay off.
     // Cost: O(1) in the program's own code while no package body has lexicals;
     // else two by-name lookups.
-    #[cfg(feature = "jit")]
     pub(super) fn env_shows_another(&self, code: &CompiledCode, name_idx: u32) -> bool {
         let sym = code.const_sym(name_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);

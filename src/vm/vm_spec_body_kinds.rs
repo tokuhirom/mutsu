@@ -94,7 +94,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::MatchValue(_)
         | SOp::Index
         | SOp::IndexKey
-        | SOp::SubscriptAdverb(_)
+        | SOp::SubscriptAdverb { .. }
         | SOp::IndexArgKey(_)
         | SOp::VarTarget
         | SOp::ExistsKey(_)
@@ -182,6 +182,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::AttrArrayAssign(_)
         | SOp::AccessorElemStore { .. }
         | SOp::HashRowStore(_)
+        | SOp::ChainStore { .. }
         | SOp::AttrElemStore(_)
         | SOp::AttrHashStore(_)
         | SOp::AttrElemStep { .. }
@@ -262,7 +263,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::MatchValue(_)
             | SOp::Index
             | SOp::IndexKey
-            | SOp::SubscriptAdverb(_)
+            | SOp::SubscriptAdverb { .. }
             | SOp::AggAccessor(..)
             | SOp::IndexArgKey(_)
             | SOp::VarTarget
@@ -333,6 +334,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::OwnElemStore(_)
             | SOp::MetaSeed(_)
             | SOp::HashRowStore(_)
+            | SOp::ChainStore { .. }
             | SOp::AttrElemStore(_)
             | SOp::AttrHashStore(_)
             | SOp::AttrElemStep { .. }

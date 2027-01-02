@@ -156,6 +156,11 @@ fn push_or_append(
             args,
         );
     }
+    if let [pair] = args
+        && let Some(answer) = push_new_entry(interp, place, pair, is_push)
+    {
+        return Ok(answer);
+    }
     // The pairs come from iterating the arguments, which consumes a Seq.
     let owned: Vec<Value>;
     let args = if args.iter().any(Value::is_seq_value) {
@@ -247,6 +252,51 @@ fn push_or_append(
     let result = Value::hash_with_data(Value::hash_arc(hash));
     place.assign(interp, result.clone());
     Ok(result)
+}
+
+/// `push` or `append` of one Pair whose `Str` key an untyped hash does not
+/// hold yet: nothing is stacked, and no type has to take the value. `None`
+/// leaves the hash as it is.
+// Cost: O(k) expected, k = length of the key.
+fn push_new_entry(
+    interp: &mut Interpreter,
+    place: &mut ReceiverPlace<'_>,
+    pair: &Value,
+    is_push: bool,
+) -> Option<Value> {
+    let ValueView::ValuePair(key, value) = pair.view() else {
+        return None;
+    };
+    let ValueView::Str(key) = key.view() else {
+        return None;
+    };
+    if let Some(name) = place.name()
+        && (interp.var_hash_key_constraint(name).is_some()
+            || interp.var_type_constraint(name).is_some())
+    {
+        return None;
+    }
+    let value = value.deref_container();
+    if value.is_nil() {
+        return None;
+    }
+    let slot = place.slot(interp)?;
+    let ValueView::Hash(hash) = slot.view() else {
+        return None;
+    };
+    let untyped = hash.key_type.is_none()
+        && !hash.has_typed_keys()
+        && matches!(hash.value_type.as_deref(), None | Some("" | "Any" | "Mu"));
+    if !untyped || hash.map.contains_key(key.as_str()) {
+        return None;
+    }
+    drop(hash);
+    slot.with_hash_mut(|arc_hash| {
+        // Container identity (§3): push through a shared node.
+        let hash = crate::value::gc_data_mut(arc_hash);
+        Interpreter::hash_push_insert(hash, key.to_string(), value, is_push);
+        Value::hash_with_data(arc_hash.clone())
+    })
 }
 
 /// Refuse a value that the typed Array under `key` (`%h<a> = my Int @`) does

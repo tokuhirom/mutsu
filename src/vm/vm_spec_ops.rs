@@ -405,10 +405,11 @@ pub(super) enum SOp {
     /// value, a plain object; anything else leaves the op to the frame.
     VarTarget,
     /// `%h{$k}:p` (`:k`, `:v`, `:kv`) on a Hash (`__mutsu_subscript_adverb`,
-    /// five arguments, a constant read-only adverb; `true`: a sixth, the
+    /// five arguments, a constant read-only adverb; `lexchain`: a sixth, the
     /// lexical-import chain marker of a scope with `use`s): the builtin's own
-    /// read.
-    SubscriptAdverb(bool),
+    /// read. `sourced`: the call names its arguments, which a warning about the
+    /// key reads, so only a plain `Str` key is answered here.
+    SubscriptAdverb { lexchain: bool, sourced: bool },
     /// `MarkAccessorRefContext` with the generated accessor call after it
     /// (`$o.children.push: ...`): the accessor's value, which must be the
     /// attribute's Hash or Array itself (no container promotion applies).
@@ -713,6 +714,14 @@ pub(super) enum SOp {
     /// `%h{key}[$i] = v` (value, index, key) into the Array an entry of the
     /// body's own `%` `k` holds (an effect).
     HashRowStore(u8),
+    /// `root[a][b] = v` (value, `b`, `a`) into the row at `a` of an own
+    /// variable or of an attribute, an Array or (`positional` false) a Hash
+    /// at each step (an effect, `vm_spec_nested_store`).
+    ChainStore {
+        root: super::vm_spec_nested_store::ChainRoot,
+        row_positional: bool,
+        elem_positional: bool,
+    },
     /// `@!a[$i] = v` (index, value) into an existing element of the
     /// receiver's `@` attribute behind local slot `idx` (an effect).
     AttrElemStore(u32),

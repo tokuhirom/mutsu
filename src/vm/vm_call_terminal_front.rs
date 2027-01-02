@@ -22,6 +22,7 @@
 
 use super::*;
 use crate::runtime::CallSite;
+use crate::runtime::subscript_adverb_plain::plain_hash_adverb;
 
 impl Interpreter {
     /// Run the call at the interpreter terminal when `name` can only end
@@ -70,5 +71,25 @@ impl Interpreter {
             return Some(Err(e));
         }
         Some(self.dispatch_interpreter_terminal(code, name, args, arg_sources.take(), site))
+    }
+
+    /// Replace the `arity` arguments of a subscript adverb on the stack with
+    /// its answer, when [`plain_hash_adverb`] has one; else they stay.
+    // Cost: O(k) expected, k = length of the key.
+    pub(super) fn try_subscript_adverb_site(&mut self, arity: usize) -> bool {
+        if self.dispatch.skip_postcircumfix_overload
+            || self.user_subscript_routine_may_answer(false)
+        {
+            return false;
+        }
+        let Some(start) = self.stack.len().checked_sub(arity) else {
+            return false;
+        };
+        let Some(answer) = plain_hash_adverb(&self.stack[start..]) else {
+            return false;
+        };
+        self.stack.truncate(start);
+        self.stack.push(answer);
+        true
     }
 }
