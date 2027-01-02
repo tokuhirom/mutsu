@@ -132,7 +132,7 @@ impl Interpreter {
         let (Some(name), sym) = (code.locals.get(idx), code.locals_sym.get(idx).copied()) else {
             return;
         };
-        if code.hiding_block_slots.contains(&(idx as u32)) || code.binds_slot_in_routine(idx) {
+        if code.hiding_block_slots.contains(&(idx as u32)) || self.binds_own_slot(code, idx) {
             self.set_env_routine_own_for(name, sym, cell);
         } else {
             self.set_env_with_main_alias_sym(name, sym, cell);
