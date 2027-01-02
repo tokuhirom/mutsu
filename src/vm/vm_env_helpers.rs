@@ -1183,6 +1183,9 @@ impl Interpreter {
         {
             return None;
         }
+        if self.eval_unit_declares(name, name_sym) {
+            return None;
+        }
         // A sub called through the code object its declaring activation
         // made reads that activation's cells from its capture (#12692).
         if self.env().frame_capture_holds_name(name, name_sym) {
@@ -1304,6 +1307,39 @@ impl Interpreter {
             }
         }
         None
+    }
+
+    /// Whether the running code is an `EVAL`'s own, outside every routine of
+    /// it: what it declares is no variable of a file.
+    // Cost: O(1).
+    pub(super) fn in_eval_unit_code(&self) -> bool {
+        self.routine_stack().len() <= self.module.eval_unit_routine_depth
+            && !self.module.module_load_active()
+            && self
+                .env()
+                .get_sym(crate::sym!("__mutsu_in_eval"))
+                .is_some_and(Value::truthy)
+    }
+
+    /// Whether slot `idx` of the running `code` is a variable that a routine or
+    /// an `EVAL` declares: no variable around it is meant by the slot.
+    // Cost: O(1).
+    pub(super) fn binds_own_slot(&self, code: &CompiledCode, idx: usize) -> bool {
+        code.binds_slot_in_routine(idx) || code.declares_slot(idx) && self.in_eval_unit_code()
+    }
+
+    /// Whether the running `EVAL`'s own code declares the variable `name`, in
+    /// a scope that is open.
+    // Cost: O(1) outside an `EVAL`'s own code; else as `local_in_scope`.
+    pub(super) fn eval_unit_declares(&self, name: &str, name_sym: Option<Symbol>) -> bool {
+        self.in_eval_unit_code()
+            && self.running_code().is_some_and(|code| {
+                let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+                code.local_slots_of(sym)
+                    .iter()
+                    .any(|slot| code.declares_slot(*slot as usize))
+                    && self.local_in_scope(code, sym)
+            })
     }
 
     /// Whether the body of a package inside the file declares the variable
@@ -3028,7 +3064,7 @@ impl Interpreter {
         if is_bare_param_name(name, sym.unwrap_or_else(|| Symbol::intern(name))) {
             crate::vm::vm_stats::record_env_flush(1);
             let value = self.locals[idx].clone();
-            if code.hiding_block_slots.contains(&(idx as u32)) || code.binds_slot_in_routine(idx) {
+            if code.hiding_block_slots.contains(&(idx as u32)) || self.binds_own_slot(code, idx) {
                 // Never the variable of an enclosing scope that it hides.
                 self.set_env_routine_own_for(name, sym, value);
             } else {

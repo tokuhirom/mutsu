@@ -46,6 +46,7 @@ impl Interpreter {
     ) -> Option<UnitLexicalTarget> {
         if self.env().frame_capture_holds_name(name, name_sym)
             || self.frame_holds_cell(name, name_sym)
+            || self.eval_unit_declares(name, name_sym)
         {
             return None;
         }
