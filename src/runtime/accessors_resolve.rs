@@ -735,7 +735,15 @@ impl Interpreter {
         if !name.contains(':') && !self.has_proto(name) {
             let candidates = self.resolve_all_multi_candidates(name);
             if !candidates.is_empty() {
-                return self.sub_value_from_multi_candidates(name, candidates);
+                // An imported family without a `proto` nearer than it has the
+                // candidates of both.
+                return self
+                    .active_lexical_import_value(name)
+                    .filter(|imported| {
+                        matches!(imported.view(), ValueView::Sub(data)
+                            if Self::captured_dispatch_candidates(&data).is_some())
+                    })
+                    .unwrap_or_else(|| self.sub_value_from_multi_candidates(name, candidates));
             }
         }
         self.resolve_code_var_scoped(name, CodeVarEnv::Nothing)

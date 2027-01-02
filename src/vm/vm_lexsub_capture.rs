@@ -381,17 +381,35 @@ impl Interpreter {
         site: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<usize, RuntimeError> {
+        // `::($n)` looks up a type mostly, which no routine hides.
+        let next = code.ops.get(ip + 1);
+        let looks_up = matches!(
+            next,
+            Some(OpCode::IndirectTypeLookup { .. } | OpCode::SymbolicDeref { .. })
+        );
+        if matches!(next, Some(OpCode::IndirectTypeLookup { .. }))
+            && !self
+                .stack
+                .last()
+                .is_some_and(|name| name.to_string_value().starts_with('&'))
+        {
+            return Ok(ip + 1);
+        }
         let bound = self.bind_eval_site_lexsubs(code, site);
-        self.eval.site = Some((std::ptr::from_ref(code) as usize, site));
+        if !looks_up {
+            self.eval.site = Some((std::ptr::from_ref(code) as usize, site));
+        }
         let mut next_ip = ip + 1;
         if bound.is_empty() {
             return Ok(next_ip);
         }
-        // A context mark can stand between the site and its call.
+        // A context mark can stand between the site and its call or look-up.
         let result = loop {
-            let is_call = matches!(
+            let is_last = matches!(
                 code.ops[next_ip],
-                OpCode::CallFunc { .. }
+                OpCode::IndirectTypeLookup { .. }
+                    | OpCode::SymbolicDeref { .. }
+                    | OpCode::CallFunc { .. }
                     | OpCode::CallFuncNamed { .. }
                     | OpCode::CallMethod { .. }
                     | OpCode::CallMethodMut { .. }
@@ -402,7 +420,7 @@ impl Interpreter {
                 compiled_fns,
                 crate::vm::vm_poll::DispatchPolls::enter(code),
             );
-            if is_call || ran.is_err() {
+            if is_last || ran.is_err() {
                 break ran;
             }
         };

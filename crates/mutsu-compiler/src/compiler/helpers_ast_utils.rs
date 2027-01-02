@@ -1030,6 +1030,14 @@ impl Compiler {
             .map(|name| crate::symbol::Symbol::intern(name))
             .filter(|sym| seen.insert(*sym))
             .collect();
+        let around = |sym: &crate::symbol::Symbol| {
+            let name = sym.as_str();
+            self.routine_scoped_names.contains(name)
+                || self.body_block_names.contains(name)
+                || self.hoisted_from_names.iter().any(|known| known == name)
+        };
+        let own: Vec<_> = fresh.iter().filter(|sym| !around(sym)).copied().collect();
+        self.code.eval_own_names.extend(own);
         self.code.eval_routine_scoped_names.extend(fresh);
         // Of a block in the package's body, those that nothing in this code
         // hides at the site.
@@ -1064,6 +1072,19 @@ impl Compiler {
             let line = self.code.op_lines[at];
             self.code.ops.insert(at, OpCode::EvalSite(scope));
             self.code.op_lines.insert(at, line);
+        }
+    }
+
+    /// Put [`OpCode::EvalSite`] before the look-up of a name known at run time
+    /// only (`::($n)`, `&::($n)`) that the caller emits next, when a routine
+    /// of a block around it can be meant: as in an `EVAL`, it is nearer than a
+    /// `my &name` further out.
+    // Cost: as `lexsubs_for_eval_site`, and as `note_eval_scope_names` when
+    // there is such a routine.
+    pub(super) fn emit_code_name_site(&mut self) {
+        if !self.lexsubs_for_eval_site().is_empty() {
+            let scope = self.note_eval_scope_names();
+            self.code.emit(OpCode::EvalSite(scope));
         }
     }
 

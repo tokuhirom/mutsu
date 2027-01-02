@@ -30,6 +30,15 @@ use super::regex_dynparams::SavedDynParams;
 /// program skips the per-subrule lookup behind one relaxed load.
 static ANY_TOKEN_CAPTURE: AtomicBool = AtomicBool::new(false);
 
+/// Set once a rule that holds variables of the routine around its declaration
+/// has run.
+static ANY_RULE_OWN_NAMES: AtomicBool = AtomicBool::new(false);
+
+// Cost: O(1).
+pub(super) fn any_rule_own_names() -> bool {
+    ANY_RULE_OWN_NAMES.load(Ordering::Relaxed)
+}
+
 /// Note that a rule capture exists (see [`ANY_TOKEN_CAPTURE`]).
 pub(crate) fn note_token_capture() {
     ANY_TOKEN_CAPTURE.store(true, Ordering::Relaxed);
@@ -100,6 +109,22 @@ impl Interpreter {
         }
     }
 
+    /// Tell the rule about to run which variables of its declaring routine it
+    /// holds (`regex_own_names_key`, `names`), noting the shadowed list in
+    /// `saved`. `with_regex_rule_package_context` hands the list to the code of
+    /// the rule, and not to the rules it calls.
+    // Cost: O(1).
+    pub(in crate::runtime) fn install_rule_own_names(
+        &mut self,
+        names: &Value,
+        saved: &mut SavedDynParams,
+    ) {
+        ANY_RULE_OWN_NAMES.store(true, Ordering::Relaxed);
+        let key = Self::rule_own_names_key();
+        saved.push((key.resolve().to_string(), self.env.get_sym(key).cloned()));
+        self.env.insert_sym(key, names.clone());
+    }
+
     /// Bind rule `name`'s captured declaring scope for its resolve-and-match
     /// window, appending the shadowed bindings to `prior`, the rule's
     /// parameters (restored by [`Self::restore_subrule_dynamic_params`]). Each captured variable is
@@ -138,6 +163,10 @@ impl Interpreter {
         }
         let mut saved = prior.unwrap_or_default();
         for (key, value) in captured {
+            if key == Self::regex_own_names_key().as_str() {
+                self.install_rule_own_names(&value, &mut saved);
+                continue;
+            }
             // A parameter of the rule hides the variable around the grammar.
             // Any other binding the env has is the captured one itself, or a
             // variable of the same name of the code that calls the rule.

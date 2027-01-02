@@ -4195,6 +4195,9 @@ impl Compiler {
         let shadowed = self.scope_routine_decls.iter().any(|&(level, decl)| {
             decl == sym && local_level.is_none_or(|bound_at| level > bound_at)
         });
+        // So is one that a block around this body declares, inside the scope
+        // of the binding: the body holds it (`inherit_block_lexsubs`).
+        let shadowed = shadowed || local_level.is_none() && self.enclosing_lexsubs.contains(&sym);
         if shadowed {
             AmpBinding::ShadowedByRoutine
         } else if self.import_hides_amp(name) {
