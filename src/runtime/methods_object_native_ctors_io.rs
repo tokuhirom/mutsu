@@ -148,6 +148,13 @@ impl Interpreter {
                 }
             }
         }
+        // No candidate that takes `:SPEC` or `:CWD` admits another class.
+        if let Some(spec) = &spec_attr
+            && crate::runtime::SpecKind::of(spec).is_none()
+            && !self.type_matches_value("IO::Spec", spec)
+        {
+            (spec_attr, cwd_attr) = (None, None);
+        }
         let mut attrs = self.io_path_subclass_slots(class_name, cn_resolved);
         // Without a `:CWD` the path keeps the `$*CWD` it was made in.
         if let Some(cwd) = cwd_attr.or_else(|| self.get_dynamic_string("$*CWD")) {
@@ -186,12 +193,19 @@ impl Interpreter {
         }
         let path = match (positional_path, basename_part) {
             (Some(positional), _) => positional,
-            (None, Some(basename)) => crate::runtime::native_io::io_spec_lexical::join(
-                crate::runtime::SpecKind::of_attr(attrs.get("SPEC")),
-                &volume_part.unwrap_or_default(),
-                &dirname_part.unwrap_or_default(),
-                &basename,
-            ),
+            (None, Some(basename)) => {
+                let volume = volume_part.unwrap_or_default();
+                let dirname = dirname_part.unwrap_or_default();
+                match self.join_by_user_spec(attrs.get("SPEC"), [&volume, &dirname, &basename]) {
+                    Some(joined) => joined?,
+                    None => crate::runtime::native_io::io_spec_lexical::join(
+                        crate::runtime::SpecKind::of_attr(attrs.get("SPEC")),
+                        &volume,
+                        &dirname,
+                        &basename,
+                    ),
+                }
+            }
             (None, None) => String::new(),
         };
         if path.is_empty() {

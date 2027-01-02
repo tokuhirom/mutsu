@@ -468,6 +468,8 @@ pub(crate) fn dispatch(
         return Some(Ok(target.clone()));
     }
     if answered_by_the_instance(method)
+        || (matches!(method, "numerator" | "denominator")
+            && own_component(target, method).is_some())
         || prints_the_instance(&payload, method)
         || keeps_the_text_class(&payload, method)
         || lists_the_instance(&payload, method)

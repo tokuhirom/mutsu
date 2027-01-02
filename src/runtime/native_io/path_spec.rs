@@ -35,7 +35,7 @@ impl Interpreter {
     /// from, when a row of that kind answers the method and the derived class
     /// does not (or hands the call on with `callsame`).
     // Cost: O(1) for a method no such row answers; O(m) else, m = MRO length.
-    pub(crate) fn inherited_spec_kind(&mut self, target: &Value, method: Symbol) -> Option<SpecKind> {
+    fn inherited_spec_kind(&mut self, target: &Value, method: Symbol) -> Option<SpecKind> {
         let class = match target.view() {
             ValueView::Package(name) => name,
             ValueView::Instance { class_name, .. } => class_name,
@@ -55,6 +55,26 @@ impl Interpreter {
         (!self.has_user_method_of(class, method)
             || self.dispatch.native_base_bypass_hit(target, method))
         .then_some(kind)
+    }
+
+    /// `method` of an `IO::Spec` class or of a class derived from one, when a
+    /// row of the class answers it.
+    // Cost: as `inherited_spec_kind`, plus the row.
+    pub(crate) fn io_spec_class_row(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        // The rows know the built-in classes alone.
+        let (kind, class) = match SpecKind::of(target) {
+            Some(kind) => (kind, target.clone()),
+            None => {
+                let kind = self.inherited_spec_kind(target, Symbol::intern(method))?;
+                (kind, Value::package(Symbol::intern(kind.class_name())))
+            }
+        };
+        crate::builtins::method_table::invoke_owner(self, kind.owners(), method, args, || class)
     }
 
     /// The rules the path follows: its `SPEC` attribute's, the platform's

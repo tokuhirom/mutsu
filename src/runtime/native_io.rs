@@ -24,6 +24,7 @@ mod io_spec_paths;
 mod io_spec_split;
 mod native_io_path;
 mod path_spec;
+mod user_spec;
 pub(crate) mod rakudo_filetest;
 mod resolve;
 
