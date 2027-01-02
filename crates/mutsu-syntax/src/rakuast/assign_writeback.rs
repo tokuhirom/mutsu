@@ -315,6 +315,23 @@ pub fn named_sub_lvalue_assign_expr(name: String, call_args: Vec<Expr>, value: E
     crate::lvalue_call::assign_named_sub(name, call_args, value)
 }
 
+/// `name = value` for a bareword `name`. An unqualified one is a term, stored to by its
+/// term key (ADR-12441). What `K::B` answers decides for a qualified one: a constant
+/// or a type object refuses the store, an array or a hash takes it. Its name alone
+/// would be that of the variable `$K::B` (#26141). `OUR::B = value` makes the
+/// symbol when there is none.
+// Cost: O(|name|).
+pub fn term_assign_expr(name: &str, value: Expr) -> Expr {
+    if crate::qualified::is_qualified_str(name) && !name.starts_with("OUR::") {
+        return callable_lvalue_assign_expr(Expr::BareWord(name.to_string()), Vec::new(), value);
+    }
+    Expr::AssignExpr {
+        name: crate::term_names::bareword_target_key(name),
+        expr: Box::new(value),
+        is_bind: false,
+    }
+}
+
 pub fn callable_lvalue_assign_expr(target: Expr, call_args: Vec<Expr>, value: Expr) -> Expr {
     crate::lvalue_call::assign_callable(target, call_args, value)
 }

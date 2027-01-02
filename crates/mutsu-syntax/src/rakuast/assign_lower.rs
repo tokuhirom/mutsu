@@ -222,11 +222,7 @@ pub fn lower_expression(node: Assign) -> Expr {
             is_bind: false,
         },
         // A bareword target is a term, spelled by its term key (ADR-12441).
-        Expr::BareWord(name) => Expr::AssignExpr {
-            name: crate::term_names::bareword_target_key(&name),
-            expr: Box::new(source),
-            is_bind: false,
-        },
+        Expr::BareWord(name) => super::assign_writeback::term_assign_expr(&name, source),
         Expr::ArrayLiteral(items) => super::assign_target::assign_to_list(items, source),
         // `sub { } = 3`, `start { } = 3`: a value, which is not called.
         value if is_written_value(&value) => super::literal_assign_ro_expr(value, source),

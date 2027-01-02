@@ -235,6 +235,8 @@ impl Interpreter {
     pub(crate) fn whenever_tap_emitter(tap: &Value) -> (Option<Value>, bool) {
         tap.as_sub()
             .map(|data| match data.env.get(Self::WHENEVER_EMITTER_ENV_KEY) {
+                // Written in a `react`, whatever `supply` is around that.
+                Some(own) if own.is_nil() => (None, false),
                 Some(own) => (Some(own.clone()), true),
                 None => (
                     data.env

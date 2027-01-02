@@ -168,6 +168,14 @@ impl Interpreter {
                     Some(callable) => self
                         .run_assigned_callable(callable, call_args, compiled_fns)?
                         .ok(),
+                    // An `EVAL` writes the variables of this frame by name.
+                    None if super::vm_call_dispatch::is_interpreter_carrier_function(&name) => {
+                        let carrier = self.coherence.begin_carrier();
+                        let ran = loan_env!(self, run_assigned_named_sub(&name, call_args));
+                        let written = self.coherence.end_carrier(carrier);
+                        self.writeback_carrier_writes(code, &written);
+                        ran?.ok()
+                    }
                     None => loan_env!(self, run_assigned_named_sub(&name, call_args))?.ok(),
                 }
             }

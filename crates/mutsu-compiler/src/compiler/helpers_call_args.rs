@@ -1067,7 +1067,12 @@ impl Compiler {
         // Inside a `return-rw` operand a single-dimension subscript argument is
         // part of the lvalue chain and must alias the element's container, the
         // same way the multi-dim form above always does.
-        if self.rw_return_operand && matches!(arg, Expr::Index { .. }) {
+        // A slice is a list, not a place: it goes over as it does elsewhere. So
+        // does an element in the tail of an `EVAL`, which its callee asks for.
+        if self.rw_return_operand
+            && !(self.in_eval_unit && self.unit_tail_on_stack)
+            && matches!(arg, Expr::Index { index, .. } if !Self::for_index_is_slice(index))
+        {
             self.compile_rw_chain_index_arg(arg);
             return;
         }

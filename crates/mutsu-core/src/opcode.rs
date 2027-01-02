@@ -17,6 +17,7 @@ pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod positional_prologue;
+mod return_spec_cache;
 mod signature_free_vars;
 pub mod subscript_target_sites;
 mod topic_param_code;
@@ -26,6 +27,7 @@ pub use compile_latches::{
     CompileLatchSet, frame_name_reader_generation, record_compile_latches, replay_compile_latches,
 };
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
+pub use return_spec_cache::{ReturnSpecCache, ReturnSpecEntry};
 mod class_body_free_vars;
 mod compile_latches;
 mod control_reflection;
@@ -7363,6 +7365,17 @@ pub struct EvalScope {
     pub packages: Vec<NamedPackage>,
 }
 
+/// The imports around a site that looks a routine up by name at run time: an
+/// `EVAL`, `::("&x")`, or `&x` where a scope hides an import of `x`.
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct SiteImports {
+    /// The import sets around the site, innermost first.
+    pub chain: Vec<Symbol>,
+    /// As [`EvalScope::hidden_imports`]; not empty.
+    pub hidden: Vec<(Symbol, Symbol)>,
+}
+
 /// A type or a package that a scope declares.
 #[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -8011,11 +8024,27 @@ pub struct ClassBodyNames {
     /// The keys of the body's `my enum`s, as written.
     pub enum_keys: Vec<Symbol>,
     pub subs: Vec<Symbol>,
+    /// The variables the body's code names, its methods' included, when the
+    /// class composes a role: one that a role's body declares too is another
+    /// variable, of the class or of a scope around it.
+    pub named: Vec<Symbol>,
 }
 
 impl ClassBodyNames {
+    /// The names of `body`, the body of a class that composes `does_parents`.
+    // Cost: O(n), n = size of `body`.
+    pub fn of_class<T>(body: &[Stmt], does_parents: &[T]) -> Self {
+        let mut names = Self::of_body(body);
+        if !does_parents.is_empty()
+            || crate::ast::scope_members(body).any(|stmt| matches!(stmt, Stmt::DoesDecl { .. }))
+        {
+            names.named = Self::named_in(body);
+        }
+        names
+    }
+
     // Cost: O(n), n = the body's statements and enum keys.
-    pub fn of_body(body: &[Stmt]) -> Self {
+    fn of_body(body: &[Stmt]) -> Self {
         let mut names = Self::default();
         for stmt in crate::ast::scope_members(body) {
             if let Stmt::SubDecl { name, .. } = stmt {
@@ -8041,6 +8070,38 @@ impl ClassBodyNames {
                 .extend(deferred_body_op_enum_keys(stmt).map(Symbol::intern));
         }
         names
+    }
+
+    /// The variables that `body` names ([`Self::named`]).
+    // Cost: O(n), n = size of `body`.
+    fn named_in(body: &[Stmt]) -> Vec<Symbol> {
+        #[derive(Default)]
+        struct Named {
+            seen: std::collections::HashSet<Symbol>,
+            names: Vec<Symbol>,
+        }
+        impl<'ast> crate::ast_visit::Visit<'ast> for Named {
+            fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+                use crate::ast_visit::NameKind;
+                let sigil = match kind {
+                    NameKind::ArrayVar => "@",
+                    NameKind::HashVar => "%",
+                    NameKind::Var | NameKind::AssignTarget | NameKind::TempTarget => "",
+                    _ => return,
+                };
+                if name.starts_with(['!', '.', '*']) {
+                    return;
+                }
+                let sigil = if name.starts_with(sigil) { "" } else { sigil };
+                let name = Symbol::intern(&format!("{sigil}{name}"));
+                if self.seen.insert(name) {
+                    self.names.push(name);
+                }
+            }
+        }
+        let mut scan = Named::default();
+        crate::ast_visit::Visit::visit_stmts(&mut scan, body);
+        scan.names
     }
 }
 
@@ -8722,6 +8783,9 @@ pub struct CompiledRoleDeclPlan {
     /// declaration in the body (ADR-0019 D3-7). See
     /// `CompiledClassDeclPlan::method_decls`.
     pub method_decls: Vec<CompiledMethodDecl>,
+    /// The variables the body's code names, its methods' included: one that
+    /// a composing class declares is not the role's.
+    pub named: Vec<Symbol>,
     /// Whether the role body is a stub declaration (ADR-0019 D7-1/D9-1),
     /// precomputed at plan lowering instead of `register_role_decl`
     /// re-walking the body every registration.
@@ -9780,6 +9844,8 @@ pub struct CompiledCode {
     /// (`Interpreter::eval_lexical_import_chain`). Empty when the code calls
     /// no `EVAL` by name.
     pub eval_site_chains: Vec<Vec<Symbol>>,
+    /// What hides an import from the sites that look a routine up at run time.
+    pub site_hidden_imports: Vec<SiteImports>,
     /// §1.3 closure-capture slot bake: parallel to `free_var_syms`, the CREATING
     /// frame's compile-time local slot for each free variable (`local_map` at the
     /// closure's emit point, baked by `Compiler::add_closure_code_baked`), or
@@ -11858,6 +11924,7 @@ impl CompiledCode {
             own_rewritten_routines: Vec::new(),
             enclosing_set_decl_marks: Vec::new(),
             eval_site_chains: Vec::new(),
+            site_hidden_imports: Vec::new(),
             free_var_parent_slots: Vec::new(),
             upvalue_parent_slots: Vec::new(),
             outer_ref_names: Vec::new(),
@@ -14521,11 +14588,11 @@ impl CompiledCode {
                 // caller's local slots -- read the stale placeholder instead
                 // of the live value.
                 OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
-                    is_eval = matches!(
-                        self.constants.get(*name_idx as usize).map(Value::view),
-                        Some(ValueView::Str(name))
-                            if matches!(name.as_str(), "EVAL" | "EVALFILE" | "repl")
-                    );
+                    is_eval = self.call_names_eval(*name_idx)
+                        || matches!(
+                            self.constants.get(*name_idx as usize).map(Value::view),
+                            Some(ValueView::Str(name)) if name.as_str() == "repl"
+                        );
                     is_eval
                 }
                 // The method form `$code.EVAL` resolves the caller's lexicals
@@ -18731,7 +18798,7 @@ impl CompiledCode {
             inline_lexicals: Vec::new(),
             body_bind_source_slots,
             declared_static_names,
-            body_names: ClassBodyNames::of_body(body),
+            body_names: ClassBodyNames::of_class(body, does_parents),
             nested_decl_names,
             parent_arg_chunks,
             body_plan,
@@ -18859,6 +18926,7 @@ impl CompiledCode {
             method_outer_lexical_slots,
             method_name_chunks,
             method_decls,
+            named: ClassBodyNames::named_in(body),
             is_stub,
             our_scope_violation,
             parent_ops,
@@ -20092,68 +20160,6 @@ impl FastParamCheck {
     }
 }
 
-/// A routine's resolved return type, cached for one registry write
-/// generation and one declaring package (ADR-21102 §2.2): the spelling it was
-/// resolved from, what `resolve_return_spec_in` made of it, and the type half
-/// of the instance type-check memo's key for it (§2.3), `None` when the memo
-/// refuses the spec.
-#[derive(Debug, Clone)]
-pub struct ReturnSpecEntry {
-    pub generation: u64,
-    pub def_package: Symbol,
-    pub spec: Arc<str>,
-    pub resolved: Arc<str>,
-    pub memo_type: Option<(Symbol, bool)>,
-    /// Whether `resolved` names a definite return value (`--> 42`,
-    /// `is_definite_return_spec`) rather than a type.
-    pub definite: bool,
-}
-
-/// The one-entry cache of [`ReturnSpecEntry`] a routine keeps. It follows the
-/// method-site memo's synchronization (`MethodSiteCaches`): one lock per
-/// entry, tagged with the interpreter's registry write generation, which
-/// starts in a range of its own per interpreter. A cloned routine starts cold.
-#[derive(Debug, Default)]
-pub struct ReturnSpecCache(std::sync::Mutex<Option<ReturnSpecEntry>>);
-
-impl Clone for ReturnSpecCache {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-impl ReturnSpecCache {
-    /// The entry for `spec` declared in `def_package`, when it was filled in
-    /// `generation`.
-    // Cost: O(|spec|) for the spelling compare, one uncontended lock.
-    pub fn get(&self, generation: u64, def_package: Symbol, spec: &str) -> Option<ReturnSpecEntry> {
-        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .as_ref()
-            .filter(|e| {
-                e.generation == generation && e.def_package == def_package && &*e.spec == spec
-            })
-            .cloned()
-    }
-
-    /// The entry filled in `generation` whose spec resolved to `resolved`:
-    /// what a method's return check asks once the call has handed it the
-    /// resolved spelling alone.
-    // Cost: O(|resolved|) for the spelling compare, one uncontended lock.
-    pub fn get_resolved(&self, generation: u64, resolved: &str) -> Option<ReturnSpecEntry> {
-        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .as_ref()
-            .filter(|e| e.generation == generation && &*e.resolved == resolved)
-            .cloned()
-    }
-
-    // Cost: one uncontended lock.
-    pub fn set(&self, entry: ReturnSpecEntry) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry);
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct CompiledFunction {
     pub code: Arc<CompiledCode>,
@@ -20174,7 +20180,7 @@ pub struct CompiledFunction {
     /// declaration, and not compiled inside an `EVAL` (ADR-21102 §2.1).
     /// `false` when in doubt; only then is the resolved spec cached.
     pub return_spec_capture_free: bool,
-    /// The resolved return type of the last call (ADR-21102 §2.2).
+    /// The resolved return type of the last calls (ADR-21102 §2.2).
     pub return_spec_cache: ReturnSpecCache,
     pub fingerprint: u64,
     /// Whether this routine's frame is omitted from backtraces.
@@ -21304,6 +21310,23 @@ impl CompiledCode {
             .map(|(_, package)| *package)
     }
 
+    /// Whether the call of the routine named by constant `name_idx` runs an
+    /// `EVAL` or an `EVALFILE`: by its own name, or for the assignment to its
+    /// answer (`EVAL($code) = 5`), whose routine takes the name as an argument.
+    // Cost: O(1); O(k) for such an assignment, k = constants.
+    fn call_names_eval(&self, name_idx: u32) -> bool {
+        let is_eval = |constant: &Value| matches!(constant.view(), ValueView::Str(s) if matches!(s.as_str(), "EVAL" | "EVALFILE"));
+        let Some(name) = self.constants.get(name_idx as usize) else {
+            return false;
+        };
+        is_eval(name)
+            || matches!(name.view(), ValueView::Str(s)
+            if matches!(
+                s.as_str(),
+                "__mutsu_assign_named_sub_lvalue" | "__mutsu_assign_method_lvalue"
+            )) && self.constants.iter().any(is_eval)
+    }
+
     /// Whether this code, or a closure nested in it, can write a lexical of
     /// this frame by a runtime name: `nqp::bindlex*` (or a `getlexref_*`
     /// reference), `EVAL`/`EVALFILE` (whose code may assign any visible
@@ -21320,10 +21343,9 @@ impl CompiledCode {
                 self.constants.get(*stash_name_idx as usize).map(Value::view),
                 Some(ValueView::Str(stash)) if stash.trim_end_matches(':') == "MY"
             ),
-            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => matches!(
-                self.constants.get(*name_idx as usize).map(Value::view),
-                Some(ValueView::Str(name)) if matches!(name.as_str(), "EVAL" | "EVALFILE")
-            ),
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
+                self.call_names_eval(*name_idx)
+            }
             OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
                 matches!(
                     self.constants.get(*name_idx as usize).map(Value::view),

@@ -63,7 +63,7 @@ impl Interpreter {
         // matching the read-side precedence in `get_env_with_main_alias`.
         let our_key = match unit_cell {
             Some(_) => None,
-            None => self.our_package_container_key(&var_name),
+            None => self.our_container_key_at(&var_name, slot),
         };
         // Both redirect the name to a store other than the declaring slot, so
         // the op resolves it by name.

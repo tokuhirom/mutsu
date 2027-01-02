@@ -23,11 +23,14 @@ impl CompiledCode {
                 .and_then(Value::as_str)
                 .is_some_and(pseudo_stash_names_enclosing_scope),
             OpCode::NqpOp { id, .. } => nqp_op_names_lexical(*id, false),
-            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => self
-                .constants
-                .get(*name_idx as usize)
-                .and_then(Value::as_str)
-                .is_some_and(|name| matches!(name, "EVAL" | "EVALFILE" | "repl")),
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
+                self.call_names_eval(*name_idx)
+                    || self
+                        .constants
+                        .get(*name_idx as usize)
+                        .and_then(Value::as_str)
+                        .is_some_and(|name| name == "repl")
+            }
             OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => self
                 .constants
                 .get(*name_idx as usize)

@@ -735,7 +735,15 @@ impl Interpreter {
         if !name.contains(':') && !self.has_proto(name) {
             let candidates = self.resolve_all_multi_candidates(name);
             if !candidates.is_empty() {
-                return self.sub_value_from_multi_candidates(name, candidates);
+                // An imported family without a `proto` nearer than it has the
+                // candidates of both.
+                return self
+                    .active_lexical_import_value(name)
+                    .filter(|imported| {
+                        matches!(imported.view(), ValueView::Sub(data)
+                            if Self::captured_dispatch_candidates(&data).is_some())
+                    })
+                    .unwrap_or_else(|| self.sub_value_from_multi_candidates(name, candidates));
             }
         }
         self.resolve_code_var_scoped(name, CodeVarEnv::Nothing)
@@ -979,7 +987,12 @@ impl Interpreter {
         }
         // A routine a block-scoped `use` bound lexically has no registry
         // alias: a by-name lookup in that block reads its binding (ADR-8751).
-        if !has_packages && let Some(value) = self.active_lexical_import_value(lookup_name) {
+        // A `proto` family that the code declares itself hides them all.
+        let declared = env == CodeVarEnv::Nothing && self.has_proto(lookup_name);
+        if !has_packages
+            && !declared
+            && let Some(value) = self.active_lexical_import_value(lookup_name)
+        {
             return value;
         }
         // Look up as a function reference (including multi subs).

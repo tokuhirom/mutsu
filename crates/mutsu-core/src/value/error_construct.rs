@@ -4,6 +4,9 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use std::collections::HashMap;
 
+/// How [`RuntimeError::assign_requires_concrete_object`] starts.
+const CONCRETE_OBJECT_REFUSAL: &str = "assign requires a concrete object";
+
 impl RuntimeError {
     /// What a blocking wait on the main program's thread raises when it gives
     /// up because a worker's `exit` is waiting to be adopted (ADR-11617,
@@ -554,9 +557,17 @@ impl RuntimeError {
     /// a type-object bind names the type.
     pub fn assign_requires_concrete_object(type_name: &str) -> Self {
         Self::new(format!(
-            "assign requires a concrete object (got a {} type object instead)",
+            "{CONCRETE_OBJECT_REFUSAL} (got a {} type object instead)",
             type_name
         ))
+    }
+
+    /// Whether this is [`Self::assign_requires_concrete_object`]. Only a plain
+    /// `$s = 1` is worded so: an element store (`$s<a> = 1`), `$s += 1` and
+    /// `$s.push(1)` report the type object they cannot modify.
+    // Cost: O(1).
+    pub fn is_concrete_object_refusal(&self) -> bool {
+        self.message.starts_with(CONCRETE_OBJECT_REFUSAL)
     }
 
     /// X::Assignment::RO - Cannot modify an immutable value

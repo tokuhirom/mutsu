@@ -403,7 +403,10 @@ impl Interpreter {
         });
         // `f(@a.map({ $_ })[0])`: the item a Seq holds may be a container.
         let seq_root = self.stack.len() >= 2
-            && matches!(self.stack[self.stack.len() - 2].view(), ValueView::Seq(_));
+            && matches!(
+                self.stack[self.stack.len() - 2].view(),
+                ValueView::Seq(_) | ValueView::LazyList(_)
+            );
         // `f($x[0])` of one item: a parameter that binds a container gets `$x`'s.
         let one_item_root = self.stack.len() >= 2 && {
             let root = self.stack[self.stack.len() - 2].clone();

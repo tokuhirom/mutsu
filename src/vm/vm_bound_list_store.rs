@@ -93,8 +93,12 @@ impl Interpreter {
         name.starts_with(['@', '%'])
             && self.lexicals.readonly_kind_sym(sym)
                 == Some(crate::ast::ReadonlyKind::ImmutableValue)
-            && self.env().get_sym(sym).is_some_and(|held| {
-                (name.starts_with('@') && is_bound_positional_store_target(held))
+            && self.variable_or_package_constant(sym).is_some_and(|held| {
+                // A store to a qualified name replaces its stash entry, so the
+                // mark has to refuse it for a List.
+                (name.starts_with('@')
+                    && !crate::qualified::is_qualified(sym)
+                    && is_bound_positional_store_target(&held))
                     || Self::is_sigilless_assignable_aggregate(&held.deref_container())
             })
     }

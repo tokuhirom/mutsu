@@ -212,6 +212,25 @@ impl Interpreter {
                 .is_some_and(|v| !matches!(v.view(), crate::value::ValueView::Package(_)))
     }
 
+    /// The type a scope named by a pseudo-package binds: `UNIT::errno`,
+    /// `MY::errno`. A routine whose frame has no env of its declaring unit
+    /// finds the unit's `my class` where its bare name does.
+    // Cost: O(n), n = the name's length, plus one by-name lookup.
+    pub(crate) fn pseudo_scoped_type(&self, name: &str) -> Option<Value> {
+        let bare = Self::strip_pseudo_packages(name);
+        if bare == name {
+            return None;
+        }
+        let is_type = |v: &Value| matches!(v.view(), crate::value::ValueView::Package(_));
+        self.env().get(bare).filter(|v| is_type(v)).cloned().or_else(|| {
+            (name.starts_with("UNIT::") || name.starts_with("MY::"))
+                .then(|| self.resolve_bareword_type_name(bare))
+                .flatten()
+                .filter(|real| real != bare)
+                .map(|real| Value::package(Symbol::intern(&real)))
+        })
+    }
+
     /// A lexical declaration's type identity, independent of a same-named scalar.
     // Cost: O(1) expected after the type-namespace key's first memoized lookup.
     pub(crate) fn lexical_type_binding_sym(&self, name: Symbol) -> Option<Value> {
