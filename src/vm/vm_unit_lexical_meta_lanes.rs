@@ -102,8 +102,21 @@ impl Interpreter {
     // Cost: as `declared_meta_lane`; in a module's code plus one by-name
     // lookup.
     pub(crate) fn declared_meta_lane_of(&self, name: Symbol, lane: Symbol) -> Option<Value> {
-        let found = self.declared_meta_lane(lane)?;
         let text = name.as_str();
+        let Some(found) = self.declared_meta_lane(lane) else {
+            let code = self.running_code()?;
+            if !text.starts_with(['@', '%'])
+                || !self.module.code_is_loaded_module_code(code)
+                || code.is_routine_scoped_free(name)
+                || self.local_in_scope(code, name)
+            {
+                return None;
+            }
+            let held = self
+                .unit_lexical_slot(text, Some(name))
+                .or_else(|| self.our_package_container_for(text, Some(name)))?;
+            return self.bound_container_lane(&held);
+        };
         let Some(code) = self.running_code() else {
             return Some(found);
         };
@@ -123,7 +136,11 @@ impl Interpreter {
         let held = match self.unit_lexical_slot(text, Some(name)) {
             // A file without `unit` keeps its `our` variables beside its `my`.
             Some(held) if self.get_our_var(text).is_some() => Some(held),
-            Some(_) => return self.unit_lexical_meta_lane(lane),
+            Some(held) => {
+                return self
+                    .unit_lexical_meta_lane(lane)
+                    .or_else(|| self.bound_container_lane(&held));
+            }
             None if self.package_scope_lexical_in(code, text).is_some() => {
                 return self.unit_lexical_meta_lane(lane);
             }
@@ -149,7 +166,25 @@ impl Interpreter {
                 _ => false,
             }
             .then_some(found)
+            .or_else(|| self.bound_container_lane(&ours))
         })
+    }
+
+    /// The record of a file's variable that holds `held` and has none of
+    /// its own: an untyped one bound to a typed container (`my @v :=
+    /// Array[Int].new`) obeys the type of the container.
+    // Cost: O(1).
+    fn bound_container_lane(&self, held: &Value) -> Option<Value> {
+        let held = held.deref_container();
+        // A hash's key type travels on the hash, not in the record (#21148).
+        let current = self.types.container_type_metadata(&held)?.value_type;
+        if current.is_empty() {
+            return None;
+        }
+        Some(Value::pair(
+            String::new(),
+            crate::runtime::constraint_meta::constraint_meta_value_str(&current),
+        ))
     }
 
     /// Whether `name` means the file's variable here although a block of the
@@ -161,6 +196,7 @@ impl Interpreter {
         code.hiding_block_slots
             .iter()
             .any(|&slot| code.locals_sym.get(slot as usize) == Some(&name))
+            && !self.local_in_scope(code, name)
             && self.unit_lexical_slot(name.as_str(), Some(name)).is_some()
     }
 
