@@ -11,7 +11,7 @@
 
 use crate::opcode::CompiledCode;
 use crate::runtime::Interpreter;
-use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
+use crate::value::{ArrayKind, RuntimeError, SeqBody, SeqView, Value, ValueView};
 
 /// A `List` holding the elements of the Slip `value` (or of the Slip in the
 /// container `value`); `None` for any other value.
@@ -45,6 +45,20 @@ fn seq_as_list(value: &Value) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+/// Whether the sequence is a `List` that reads its elements late
+/// (`List.from-iterator`, `(gather …).List`).
+// Cost: O(1).
+fn is_late_list(body: &SeqBody) -> bool {
+    matches!(body.view(), SeqView::List | SeqView::ItemList)
+}
+
+/// [`seq_as_list`] for a `List` that reads its elements late.
+// Cost: O(1) for another value, O(n) for such a list, n = its elements.
+fn late_list_as_list(value: &Value) -> Option<Value> {
+    let late = |held: &Value| matches!(held.descalarize().view(), ValueView::Seq(body) if is_late_list(&body));
+    value.with_deref(late).then(|| seq_as_list(value)).flatten()
 }
 
 /// `err`, raised by a store into the `List` standing for the Slip, as the
@@ -354,19 +368,7 @@ impl Interpreter {
         slot: Option<u32>,
         op: impl FnOnce(&mut Self) -> Result<R, RuntimeError>,
     ) -> Result<R, RuntimeError> {
-        let name = code.const_sym(name_idx);
-        let root = match slot {
-            Some(slot) => self.locals.get(slot as usize).cloned(),
-            None => self
-                .unit_lexical_slot(name.as_str(), Some(name))
-                .or_else(|| self.env().get_sym(name).cloned()),
-        };
-        if let Some(root) = root
-            && let ValueView::Seq(body) = root.deref_container().descalarize().view()
-            && !body.is_lazy()
-        {
-            self.pull_seq_body(&body)?;
-        }
+        self.pull_sequence_root(code, name_idx, slot, |_| true)?;
         self.with_root_as_list(
             code,
             name_idx,
@@ -387,7 +389,46 @@ impl Interpreter {
         slot: Option<u32>,
         op: impl FnOnce(&mut Self) -> Result<R, RuntimeError>,
     ) -> Result<R, RuntimeError> {
-        self.with_root_as_list(code, name_idx, slot, slip_as_list, op)
+        self.pull_sequence_root(code, name_idx, slot, is_late_list)?;
+        self.with_root_as_list(
+            code,
+            name_idx,
+            slot,
+            |root| slip_as_list(root).or_else(|| late_list_as_list(root)),
+            op,
+        )
+    }
+
+    /// Read the sequence the variable holds to its end, when `wanted` accepts
+    /// it. An endless one is left as it is.
+    // Cost: O(1) for another value, else the pulls the sequence still has to do.
+    fn pull_sequence_root(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        wanted: impl Fn(&SeqBody) -> bool,
+    ) -> Result<(), RuntimeError> {
+        let held_body = |root: &Value| {
+            root.with_deref(|held| match held.descalarize().view() {
+                ValueView::Seq(body) if wanted(&body) && !body.is_lazy() => {
+                    Some(std::sync::Arc::clone(&body))
+                }
+                _ => None,
+            })
+        };
+        let name = code.const_sym(name_idx);
+        let body = match slot {
+            Some(slot) => self.locals.get(slot as usize).and_then(held_body),
+            None => match self.unit_lexical_slot(name.as_str(), Some(name)) {
+                Some(root) => held_body(&root),
+                None => self.env().get_sym(name).and_then(held_body),
+            },
+        };
+        if let Some(body) = body {
+            self.pull_seq_body(&body)?;
+        }
+        Ok(())
     }
 
     /// Run `op`, which stores into an element of the variable, with a `Proxy`
@@ -446,6 +487,9 @@ impl Interpreter {
         let Some(list) = root.and_then(&listed) else {
             return op(self);
         };
+        // A `List` that reads its elements late is refused as the List it is.
+        let named_list = matches!(root.map(Value::deref_container), Some(held)
+            if late_list_as_list(&held).is_some());
         let held_local = slot.map(|slot| std::mem::replace(&mut self.locals[slot], list.clone()));
         if unit.is_some() {
             self.unit_lexical_slot_replace(name.as_str(), Some(name), list.clone());
@@ -481,6 +525,9 @@ impl Interpreter {
         if let Some(held) = held_env {
             self.env_mut().insert_sym(name, held);
         }
-        result.map_err(|err| name_slip_refusal(err, &list))
+        match named_list {
+            true => result,
+            false => result.map_err(|err| name_slip_refusal(err, &list)),
+        }
     }
 }

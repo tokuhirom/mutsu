@@ -199,7 +199,9 @@ fn lazy_gather_list_view(target: &Value) -> Option<Value> {
         return None;
     };
     if !matches!(body.view(), SeqView::List | SeqView::ItemList)
-        || !(body.is_gather_source() || body.is_map_grep_source())
+        || !(body.is_gather_source()
+            || body.is_map_grep_source()
+            || body.unpulled_iterator().is_some())
     {
         return None;
     }
