@@ -297,6 +297,7 @@ impl Interpreter {
         let name_sym = code.const_sym(name_idx);
         let mut val = match self.declared_scope_amp_var_for(code, name, name_sym) {
             Some(v) => v,
+            None if name_is_qualified && self.global_lacks_code_symbol(name) => Value::NIL,
             None => self.routine_reference(code, name, name_sym),
         };
         // The same module-scope lexical the bare-call path consults (see

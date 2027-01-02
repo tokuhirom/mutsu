@@ -350,7 +350,9 @@ impl Interpreter {
                     && let Some(val) = self.enclosing_lexsub_binding(code, name)
                 {
                     bound.push(self.bind_for_eval(name, val));
-                } else if let Some(val) = self.routine_past_variable(name.as_str()) {
+                } else if !code.lexsub_refs.contains(&name)
+                    && let Some(val) = self.routine_past_variable(name.as_str())
+                {
                     bound.push(self.bind_for_eval(name, val));
                 }
                 continue;

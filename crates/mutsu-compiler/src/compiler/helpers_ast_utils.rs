@@ -988,7 +988,7 @@ impl Compiler {
             .filter_map(|name| name.strip_prefix('&'))
             .filter(|name| {
                 !self.local_map.contains_key(format!("&{name}").as_str())
-                    && self.hides_held_code(name)
+                    && self.hides_package_variable(name)
             })
             .map(Symbol::intern)
             .chain(self.eval_caller_vars.recompiled_routines.iter().copied())
@@ -1034,12 +1034,12 @@ impl Compiler {
         // Sorted: the names come out of hash sets, and the list is part of
         // the precompiled unit, which must be byte-identical across compiles.
         // So do those of a block in the package's body. An `our` is in the
-        // store itself.
+        // store itself; a constant is its scope's all the same.
         let mut fresh: Vec<&String> = self
             .routine_scoped_names_here()
             .chain(&self.body_block_names)
             .chain(self.hoisted_from_names.iter())
-            .filter(|name| !self.nearest_is_our(name))
+            .filter(|name| !self.nearest_is_our(name) || self.names_constant(name))
             .collect();
         fresh.sort_unstable();
         let fresh: Vec<crate::symbol::Symbol> = fresh

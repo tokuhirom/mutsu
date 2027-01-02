@@ -925,8 +925,9 @@ impl Interpreter {
         {
             return code;
         }
-        // A `sub f` or a `my &f` is no symbol of the package.
-        if !core_visible
+        // A `sub f` or a `my &f` is no symbol of the package. (`GLOBAL::f` is a
+        // registry key as well, by which internal callers ask for a routine.)
+        if leading_pseudo_packages(name).1 == Some("OUR")
             && !crate::qualified::is_qualified_str(bare_name)
             && !self.package_has_code_symbol(name, bare_name)
         {
@@ -1410,6 +1411,17 @@ impl Interpreter {
         let kept = kept.map(|code| code.deref_container());
         kept.filter(|code| matches!(code.view(), ValueView::Sub(..)))
             .or_else(|| Some(self.sub_value_from_function_def((*def).clone())))
+    }
+
+    /// Whether `name` is written `GLOBAL::f` and names no symbol of GLOBAL,
+    /// which a `sub f` or a `my &f` of the file is not.
+    // Cost: as `package_has_code_symbol`, for such a name.
+    pub(crate) fn global_lacks_code_symbol(&self, name: &str) -> bool {
+        name.strip_prefix("GLOBAL::").is_some_and(|bare| {
+            !crate::qualified::is_qualified_str(bare)
+                && self.package_code_variable(name, bare).is_none()
+                && !self.package_has_code_symbol(name, bare)
+        })
     }
 
     /// Whether the package that `&OUR::bare` / `&GLOBAL::bare` (`name`,

@@ -1036,6 +1036,11 @@ pub const OUTER_STORE_ONLY: u32 = u32::MAX - 1;
 /// code calls (`Compiler::regex_code_routine_captures`).
 pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 
+/// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: the regex's code
+/// calls `&name`, a routine of the package the literal stands in, which hides
+/// a variable of that name in a scope around the package.
+pub const PACKAGE_SUB_BINDING: u32 = u32::MAX - 3;
+
 /// How a `when` clause's matcher was *written* at the call site.
 ///
 /// A non-matching `when` evaluates to its failed comparison's falsy result
@@ -16311,7 +16316,9 @@ impl CompiledCode {
         for op in &self.ops {
             if let OpCode::LoadRegexClosure { captures, .. } = op {
                 for (sym, slot) in captures.iter() {
-                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with(['&', '\\'])) {
+                    if matches!(*slot, LEXSUB_BINDING | PACKAGE_SUB_BINDING)
+                        || !sym.with_str(|s| s.starts_with(['&', '\\']))
+                    {
                         continue;
                     }
                     if sym.with_str(|s| own.contains(s)) {

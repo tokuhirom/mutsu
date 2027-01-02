@@ -56,13 +56,21 @@ impl Interpreter {
         let mut hiding = Vec::new();
         let mut slots = Vec::with_capacity(outer_lexical_slots.len());
         for &(amp, slot) in outer_lexical_slots {
-            let key = amp.with_str(|name| {
-                let sub = Symbol::intern(name.strip_prefix('&')?);
-                Some(crate::qualified::qualified(owner_sym, sub))
+            let routine = amp.with_str(|name| {
+                let sub = name.strip_prefix('&')?;
+                let declared = self.package_declares_sub(owner_sym, sub)
+                    || self
+                        .types
+                        .routines()
+                        .has_multi_function(None, &[owner_sym], sub);
+                if !declared {
+                    return None;
+                }
+                let _package = self.enter_package_guarded_sym(owner_sym);
+                self.routine_past_variable(sub)
             });
-            let def = key.and_then(|key| self.types.routines().functions.get(&key).cloned());
-            match def {
-                Some(def) => hiding.push((amp, self.sub_value_from_function_def((*def).clone()))),
+            match routine {
+                Some(routine) => hiding.push((amp, routine)),
                 None => slots.push((amp, slot)),
             }
         }

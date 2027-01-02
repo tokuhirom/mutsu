@@ -224,6 +224,13 @@ impl Interpreter {
                 }
                 continue;
             }
+            if *slot == crate::opcode::PACKAGE_SUB_BINDING {
+                if let Some(routine) = self.routine_past_variable(&name[1..]) {
+                    Self::add_regex_routine(&mut routines, &name);
+                    scope.insert(name.to_string(), routine);
+                }
+                continue;
+            }
             let store_only = *slot == crate::opcode::OUTER_STORE_ONLY;
             let is_local = *slot != crate::opcode::NOT_A_LOCAL && !store_only;
             if is_local && code.needs_cell_regex.contains(sym) {

@@ -4215,19 +4215,17 @@ impl Compiler {
     /// `my &f` of the file.
     // Cost: O(s), s = the scopes around the body.
     fn routine_of_scope_hides(&self, name: Symbol, key: &str) -> bool {
-        let of_type = self
-            .type_body_subs
+        let scopes = &self.enclosing_scopes;
+        let Some(bound) = scopes.iter().rposition(|frame| frame.contains_key(key)) else {
+            return false;
+        };
+        scopes[bound + 1..]
             .iter()
-            .rev()
-            .find(|(_, subs)| subs.contains(&name))
-            .map(|(scopes_around, _)| *scopes_around);
-        let scopes = self.enclosing_scopes.iter().enumerate();
-        scopes
-            .rev()
-            .find(|(_, frame)| frame.contains_key(key) || frame.declares_routine(name))
-            .map_or(of_type.is_some(), |(at, frame)| {
-                !frame.contains_key(key) || of_type.is_some_and(|around| at < around)
-            })
+            .any(|frame| frame.declares_routine(name))
+            || self
+                .type_body_subs
+                .iter()
+                .any(|(scopes_around, subs)| bound < *scopes_around && subs.contains(&name))
     }
 
     /// Hand a nested body's compiler the chain it is being compiled inside, so a
