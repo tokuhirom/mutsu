@@ -266,6 +266,9 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
         return None;
     }
     let payload = subclass_payload(target)?;
+    if matches!(method, "numerator" | "denominator") && own_component(target, method).is_some() {
+        return None;
+    }
     if refused_by_a_scalar(method) && is_scalar_payload(&payload) {
         return None;
     }
@@ -279,6 +282,17 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
         return None;
     }
     (!returns_the_instance(&payload, method)).then_some(payload)
+}
+
+/// The `numerator` or the `denominator` a rational object holds beside its
+/// value, because an integer alone does not stand for it
+/// (`Rat.bless(numerator => 3 but Role, ...)`).
+// Cost: O(1).
+pub(crate) fn own_component(target: &Value, method: &str) -> Option<Value> {
+    match target.view() {
+        ValueView::Instance { attributes, .. } => attributes.as_map().get(method).cloned(),
+        _ => None,
+    }
 }
 
 /// Whether `method` is a string coercion an `is Pair` or `is Range` subclass
