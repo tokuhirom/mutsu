@@ -155,9 +155,18 @@ impl Interpreter {
         // not to an outer literal that happened to call it. A regex body is
         // not a lexical Routine return boundary on Rakudo.
         self.env.insert_sym(routine_context_key, Value::FALSE);
-        // Nor does it see the variables of the routine around that literal.
-        if saved_own_names.is_some() {
-            self.env.insert_sym(own_names_key, Value::str(String::new()));
+        // Nor does it see the variables of the routine around that literal, but
+        // those of the routine around the rule's declaration.
+        let rule_names = super::regex_token_closure::any_rule_own_names()
+            .then(|| self.env.get_sym(Self::rule_own_names_key()).cloned())
+            .flatten();
+        if rule_names.is_some() {
+            self.env.insert_sym(Self::rule_own_names_key(), Value::str(String::new()));
+        }
+        let names_own = saved_own_names.is_some() || rule_names.is_some();
+        if names_own {
+            let names = rule_names.clone().unwrap_or_else(|| Value::str(String::new()));
+            self.env.insert_sym(own_names_key, names);
         }
         let result = self.with_declaring_body_statics(pkg, f);
         match saved_package {
@@ -172,9 +181,14 @@ impl Interpreter {
             Some(value) => self.env.insert_sym(routine_context_key, value),
             None => self.env.remove_sym(routine_context_key),
         };
-        if let Some(names) = saved_own_names {
-            self.env.insert_sym(own_names_key, names);
+        if let Some(names) = rule_names {
+            self.env.insert_sym(Self::rule_own_names_key(), names);
         }
+        match saved_own_names {
+            Some(names) => self.env.insert_sym(own_names_key, names),
+            None if names_own => self.env.remove_sym(own_names_key),
+            None => None
+        };
         result
     }
 

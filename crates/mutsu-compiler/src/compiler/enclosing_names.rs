@@ -70,6 +70,22 @@ impl EnclosingNames {
         self.frames.iter().any(|f| f.declares(name))
     }
 
+    /// Whether the unit's own scope alone declares `name`: no nearer scope
+    /// around the body has a variable of the name that could be meant instead.
+    // Cost: as `contains`.
+    pub fn is_of_unit_scope_only(&self, name: &str) -> bool {
+        let Some((unit, nearer)) = self.frames.split_first() else {
+            return false;
+        };
+        if !unit.declares(name) || nearer.iter().any(|f| f.declares(name)) {
+            return false;
+        }
+        std::iter::successors(Some(&self.layer), |l| l.outer.as_ref())
+            .filter(|l| l.names.contains(name))
+            // The layer of the unit's compiler stands on its empty root.
+            .all(|l| l.outer.as_ref().is_some_and(|root| root.outer.is_none()))
+    }
+
     /// Every name the set holds (a name may come more than once).
     // Cost: O(1) to build the iterator; O(n) to drain, n = names held.
     pub fn iter(&self) -> impl Iterator<Item = &String> {
@@ -120,6 +136,10 @@ mod tests {
             assert!(inner.contains(name), "{name}");
         }
         assert!(!inner.contains("$nope"));
+        assert!(inner.is_of_unit_scope_only("$unit") && sub.is_of_unit_scope_only("$unit"));
+        for name in ["$b", "$blk", "$nope"] {
+            assert!(!inner.is_of_unit_scope_only(name), "{name}");
+        }
         assert!(!sub.contains("$b"), "an inner level's names stay its own");
         let mut all: Vec<&str> = inner.iter().map(String::as_str).collect();
         all.sort_unstable();

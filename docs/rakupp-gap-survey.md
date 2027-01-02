@@ -614,7 +614,7 @@ rebuilds the subject's `Arc<[char]>` on every match (~420).
 ## Reproducing
 
 ```bash
-# rakupp, the release this survey measured (bench.yml now pins v5.9.0)
+# rakupp, the release this survey measured (bench.yml now pins v6.0.0)
 curl -fsSL -o r.tgz https://github.com/ash/rakupp/releases/download/v5.0.1/rakupp-linux-x86_64.tar.gz
 tar xzf r.tgz   # -> rakupp/bin/rakupp
 
