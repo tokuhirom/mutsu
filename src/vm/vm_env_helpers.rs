@@ -1183,7 +1183,7 @@ impl Interpreter {
         {
             return None;
         }
-        if self.eval_unit_declares(name, name_sym) {
+        if self.eval_unit_declares(name, name_sym) || self.role_body_declares(name, name_sym) {
             return None;
         }
         // A sub called through the code object its declaring activation

@@ -754,6 +754,9 @@ pub(crate) struct ModuleState {
     /// `routine_stack` depth when the innermost `EVAL` unit started: a routine
     /// entered since then declares its own lexical subs (#15869).
     pub(crate) eval_unit_routine_depth: usize,
+    /// The variables that the role body being run for a composition declares
+    /// ([`RoleBodyNames`]).
+    pub(crate) role_body_names: Option<super::role_body_names::RoleBodyNames>,
     /// The capture bucket key of the innermost running `EVAL` unit (`None`
     /// outside one): the named subs declared at the unit's top level capture
     /// the unit's variables in `unit_lexicals[key]`, as a program's own
@@ -1090,6 +1093,7 @@ impl ModuleState {
             eval_unit_region: None,
             eval_unit_block_depth: 0,
             eval_unit_routine_depth: 0,
+            role_body_names: None,
             eval_unit_capture_key: None,
             eval_package_capture_key: None,
             eval_unit_counter: 0,
@@ -1208,6 +1212,7 @@ impl ModuleState {
             eval_unit_region: self.eval_unit_region,
             eval_unit_block_depth: self.eval_unit_block_depth,
             eval_unit_routine_depth: self.eval_unit_routine_depth,
+            role_body_names: None,
             eval_unit_capture_key: self.eval_unit_capture_key.clone(),
             eval_package_capture_key: self.eval_package_capture_key.clone(),
             eval_unit_counter: self.eval_unit_counter,

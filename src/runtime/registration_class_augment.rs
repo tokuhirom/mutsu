@@ -1460,6 +1460,7 @@ impl Interpreter {
         }
         // `$?ROLE` in the body's own statements is the role (#19926).
         let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        let around = self.enter_role_body_names(ops);
         let result = self.with_role_body_role_var(type_owner, |this| {
             this.run_role_body_ops_for_composition(
                 type_owner,
@@ -1468,6 +1469,7 @@ impl Interpreter {
                 decl_file,
             )
         });
+        self.module.role_body_names = around;
         drop(readonly_scope);
         result
     }
