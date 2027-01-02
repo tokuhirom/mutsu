@@ -221,7 +221,7 @@ impl Interpreter {
         }
         let (module, bare) = crate::qualified::split_qualified(name)?;
         self.exported_var_value(module.as_str(), &term_key(bare.as_str()))
-            .filter(|held| is_a_type(held))
+            .filter(is_a_type)
     }
 
     /// Whether the bare `name` written where a type goes is a `constant` term
