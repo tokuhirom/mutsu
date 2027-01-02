@@ -2209,6 +2209,7 @@ fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFail
         is_hidden_from_backtrace: is_traits.is_hidden_from_backtrace,
         nested_capture_index: None,
         nested_capture_names: Vec::new(),
+        nested_capture_subs: Vec::new(),
         spans: Default::default(),
         value_prototype: None,
         name: crate::symbol::Symbol::intern(&name),

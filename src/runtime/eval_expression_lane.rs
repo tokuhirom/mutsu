@@ -176,16 +176,11 @@ impl Interpreter {
         }
         // A method's `EVAL` compiles under its declaring package, as in
         // `builtin_eval_in`.
-        let method_package = self
-            .routine_stack
-            .last()
-            .filter(|frame| frame.is_method)
-            .map(|frame| frame.package.resolve())
-            .map(|package| {
-                let saved = self.current_package();
-                self.set_current_package(package);
-                saved
-            });
+        let method_package = self.method_unit_package().map(|package| {
+            let saved = self.current_package();
+            self.set_current_package(package);
+            saved
+        });
         let frame = self.enter_lane_unit();
         let compiled = self.compile_lane_unit(stmts);
         let ran = compiled.map(|(code, fns)| {

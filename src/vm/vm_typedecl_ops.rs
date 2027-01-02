@@ -2031,6 +2031,12 @@ impl Interpreter {
                     type_param_defs,
                     method_outer_lexical_slots,
                 );
+                self.capture_declared_role_token_envs(
+                    code,
+                    &qualified_name,
+                    type_param_defs,
+                    method_outer_lexical_slots,
+                );
                 if adopted {
                     self.types.registry_mut().bump_method_generation();
                 }
@@ -2367,6 +2373,12 @@ impl Interpreter {
             );
             self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
             self.capture_declared_role_subs(
+                code,
+                &qualified_name,
+                type_param_defs,
+                method_outer_lexical_slots,
+            );
+            self.capture_declared_role_token_envs(
                 code,
                 &qualified_name,
                 type_param_defs,

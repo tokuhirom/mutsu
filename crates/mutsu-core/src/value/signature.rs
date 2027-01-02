@@ -55,6 +55,19 @@ pub(super) fn folded_constant(expr: &Expr) -> Option<Value> {
     }
 }
 
+/// The default of `p` as its signature tells it: a constant (`$x = LIMIT`) is
+/// its value there.
+// Cost: O(n), n = size of `default`.
+fn shown_default(p: &ParamDef, default: &Expr) -> Expr {
+    use crate::param_code::ParamCode;
+    use crate::value::HostValueExt;
+    let constant = p.code.chunks().and_then(|c| c.default_constant.clone());
+    constant.map_or_else(
+        || default.clone(),
+        |value| Expr::Host(crate::ast::HostValue::new(value)),
+    )
+}
+
 /// A zero-parameter code object running `body`: the shared compiled chunk for
 /// that text once the compiler is installed, else an AST body.
 // Cost: O(b) for the text key, b = size of the body; the compile happens once
@@ -1026,7 +1039,7 @@ pub fn param_def_to_sig_param(p: &ParamDef, home: SigHome) -> SigParam {
             Some(_) => None,
             None => p.where_constraint.clone(),
         },
-        default_expr: p.default.as_ref().map(|e| Box::new(e.clone())),
+        default_expr: p.default.as_ref().map(|e| Box::new(shown_default(p, e))),
         literal_value: match p.bool_literal_name() {
             Some(name) => Some(Value::truth(name == "True")),
             None => p.literal_value.as_ref().map(crate::ast::Literal::to_value),

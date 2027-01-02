@@ -194,8 +194,17 @@ impl Interpreter {
         // A type that a closure captured sits in the env as the captured
         // cell: the name means the type in it (`my role R` in a package whose
         // routines call each other, #24414).
+        // The entry under the bare name can be that of a variable `$R` beside
+        // the type, which has a key of its own. (Alone, that key can be what
+        // an ended `EVAL` left of its type.)
         self.term_binding_sym(name_sym)
-            .or_else(|| self.env().get_sym(name_sym).cloned())
+            .or_else(|| {
+                let env = self.env();
+                let bare = env.get_sym(name_sym)?;
+                env.get_lexical_type_binding(lexical_type_key_sym(name_sym), name_sym)
+                    .or(Some(bare))
+                    .cloned()
+            })
             .map(|bound| bound.deref_container())
     }
 

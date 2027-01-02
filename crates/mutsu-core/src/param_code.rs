@@ -249,6 +249,9 @@ pub struct ParamChunks {
     /// `default_chunk` captures. The body and the closure may both assign
     /// one, so the binder puts it in a shared cell before the default runs.
     pub default_shares: Vec<crate::symbol::Symbol>,
+    /// The scalar value of a default that is the name of a constant: what the
+    /// signature shows for it.
+    pub default_constant: Option<crate::value::Value>,
     /// One entry per `shape_constraints` element; `None` for a `*` or literal
     /// dimension the binder reads without evaluating.
     pub shape_chunks: Vec<Option<crate::opcode::CompiledDeclExpr>>,

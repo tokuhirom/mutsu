@@ -132,8 +132,13 @@ impl Compiler {
         let term = |name: &String| crate::term_names::term_spelling(name).map(str::to_string);
         let terms = self.next_method_eval_names.iter().filter_map(term);
         method_compiler.enclosing_sigilless.extend(terms);
-        method_compiler.body_block_names = block_names;
         self.hand_down_routine_scoped_names(&mut method_compiler);
+        // The block the method was hoisted from is nearer than a routine
+        // around the class.
+        method_compiler
+            .routine_scoped_names
+            .retain(|name| !block_names.contains(name));
+        method_compiler.body_block_names = block_names;
         // Only the enclosing `my &k` Callable containers are handed down (not the
         // whole scope chain, design decision 2): `&k = ...` in a method body
         // must assign through the outer container rather than being rejected as
@@ -159,10 +164,7 @@ impl Compiler {
         // A routine of the block or routine body around the type is that
         // scope's `&name` binding for the method, as for a closure there.
         method_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
-        let code_vars = self.next_method_eval_names.iter();
-        method_compiler.seed_enclosing_lexsubs(
-            code_vars.filter_map(|name| name.strip_prefix('&').map(Symbol::intern)),
-        );
+        method_compiler.seed_enclosing_lexsubs(std::mem::take(&mut self.next_method_block_subs));
         method_compiler
             .lexical_rules
             .clone_from(&self.lexical_rules);

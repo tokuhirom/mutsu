@@ -314,10 +314,19 @@ impl Interpreter {
         // They are bound for the parse alone: the env is that of the code
         // that started the match, which may have a variable of the name.
         let mut shadowed: Vec<(Symbol, Option<Value>)> = Vec::new();
-        self.inject_class_body_statics_saving(sub_pkg.as_str(), &mut shadowed);
+        // A rule written in another package's body does not see them.
+        if owner_pkg == sub_pkg {
+            self.inject_class_body_statics_saving(sub_pkg.as_str(), &mut shadowed);
+        }
         self.restore_class_body_statics(params.into_iter());
         let parsed =
-            self.with_declaring_body_statics(owner_pkg, |this| this.parse_regex_for_match(sub_pat));
+            self.with_declaring_body_statics(owner_pkg, |this| {
+                // By name too, the variables of a role's rule are the role's.
+                let _scope = this
+                    .is_composition_scope(owner_pkg)
+                    .then(|| this.enter_package_guarded_sym(owner_pkg));
+                this.parse_regex_for_match(sub_pat)
+            });
         self.restore_class_body_statics(shadowed.into_iter());
         if let Some(parsed) = &parsed
             && crate::runtime::regex_parser::RegexParser::is_ratcheted(sub_pat)
@@ -681,8 +690,14 @@ impl Interpreter {
         runtime_params: Option<&[String]>,
     ) -> Result<Vec<RawTokenCandidate>, RuntimeError> {
         let env = self.env.clone();
-        self.run_regex_sub_eval(env, Some(def.package), |interp| {
+        // The defaults and constraints of a role's rule mean what is around the
+        // role.
+        let package = self.types.rule_code_package(def);
+        self.run_regex_sub_eval(env, Some(package), |interp| {
             let mut out = Vec::new();
+            if def.composed_role.is_some() {
+                interp.bind_token_def_capture(def);
+            }
             let accepted = super::regex_rule_nameds::accepted_args(&def.param_defs, arg_values);
             interp.refuse_extra_rule_positionals(def, &accepted)?;
             interp.bind_function_args_values(&def.param_defs, &def.params, &accepted)?;

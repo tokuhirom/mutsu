@@ -744,7 +744,11 @@ impl Interpreter {
             // A role's body runs per composition: its lexicals are kept under
             // the class it was composed into.
             if decl_package != class_key {
-                self.inject_class_body_statics_saving(class_key, &mut saved_attr_env);
+                let home = self
+                    .types
+                    .role_body_scope(Symbol::intern(class_key), Symbol::intern(decl_package))
+                    .map_or(class_key, |scope| scope.as_str());
+                self.inject_class_body_statics_saving(home, &mut saved_attr_env);
             }
         }
         // Temporarily switch to the class package so that class-scoped subs

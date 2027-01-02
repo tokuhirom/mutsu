@@ -2528,6 +2528,8 @@ pub struct Compiler {
     hoisted_from_names: std::rc::Rc<[String]>,
     /// `hoisted_from_names` of the next method body (`compile_method_body`).
     next_method_eval_names: std::rc::Rc<[String]>,
+    /// Those that are routines, and no `&` variable.
+    next_method_block_subs: Vec<Symbol>,
     /// The sigilless names a `use` in this frame bound to what the module
     /// exports (`bind_block_imported_vars`): fixed once the import ran.
     imported_terms: std::collections::HashSet<String>,
@@ -3284,6 +3286,7 @@ impl Compiler {
             outside_eval_names: std::rc::Rc::from([]),
             hoisted_from_names: std::rc::Rc::from([]),
             next_method_eval_names: std::rc::Rc::from([]),
+            next_method_block_subs: Vec::new(),
             imported_terms: std::collections::HashSet::new(),
             enclosing_imported_terms: std::collections::HashSet::new(),
             body_imported_terms: std::collections::HashSet::new(),
