@@ -513,7 +513,7 @@ impl Interpreter {
         // AttrProxy, '$!is-set')`), or the value a bind stores as the
         // attribute's container (AttrX::Mooish's `AttrProxy`): neither is
         // FETCHed.
-        let [obj, _class, val] = ops;
+        let [obj, class, val] = ops;
         let val = (site.operands() == 3).then_some(val);
         if site.name.code_do
             && let Some(done) = self.nqp_code_do_attr(&obj, site.name.name.as_str(), val.as_ref())
@@ -526,6 +526,22 @@ impl Interpreter {
                 crate::runtime::nqp_attr::NqpAttrSiteKind::BindInvres => done.map(|_| obj),
             };
             self.stack.push(result?);
+            return Ok(());
+        }
+        // A Scalar's own `'$!value'`, for which the compiler hands over the
+        // container itself: what it holds is replaced, unchecked.
+        if site.name.name == crate::sym!("$!value")
+            && let (ValueView::ContainerRef(cell), Some(new)) = (obj.view(), &val)
+            && csite.class.as_ref().map_or_else(
+                || matches!(class.view(), ValueView::Package(c) if c == crate::sym!("Scalar")),
+                |c| c.name == crate::sym!("Scalar"),
+            )
+        {
+            cell.store(new.clone());
+            self.stack.push(match site.kind {
+                crate::runtime::nqp_attr::NqpAttrSiteKind::BindInvres => obj,
+                _ => new.clone(),
+            });
             return Ok(());
         }
         let result = site.run(obj, val);

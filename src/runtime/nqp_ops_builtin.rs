@@ -732,6 +732,19 @@ pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
     {
         return obj.raw_storage_view();
     }
+    // `nqp::getattr(@a, List, '$!todo')`: the reifier of the values the list
+    // has not produced yet, until there are none.
+    if bare == "todo"
+        && match obj.view() {
+            ValueView::LazyList(list) => !list.is_exhausted(),
+            ValueView::Array(data, _) => data.lazy_tail.is_some(),
+            _ => false,
+        }
+    {
+        let mut attrs = HashMap::new();
+        attrs.insert("fully-reified".to_string(), Value::FALSE);
+        return Some(Value::make_instance(crate::sym!("List::Reifier"), attrs));
+    }
     if let Some(storage) = crate::runtime::capture_storage::capture_storage_read(obj, bare) {
         return storage;
     }

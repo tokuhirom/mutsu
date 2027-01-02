@@ -605,7 +605,10 @@ impl Interpreter {
             crate::value::signature::make_signature_value(
                 crate::value::signature::param_defs_to_sig_info(
                     &[
-                        make_invocant_param(&format!("{owner}:D")),
+                        crate::ast::ParamDef {
+                            target: crate::ast::ParamTarget::Generated,
+                            ..make_invocant_param(&format!("{owner}:D"))
+                        },
                         implicit_named_slurpy_param(),
                     ],
                     None,

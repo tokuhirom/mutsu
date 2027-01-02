@@ -469,7 +469,7 @@ impl Interpreter {
         // supplied by the caller (for example, `has Int $!size = $!buffer.elems`).
         // Seed those supplied attributes first; the existing override pass
         // below keeps the final assignment semantics and handles unknown names.
-        let provided_attrs = self.constructor_provided_attrs(cn_resolved, &args, &plan, &arg_attr_idx);
+        let provided_attrs = self.constructor_provided_attrs(cn_resolved, &args, &plan, &arg_attr_idx)?;
         // All of them come before the first initializer: a role's attributes
         // follow the class's own, whose initializers may read them (#24428).
         for (i, provided) in provided_attrs.iter().enumerate() {

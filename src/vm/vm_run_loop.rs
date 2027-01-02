@@ -1402,6 +1402,14 @@ impl Interpreter {
             }
         }
 
+        // A `return` or a `fail` of a phaser leaves for the routine, and the
+        // exceptions of the other phasers go with the block.
+        if let Some(leaving) = collected_errors
+            .iter()
+            .position(|e| e.is_return() || e.is_fail())
+        {
+            return Err(collected_errors.swap_remove(leaving));
+        }
         if collected_errors.is_empty() {
             Ok(())
         } else if collected_errors.len() == 1 {
@@ -1421,7 +1429,7 @@ impl Interpreter {
                 })
                 .collect();
             let mut attrs = std::collections::HashMap::new();
-            attrs.insert("exceptions".to_string(), Value::array(exceptions));
+            attrs.insert("exceptions".to_string(), Value::real_array(exceptions));
             let exception = Value::make_instance(crate::sym!("X::PhaserExceptions"), attrs);
             let mut err = RuntimeError::new("Multiple exceptions in LEAVE phasers".to_string());
             err.exception = Some(Box::new(exception));

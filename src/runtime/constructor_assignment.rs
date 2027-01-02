@@ -21,9 +21,9 @@ pub(super) fn is_type_object(value: &Value) -> bool {
 impl Interpreter {
     /// The value each attribute gets from the named arguments, coerced as the
     /// attribute's store coerces it: for every attribute, the last argument
-    /// naming it (`bless(*%attrinit)` keeps only that one), unless its `is
-    /// Type` coercion fails, which the store reports afterwards. Visited in
-    /// attribute order, as BUILDALL visits them.
+    /// naming it (`bless(*%attrinit)` keeps only that one). Visited in
+    /// attribute order, as BUILDALL visits them, and the first that fails ends
+    /// the construction: a second try would run the user's `COERCE` again.
     // Cost: O(n log n + a), a = class attributes, n = provided arguments, plus coercions.
     pub(super) fn constructor_provided_attrs(
         &mut self,
@@ -31,7 +31,7 @@ impl Interpreter {
         args: &[Value],
         plan: &NativeCtorPlan,
         arg_attr_idx: &[Option<u32>],
-    ) -> Vec<Option<ProvidedAttr>> {
+    ) -> Result<Vec<Option<ProvidedAttr>>, RuntimeError> {
         let mut provided: Vec<Option<ProvidedAttr>> =
             std::iter::repeat_with(|| None).take(plan.class_attrs.len()).collect();
         let mut order: Vec<(u32, usize)> = arg_attr_idx
@@ -64,24 +64,13 @@ impl Interpreter {
             let mut value = value.deref_container();
             // A Proxy is FETCHed as it lands in the attribute's Scalar.
             if attr.sigil == '$' && value.is_proxy_value() {
-                match self.auto_fetch_proxy(&value) {
-                    Ok(fetched) => value = fetched,
-                    // Raised when the argument is stored.
-                    Err(_) => continue,
-                }
+                value = self.auto_fetch_proxy(&value)?;
             }
             let coerced = if let Some(type_name) = plan.attr_is_types.get(key.as_str()) {
-                match self.coerce_value_to_is_type(type_name, attr.sigil, value.clone(), true) {
-                    Ok(v) => v,
-                    Err(_) => continue,
-                }
+                self.coerce_value_to_is_type(type_name, attr.sigil, value, true)?
             } else {
-                // An error is raised when the argument is stored.
-                let Ok(value) =
-                    self.attr_assignment_source(cn_resolved, &attr.name, attr.sigil, value.clone())
-                else {
-                    continue;
-                };
+                let value =
+                    self.attr_assignment_source(cn_resolved, &attr.name, attr.sigil, value)?;
                 crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, attr.sigil)
             };
             // A coercion-typed attribute (`has Str() $.x`) coerces a
@@ -90,11 +79,7 @@ impl Interpreter {
                 Some(tc)
                     if attr.sigil == '$' =>
                 {
-                    match self.attr_converted_value(&attr.name, tc, coerced) {
-                        Ok(value) => value,
-                        // Raised when the argument is stored.
-                        Err(_) => continue,
-                    }
+                    self.attr_converted_value(&attr.name, tc, coerced)?
                 }
                 _ => coerced,
             };
@@ -114,7 +99,7 @@ impl Interpreter {
                 from_nil,
             });
         }
-        provided
+        Ok(provided)
     }
 }
 

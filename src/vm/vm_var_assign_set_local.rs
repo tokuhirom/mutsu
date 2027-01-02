@@ -5038,6 +5038,11 @@ impl Interpreter {
         // `&name = Any` before the RHS runs makes `EVAL(q[sub name() { ... }])`
         // look like a routine redeclaration instead of producing a callable to
         // bind into `my &name = ...`.
+        if reset != crate::opcode::DeclReset::Keep
+            && let Some(slot) = local_slot
+        {
+            self.seed_unset_slot(code, slot as usize, name, name_sym, type_follows);
+        }
         if reset != crate::opcode::DeclReset::Keep && !name.starts_with('&') {
             // The first execution of a body-local declaration leaves an outer
             // same-named binding in place while the initializer runs, unless
@@ -5127,6 +5132,53 @@ impl Interpreter {
             // A trait of the declaration may still mark the name.
             set.note_prior_mark(name_sym, None);
         }
+    }
+
+    /// Give the unset `slot` of the variable `name`, which its declaration is
+    /// about to fill, the variable's default. A `LEAVE` phaser of a routine
+    /// whose initializer threw reads the slot, and an unset one sends it to the
+    /// name, which a caller's activation of the same routine has (#26116). An
+    /// entry of the running frame itself is the one to read, and a code slot
+    /// also answers for a routine of its name that the initializer declares.
+    // Cost: O(1), plus one by-name lookup; O(s) for a code variable, s = the
+    // routines this code declares.
+    fn seed_unset_slot(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        name: &str,
+        name_sym: Symbol,
+        type_follows: bool,
+    ) {
+        let callers = self.env().get_sym(name_sym);
+        // The declaration itself seeds the entry of a name that is nowhere.
+        if callers.is_none()
+            || name.strip_prefix('&').is_some_and(|routine| {
+                code.sub_decl_plans
+                    .iter()
+                    .any(|plan| plan.name.as_str() == routine)
+            })
+        {
+            return;
+        }
+        // A method's entry can also have filled the slot from that entry.
+        if type_follows
+            || !self.locals.get(slot).is_some_and(|held| {
+                held.is_nil()
+                    || callers.is_some_and(|callers| {
+                        crate::vm::vm_method_dispatch::cheaply_unchanged(held, callers)
+                    })
+            })
+            || self.env().get_sym_in_frame(name_sym).is_some()
+        {
+            return;
+        }
+        self.locals[slot] = match name.as_bytes().first() {
+            Some(b'@') => Value::real_array(Vec::new()),
+            Some(b'%') => Value::hash(ValueMap::default()),
+            Some(b'&') => Value::package(crate::symbol::Symbol::intern("Callable")),
+            _ => Value::package(crate::symbol::wk::any()),
+        };
     }
 
     /// Record the readonly mark `name_sym` carries now, before a declaration of

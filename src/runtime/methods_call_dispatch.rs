@@ -1004,13 +1004,20 @@ impl Interpreter {
         // argument it does not admit, a call with many arguments), so the row
         // is found by its owner here, which accepts any argument as the
         // method did before it was a row.
-        if let Some(kind) = crate::runtime::SpecKind::of(&target)
+        let spec = match crate::runtime::SpecKind::of(&target) {
+            Some(kind) => Some((kind, None)),
+            None => self
+                .inherited_spec_kind(&target, method_sym())
+                .map(|kind| (kind, Some(Value::package(Symbol::intern(kind.class_name()))))),
+        };
+        if let Some((kind, base)) = spec
             && let Some(result) = crate::builtins::method_table::invoke_owner(
                 self,
                 kind.owners(),
                 method,
                 &args,
-                || target.clone(),
+                // The rows know the built-in classes alone.
+                || base.unwrap_or_else(|| target.clone()),
             )
         {
             return result;

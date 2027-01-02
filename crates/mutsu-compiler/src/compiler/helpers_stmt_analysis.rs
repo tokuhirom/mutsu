@@ -169,6 +169,13 @@ impl Compiler {
         }
     }
 
+    /// Whether a block with the statements `stmts` is an import region: it has
+    /// a `use` or an operator routine of its own.
+    // Cost: O(s), s = statements of the block.
+    pub fn opens_import_region(stmts: &[Stmt]) -> bool {
+        Self::import_region_start(stmts).is_some()
+    }
+
     /// Emit the `OpCode::ImportScope` that opens the import region of `stmts`
     /// (a block body) when it holds an import statement or declares a plain
     /// built-in operator routine of its own (#17771), and open the region

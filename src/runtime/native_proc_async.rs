@@ -386,6 +386,10 @@ impl Interpreter {
                     let mut ex_attrs = HashMap::new();
                     ex_attrs.insert("os-error".to_string(), Value::str(os_error_msg.clone()));
                     ex_attrs.insert(
+                        "error-code".to_string(),
+                        Value::int(-i64::from(e.raw_os_error().unwrap_or(0))),
+                    );
+                    ex_attrs.insert(
                         "message".to_string(),
                         Value::str(os_error_msg),
                     );
@@ -903,15 +907,7 @@ impl Interpreter {
                     return Ok((Value::TRUE, attrs));
                 }
                 if let Some(ValueView::Int(pid)) = attrs.get("pid").map(Value::view) {
-                    let pid = pid as u32;
-                    if let Ok(map) = proc_stdin_map().lock()
-                        && let Some(stdin_arc) = map.get(&pid).cloned()
-                    {
-                        drop(map);
-                        if let Ok(mut guard) = stdin_arc.lock() {
-                            *guard = None; // Drop the ChildStdin to close it
-                        }
-                    }
+                    super::native_proc_async_write::close_child_stdin(pid as u32);
                 }
                 Ok((Value::TRUE, attrs))
             }

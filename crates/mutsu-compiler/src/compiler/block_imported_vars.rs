@@ -78,6 +78,17 @@ impl Compiler {
         }
     }
 
+    /// Whether `stmt` is a `use` that declares variables in the block that
+    /// holds it ([`Self::bind_block_imported_vars`]).
+    // Cost: as `block_lexical_use_set_id`.
+    pub(super) fn use_declares_variables(stmt: &Stmt) -> bool {
+        matches!(stmt, Stmt::Use { .. })
+            && Self::block_lexical_use_set_id(stmt).is_some_and(|id| {
+                id.as_str()
+                    .contains(crate::lexical_import_marks::BLOCK_VARS_MARK)
+            })
+    }
+
     /// The sigil-less names of the code around a package body that is compiled
     /// inline, to give back to [`Self::leave_body_imported_terms`].
     // Cost: O(t), t = sigil-less names and imported terms of this frame.

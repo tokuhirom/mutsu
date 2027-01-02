@@ -348,6 +348,7 @@ impl Interpreter {
             let mut params = params;
             if let Some(invocant) = params.first_mut() {
                 invocant.type_constraint = Some(format!("{class_name}:D"));
+                invocant.target = crate::ast::ParamTarget::Generated;
             }
             let info = signature::param_defs_to_sig_info(&params, returns, signature::SigHome::Routine);
             attributes.insert("signature", signature::make_signature_value(info, Some(self)));
@@ -689,6 +690,15 @@ impl Interpreter {
                 })
                 .unwrap_or(Value::NIL),
         );
+        // A role's method is one piece of code in every class that composes it
+        // (`Code.static_id`).
+        let origin = method_def.original_role.as_deref().or(method_def.role_origin.as_deref());
+        if let Some(role) = origin {
+            attrs.insert(
+                crate::value::raku_repr::STATIC_CODE_KEY.to_string(),
+                Value::str(format!("{role} {name} {candidate_idx}")),
+            );
+        }
         // The method name is always recorded so `CALL-ME` on a dispatcher
         // (no single callable of its own) can re-dispatch on the first
         // argument, mirroring the old Sub-shaped dispatcher's
