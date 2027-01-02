@@ -234,7 +234,7 @@ impl Interpreter {
         let Some(bare) = rest.strip_prefix("OUR::") else {
             return;
         };
-        let package = self.current_package();
+        let package = self.our_stash_package().as_str().to_string();
         self.publish_package_stash_symbol(package, sigil, bare, value);
     }
 

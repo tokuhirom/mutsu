@@ -399,8 +399,18 @@ impl Interpreter {
                 if own_cell_captures.contains(&name) || !code.local_slots_of(name).is_empty() {
                     continue;
                 }
+                // A sub of a block holds it in the capture of its code object.
+                // (The capture in reach can be that of a closure calling the
+                // sub: a variable of the unit or the package comes first.)
                 let held = self
                     .unit_lexical_slot(name.as_str(), Some(name))
+                    .or_else(|| {
+                        (self
+                            .env()
+                            .frame_capture_holds_name(name.as_str(), Some(name))
+                            && self.package_scope_lexical_in(code, name.as_str()).is_none())
+                        .then(|| self.env().get_sym(name).cloned())?
+                    })
                     .filter(Value::is_container_ref);
                 if let Some(cell) = held {
                     env.insert_sym(name, cell);
