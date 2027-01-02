@@ -306,6 +306,11 @@ impl Compiler {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
                 const_scalar(&(v.to_value())).then(|| v.to_value().clone())
             }
+            // A value the parse computed (`constant LOW = -1`).
+            Expr::Host(v) => {
+                use crate::value::HostValueExt;
+                const_scalar(v.value()).then(|| v.value().clone())
+            }
             Expr::RegexLiteral { value, .. } => {
                 let value = value.to_value();
                 const_scalar(&value).then_some(value)

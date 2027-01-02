@@ -939,7 +939,8 @@ pub struct NestedMethodCaptureSpec {
     /// The index of the first method hoisted from the same block; filed in
     /// the capture so the block's methods can share their writes.
     pub group: u32,
-    /// The routines the enclosing blocks declare.
+    /// The routines the enclosing blocks declare: `f` for a `sub f`, `&f` for a
+    /// `my &f`.
     pub routines: Vec<Symbol>,
     /// The constants the enclosing blocks declare whose value the compiler
     /// knows: the term key and the value's index in the constant pool.

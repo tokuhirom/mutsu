@@ -121,10 +121,28 @@ impl Interpreter {
         // each one now, while the block is live. Both a bare call and a
         // `&name` read in the method body consult the `&name` binding ahead of
         // the registry.
+        let mut own_routines: Vec<Symbol> = Vec::new();
         for routine in &spec.routines {
-            let value = routine.with_str(|name| self.resolve_code_var(name));
+            let name = routine.as_str();
+            let (key, value) = match name.strip_prefix('&') {
+                // The closure took the variable from its slot.
+                Some(bare) => {
+                    let held = env.get_sym(*routine).cloned();
+                    (*routine, held.unwrap_or_else(|| self.resolve_code_var(bare)))
+                }
+                // An `&name` the env shows may be one around the class.
+                None => {
+                    let own = self.resolve_code_var_unshadowed(name);
+                    let value = match own.is_nil() {
+                        true => self.resolve_code_var(name),
+                        false => own,
+                    };
+                    (Symbol::intern(&format!("&{name}")), value)
+                }
+            };
             if !value.is_nil() {
-                env.insert(format!("&{}", routine.resolve()), value);
+                own_routines.push(key);
+                env.insert_sym(key, value);
             }
         }
         for (key, idx) in &spec.constants {
@@ -135,7 +153,8 @@ impl Interpreter {
             && !spec.import_sets.is_empty()
         {
             for (key, value) in self.imported_names_in(code, &spec.import_sets) {
-                if !env.contains_key_sym(key) {
+                // One from around the class is further out.
+                if !own_routines.contains(&key) && spec.constants.iter().all(|(k, _)| *k != key) {
                     env.insert_sym(key, value);
                 }
             }

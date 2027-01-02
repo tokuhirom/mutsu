@@ -156,11 +156,18 @@ impl crate::ast_visit::VisitMut for Hoister {
         if let Stmt::MethodDecl {
             nested_capture_index,
             nested_capture_names,
+            nested_capture_subs,
             ..
         } = &mut decl
         {
             *nested_capture_index = Some(index);
             nested_capture_names.clone_from(&self.variables);
+            // A variable of the same name is as near as the routine or nearer.
+            let subs = self.routines.iter().filter(|name| {
+                !name.as_str().starts_with(['&', crate::term_names::TERM_PREFIX])
+                    && !self.routines.iter().any(|other| other.as_str().strip_prefix('&') == Some(name.as_str()))
+            });
+            *nested_capture_subs = subs.copied().collect();
         }
         self.hoisted.push(decl);
     }
@@ -235,9 +242,9 @@ fn marked_proto_copy(stmt: &Stmt) -> Stmt {
     copy
 }
 
-/// The names of the `sub`s, `proto`s and `&` variables `block` itself declares
-/// (a `SyntheticBlock` shares its scope), and the term keys of its constants,
-/// added to `out` once each.
+/// The names of the `sub`s and `proto`s `block` itself declares (a
+/// `SyntheticBlock` shares its scope), its `&` variables with their sigil, and
+/// the term keys of its constants, added to `out` once each.
 fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
     for stmt in crate::ast::scope_members(block) {
         match stmt {
@@ -260,8 +267,8 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
             } => {
                 if constant.is_some() && !name.starts_with(['$', '@', '%', '&']) {
                     out.push(Symbol::intern(&crate::term_names::term_key(name)));
-                } else if let Some(code) = name.strip_prefix('&').filter(|_| !is_our) {
-                    let code = Symbol::intern(code);
+                } else if name.starts_with('&') && !is_our {
+                    let code = Symbol::intern(name);
                     if !out.contains(&code) {
                         out.push(code);
                     }
@@ -434,11 +441,13 @@ pub fn unhoist(body: &[Stmt]) -> std::borrow::Cow<'_, [Stmt]> {
         if let Stmt::MethodDecl {
             nested_capture_index,
             nested_capture_names,
+            nested_capture_subs,
             ..
         } = &mut decl
         {
             *nested_capture_index = None;
             nested_capture_names.clear();
+            nested_capture_subs.clear();
         }
         let index = *index as usize;
         if methods.len() <= index {

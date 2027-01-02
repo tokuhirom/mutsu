@@ -1164,6 +1164,7 @@ impl Compiler {
                 is_raw,
                 return_type,
                 nested_capture_names,
+                nested_capture_subs,
                 ..
             } = stmt
             else {
@@ -1172,6 +1173,7 @@ impl Compiler {
             // An `EVAL` in the method sees what the blocks around it declare.
             self.next_method_eval_names = nested_capture_names.as_slice().into();
             self.next_method_block_names = nested_capture_names.iter().cloned().collect();
+            self.next_method_block_subs.clone_from(nested_capture_subs);
             // A dynamically named method (`method ::('x') { ... }`) is compiled
             // here too: its body must see the routines the `use`s around the
             // class bound (`lexical_import_chain`), which the registration-time
