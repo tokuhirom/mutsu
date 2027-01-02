@@ -7,7 +7,7 @@ use crate::compiled_operator::MetaKind;
 use crate::light_closure_loops::slot_only_loop_variable;
 use crate::light_closure_methods::{
     LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
-    light_method_site, topic_read_after_method,
+    light_method_site, names_own_argument, topic_read_after_method,
 };
 use crate::light_closure_topic::{TopicArg, topic_call_args, topic_read_after_effect};
 use crate::opcode::frame_needs::FrameNeeds;
@@ -318,6 +318,11 @@ impl LightClosureShape {
                 | OpCode::KeyUpvalue { index, .. }
                 | OpCode::KeyUpvalueAt { index, .. } => upvalues.push(*index),
                 OpCode::LexImportBuiltinOp { .. } => lex_import_ops = true,
+                // In a unit that `use`s a module, the call or the operator at
+                // `ip + 1` may be a routine an import bound, which the op finds
+                // by its own chain. Otherwise that op runs as it is, and is
+                // checked as it is here.
+                OpCode::LexImportCall { .. } | OpCode::LexImportInfix { .. } => named_calls = true,
                 OpCode::GetBareWord(idx, _) if cc.const_sym(*idx).with_str(plain_bare_word) => {
                     bare_words.push(*idx);
                 }
@@ -691,6 +696,43 @@ impl LightClosureShape {
                     upvalues.push(*index);
                     code_var_upvalues.push((*index, *name_idx));
                 }
+                // One with a variable among its arguments, which the callee may
+                // bind: it finds an enclosing one in the capture the frame's
+                // tier is linked to, one of this body's own in the tier.
+                OpCode::CallOnCodeVar {
+                    name_idx,
+                    arg_sources_idx,
+                    upvalue,
+                    local_slot,
+                    ..
+                } if !crate::opcode::arg_descriptor::stack_arg_kinds(cc, *arg_sources_idx)
+                    .named
+                    && crate::opcode::arg_descriptor::arg_sources_name_any(
+                        cc,
+                        *arg_sources_idx,
+                    )
+                    && match (upvalue, local_slot) {
+                        (Some(_), None) => {
+                            !cc.const_sym(*name_idx).with_str(|n| n.starts_with('!'))
+                        }
+                        (None, Some(slot)) => names_code_slot(cc, *slot),
+                        _ => false,
+                    } =>
+                {
+                    if let Some(index) = upvalue {
+                        upvalues.push(*index);
+                        code_var_upvalues.push((*index, *name_idx));
+                    }
+                    if let Some(slot) = local_slot {
+                        undeclared |= (1u64 << slot) & !declared;
+                    }
+                    if names_own_argument(cc, ip) {
+                        needs_names = true;
+                    } else {
+                        named_calls = true;
+                    }
+                    sourced_captures.extend(captured_arg_sources(cc, ip));
+                }
                 // `&g(...)` on a `my &g` of the body.
                 OpCode::CallOnCodeVar {
                     upvalue: None,
@@ -855,6 +897,10 @@ impl LightClosureShape {
                 }
                 // Left to the loop of this body that handles it.
                 OpCode::Next(None) | OpCode::Last(None) if ip < loop_end => {}
+                // `[+] @b` of a list on the stack, by the operator `+` itself is.
+                OpCode::Reduction(spec) if folds_values(cc.reduction_spec(*spec)) => {
+                    needs_names = true;
+                }
                 // `[$x, 1]` and `{ a => $x }` of values on the stack.
                 OpCode::MakeRealArray(_) | OpCode::MakeHash(_) => {}
                 // `$x ~~ Int`: a type object's own `ACCEPTS`, which sets no
@@ -881,13 +927,19 @@ impl LightClosureShape {
                 {
                     needs_names = true;
                 }
-                // A named argument whose name and value are constants, as the
-                // line the compiler adds to a call such as `f(|c)`.
-                OpCode::MakeNamedArg { .. }
-                    if ip >= 2
-                        && cc.ops[ip - 2..ip]
-                            .iter()
-                            .all(|op| matches!(op, OpCode::LoadConst(_))) => {}
+                // A named argument. Of a variable (`:$x`) it holds the
+                // container, as `CaptureVarCell` hands it out.
+                OpCode::MakeNamedArg { lazy: false, .. } => {
+                    if let Some(OpCode::WrapVarRef { slot, name_idx, .. }) =
+                        ip.checked_sub(1).map(|at| &cc.ops[at])
+                    {
+                        if cc.const_sym(*name_idx) == crate::symbol::wk::topic() {
+                            return None;
+                        }
+                        boxes_slots |= *slot != u32::MAX;
+                        needs_names = true;
+                    }
+                }
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
@@ -940,7 +992,9 @@ impl LightClosureShape {
         }
         // `return` in a closure the body makes ends the routine it is written
         // in, which the full call identifies.
-        if makes_closures && (routine || written_params != 0) || named_decls && !makes_closures {
+        if makes_closures && (routine || written_params != 0)
+            || named_decls && !(makes_closures || named_calls || needs_names)
+        {
             return None;
         }
         // A block the body makes may read this frame's `$_`, which is there by
@@ -1135,6 +1189,13 @@ fn names_slot(cc: &CompiledCode, name_idx: u32, slot: u32) -> bool {
 fn call_args_unsourced(cc: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
     !crate::opcode::arg_descriptor::arg_sources_name_any(cc, arg_sources_idx)
         && !crate::opcode::arg_descriptor::stack_arg_kinds(cc, arg_sources_idx).named
+}
+
+/// Whether a reduction folds a list with a built-in operator on values.
+// Cost: O(1).
+fn folds_values(spec: crate::compiled_operator::ReductionSpec) -> bool {
+    !(spec.shortcircuit || spec.negate)
+        && matches!(spec.base_str(), "+" | "*" | "~" | "min" | "max")
 }
 
 /// A bare word the light call may read through its site memo: letters,

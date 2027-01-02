@@ -186,6 +186,22 @@ pub(crate) fn frame_free_builtin(name: &str) -> bool {
 /// callee may bind.
 // Cost: O(a), a = the call's arguments.
 pub(crate) fn captured_arg_sources(cc: &CompiledCode, ip: usize) -> Vec<Symbol> {
+    let mut names = arg_source_names(cc, ip);
+    names.retain(|sym| !cc.locals_sym.contains(sym));
+    names
+}
+
+/// Whether an argument of the call at `ip` is a variable of the body's own.
+// Cost: O(a), a = the call's arguments.
+pub(crate) fn names_own_argument(cc: &CompiledCode, ip: usize) -> bool {
+    arg_source_names(cc, ip)
+        .iter()
+        .any(|sym| cc.locals_sym.contains(sym))
+}
+
+/// The variables the arguments of the call at `ip` are.
+// Cost: O(a), a = the call's arguments.
+fn arg_source_names(cc: &CompiledCode, ip: usize) -> Vec<Symbol> {
     let (OpCode::CallMethodMut {
         arg_sources_idx: Some(idx),
         ..
@@ -212,7 +228,6 @@ pub(crate) fn captured_arg_sources(cc: &CompiledCode, ip: usize) -> Vec<Symbol> 
         .iter()
         .filter_map(arg_source_variable)
         .map(|name| Symbol::intern(&name))
-        .filter(|sym| !cc.locals_sym.contains(sym))
         .collect()
 }
 
