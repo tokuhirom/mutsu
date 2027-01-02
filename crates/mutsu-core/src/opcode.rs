@@ -8022,11 +8022,27 @@ pub struct ClassBodyNames {
     /// The keys of the body's `my enum`s, as written.
     pub enum_keys: Vec<Symbol>,
     pub subs: Vec<Symbol>,
+    /// The variables the body's code names, its methods' included, when the
+    /// class composes a role: one that a role's body declares too is another
+    /// variable, of the class or of a scope around it.
+    pub named: Vec<Symbol>,
 }
 
 impl ClassBodyNames {
+    /// The names of `body`, the body of a class that composes `does_parents`.
+    // Cost: O(n), n = size of `body`.
+    pub fn of_class<T>(body: &[Stmt], does_parents: &[T]) -> Self {
+        let mut names = Self::of_body(body);
+        if !does_parents.is_empty()
+            || crate::ast::scope_members(body).any(|stmt| matches!(stmt, Stmt::DoesDecl { .. }))
+        {
+            names.named = Self::named_in(body);
+        }
+        names
+    }
+
     // Cost: O(n), n = the body's statements and enum keys.
-    pub fn of_body(body: &[Stmt]) -> Self {
+    fn of_body(body: &[Stmt]) -> Self {
         let mut names = Self::default();
         for stmt in crate::ast::scope_members(body) {
             if let Stmt::SubDecl { name, .. } = stmt {
@@ -8052,6 +8068,38 @@ impl ClassBodyNames {
                 .extend(deferred_body_op_enum_keys(stmt).map(Symbol::intern));
         }
         names
+    }
+
+    /// The variables that `body` names ([`Self::named`]).
+    // Cost: O(n), n = size of `body`.
+    fn named_in(body: &[Stmt]) -> Vec<Symbol> {
+        #[derive(Default)]
+        struct Named {
+            seen: std::collections::HashSet<Symbol>,
+            names: Vec<Symbol>,
+        }
+        impl<'ast> crate::ast_visit::Visit<'ast> for Named {
+            fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+                use crate::ast_visit::NameKind;
+                let sigil = match kind {
+                    NameKind::ArrayVar => "@",
+                    NameKind::HashVar => "%",
+                    NameKind::Var | NameKind::AssignTarget | NameKind::TempTarget => "",
+                    _ => return,
+                };
+                if name.starts_with(['!', '.', '*']) {
+                    return;
+                }
+                let sigil = if name.starts_with(sigil) { "" } else { sigil };
+                let name = Symbol::intern(&format!("{sigil}{name}"));
+                if self.seen.insert(name) {
+                    self.names.push(name);
+                }
+            }
+        }
+        let mut scan = Named::default();
+        crate::ast_visit::Visit::visit_stmts(&mut scan, body);
+        scan.names
     }
 }
 
@@ -8733,6 +8781,9 @@ pub struct CompiledRoleDeclPlan {
     /// declaration in the body (ADR-0019 D3-7). See
     /// `CompiledClassDeclPlan::method_decls`.
     pub method_decls: Vec<CompiledMethodDecl>,
+    /// The variables the body's code names, its methods' included: one that
+    /// a composing class declares is not the role's.
+    pub named: Vec<Symbol>,
     /// Whether the role body is a stub declaration (ADR-0019 D7-1/D9-1),
     /// precomputed at plan lowering instead of `register_role_decl`
     /// re-walking the body every registration.
@@ -18720,7 +18771,7 @@ impl CompiledCode {
             inline_lexicals: Vec::new(),
             body_bind_source_slots,
             declared_static_names,
-            body_names: ClassBodyNames::of_body(body),
+            body_names: ClassBodyNames::of_class(body, does_parents),
             nested_decl_names,
             parent_arg_chunks,
             body_plan,
@@ -18848,6 +18899,7 @@ impl CompiledCode {
             method_outer_lexical_slots,
             method_name_chunks,
             method_decls,
+            named: ClassBodyNames::named_in(body),
             is_stub,
             our_scope_violation,
             parent_ops,

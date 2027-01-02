@@ -123,4 +123,19 @@ impl Interpreter {
             args[idx] = cell;
         }
     }
+
+    /// Put the container `cell` of the variable in slot `idx` in the env. A
+    /// variable that the running routine declares is never the one of the
+    /// same name around it, whose container stays its own.
+    // Cost: as `set_env_with_main_alias_sym`.
+    pub(super) fn publish_slot_cell(&mut self, code: &CompiledCode, idx: usize, cell: Value) {
+        let (Some(name), sym) = (code.locals.get(idx), code.locals_sym.get(idx).copied()) else {
+            return;
+        };
+        if code.hiding_block_slots.contains(&(idx as u32)) || code.binds_slot_in_routine(idx) {
+            self.set_env_routine_own_for(name, sym, cell);
+        } else {
+            self.set_env_with_main_alias_sym(name, sym, cell);
+        }
+    }
 }

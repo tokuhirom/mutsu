@@ -1010,8 +1010,7 @@ impl Interpreter {
         // otherwise overwrite the local with a stale by-value env copy, breaking
         // the alias. `flush_local_to_env` only flushes "simple" locals, so set env
         // directly here.
-        let sym = code.locals_sym.get(idx).copied();
-        self.set_env_with_main_alias_sym(name, sym, cell.clone());
+        self.publish_slot_cell(code, idx, cell.clone());
         // A BEGIN-time capture of a unit-mainline scalar is the container its
         // declaration fills when the mainline runs (ADR-19885).
         // Only a scalar still in its static state (its declaration has not run)
