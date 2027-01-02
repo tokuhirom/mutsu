@@ -1358,6 +1358,32 @@ impl Interpreter {
             .map(Self::bound_container)
     }
 
+    /// The container of the file's own scalar `sym`, which the running code
+    /// closes over, when the env shows a calling block's or routine's variable
+    /// under that name: what takes the argument would write to that one.
+    // Cost: O(1) in a program whose subs close over nothing, and for what a
+    // closure holds; else O(d), d = env depth, plus `own_unit_variable`.
+    fn own_cell_under_callers_name(&self, upvalue: u32, sym: Symbol) -> Option<Value> {
+        if upvalue != u32::MAX || self.lexicals.mainline_lexical_subs.is_empty() {
+            return None;
+        }
+        let name = sym.as_str();
+        if !crate::env::is_plain_user_lexical(name) || name.starts_with(['@', '%', '&', '\\']) {
+            return None;
+        }
+        let shown = self.env().get_sym(sym)?;
+        let own = self
+            .own_unit_variable(name, sym)
+            .filter(Value::is_container_ref)?;
+        if shown.same_binding(&own) {
+            return None;
+        }
+        let own = Self::bound_container(own);
+        let same =
+            shown.is_container_ref() && Self::bound_container(shown.clone()).same_binding(&own);
+        (!same).then_some(own)
+    }
+
     /// For `my $t := a` of a sigilless name `a` that stands for an Array or a
     /// Hash, or for a Scalar that holds one: leave on the stack what the name
     /// is bound to, and answer `true`. The bind would find the variable by
@@ -1539,8 +1565,11 @@ impl Interpreter {
         // A binder that looks the name up would take a caller's mark on its own
         // variable of this name for this one's (#25620).
         if slot == u32::MAX
-            && self.lexicals.is_readonly_sym(sym)
-            && let Some(cell) = self.own_cell_under_callers_mark(code, sym)
+            && let Some(cell) = if self.lexicals.is_readonly_sym(sym) {
+                self.own_cell_under_callers_mark(code, sym)
+            } else {
+                self.own_cell_under_callers_name(upvalue, sym)
+            }
         {
             self.stack.pop();
             self.stack.push(cell);

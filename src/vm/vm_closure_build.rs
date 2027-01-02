@@ -390,6 +390,33 @@ impl Interpreter {
                 env.insert_sym(name, held);
             }
         }
+        // The code of an `EVAL` in a routine of a package means the package's
+        // variables, as the routine does: by name it would find those of the
+        // block that called the routine.
+        if let Some(cc) = &compiled_code
+            && self.in_eval_unit_code()
+        {
+            for &name in &cc.free_var_syms {
+                if own_cell_captures.contains(&name)
+                    || self.local_in_scope(code, name)
+                    || self.unit_hides_held(name.as_str())
+                {
+                    continue;
+                }
+                let Some(held) = self.package_scope_lexical_in(code, name.as_str()) else {
+                    continue;
+                };
+                let vouched = if held.is_container_ref() {
+                    &mut own_cell_captures
+                } else {
+                    &mut authoritative_captures
+                };
+                if !vouched.contains(&name) {
+                    vouched.push(name);
+                }
+                env.insert_sym(name, held);
+            }
+        }
         // An `EVAL` in the closure can name any variable that the running sub
         // holds: by name it would find one of the block that called the sub.
         if let Some(cc) = &compiled_code
