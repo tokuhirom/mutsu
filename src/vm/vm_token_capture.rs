@@ -49,22 +49,36 @@ impl Interpreter {
         if rules.is_empty() {
             return;
         }
-        // A `sub f` of the type's body hides a `&f` of the frame around it: the
-        // rule's code holds the routine instead.
+        let (hiding, slots) = self.split_hidden_slots(owner_sym, outer_lexical_slots);
+        for (key, patterns) in rules {
+            self.capture_token_env(code, key, &patterns, &slots, &hiding);
+        }
+    }
+
+    /// The variables `around` a type that its rules can mean, apart from the
+    /// routines of the type's body that hide one: a `sub f` of the body hides a
+    /// `&f` of the frame around it, and the rule's code holds the routine.
+    // Cost: O(s) registry probes, s = the variables, plus a code object per
+    // routine that hides one.
+    fn split_hidden_slots(
+        &mut self,
+        owner: Symbol,
+        around: &[(Symbol, u32)],
+    ) -> (Vec<(Symbol, Value)>, Vec<(Symbol, u32)>) {
         let mut hiding = Vec::new();
-        let mut slots = Vec::with_capacity(outer_lexical_slots.len());
-        for &(amp, slot) in outer_lexical_slots {
+        let mut slots = Vec::with_capacity(around.len());
+        for &(amp, slot) in around {
             let routine = amp.with_str(|name| {
                 let sub = name.strip_prefix('&')?;
-                let declared = self.package_declares_sub(owner_sym, sub)
+                let declared = self.package_declares_sub(owner, sub)
                     || self
                         .types
                         .routines()
-                        .has_multi_function(None, &[owner_sym], sub);
+                        .has_multi_function(None, &[owner], sub);
                 if !declared {
                     return None;
                 }
-                let _package = self.enter_package_guarded_sym(owner_sym);
+                let _package = self.enter_package_guarded_sym(owner);
                 self.routine_past_variable(sub)
             });
             match routine {
@@ -72,9 +86,7 @@ impl Interpreter {
                 None => slots.push((amp, slot)),
             }
         }
-        for (key, patterns) in rules {
-            self.capture_token_env(code, key, &patterns, &slots, &hiding);
-        }
+        (hiding, slots)
     }
 
     /// [`Self::capture_declared_token_envs`] for the rules in the body of the
@@ -137,9 +149,10 @@ impl Interpreter {
             .copied()
             .collect();
         let role = Symbol::intern(role);
+        let (hiding, slots) = self.split_hidden_slots(role, &around);
         for (name, patterns) in rules {
             let key = crate::qualified::qualified(role, name);
-            self.capture_token_env(code, key, &patterns, &around);
+            self.capture_token_env(code, key, &patterns, &slots, &hiding);
         }
     }
 
