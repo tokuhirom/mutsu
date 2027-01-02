@@ -71,6 +71,8 @@ pub(crate) struct SpecLoop {
     /// The parameter's local holds the element's container (`topic_key`): the
     /// name and the slot of the Array variable the loop runs over.
     pub(super) cell: Option<(Symbol, Option<u32>)>,
+    /// The frame's loop binds its `$_` by name as well (`LoopShape::named`).
+    pub(super) named: bool,
     /// The loop whose body this one is in.
     pub(super) outer: Option<u8>,
 }
@@ -137,6 +139,10 @@ pub(super) struct LoopShape {
     /// The parameter is `$_`, the container of the Array's element, which
     /// the body may hand to a callee: the Array's variable.
     pub(super) cell: Option<(Symbol, Option<u32>)>,
+    /// The parameter is the `$_` of a range's loop, which the body reads from
+    /// its slot alone while the frame's loop binds it by name as well
+    /// (`for_topic_mirror`): what runs here must not look for it by name.
+    pub(super) named: bool,
 }
 
 /// The method the loop's source calls on the value on top of the stack.
@@ -239,7 +245,13 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         }
         _ => None,
     };
-    let topic = (spec.topic_local).filter(|_| spec.topic_slot_only || cell.is_some());
+    let named = source.counts()
+        && spec.topic_local.is_some_and(|slot| {
+            let name = body.locals.get(slot as usize);
+            name.is_some_and(|name| *name == *crate::symbol::wk::loop_topic().as_str())
+        })
+        && !spec.topic_slot_only;
+    let topic = (spec.topic_local).filter(|_| spec.topic_slot_only || named || cell.is_some());
     let simple = spec.topic_local == topic
         && (cell.is_some() || !spec.topic_slot_alias)
         && spec.chunk_local.is_none()
@@ -293,6 +305,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
             loop_at,
             source,
             cell: None,
+            named: false,
         });
     }
     if topic.is_some() && spec.param_idx.is_none() && spec.param_local.is_none() {
@@ -305,6 +318,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
             loop_at,
             source,
             cell,
+            named,
         });
     }
     if !restore
@@ -332,6 +346,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         loop_at,
         source,
         cell: None,
+        named: false,
     })
 }
 

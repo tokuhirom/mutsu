@@ -1224,6 +1224,8 @@ impl Interpreter {
             }
             SOp::HashStore(k) => self.spec_hash_store(stack, locals.get(usize::from(k))?)?,
             SOp::CArrayNew { at, len } => self.spec_carray_new(body, stack, (at, len))?,
+            SOp::TermType(name) => stack.push(self.type_term_value(body, name)?)?,
+            SOp::CArrayNewOf => self.spec_carray_new_of(stack)?,
             SOp::CArrayStore(k) => {
                 let array = locals.get(usize::from(k))?;
                 self.spec_carray_store(run, array, stack, (stores, effected))?;

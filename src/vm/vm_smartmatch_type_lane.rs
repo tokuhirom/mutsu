@@ -115,7 +115,11 @@ impl Interpreter {
     /// type is the answer; a parameterization not seen yet takes the general
     /// op, which remembers it.
     // Cost: O(1) expected, one hash probe.
-    fn smartmatch_rhs_parameterized_type(&self, base: &Value, arg: &Value) -> Option<Value> {
+    pub(super) fn smartmatch_rhs_parameterized_type(
+        &self,
+        base: &Value,
+        arg: &Value,
+    ) -> Option<Value> {
         let key = (base.package_symbol()?, arg.package_symbol()?);
         self.caches.meta_parameterized_by_sym.get(&key).cloned()
     }
@@ -520,7 +524,11 @@ pub(super) fn is_type_subscript(code: &CompiledCode, ops: &[OpCode]) -> bool {
 /// held directly (no container, no Proxy that would run code).
 // Cost: O(1) expected: a term-table and an `env` probe, then on a miss the
 // chain's package, unit-lexical and `env` probes.
-fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+pub(super) fn global_type_term(
+    interp: &Interpreter,
+    code: &CompiledCode,
+    name_idx: u32,
+) -> Option<Value> {
     let sym = code.const_sym(name_idx);
     // Read through the shared cell a captured term is boxed into, as
     // `constraint_type_value` does. A term a module routine reads from its
@@ -549,7 +557,7 @@ fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) ->
 /// Whether `name` spells a sigilless term (`CArray`, `Foo::Bar`; a local
 /// slot names one `\CArray`), not a variable.
 // Cost: O(1).
-fn is_term_name(name: &str) -> bool {
+pub(super) fn is_term_name(name: &str) -> bool {
     let name = name.strip_prefix('\\').unwrap_or(name);
     name.chars()
         .next()

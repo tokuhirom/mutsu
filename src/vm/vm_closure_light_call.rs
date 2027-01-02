@@ -500,6 +500,13 @@ impl Interpreter {
             else {
                 return false;
             };
+            // NativeCall's `[ ]` is a few routines over a `CArray`.
+            if self
+                .module
+                .lex_import_site_takes_carrays_only(cc, *chain_idx, *name_idx)
+            {
+                return false;
+            }
             cc.lexical_import_chains
                 .get(*chain_idx as usize)
                 .and_then(|chain| {
