@@ -14765,6 +14765,28 @@ impl CompiledCode {
         })
     }
 
+    /// The scalars that the code blocks in the patterns of this chunk's
+    /// `s///` and `S///` name (`regex_code_writes`).
+    // Cost: O(n) for the ops, plus the parse of each pattern with a block.
+    fn substitution_code_scalar_names(&self) -> Vec<Symbol> {
+        let mut names = Vec::new();
+        for op in &self.ops {
+            let (OpCode::Subst { pattern_idx, .. }
+            | OpCode::NonDestructiveSubst { pattern_idx, .. }) = op
+            else {
+                continue;
+            };
+            if let Some(ValueView::Str(pattern)) =
+                self.constants.get(*pattern_idx as usize).map(Value::view)
+                && pattern.contains('{')
+                && let Some(tree) = crate::regex_tree::RegexTree::parse_static(&pattern, false)
+            {
+                names.extend(regex_code_writes::regex_code_scalar_names(&tree));
+            }
+        }
+        names
+    }
+
     /// Whether a regex literal or a substitution of this chunk embeds code that
     /// looks a name up indirectly (`EVAL`, `::($n)`, a pseudo-package), which
     /// no scan of its text can bound. Such a chunk is reflective: its locals
@@ -16247,6 +16269,15 @@ impl CompiledCode {
                         free.insert(Symbol::intern(&name));
                     }
                 }
+            }
+        }
+        // The pattern of an `s///` is text, so its code is parsed for this.
+        for sym in self.substitution_code_scalar_names() {
+            if sym.with_str(|s| own.contains(s)) {
+                self_mutated.insert(sym);
+            } else {
+                free.insert(sym);
+                free_writes.insert(sym);
             }
         }
         // Nor does an op show what the code of a `my token` declared here
