@@ -7,3 +7,6 @@ through `&f`, in an `EVAL` and in the code of a token.
 
 `&OUR::f` and `&GLOBAL::f` now find only what is declared `our`; a plain
 `sub f` or `my &f` is not a symbol of the package.
+
+A `constant` that an `EVAL` in a sub declares is found by a further `EVAL` in
+it again, also beside a constant of that name in the file.
