@@ -3530,6 +3530,22 @@ impl Interpreter {
             })
     }
 
+    /// Whether the running sub holds the variable `name` of a scope around it
+    /// in a cell: a write reaches the variable there, and what the callers
+    /// have under the name is another one.
+    // Cost: as `unit_lexical_slot`.
+    pub(crate) fn sub_holds_cell(&self, name: Symbol) -> bool {
+        // The capture of the code object that the sub was called through.
+        if self
+            .env()
+            .frame_capture_holds_name(name.as_str(), Some(name))
+        {
+            return true;
+        }
+        self.unit_lexical_slot(name.as_str(), Some(name))
+            .is_some_and(|held| held.is_container_ref() || name.as_str().starts_with(['@', '%']))
+    }
+
     /// Box each captured-outer scalar that a carrier body (`EVAL`, an embedded
     /// regex `{...}` block) WRITES into a `ContainerRef` cell shared across the
     /// live `env` and every saved call frame's `saved_env`, so the carrier's
@@ -3576,6 +3592,11 @@ impl Interpreter {
             // The variable of a package body, or an `our`, is written through
             // its own store: what the env has under the name is another one.
             if self.means_package_variable(&name) {
+                continue;
+            }
+            // So is one the sub around the `EVAL` holds: the env has that of a
+            // block which called the sub.
+            if !self.regex_state.in_regex_code_block && self.sub_holds_cell(Symbol::intern(&name)) {
                 continue;
             }
             let cur = match self.env().get(&name) {
@@ -4093,7 +4114,8 @@ impl Interpreter {
     /// means that binding, never the module's same-named file-scope or `our`
     /// variable (#17466).
     // Cost: O(f), f = |routine_scoped_free| of the running code (0 outside a
-    // routine); plus a symbol lookup when `name_sym` is `None` and f > 0.
+    // routine); plus a symbol lookup when `name_sym` is `None` and f > 0, and
+    // the alias look-up for a name that is one of them.
     pub(crate) fn running_code_routine_scoped(&self, name: &str, name_sym: Option<Symbol>) -> bool {
         // A nested named sub reaches its declaring routine's lexicals through
         // those very stores (ADR-0024's captured cells, `lexsub_alias_*`), so
@@ -4112,6 +4134,10 @@ impl Interpreter {
                 || self
                     .active_unit_lexical_entry()
                     .is_none_or(|(_, cells)| !cells.contains_key(name)))
+            // The unit of an `EVAL` in a nested sub runs in the sub's frame,
+            // and the sub holds the variable: the env can have that of a block
+            // which called the sub.
+            && self.lexsub_alias_slot_sym(name, name_sym).is_none()
     }
 
     /// Whether the running routine declares `name` and its frame binds it in

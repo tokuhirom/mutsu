@@ -6,7 +6,7 @@ use Test;
 # in Raku, so this pins mutsu's guarantee, not a Raku one: every round
 # finishes, with no panic and no corrupted heap.
 
-plan 16;
+plan 17;
 
 sub has-key(%h, $k)  { my $x = $k; %h{$x}:exists }
 sub count-keys(%h)   { my $n = 0; for %h.keys -> $k { $n++ }; $n }
@@ -27,6 +27,7 @@ sub all-true(@a)     { ([&&] @a) ?? 1 !! 2 }
 sub names(@a)        { my $s = @a>>.WHICH.join('|'); $s.chars }
 sub slipped(@a)      { my @r = |@a; @r.elems }
 sub same(@a)         { @a }
+sub typed(@a) { (@a.all ~~ Cool, @a ~~ (Hash | Positional:D)) }
 sub looped(@a)       { my $n = 0; for same(@a) -> $x { $n++ }; $n }
 
 # Stores and reads through the containers of an attribute.
@@ -49,7 +50,7 @@ for ^400 {
         list-pairs(@warm), reversed(@warm), refilled(@warm), taken((3, 4)),
         two-first(@warm), sliced(@warm), picked(@warm, %warm),
         cut(<1 2>), all-of(@warm), all-true(@warm), names(@warm),
-        slipped(@warm), looped(@warm), $held.store(5), $held.pair('row').key;
+        slipped(@warm), looped(@warm), $held.store(5), $held.pair('row').key, typed(@warm);
 }
 is @seen[0], True, ':exists';
 is @seen[1], 1, 'for over .keys';
@@ -67,6 +68,7 @@ is @seen[12], 1, 'an array and a hash as conditions of ?? !!';
 is @seen[13], 2, 'an array of separators';
 is @seen[14 .. 18], (1, 1, 17, 3, 3),
     'the conjunction of a mapped array and of an array, >>.WHICH, a slip, a loop over a call';
+is @seen[*-1], (True, True), 'type tests of an array and of its elements';
 
 for ^20 {
     my %h = (^40).map({ "k$_" => 1 });
@@ -84,7 +86,7 @@ for ^20 {
                     list-pairs(@a); reversed(@a); refilled(@a); taken(@a);
                     two-first(@a); sliced(@a); picked(@a, %h); cut(@a);
                     all-of(@a); all-true(@a); names(@a); slipped(@a);
-                    looped(@a); $held.store($k); $held.pair("n$k");
+                    looped(@a); typed(@a); $held.store($k); $held.pair("n$k");
                 }
             }
         }

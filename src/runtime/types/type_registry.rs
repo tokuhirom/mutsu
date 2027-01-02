@@ -434,7 +434,20 @@ impl Interpreter {
         if !table.contains_name(name) {
             return None;
         }
-        for candidate in self.running_package_candidates().into_iter().flatten() {
+        let candidates = self.running_package_candidates();
+        let [class, unit, own, current] = candidates;
+        // A package written inside the file is nearer than the file (`unit`),
+        // which every routine of the file has for its lexical owner.
+        if class.is_none()
+            && unit.is_some()
+            && let Some(found) = [own, current]
+                .into_iter()
+                .flatten()
+                .find_map(|package| table.get(package)?.get(name))
+        {
+            return Some(found);
+        }
+        for candidate in candidates.into_iter().flatten() {
             // A parameterized class runs with its instantiated display name
             // (`M::C[T]`), while package-owned lexical tables are keyed by the
             // unparameterized class name (`M::C`). Probe that base owner before

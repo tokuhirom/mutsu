@@ -514,7 +514,16 @@ impl Interpreter {
         if self.lexicals.unreached_block_variables.is_empty() {
             return;
         }
-        let routine = (self.current_package_sym(), crate::qualified::last_segment(name));
+        self.reach_block_variables_of((
+            self.current_package_sym(),
+            crate::qualified::last_segment(name),
+        ));
+    }
+
+    /// [`Self::reach_block_variables`] for the sub `routine.1` of the package
+    /// `routine.0`.
+    // Cost: O(1), a table probe.
+    pub(crate) fn reach_block_variables_of(&self, routine: (Symbol, Symbol)) {
         if let Some(block) = self.lexicals.unreached_block_variables.get(&routine) {
             block.reached.store(true, std::sync::atomic::Ordering::Release);
         }

@@ -1769,7 +1769,7 @@ impl Interpreter {
                 return Err(e);
             }
             if let Err(ref be) = body_result
-                && self.phaser_error_replaces(&e, be)
+                && self.phaser_error_replaces(&e, be, kind.routine_body)
             {
                 return Err(e);
             }
@@ -1787,8 +1787,11 @@ impl Interpreter {
             {
                 // Asked of the frame, not of the env: a light call leaves the
                 // caller's callable id in the env.
-                if !self.return_passes_through_innermost_routine(be)
-                    || be.return_target() == e.return_target()
+                // Inside a nested block the return under way is the one
+                // the routine gets.
+                let same_target = be.return_target() == e.return_target();
+                if (kind.routine_body || !same_target)
+                    && (same_target || !self.return_passes_through_innermost_routine(be))
                 {
                     return Err(e);
                 }
@@ -1815,18 +1818,40 @@ impl Interpreter {
     /// ends a `return` or a `next` on its way out, and so does a `next` a
     /// `return`. An exception of the block itself is over once a handler around
     /// it took it; one that nobody takes ends the program before the block is
-    /// left (#26116).
+    /// left (#26116). A `fail` or a `return` of the phaser leaves for the
+    /// routine, which a nested block on its way out is doing already: it counts
+    /// in the block of the routine itself and over an exception.
     // Cost: O(1).
-    fn phaser_error_replaces(&self, thrown: &RuntimeError, exit: &RuntimeError) -> bool {
+    fn phaser_error_replaces(
+        &self,
+        thrown: &RuntimeError,
+        exit: &RuntimeError,
+        routine_body: bool,
+    ) -> bool {
         use crate::vm::vm_misc_block::is_exceptional_block_exit;
+        let handled = || match exit.catch_inline_verdict() {
+            Some((_, verdict)) => verdict == crate::value::CatchInlineVerdict::Handled,
+            None => !self.control.catch_handlers.is_empty(),
+        };
+        let exit_is_exception = is_exceptional_block_exit(exit) && !exit.is_fail();
+        if thrown.is_fail() {
+            return if exit_is_exception {
+                handled()
+            } else {
+                routine_body
+            };
+        }
+        if thrown.is_return() {
+            return if exit.is_fail() {
+                routine_body
+            } else {
+                exit_is_exception && handled()
+            };
+        }
         if !is_exceptional_block_exit(thrown) {
             return exit.is_return() && (thrown.is_next() || thrown.is_last());
         }
-        !is_exceptional_block_exit(exit)
-            || match exit.catch_inline_verdict() {
-                Some((_, verdict)) => verdict == crate::value::CatchInlineVerdict::Handled,
-                None => !self.control.catch_handlers.is_empty(),
-            }
+        !is_exceptional_block_exit(exit) || handled()
     }
 }
 

@@ -562,6 +562,9 @@ pub(crate) struct ModuleState {
     /// DBDish::mysql::Native` looked like a no-op even though `intptr` is part of
     /// its lexical scope. Saved/restored around each nested load.
     pub(crate) module_imported_names: Vec<(String, Value, Option<Value>)>,
+    /// Those of them that a `use` in the body of a package imported, with that
+    /// package. Saved/restored with them.
+    pub(crate) body_imports: Vec<crate::runtime::deferred_body_imports::BodyImport>,
     /// Sigilless terms a `sub EXPORT` hook installed while the module being
     /// loaded imported it (see `install_export_symbol`). Folded into that
     /// module's `module_scope_lexicals` when its load finishes, but never into
@@ -755,7 +758,7 @@ pub(crate) struct ModuleState {
     /// entered since then declares its own lexical subs (#15869).
     pub(crate) eval_unit_routine_depth: usize,
     /// The variables that the role body being run for a composition declares
-    /// ([`RoleBodyNames`]).
+    /// ([`super::role_body_names::RoleBodyNames`]).
     pub(crate) role_body_names: Option<super::role_body_names::RoleBodyNames>,
     /// The capture bucket key of the innermost running `EVAL` unit (`None`
     /// outside one): the named subs declared at the unit's top level capture
@@ -1060,6 +1063,7 @@ impl ModuleState {
             current_distribution: None,
             current_distribution_frame_floor: 0,
             module_imported_names: Vec::new(),
+            body_imports: Vec::new(),
             module_export_terms: Vec::new(),
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
@@ -1177,6 +1181,7 @@ impl ModuleState {
             current_distribution: self.current_distribution.clone(),
             current_distribution_frame_floor: 0,
             module_imported_names: Vec::new(),
+            body_imports: Vec::new(),
             module_export_terms: Vec::new(),
             importer_export_terms: Vec::new(),
             module_unit_bound_imports: Vec::new(),
