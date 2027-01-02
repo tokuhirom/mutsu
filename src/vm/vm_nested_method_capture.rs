@@ -134,7 +134,7 @@ impl Interpreter {
         if let Some(code) = data.compiled_code.as_deref()
             && !spec.import_sets.is_empty()
         {
-            for (key, value) in self.imported_routines_named_in(code, &spec.import_sets) {
+            for (key, value) in self.imported_names_in(code, &spec.import_sets) {
                 if !env.contains_key_sym(key) {
                     env.insert_sym(key, value);
                 }
@@ -172,11 +172,11 @@ impl Interpreter {
             .insert((owner, spec.index), env);
     }
 
-    /// The routines that `code` or a closure in it names and the lexical
-    /// import `sets` bind, each under its `&name` key.
+    /// The routines and hook terms that `code` or a closure in it names and the
+    /// lexical import `sets` bind, each under its `&name` or term key.
     // Cost: O(k * s) plus building the code objects, k = the constants of the
     // code, s = `sets`.
-    fn imported_routines_named_in(
+    fn imported_names_in(
         &self,
         code: &crate::opcode::CompiledCode,
         sets: &[Symbol],
@@ -195,6 +195,13 @@ impl Interpreter {
                 }
                 if let Some(value) = self.lexical_import_code_object(sets, Symbol::intern(name.as_str())) {
                     found.push((key, value));
+                }
+                // A term of a `sub EXPORT` hook that its block does not declare
+                // (`Compiler::bind_block_imported_vars` leaves out a name that
+                // looks like a type's).
+                let name = Symbol::intern(name.as_str());
+                if let Some(value) = self.lexical_import_hook_term(sets, name) {
+                    found.push((crate::term_names::term_key_sym(name), value));
                 }
             }
         }

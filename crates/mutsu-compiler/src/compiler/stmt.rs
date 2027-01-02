@@ -1879,16 +1879,10 @@ impl Compiler {
                             true => crate::term_names::bareword_target_key(name),
                             false => name.clone(),
                         };
-                        let set = marks
-                            .imported_by_hook
-                            .then(|| self.hook_import_set(module, &key));
                         let name_idx = self.code.add_constant(Value::str(key));
-                        self.code.emit(match set.flatten() {
-                            Some(set_idx) => OpCode::GetHookExport { set_idx, name_idx },
-                            None => OpCode::GetImportedVar {
-                                module_idx,
-                                name_idx,
-                            },
+                        self.code.emit(OpCode::GetImportedVar {
+                            module_idx,
+                            name_idx,
                         });
                     } else if sigilless_bind_vardecl
                         && let Expr::BareWord(src) = expr

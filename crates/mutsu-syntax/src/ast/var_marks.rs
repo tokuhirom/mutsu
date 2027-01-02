@@ -133,8 +133,8 @@ pub struct VarMarks {
     /// exports under the declared name, and the initializer is there for the
     /// shape of the bind only. Not part of [`VarMarks::is_plain`].
     pub imported_from: Option<Box<str>>,
-    /// The module's `sub EXPORT` returned the variable of `imported_from`, and
-    /// the import set of the `use` holds it. Not part of
+    /// The module's `sub EXPORT` returned the variable of `imported_from`: it
+    /// is none of the module's own exports. Not part of
     /// [`VarMarks::is_plain`].
     pub imported_by_hook: bool,
     /// Where a single variable's `my`/`our`/`state` declaration was written,

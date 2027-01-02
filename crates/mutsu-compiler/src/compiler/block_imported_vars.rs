@@ -71,27 +71,6 @@ impl Compiler {
         }
     }
 
-    /// The constant that names the nearest import set of a `use` of `module`
-    /// whose scope declares the variable `key` itself.
-    // Cost: O(c * n), c = open import sets, n = length of a set's id.
-    pub(super) fn hook_import_set(&mut self, module: &str, key: &str) -> Option<u32> {
-        let declares = |id: &&Symbol| {
-            let Some((head, names)) = id
-                .as_str()
-                .split_once(crate::lexical_import_marks::BLOCK_VARS_MARK)
-            else {
-                return false;
-            };
-            head.split('\u{1}').next() == Some(module)
-                && names
-                    .split('\u{1}')
-                    .next()
-                    .is_some_and(|names| names.split(',').any(|name| name == key))
-        };
-        let set = *self.lexical_import_chain.iter().rev().find(declares)?;
-        Some(self.code.add_constant(Value::str(set.as_str().to_string())))
-    }
-
     /// The binding declarations a `use` of `module` with `tags` adds to the
     /// scope holding it, by the parse-time scan: what an `EVAL`'s lexical
     /// cleanup counts among the snippet's own lexicals.

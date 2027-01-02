@@ -253,7 +253,8 @@ impl Interpreter {
             .iter()
             .flat_map(|op| crate::ast::scope_members(std::slice::from_ref(&op.raw)))
             .filter_map(|stmt| match stmt {
-                crate::ast::Stmt::VarDecl { name, marks, .. } if marks.imported_from.is_some() => {
+                crate::ast::Stmt::VarDecl { name, marks, .. } if marks.imported_from.is_some() && !marks.imported_by_hook =>
+                {
                     Some(match marks.sigilless_decl {
                         true => crate::runtime::term_names::term_key_sym(Symbol::intern(name)),
                         false => Symbol::intern(name),

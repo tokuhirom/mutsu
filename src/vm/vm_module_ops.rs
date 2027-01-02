@@ -136,8 +136,10 @@ impl Interpreter {
         self.coherence
             .pending_rw_writeback_sources
             .retain(|source| source != name);
-        let value = self
-            .block_imported_var_value(module, name)
+        let hook_value = crate::symbol::Symbol::lookup(name)
+            .and_then(|sym| self.module.body_hook_values.remove(&sym));
+        let value = hook_value
+            .or_else(|| self.block_imported_var_value(module, name))
             // An exported type the module declared outside any package.
             .or_else(|| {
                 if name.starts_with(['$', '@', '%', '&', '\\']) {
