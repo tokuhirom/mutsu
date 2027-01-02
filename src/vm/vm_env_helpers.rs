@@ -380,8 +380,14 @@ impl Interpreter {
     }
 
     /// Look up an `our`-scoped variable by trying the bare (unqualified) name
-    /// after stripping pseudo-package prefixes like GLOBAL::, OUR::, etc.
+    /// after stripping pseudo-package prefixes like GLOBAL::, MY::, etc. An
+    /// `OUR::` name is the running package's, never the program's `our`
+    /// variable of the bare name.
+    // Cost: O(n), n = name length.
     pub(crate) fn our_var_pseudo_unqualified(&self, name: &str) -> Option<Value> {
+        if let Some(key) = self.our_pseudo_var_key(name) {
+            return self.get_our_var(&key);
+        }
         pseudo_package_unqualified_name(name).and_then(|bare| self.get_our_var(&bare))
     }
 
@@ -1709,7 +1715,7 @@ impl Interpreter {
     /// `$GLOBAL::P::q` beside a lexical `P` is its own key, which the store
     /// reads as the global package's.
     // Cost: O(n), n = name length.
-    pub(super) fn our_pseudo_var_key(&self, name: &str) -> Option<String> {
+    pub(crate) fn our_pseudo_var_key(&self, name: &str) -> Option<String> {
         // `@`/`%` keep their sigil in the env/our-store key; a scalar reaches
         // GetGlobal sigil-less (`OUR::x`), and `&OUR::f` is code (handled below).
         let (sigil, rest) = match name.as_bytes().first() {
@@ -1744,7 +1750,7 @@ impl Interpreter {
                 return None;
             }
         }
-        let cur_sym = self.current_package_sym();
+        let cur_sym = self.our_stash_package();
         let cur: &str = cur_sym.as_str();
         Some(if global || crate::qualified::is_global_package(cur_sym) {
             format!("{sigil}{bare}")
@@ -2225,8 +2231,9 @@ impl Interpreter {
             }
             // `@OUR::a` is the package variable, which the bare env key no
             // longer is once a sub rebound the `our` alias (#17508).
-            if let Some(val) = self.our_pseudo_var_read(name).filter(|v| !v.is_nil()) {
-                return Some(val);
+            // A miss is final: the bare name is another package's variable.
+            if let Some(val) = self.our_pseudo_var_read(name) {
+                return (!val.is_nil()).then_some(val);
             }
             // `$GLOBAL::x` is no lexical `$x`, which the bare env key may hold.
             if name

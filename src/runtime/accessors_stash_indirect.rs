@@ -171,6 +171,14 @@ impl Interpreter {
                 .and_then(|(package, key)| self.package_enum_key(package.as_str(), key.as_str()))
                 .unwrap_or_else(|| Self::no_such_symbol_failure(name));
         }
+        // `::('@OUR::a')` is `@OUR::a`, a container of the running package.
+        if name.starts_with(['@', '%'])
+            && let Some(key) = self.our_pseudo_var_key(name)
+        {
+            return self
+                .get_our_var(&key)
+                .unwrap_or_else(|| Self::no_such_symbol_failure(name));
+        }
         // A leading `OUR` is the running package (`::('OUR')::A` is `A` at file
         // scope, `P::A` inside `package P`), as `$OUR::A::x` already is.
         if let Some(rest) = name.strip_prefix("OUR::")

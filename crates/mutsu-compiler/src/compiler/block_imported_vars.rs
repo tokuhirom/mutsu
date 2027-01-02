@@ -89,11 +89,23 @@ impl Compiler {
         }
     }
 
-    /// End a package body: what it declared, and what its own `use`s imported,
-    /// is no term after it. The name may be a type there (`AT[Int]`).
-    // Cost: O(t), t = sigil-less names and imported terms of this frame.
-    pub(super) fn leave_body_imported_terms(&mut self, around: ImportedTerms) {
-        self.sigilless_locals = around.sigilless;
+    /// End the package body `body`: what it declared, and what its own `use`s
+    /// imported, is no term after it. The name may be a type there (`AT[Int]`).
+    /// A term it exports stays one: an `import` of the package brings it back.
+    // Cost: O(t + b), t = sigil-less names and imported terms of this frame,
+    // b = statements of the body.
+    pub(super) fn leave_body_imported_terms(&mut self, around: ImportedTerms, body: &[Stmt]) {
+        let exported = body.iter().filter_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                is_export: true,
+                ..
+            } => self.sigilless_locals.get(name).cloned(),
+            _ => None,
+        });
+        let mut sigilless = around.sigilless;
+        sigilless.extend(exported);
+        self.sigilless_locals = sigilless;
         self.imported_terms = around.own;
         self.body_imported_terms = around.body;
     }

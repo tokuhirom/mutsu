@@ -268,6 +268,13 @@ impl Compiler {
         }
     }
 
+    /// Whether the local `name` is one that a `constant` declares.
+    // Cost: O(n), n = the name's length.
+    pub(super) fn names_constant(&self, name: &str) -> bool {
+        let spelled = name.strip_prefix(crate::term_names::TERM_PREFIX);
+        self.constant_vars.contains(spelled.unwrap_or(name))
+    }
+
     /// The `our` slots of the chunk whose name means an enclosing `my` once the
     /// innermost scope ends: the block's exit leaves that `my` alone instead of
     /// refreshing the name from the package variable

@@ -47,6 +47,7 @@ impl Compiler {
         chunk_compiler.type_body_constants = self.type_body_constants_of_chunk();
         self.inherit_imported_terms(&mut chunk_compiler);
         chunk_compiler.declaring_scopes = self.declaring_scopes.clone();
+        chunk_compiler.type_body_subs = self.type_body_subs.clone();
         chunk_compiler
             .declaring_scopes
             .extend(self.full_scope_chain());
@@ -268,9 +269,11 @@ impl Compiler {
             &mut self.type_body_routine_names,
             Self::body_routine_names(body),
         );
+        self.enter_type_body_subs(body);
         // What a type of a role is stored as depends on the type being composed:
         // it is only known to be nearer than one of the scopes around.
         let result = self.within_body_types(body, class, f);
+        self.type_body_subs.pop();
         self.type_body_routine_names = around_routines;
         self.declaring_scopes.pop();
         result
@@ -697,7 +700,15 @@ impl Compiler {
         self.class_body_our_code_vars
             .extend(Self::body_our_code_var_names(body));
         let mut body_plan = self.within_class_body_names(body, package_name.as_deref(), |c| {
-            c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
+            c.enter_type_body_subs(body);
+            let plan = c.compile_class_body_plan(
+                body,
+                package_name.as_deref(),
+                *is_hidden,
+                &method_writes,
+            );
+            c.type_body_subs.pop();
+            plan
         });
         self.type_body_scope = saved_body_scope;
         let closure_reads = self.absorb_body_plan_captures(&body_plan);
@@ -1062,6 +1073,7 @@ impl Compiler {
             &mut self.type_body_routine_names,
             Self::body_routine_names(body),
         );
+        self.enter_type_body_subs(body);
         // The type body's own `Stmt::SetLine` markers are what tell each method
         // which line its `method` keyword sits on. The nested `method_compiler`
         // `compile_method_body` spins up is a bare `Compiler::new()` with no
@@ -1213,7 +1225,23 @@ impl Compiler {
         self.native_attributes = saved_native_attributes;
         self.member_stmt_from.set(member_around);
         self.type_body_routine_names = saved_routine_names;
+        self.type_body_subs.pop();
         keys
+    }
+
+    /// Compile what follows, until `type_body_subs` is popped, as code of the
+    /// type body `body`, whose `sub`s hide the code variables around the type.
+    // Cost: O(s), s = the body's top-level statements.
+    fn enter_type_body_subs(&mut self, body: &[Stmt]) {
+        let subs = crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                Stmt::SubDecl { name, .. } => Some(*name),
+                _ => None,
+            })
+            .collect();
+        let scopes_around = self.enclosing_scopes.len() + self.local_scopes.len();
+        self.type_body_subs
+            .push((scopes_around, std::rc::Rc::new(subs)));
     }
 
     /// The names a type body binds a routine under (`sub f`, `my &f`,
@@ -1627,7 +1655,10 @@ impl Compiler {
         });
         let type_params: Vec<_> = type_param_defs.iter().map(|p| p.name.clone()).collect();
         let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {
-            c.compile_role_deferred_body(body, &package_name, &role, &type_params)
+            c.enter_type_body_subs(body);
+            let ops = c.compile_role_deferred_body(body, &package_name, &role, &type_params);
+            c.type_body_subs.pop();
+            ops
         });
         self.type_body_scope = saved_body_scope;
         for op in &deferred_body_ops {
