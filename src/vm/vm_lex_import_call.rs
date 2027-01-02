@@ -220,7 +220,11 @@ impl Interpreter {
     /// same-named `&name` that is not the family, a name a built-in routine
     /// answers) keeps the dispatcher call.
     // Cost: O(c) on the live-candidate memo's hit, c = candidates.
-    pub(super) fn lex_import_dispatcher_is_by_name_family(&mut self, name: Symbol, value: &Value) -> bool {
+    pub(super) fn lex_import_dispatcher_is_by_name_family(
+        &mut self,
+        name: Symbol,
+        value: &Value,
+    ) -> bool {
         let ValueView::Sub(data) = value.view() else {
             return false;
         };

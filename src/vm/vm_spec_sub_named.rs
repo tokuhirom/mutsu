@@ -335,9 +335,8 @@ impl Interpreter {
         let reaches = self.name_reaches_light_caches(run.body, name_idx);
         let qualified = crate::qualified::is_qualified(name);
         // The named call op asks its own cache for a qualified name too.
-        let qualified_named = spec.is_some()
-            && qualified
-            && !self.lexicals.amp_param_shadowed_names.contains(&name);
+        let qualified_named =
+            spec.is_some() && qualified && !self.lexicals.amp_param_shadowed_names.contains(&name);
         if !(reaches || qualified_named)
             || stack.top(n)?.iter().any(|a| {
                 a.is_any_pair_value()
@@ -369,7 +368,8 @@ impl Interpreter {
                 && self.named_light_admits(&cf, stack.top(n)?, spec, None))
             .then_some((cf, spec))
         });
-        if only.is_none() && !(reaches && (qualified || self.has_multi_candidates_cached_sym(name))) {
+        if only.is_none() && !(reaches && (qualified || self.has_multi_candidates_cached_sym(name)))
+        {
             return None;
         }
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
