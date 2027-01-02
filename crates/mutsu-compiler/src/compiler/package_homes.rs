@@ -447,11 +447,12 @@ impl Compiler {
             .collect()
     }
 
-    /// The free terms of `code`, the chunk of a declaration standing here, that
+    /// The free terms of `code`, the chunk of a declaration standing here, and
+    /// those an `EVAL` in it can name, that
     /// have one value for as long as the declaration does: `constants`, and the
     /// sigilless variables of a package body. Not those of the routines around
     /// it (`routines`), which bind them anew in each call.
-    // Cost: O(f * p), f = free variables of `code`, p = `package_body_has`.
+    // Cost: O(f * p), f = those variables of `code`, p = `package_body_has`.
     pub(super) fn terms_bound_once(
         &self,
         code: &crate::opcode::CompiledCode,
@@ -467,7 +468,13 @@ impl Compiler {
             })
         };
         let free = code.free_var_syms.iter().copied();
-        free.filter(|sym| sym.with_str(bound_once)).collect()
+        let mut terms = Vec::new();
+        for sym in free.chain(code.eval_reachable_syms()) {
+            if sym.with_str(bound_once) && !terms.contains(&sym) {
+                terms.push(sym);
+            }
+        }
+        terms
     }
 
     /// The slots of the variables around the package body being compiled, and

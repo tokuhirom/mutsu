@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::deferred_body_imports::NameOrigin;
 use crate::value::ValueMap;
 
 /// A resolved module: its source file, the dist JSON of the Installation
@@ -1082,6 +1083,7 @@ impl Interpreter {
         let mut body_imports = Vec::new();
         let mut module_type_aliases: HashMap<String, String> = HashMap::new();
         let mut imported_lexical_names: HashSet<String> = HashSet::new();
+        let mut names_of_bodies: HashSet<String> = HashSet::new();
         // Hoisted above the `should_skip_runtime_for_use_only_module` branch
         // (#7797) so the package-visibility bookkeeping after that branch can
         // read it too, for a use-only module that skips the branch entirely.
@@ -1536,6 +1538,7 @@ impl Interpreter {
                 vec![spelled, bare]
             }));
             imported_lexical_names.retain(|name| !file_names.contains_key(name));
+            names_of_bodies = Self::body_only_imports(&body_imports, &imported);
             module_scope_names.extend(file_names);
             // Module bodies execute in the caller's env for compatibility with
             // existing declaration machinery. Imported variables/constants need
@@ -2445,10 +2448,11 @@ impl Interpreter {
                         .entry(owner)
                         .or_default();
                 for name in &imported_lexical_names {
-                    imported_names.entry(name.clone()).or_insert(true);
+                    let origin = NameOrigin::of_file_import(names_of_bodies.contains(name));
+                    imported_names.entry(name.clone()).or_insert(origin);
                 }
                 for (name, _, imported) in meanings {
-                    imported_names.insert(name, imported);
+                    imported_names.insert(name, NameOrigin::of_body(imported));
                 }
             }
         }

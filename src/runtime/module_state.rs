@@ -595,7 +595,8 @@ pub(crate) struct ModuleState {
     /// than `module_scope_lexicals`: the latter also contains a module's own
     /// `our`/class-body names, while the VM's env fallback must only redirect
     /// aliases imported from a nested module.
-    pub(crate) module_imported_lexical_names: std::sync::Arc<PackageKeyed<bool>>,
+    pub(crate) module_imported_lexical_names:
+        std::sync::Arc<PackageKeyed<super::deferred_body_imports::NameOrigin>>,
     /// The last two answers of `Interpreter::lexical_package_for_frame`, newest
     /// first, valid while the unit-scope epoch is unchanged (#15048). Two,
     /// because a loop that calls a named routine and a closure alternates a

@@ -888,6 +888,12 @@ impl Interpreter {
         let Some(captured) = captured_env else {
             return self.eval_decl_trait_arg(arg);
         };
+        if role.is_none_or(|args| args.iter().next().is_none())
+            && is_read_in_its_own_frame(arg)
+            && self.running_scope_has_terms(captured)
+        {
+            return self.eval_decl_trait_arg(arg);
+        }
         use crate::vm::vm_block_env::{BlockEnvSave, ClosedBlockEnv};
         let save = match self.open_block_env_tier() {
             save @ BlockEnvSave::Tier(_) => save,
@@ -924,6 +930,25 @@ impl Interpreter {
         }
         *self.env_mut() = base;
         result
+    }
+
+    /// Whether `captured` holds constants only and the running scope reads the
+    /// same values under their names: an evaluation needs no scope of its own.
+    /// An enum key, a type or a routine of the name could be nearer here.
+    // Cost: O(c * d), c = names in `captured`, d = env tiers; O(1) expected
+    // where it holds anything else.
+    fn running_scope_has_terms(&self, captured: &crate::env_capture_view::CapturedScope) -> bool {
+        captured.iter().all(|(key_sym, value)| {
+            let same = |own: &Value| crate::runtime::values_identical(own, value);
+            key_sym.with_str(|key| {
+                crate::runtime::term_names::term_spelling(key).is_some_and(|name| {
+                    self.env.get_sym(*key_sym).is_some_and(same)
+                        && self.enum_bare_value(name).is_none()
+                        && !self.has_type(name)
+                        && self.env.get_sym(super::dispatch_key::amp_sym(Symbol::intern(name))).is_none()
+                })
+            })
+        })
     }
 
     /// [`Self::eval_decl_trait_arg_with_captured_env`] when no block tier can
@@ -996,6 +1021,16 @@ fn attr_slot_still_seed(cur: &Value, seed: &Value) -> bool {
         (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
         _ => false,
     }
+}
+
+/// Whether `arg` has no closure and no `EVAL`, which could look its names up
+/// by the package they stand in.
+// Cost: O(1).
+fn is_read_in_its_own_frame(arg: &DeclTraitArg) -> bool {
+    let DeclTraitArg::Compiled(chunk) = arg else {
+        return false;
+    };
+    chunk.code.closure_compiled_codes.is_empty() && chunk.code.eval_reachable_syms().next().is_none()
 }
 
 /// The plain lexicals a declaration expression names, each paired with the

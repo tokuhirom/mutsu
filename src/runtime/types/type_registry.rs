@@ -408,7 +408,8 @@ impl Interpreter {
         }
         let imported =
             self.lookup_in_running_package(&self.module.module_imported_lexical_names, name)?;
-        (*imported)
+        imported
+            .is_import()
             .then(|| self.module_scope_lexical(name))
             .flatten()
     }
