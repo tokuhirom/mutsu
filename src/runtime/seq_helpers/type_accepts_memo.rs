@@ -474,7 +474,7 @@ impl Interpreter {
     /// smartmatch only their own `BOOT*` type) and a `BOOTSTRAPATTR` (an
     /// `Attribute` whose identity is in its attributes) keep the full check.
     // Cost: O(1) expected: a few hash probes and one attribute-map probe.
-    fn memo_receiver_class(&self, left: &Value, class: Symbol) -> bool {
+    pub(super) fn memo_receiver_class(&self, left: &Value, class: Symbol) -> bool {
         if left.is_iteration_buffer_view()
             || crate::runtime::boot_collection::is_boot_collection_invocant(left)
         {

@@ -109,7 +109,8 @@ impl Interpreter {
         };
         if text.starts_with('&')
             || !self.module.code_is_loaded_module_code(code)
-            || self.env().get_sym_in_frame(lane).is_some()
+            || (self.env().get_sym_in_frame(lane).is_some()
+                && !self.names_file_variable_beside_hiding_block(code, name))
         {
             return Some(found);
         }
@@ -149,6 +150,18 @@ impl Interpreter {
             }
             .then_some(found)
         })
+    }
+
+    /// Whether `name` means the file's variable here although a block of the
+    /// running `code` has one of its own: the record a loop's block left in
+    /// the frame (`for 1 { my @v := Array[Int].new }`) is not the file's.
+    // Cost: O(h), h = the code's block variables that hide an outer one; then
+    // one by-name lookup.
+    fn names_file_variable_beside_hiding_block(&self, code: &CompiledCode, name: Symbol) -> bool {
+        code.hiding_block_slots
+            .iter()
+            .any(|&slot| code.locals_sym.get(slot as usize) == Some(&name))
+            && self.unit_lexical_slot(name.as_str(), Some(name)).is_some()
     }
 
     /// Whether `found`, which the env shows for the variable `name` of a

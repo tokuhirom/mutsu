@@ -15,6 +15,7 @@ mod smart_match_regex_single;
 mod container_type_memo;
 mod type_accepts_memo;
 mod instance_smartmatch_memo;
+pub(crate) mod mixin_type_answers;
 mod nominal_memo_admission;
 
 pub(crate) use smart_match::RegexClosureBinding;
