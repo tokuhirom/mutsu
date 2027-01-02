@@ -71,6 +71,17 @@ impl Compiler {
         }
     }
 
+    /// Whether `stmt` is a `use` that declares variables in the block that
+    /// holds it ([`Self::bind_block_imported_vars`]).
+    // Cost: as `block_lexical_use_set_id`.
+    pub(super) fn use_declares_variables(stmt: &Stmt) -> bool {
+        matches!(stmt, Stmt::Use { .. })
+            && Self::block_lexical_use_set_id(stmt).is_some_and(|id| {
+                id.as_str()
+                    .contains(crate::lexical_import_marks::BLOCK_VARS_MARK)
+            })
+    }
+
     /// The binding declarations a `use` of `module` with `tags` adds to the
     /// scope holding it, by the parse-time scan: what an `EVAL`'s lexical
     /// cleanup counts among the snippet's own lexicals.

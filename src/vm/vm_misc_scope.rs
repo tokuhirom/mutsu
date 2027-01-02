@@ -1768,6 +1768,11 @@ impl Interpreter {
             if body_result.is_ok() {
                 return Err(e);
             }
+            if let Err(ref be) = body_result
+                && self.phaser_error_replaces(&e, be)
+            {
+                return Err(e);
+            }
             // Return prioritization (S06-advanced/return-prioritization.t):
             // when both the body and the LEAVE queue exited via `return`, a
             // return raised *inside* a LEAVE phaser overrides an in-flight
@@ -1803,6 +1808,25 @@ impl Interpreter {
         }
         *ip = end;
         Ok(())
+    }
+
+    /// Whether what a `LEAVE`, `KEEP` or `UNDO` phaser threw, `thrown`, goes on
+    /// in place of `exit`, the way the block was being left. An exception
+    /// ends a `return` or a `next` on its way out, and so does a `next` a
+    /// `return`. An exception of the block itself is over once a handler around
+    /// it took it; one that nobody takes ends the program before the block is
+    /// left (#26116).
+    // Cost: O(1).
+    fn phaser_error_replaces(&self, thrown: &RuntimeError, exit: &RuntimeError) -> bool {
+        use crate::vm::vm_misc_block::is_exceptional_block_exit;
+        if !is_exceptional_block_exit(thrown) {
+            return exit.is_return() && (thrown.is_next() || thrown.is_last());
+        }
+        !is_exceptional_block_exit(exit)
+            || match exit.catch_inline_verdict() {
+                Some((_, verdict)) => verdict == crate::value::CatchInlineVerdict::Handled,
+                None => !self.control.catch_handlers.is_empty(),
+            }
     }
 }
 

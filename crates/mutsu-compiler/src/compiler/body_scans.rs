@@ -794,7 +794,11 @@ pub(super) fn declares_dynamic_local(stmts: &[Stmt]) -> bool {
 /// none.
 // Cost: O(n), n = size of the part of `stmts` in the branch's own scope.
 pub(super) fn scope_dynamic_branch(stmts: &[Stmt], plain_my: bool) -> Option<Vec<Stmt>> {
-    (declares_dynamic_local(stmts) || (plain_my && declares_block_local(stmts))).then(|| {
+    let declares = declares_dynamic_local(stmts)
+        || plain_my
+            && (declares_block_local(stmts)
+                || stmts.iter().any(super::Compiler::use_declares_variables));
+    declares.then(|| {
         vec![Stmt::Expr(Expr::DoBlock {
             body: stmts.to_vec(),
             label: None,

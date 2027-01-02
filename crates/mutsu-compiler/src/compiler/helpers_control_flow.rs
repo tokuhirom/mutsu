@@ -838,13 +838,15 @@ impl Compiler {
     }
 
     /// Whether a branch needs the scope that takes its names back:
-    /// [`Self::branch_declares_block_local`], or a `state` variable or constant
+    /// [`Self::branch_declares_block_local`], a `use` of it declares the
+    /// variables it imports there, or a `state` variable or constant
     /// of it has the name of a variable of this chunk, or of one that a scope
     /// around the chunk may declare. The branch's is bound under the same name,
     /// by which the other may be read.
     // Cost: O(n), n = size of the part of `stmts` in the branch's own scope.
     pub(super) fn branch_takes_names_back(&self, stmts: &[Stmt]) -> bool {
         Self::branch_declares_block_local(stmts)
+            || stmts.iter().any(Self::use_declares_variables)
             || super::body_scans::own_lasting_names(stmts)
                 .iter()
                 .any(|name| {

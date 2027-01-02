@@ -1421,7 +1421,7 @@ impl Interpreter {
                 })
                 .collect();
             let mut attrs = std::collections::HashMap::new();
-            attrs.insert("exceptions".to_string(), Value::array(exceptions));
+            attrs.insert("exceptions".to_string(), Value::real_array(exceptions));
             let exception = Value::make_instance(crate::sym!("X::PhaserExceptions"), attrs);
             let mut err = RuntimeError::new("Multiple exceptions in LEAVE phasers".to_string());
             err.exception = Some(Box::new(exception));
