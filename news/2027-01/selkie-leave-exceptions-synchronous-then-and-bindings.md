@@ -3,7 +3,10 @@
 The rest of what Selkie 0.99.0 showed (#26116), and two findings of the review of the previous part:
 
 - An exception thrown by a `LEAVE`, `KEEP` or `UNDO` replaces a `return`, `next` or `last` that is
-  leaving the block. It was dropped.
+  leaving the block. It was dropped. Of a `return` or `fail` in a phaser and the exit of an inner
+  block, the block's exit wins; in the body of the routine the phaser's does.
+- A block in a block (`.map` in `.map`) reads the sigilless name or the imported constant that the
+  outer block declares. It read the file's variable of the name.
 - A `LEAVE` of a routine whose initializer threw reads the variable of its own activation, and not
   that of the activation that called it.
 - A handler that runs because another handler threw writes the variables of its own frame, whatever
