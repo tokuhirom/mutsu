@@ -76,7 +76,7 @@ pub(crate) struct LexicalImportCapture {
     /// Whether the set is a module unit's own top-level one
     /// (`MODULE_UNIT_MARK`): its pad bindings belong to the module's
     /// mainline, not to an open block of the loading scope.
-    module_unit: bool,
+    pub(super) module_unit: bool,
     /// The trait handler families (`trait_mod:<is>`) this import bound as a
     /// dispatcher in a block's set (ADR-8751 stage 2): trait application asks
     /// such a set's binding of the name (`Interpreter::lexical_trait_dispatcher`).

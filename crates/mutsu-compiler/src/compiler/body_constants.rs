@@ -16,6 +16,9 @@ pub struct BodyConstant {
     pub(super) body: ConstantBody,
     /// Whether it hides a sigilless term of a scope around the body.
     pub(super) hides_term: bool,
+    /// Whether it is a term that a `use` in the body imports: the running
+    /// package's binding of the word.
+    pub(super) imported: bool,
 }
 
 /// Where the body that declares a [`BodyConstant`] is compiled, as seen from
@@ -137,6 +140,20 @@ impl Compiler {
         })
     }
 
+    /// The terms that the `use`s of a type's body import, as
+    /// `rakuast::body_imports` declares them.
+    // Cost: O(n), n = the body's top-level statements.
+    fn type_body_imports(body: &[Stmt]) -> impl Iterator<Item = &str> {
+        crate::ast::scope_members(body).filter_map(|stmt| match stmt {
+            Stmt::VarDecl { name, marks, .. }
+                if marks.sigilless_decl && marks.imported_from.is_some() =>
+            {
+                Some(crate::term_names::term_spelling(name).unwrap_or(name))
+            }
+            _ => None,
+        })
+    }
+
     /// Enter the body of a package, class or role called `package` (`None` when the
     /// compiler does not know the name, or the constants belong to no single
     /// package), returning what [`Compiler::type_body_constants`] was.
@@ -159,6 +176,33 @@ impl Compiler {
                 qualified,
                 body: ConstantBody::Within,
                 hides_term: self.names_outer_term(name),
+                imported: false,
+            };
+            std::sync::Arc::make_mut(&mut self.type_body_constants)
+                .insert(name.to_string(), constant);
+        }
+        // A `my \x` of the body is nearer than a term of a body around it.
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::VarDecl { name, marks, .. } = stmt
+                && marks.sigilless_decl
+                && let name = crate::term_names::term_spelling(name).unwrap_or(name)
+                && saved.contains_key(name)
+                && !Self::package_body_constants(body).any(|(own, ..)| own == name)
+            {
+                std::sync::Arc::make_mut(&mut self.type_body_constants).remove(name);
+            }
+        }
+        // A term that a `use` of the body imports over one of the name around
+        // the body.
+        for name in Self::type_body_imports(body) {
+            if !self.names_outer_term(name) {
+                continue;
+            }
+            let constant = BodyConstant {
+                body: ConstantBody::Within,
+                hides_term: true,
+                imported: true,
+                ..Default::default()
             };
             std::sync::Arc::make_mut(&mut self.type_body_constants)
                 .insert(name.to_string(), constant);
@@ -170,6 +214,7 @@ impl Compiler {
                 qualified: Some(format!("{package}::{name}")),
                 body: ConstantBody::Within,
                 hides_term: self.names_outer_term(name),
+                imported: false,
             };
             std::sync::Arc::make_mut(&mut self.type_body_constants)
                 .insert(name.to_string(), constant);
@@ -181,7 +226,8 @@ impl Compiler {
     /// which is compiled inline in the innermost scope. Its routines find the
     /// constants among the cells of the package, so only one that hides a term
     /// of an outer scope is noted: the look-up of the name would find that one
-    /// where the routine is called from outside.
+    /// where the routine is called from outside. What the body imports is
+    /// found among the body's own variables.
     // Cost: as there.
     pub(super) fn enter_package_body_constants(
         &mut self,
@@ -192,13 +238,14 @@ impl Compiler {
         let own: Vec<String> = Self::package_body_constants(body)
             .map(|(name, ..)| name)
             .chain(Self::package_body_our_terms(body))
+            .chain(Self::type_body_imports(body))
             .map(str::to_string)
             .collect();
         let scope = self.local_scopes.len().saturating_sub(1);
         let constants = std::sync::Arc::make_mut(&mut self.type_body_constants);
         for name in own {
             match constants.get_mut(&name) {
-                Some(constant) if constant.hides_term => {
+                Some(constant) if constant.hides_term && !constant.imported => {
                     constant.body = ConstantBody::Inline(scope);
                 }
                 _ => {
@@ -266,6 +313,7 @@ impl Compiler {
                 qualified: Some(qualified.clone()),
                 body: ConstantBody::Around,
                 hides_term: true,
+                imported: false,
             };
             known.insert(name.clone(), constant);
         }
