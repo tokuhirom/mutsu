@@ -227,7 +227,16 @@ impl Interpreter {
         }
         let eigenstates = items
             .iter()
-            .map(|v| (v.is_builtin_scalar() && !v.is_nil()).then(|| v.clone()))
+            .map(|v| {
+                // An element whose container something holds (`f(@a[0])`)
+                // gives its value.
+                let v = if v.is_container_ref() {
+                    v.deref_container()
+                } else {
+                    v.clone()
+                };
+                (v.is_builtin_scalar() && !v.is_nil()).then_some(v)
+            })
             .collect::<Option<Vec<_>>>()?;
         Some(Value::junction(kind, eigenstates))
     }
