@@ -77,7 +77,8 @@ fn numerator(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     match target.view() {
         ValueView::Rat(n, _) | ValueView::FatRat(n, _) => Ok(Value::int(n)),
         ValueView::BigRat(n, _) => Ok(Value::bigint(n.clone())),
-        _ => Err(not_rational("numerator")),
+        _ => crate::builtins::native_base::own_component(target, "numerator")
+            .ok_or_else(|| not_rational("numerator")),
     }
 }
 
@@ -88,7 +89,8 @@ fn denominator(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     match target.view() {
         ValueView::Rat(_, d) | ValueView::FatRat(_, d) => Ok(Value::int(d)),
         ValueView::BigRat(_, d) => Ok(Value::bigint(d.clone())),
-        _ => Err(not_rational("denominator")),
+        _ => crate::builtins::native_base::own_component(target, "denominator")
+            .ok_or_else(|| not_rational("denominator")),
     }
 }
 

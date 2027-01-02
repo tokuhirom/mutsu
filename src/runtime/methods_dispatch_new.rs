@@ -5,6 +5,7 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 mod bless_arity;
+mod bless_number;
 
 impl Interpreter {
     /// `Range.new($min, $max)`, with the `:excludes-min` / `:excludes-max`
@@ -267,11 +268,23 @@ impl Interpreter {
                 &crate::value::user_facing_type_name(name.as_str()),
             ));
         }
+        let blessed_value = match target.view() {
+            ValueView::Package(name) if into.is_none() => self.blessed_value(name, &args),
+            _ => None,
+        };
+        if let (Some(blessed), ValueView::Package(name)) = (&blessed_value, target.view())
+            && let Some(bare) = blessed.bare(name)
+        {
+            return Ok(bare);
+        }
         let match_args = self.match_class_args(target, &args);
         let mut args = args;
         let proc_streams = self.take_proc_stream_options(target, &mut args, true)?;
         let mut instance =
             self.constructing(|this| this.dispatch_bless_unallocated(target, args, into))?;
+        if let Some(blessed) = blessed_value {
+            blessed.store_in(&instance);
+        }
         // `self.bless` inside a role's method, called on the role's type
         // object: the pun class already exists (the method call made it), so
         // the pun branch below is skipped and the instance is a bare class

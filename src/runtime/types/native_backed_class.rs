@@ -92,6 +92,8 @@ impl Interpreter {
         if method.starts_with('!')
             || crate::symbol::Symbol::lookup(method).is_some_and(crate::qualified::is_qualified)
             || Self::is_type_identity_method(method)
+            || (matches!(method, "numerator" | "denominator")
+                && crate::builtins::native_base::own_component(target, method).is_some())
         {
             return None;
         }
@@ -153,6 +155,14 @@ pub(crate) fn box_native_backing(instance: &Value, payload: Value) {
     }
     if matches!(payload.view(), ValueView::Str(_)) && attributes.contains_key("__mutsu_str_value") {
         attributes.insert("__mutsu_str_value", payload.clone());
+    }
+    for (key, held) in [
+        ("__mutsu_rat_value", payload.is_rational_value()),
+        ("__mutsu_complex_value", matches!(payload.view(), ValueView::Complex(..))),
+    ] {
+        if held && attributes.contains_key(key) {
+            attributes.insert(key, payload.clone());
+        }
     }
     attributes.insert(NATIVE_BACKING_ATTR, payload);
 }

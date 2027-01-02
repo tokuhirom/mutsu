@@ -180,11 +180,25 @@ pub(super) fn pos_gather(
 /// that List (an outer dispatch layer converted it).
 // Cost: O(1).
 pub(super) fn list_view(
-    _: &mut Interpreter,
+    interp: &mut Interpreter,
     target: &Value,
     body: &Arc<SeqBody>,
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
+    // A `Seq.new($iterator)`; a lazy one is the guard's.
+    match super::seq_touch::lazy_unpulled_iterator(interp, body) {
+        Err(err) => return Some(Err(err)),
+        Ok(true) => return None,
+        Ok(false) if !body.is_cached() && body.is_empty() && body.unpulled_iterator().is_some() => {
+            return match body.take_iterator_source() {
+                Err(err) => Some(Err(err)),
+                Ok(iterator) => iterator.map(|iterator| {
+                    Ok(crate::vm::vm_user_iterator_lazy::deferred_list_over_iterator(iterator))
+                }),
+            };
+        }
+        Ok(false) => {}
+    }
     if let Some(view) = body
         .take_gather_as_list()
         .or_else(|| body.take_map_grep_as_list())

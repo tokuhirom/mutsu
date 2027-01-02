@@ -1849,7 +1849,8 @@ impl Interpreter {
             };
         }
         if !is_exceptional_block_exit(thrown) {
-            return exit.is_return() && (thrown.is_next() || thrown.is_last());
+            // A `leave` says `last` too, and ends the phaser alone.
+            return exit.is_return() && (thrown.is_next() || thrown.is_last()) && !thrown.is_leave;
         }
         !is_exceptional_block_exit(exit) || handled()
     }
