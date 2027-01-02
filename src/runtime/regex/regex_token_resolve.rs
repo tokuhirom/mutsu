@@ -314,7 +314,10 @@ impl Interpreter {
         // They are bound for the parse alone: the env is that of the code
         // that started the match, which may have a variable of the name.
         let mut shadowed: Vec<(Symbol, Option<Value>)> = Vec::new();
-        self.inject_class_body_statics_saving(sub_pkg.as_str(), &mut shadowed);
+        // A rule written in another package's body does not see them.
+        if owner_pkg == sub_pkg {
+            self.inject_class_body_statics_saving(sub_pkg.as_str(), &mut shadowed);
+        }
         self.restore_class_body_statics(params.into_iter());
         let parsed =
             self.with_declaring_body_statics(owner_pkg, |this| this.parse_regex_for_match(sub_pat));

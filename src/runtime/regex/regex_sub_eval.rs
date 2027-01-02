@@ -39,7 +39,8 @@ impl Interpreter {
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         if package == self.current_package_sym()
-            || !self.lexicals.class_has_package_lexicals(package.as_str())
+            || !(self.lexicals.class_has_package_lexicals(package.as_str())
+                || self.is_composition_scope(package))
         {
             return f(self);
         }

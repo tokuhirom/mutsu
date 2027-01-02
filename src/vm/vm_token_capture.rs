@@ -53,6 +53,64 @@ impl Interpreter {
         }
     }
 
+    /// [`Self::capture_declared_token_envs`] for the rules in the body of the
+    /// role `role`, which each composition registers as its own: what is around
+    /// the role is the same for all of them.
+    // Cost: O(b) for a body without rules, b = its statements; else as
+    // `capture_declared_token_envs` for its rules, plus O(s * v), v = the
+    // body's variables and the role's parameters.
+    pub(super) fn capture_declared_role_token_envs(
+        &mut self,
+        code: &CompiledCode,
+        role: &str,
+        type_params: &[crate::ast::ParamDef],
+        outer_lexical_slots: &[(Symbol, u32)],
+    ) {
+        let mut rules: Vec<(Symbol, Vec<String>)> = Vec::new();
+        let mut own: Vec<Symbol> = Vec::new();
+        {
+            let registry = self.types.registry();
+            let Some(def) = registry.roles.get(role) else {
+                return;
+            };
+            for op in def.deferred_body.iter() {
+                own.extend(op.declared_vars.iter().copied());
+                let (Stmt::TokenDecl { name, body, .. } | Stmt::RuleDecl { name, body, .. }) =
+                    &op.raw
+                else {
+                    continue;
+                };
+                let Some(pattern) =
+                    crate::runtime::regex::regex_token_closure::rule_body_pattern(body)
+                else {
+                    continue;
+                };
+                match rules.iter_mut().find(|(known, _)| known == name) {
+                    Some((_, patterns)) => patterns.push(pattern),
+                    None => rules.push((*name, vec![pattern])),
+                }
+            }
+        }
+        if rules.is_empty() {
+            return;
+        }
+        own.extend(
+            type_params
+                .iter()
+                .map(|param| Symbol::intern(&param.storage_name())),
+        );
+        let around: Vec<(Symbol, u32)> = outer_lexical_slots
+            .iter()
+            .filter(|(name, _)| !own.contains(name))
+            .copied()
+            .collect();
+        let role = Symbol::intern(role);
+        for (name, patterns) in rules {
+            let key = crate::qualified::qualified(role, name);
+            self.capture_token_env(code, key, &patterns, &around);
+        }
+    }
+
     /// Capture rule `key`'s declaring scope: the frame variables among
     /// `outer_lexical_slots` that one of its candidate `patterns` names, boxed
     /// into shared cells and kept in `Registry::token_captures`.

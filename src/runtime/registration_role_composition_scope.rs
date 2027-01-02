@@ -28,6 +28,19 @@ use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// The package a unit that the running method evaluates is compiled in,
+    /// when it is not the running one: the method's. A method of a role's body
+    /// that runs in its composition scope stays there, so that the unit sees
+    /// what the method does.
+    // Cost: O(1) outside a composition scope; in one O(n), n = its length.
+    pub(super) fn method_unit_package(&self) -> Option<String> {
+        let frame = self.routine_stack.last().filter(|frame| frame.is_method)?;
+        let current = self.current_package_sym();
+        let in_own_scope = self.is_composition_scope(current)
+            && composer_and_role(current).is_some_and(|(class, _)| class == frame.package);
+        (!in_own_scope).then(|| frame.package.resolve())
+    }
+
     /// Give the body of `role` a composition scope of its own in `class` when
     /// its code names a variable that the class's body declares: the role's is
     /// another one, and a by-name access in the class's package would find the
@@ -49,7 +62,7 @@ impl Interpreter {
             let Some(def) = registry.roles.get(role) else {
                 return;
             };
-            if !own().any(|var| def.named.contains(var)) {
+            if !own().any(|var| crate::opcode::ClassBodyNames::may_name(&def.named, *var)) {
                 return;
             }
             role_composition_scope(Symbol::intern(class), Symbol::intern(role))

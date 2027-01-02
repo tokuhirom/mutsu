@@ -8072,7 +8072,17 @@ impl ClassBodyNames {
         names
     }
 
-    /// The variables that `body` names ([`Self::named`]).
+    /// Whether the code whose names are `named` names `var`, or can: an
+    /// `EVAL` or a symbolic lookup in it reaches every variable around it.
+    // Cost: O(n), n = `named`.
+    pub fn may_name(named: &[Symbol], var: Symbol) -> bool {
+        named.iter().any(|name| {
+            *name == var || *name == crate::sym!("&EVAL") || *name == crate::sym!("&EVALFILE")
+        })
+    }
+
+    /// The variables that `body` names ([`Self::named`]), and `&EVAL` when it
+    /// can name others ([`Self::may_name`]).
     // Cost: O(n), n = size of `body`.
     fn named_in(body: &[Stmt]) -> Vec<Symbol> {
         #[derive(Default)]
@@ -8087,6 +8097,14 @@ impl ClassBodyNames {
                     NameKind::ArrayVar => "@",
                     NameKind::HashVar => "%",
                     NameKind::Var | NameKind::AssignTarget | NameKind::TempTarget => "",
+                    NameKind::Call if matches!(name, "EVAL" | "EVALFILE") => "&",
+                    NameKind::Symbolic => {
+                        let any = crate::sym!("&EVAL");
+                        if self.seen.insert(any) {
+                            self.names.push(any);
+                        }
+                        return;
+                    }
                     _ => return,
                 };
                 if name.starts_with(['!', '.', '*']) {
