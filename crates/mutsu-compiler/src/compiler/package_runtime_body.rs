@@ -91,6 +91,7 @@ impl Compiler {
                     qualified: Some(format!("{qualified_name}::{name}")),
                     body: ConstantBody::Around,
                     hides_term,
+                    imported: false,
                 },
             );
             let slot = self

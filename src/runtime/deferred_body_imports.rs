@@ -21,7 +21,7 @@
 
 use super::{Interpreter, ValueMap};
 use crate::symbol::Symbol;
-use crate::value::Value;
+use crate::value::{Value, ValueView};
 
 /// A name that a `use` in the body of `package` imported while a module loads.
 /// The body's packages see it; the rest of the file does not.
@@ -45,6 +45,22 @@ impl Interpreter {
             value: value.clone(),
             package,
         });
+    }
+
+    /// Whether the running `use` stands in the body of a package and repeats
+    /// one at the top of the file, whose import set it fills then: for the
+    /// body its names are nearer than what a package around it imports.
+    // Cost: O(|name|) of the running package.
+    pub(crate) fn repeats_file_import(&self) -> bool {
+        self.module
+            .lexical_import_capture
+            .as_ref()
+            .is_some_and(|capture| capture.module_unit)
+            && self
+                .module
+                .module_load_stack
+                .last()
+                .is_some_and(|file| self.current_package_sym().as_str() != file)
     }
 
     /// The constants of the file itself (`declared`) that an import of a
@@ -117,6 +133,13 @@ impl Interpreter {
                     .find(|import| import.package == package && import.name == name);
                 if let Some(import) = import {
                     return Some((import.value.clone(), true));
+                }
+                // A `my` of the body of a package or a class. Under a type's
+                // name is what a class inside the body imported.
+                let held = self.lexicals.package_lexicals.read();
+                let own = held.get(package.as_str()).and_then(|names| names.get(name));
+                if let Some(own) = own.filter(|own| !matches!(own.view(), ValueView::Package(_))) {
+                    return Some((own.clone(), false));
                 }
                 let key = crate::qualified::qualified_var(package, Symbol::intern(name));
                 if let Some(own) = self.get_our_var_sym(key) {
