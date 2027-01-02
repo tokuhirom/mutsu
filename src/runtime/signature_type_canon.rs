@@ -175,7 +175,12 @@ impl Interpreter {
             }
             let sym = crate::symbol::Symbol::lookup(base)?;
             if crate::qualified::is_qualified(sym) {
-                return None;
+                // `parser::type_qualify` names an imported constant in full.
+                let held = self.exported_lexical_type(sym)?;
+                let ValueView::Package(target) = held.view() else {
+                    return None;
+                };
+                return Some(format!("{target}{}", smiley.unwrap_or("")));
             }
             // A binding the loading code imported is not in the declaring
             // scope: a module loaded by `require` inside a routine registers
