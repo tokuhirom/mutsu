@@ -2041,8 +2041,8 @@ impl Compiler {
     /// Precompile a full `CompiledAttrDecl` for each attribute a role body
     /// declares (ADR-0019 D2b remainder), keyed by attribute name — see
     /// `compile_class_attr_decls`. Mirrors `role_body_prescan`'s scope-member
-    /// `SyntheticBlock` flatten with no nested-sub surfacing (roles have none
-    /// — `walk_role_body`'s own comment confirms it) and includes class-level
+    /// `SyntheticBlock` flatten, adds the ones nested in a block or routine as
+    /// the class side does, and includes class-level
     /// (`our`/`my`) attributes, unlike the class side: `role_body_has_decl`
     /// handles both kinds through the same arm. Precompiles `is default(...)`/
     /// `default`/`where_constraint` the same way the class side does
@@ -2055,7 +2055,10 @@ impl Compiler {
         &self,
         body: &[Stmt],
     ) -> Vec<(Symbol, crate::opcode::CompiledAttrDecl)> {
+        let mut nested = Vec::new();
+        crate::opcode::collect_nested_has_decl_stmts(body, &mut nested);
         crate::ast::scope_members(body)
+            .chain(nested)
             .filter_map(|stmt| match stmt {
                 Stmt::HasDecl { name, .. } => Some((
                     *name,

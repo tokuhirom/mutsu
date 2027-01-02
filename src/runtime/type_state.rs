@@ -73,6 +73,11 @@ pub(crate) struct TypeState {
         String,
         crate::runtime::registration_class_validate::ClassRegSnapshot,
     )>,
+    /// Defaults of attributes that a block of a role body declared while the
+    /// body ran for a class whose stand-in lacks them, for the composition to
+    /// give to the class; `None` while no role body runs.
+    pub(crate) nested_role_defaults:
+        Option<Vec<super::registration_class_body_attr::NestedAttributeDefault>>,
     /// The qualified registry key most recently installed by
     /// `exec_register_role_op`. Consumed immediately by
     /// `PushLastRegisteredRole` for a named role declaration expression.
@@ -446,6 +451,7 @@ impl TypeState {
             constructing_class: None,
             last_registered_class_key: None,
             deferred_trait_class_rollback: None,
+            nested_role_defaults: None,
             last_registered_role_key: None,
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
             prebuilt_cells: Vec::new(),
@@ -538,6 +544,7 @@ impl TypeState {
             constructing_class: None,
             last_registered_class_key: None,
             deferred_trait_class_rollback: None,
+            nested_role_defaults: None,
             last_registered_role_key: None,
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
             prebuilt_cells: Vec::new(),

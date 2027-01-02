@@ -138,6 +138,7 @@ impl Encode for CompiledCode {
             own_rewritten_routines,
             enclosing_set_decl_marks,
             eval_site_chains,
+            site_hidden_imports,
             free_var_parent_slots,
             upvalue_parent_slots,
             outer_ref_names,
@@ -397,6 +398,7 @@ impl Encode for CompiledCode {
         own_rewritten_routines.encode(encoder)?;
         enclosing_set_decl_marks.encode(encoder)?;
         eval_site_chains.encode(encoder)?;
+        site_hidden_imports.encode(encoder)?;
         free_var_parent_slots.encode(encoder)?;
         upvalue_parent_slots.encode(encoder)?;
         outer_ref_names.encode(encoder)?;
@@ -614,6 +616,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             own_rewritten_routines: Decode::decode(decoder)?,
             enclosing_set_decl_marks: Decode::decode(decoder)?,
             eval_site_chains: Decode::decode(decoder)?,
+            site_hidden_imports: Decode::decode(decoder)?,
             free_var_parent_slots: Decode::decode(decoder)?,
             upvalue_parent_slots: Decode::decode(decoder)?,
             outer_ref_names: Decode::decode(decoder)?,

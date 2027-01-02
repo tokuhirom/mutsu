@@ -2419,6 +2419,7 @@ impl Compiler {
                         {
                             self.code.emit(OpCode::LexImportCall { chain_idx });
                         } else {
+                            self.note_site_hidden_imports(Some(name));
                             self.register_late_import_fallback(Symbol::intern(name));
                         }
                         self.code
