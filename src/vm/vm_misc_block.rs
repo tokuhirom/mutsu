@@ -344,9 +344,27 @@ impl Interpreter {
         } else {
             (old_val, None)
         };
+        // A variable of a loaded file or of a package stays in its container,
+        // which the restore refills. By name it would reach the variable of
+        // the spelling that the env shows, the caller's.
+        let name = match &aggregate {
+            Some(held) if slot.is_none() && self.env_lacks_container(&name, held) => String::new(),
+            _ => name,
+        };
         self.control
             .let_saves_push(name, save_val, is_temp, slot, aggregate);
         Ok(())
+    }
+
+    /// Whether `held` is an Array or a Hash that the env does not show under
+    /// `name`.
+    // Cost: O(1).
+    fn env_lacks_container(&self, name: &str, held: &Value) -> bool {
+        matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_))
+            && self
+                .env()
+                .get(name)
+                .is_none_or(|shown| !shown.deref_container().same_binding(held))
     }
 
     /// Whether the local `slot` is bound to an Array or a Hash, not to a Scalar

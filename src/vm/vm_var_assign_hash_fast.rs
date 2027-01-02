@@ -533,8 +533,10 @@ impl Interpreter {
             return Ok(());
         }
         let pre = self.attr_elem_env_snapshot(code, name_idx);
-        self.with_listed_root(code, name_idx, slot, |vm| {
-            vm.exec_inc_dec_index_op(code, name_idx, slot, increment, return_new, is_positional)
+        self.with_own_lexical_seeded(code, (name_idx, slot), |vm| {
+            vm.with_listed_root(code, name_idx, slot, |vm| {
+                vm.exec_inc_dec_index_op(code, name_idx, slot, increment, return_new, is_positional)
+            })
         })?;
         self.mirror_attr_elem_env_to_cell(code, name_idx, pre);
         Ok(())

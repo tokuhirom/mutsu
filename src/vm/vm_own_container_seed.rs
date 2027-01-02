@@ -274,11 +274,11 @@ impl Interpreter {
         }
     }
 
-    /// Run the assignment `store` of the whole variable `name` on the package's
-    /// `my` or `our` container when the code means that one and the env shows
-    /// another.
-    // Cost: O(1) for a scalar; else as `with_package_lexical_seeded`.
-    pub(super) fn with_package_container_seeded<T>(
+    /// Run the assignment `store` of the whole variable `name` on the container
+    /// the code means, of its file or of its package, when the env shows
+    /// another: its types, shape and default decide what is stored.
+    // Cost: O(1) for a scalar; else as `with_own_lexical_seeded`.
+    pub(super) fn with_assigned_container_seeded<T>(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
@@ -287,6 +287,10 @@ impl Interpreter {
         if !crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with(['@', '%']) {
             return store(self);
         }
-        self.with_package_lexical_seeded(code, (name_idx, None), store)
+        // `(my @a = ...)` makes a new variable.
+        if self.vardecl_context().get() {
+            return self.with_package_lexical_seeded(code, (name_idx, None), store);
+        }
+        self.with_own_lexical_seeded(code, (name_idx, None), store)
     }
 }
