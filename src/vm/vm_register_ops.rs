@@ -236,6 +236,9 @@ impl Interpreter {
         let mut own_names = String::new();
         // An `EVAL` unit runs in the frame of the sub around it.
         let in_routine = code.has_variables_of_its_own() || self.in_eval_unit_code();
+        // A block, or the code of another regex, has variables of its own too.
+        // TODO: only their terms are told from the package's so far.
+        let in_block = code.is_pointy_block || self.regex_state.in_regex_code_block;
         let mut held = crate::runtime::regex::regex_held_rules::HeldRules::new();
         for (sym, slot) in captures {
             let name = sym.resolve();
@@ -316,6 +319,14 @@ impl Interpreter {
             if v.is_nil() {
                 continue;
             }
+            // An enum of a package around the literal is nearer than a term
+            // which no routine or block inside that package binds.
+            let is_term = name.starts_with(crate::term_names::TERM_PREFIX);
+            let binds = is_local || code.is_routine_scoped_free(*sym);
+            let v = (!binds)
+                .then(|| self.enum_key_around_code(*sym))
+                .flatten()
+                .unwrap_or(v);
             // Its code may write it beside a read-only variable of the name.
             if facts.has_code {
                 self.decide_captured_cell(&name, &v);
@@ -325,7 +336,8 @@ impl Interpreter {
             }
             if (!name.starts_with('&') || is_local && code.my_declared_sym.contains(sym))
                 && facts.has_code
-                && (is_local && in_routine || code.is_routine_scoped_free(*sym))
+                && (is_local && (in_routine || is_term && in_block)
+                    || code.is_routine_scoped_free(*sym))
             {
                 let own = is_local || code.hides_held.contains(sym);
                 Self::add_regex_own_name(&mut own_names, *sym, own);
