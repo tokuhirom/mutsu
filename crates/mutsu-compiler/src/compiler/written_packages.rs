@@ -218,6 +218,11 @@ impl Compiler {
     /// package `P` means where the code is written.
     // Cost: as `written_lexical_var`.
     pub(super) fn stash_name_constant(&mut self, stash: &str) -> u32 {
+        // `UNIT::EXPORT::DEFAULT::` is the unit's own `EXPORT::DEFAULT::`.
+        let stash = stash
+            .strip_prefix("UNIT::")
+            .filter(|rest| rest.starts_with("EXPORT::"))
+            .unwrap_or(stash);
         let written = stash
             .strip_suffix("::")
             .and_then(|package| match package.split_once("::") {

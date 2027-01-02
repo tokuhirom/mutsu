@@ -847,6 +847,12 @@ impl Interpreter {
             return Ok(value);
         }
 
+        // nqp::getattr($obj, Class, '$!attr') = value: the op answers the
+        // attribute's Scalar.
+        if name == "nqp::getattr" && call_args.len() == 3 {
+            return self.assign_nqp_getattr(&call_args, value);
+        }
+
         // substr-rw as a function: substr-rw($str, from, len) = $value
         // Cost: as `assign_substr_rw`.
         if name == "substr-rw" && !call_args.is_empty() {
