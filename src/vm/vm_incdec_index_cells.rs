@@ -3,6 +3,27 @@
 
 use super::*;
 
+/// The guard of one half (the read or the write) of an element step on the
+/// container behind `outer`: keyed on that cell, which every thread that goes
+/// through the variable shares, and on the container's node, which is what a
+/// thread that was handed the container itself takes. `@a.grep(...)` is one: it
+/// replaces the matched elements by containers, and took the place of an
+/// element that `@a[$i]++` had stored meanwhile.
+// Cost: O(1) before a second mutator thread exists; then O(c) expected, c =
+// cells from `outer` to the container.
+pub(super) fn element_step_guard(
+    outer: &crate::gc::Gc<crate::value::ContainerCell>,
+) -> Option<crate::value::container_lock::ContainerStructGuard> {
+    if !crate::value::container_lock::multi_mutator_threads_live() {
+        return None;
+    }
+    let inner = aggregate_cell_of(outer.clone());
+    crate::value::container_lock::ContainerStructGuard::acquire_for_cell_holding(
+        crate::gc::Gc::as_ptr(outer) as usize,
+        || inner.load(),
+    )
+}
+
 impl Interpreter {
     /// The capture cell a `%h{$k}++` / `@a[$i]++` on `name` mutates through,
     /// and the cell its ADR-0068 stripe is keyed on: the gate slot (when the
