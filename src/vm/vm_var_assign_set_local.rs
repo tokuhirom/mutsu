@@ -4463,7 +4463,9 @@ impl Interpreter {
             && !is_rebind
             && !is_constant
             && (code.is_routine || code.declared_in_routine)
-            || (is_vardecl || is_bind) && code.declares_slot(idx) && self.in_eval_unit_code())
+            || (is_vardecl || is_bind)
+                && Self::declares_variable_of(code, idx)
+                && self.in_eval_unit_code())
             && crate::env_key_names::is_plain_code_lexical_name(name)
         {
             // A routine's own `my &c = ...` declaration: a fresh binding of a
@@ -4487,7 +4489,7 @@ impl Interpreter {
                 || code.lexically_in_routine
                 || code.hiding_block_slots.contains(&(idx as u32))
                 || self.in_eval_unit_code())
-            && (is_vardecl || code.declares_slot(idx))
+            && (is_vardecl || Self::declares_variable_of(code, idx))
         {
             // A variable the running routine declares itself is its own
             // binding: never the compunit's same-named variable (#19887). Nor

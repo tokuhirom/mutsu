@@ -1325,7 +1325,8 @@ impl Interpreter {
     /// an `EVAL` declares: no variable around it is meant by the slot.
     // Cost: O(1).
     pub(super) fn binds_own_slot(&self, code: &CompiledCode, idx: usize) -> bool {
-        code.binds_slot_in_routine(idx) || code.declares_slot(idx) && self.in_eval_unit_code()
+        code.binds_slot_in_routine(idx)
+            || Self::declares_variable_of(code, idx) && self.in_eval_unit_code()
     }
 
     /// Whether the running `EVAL`'s own code declares the variable `name`, in
@@ -1337,9 +1338,20 @@ impl Interpreter {
                 let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
                 code.local_slots_of(sym)
                     .iter()
-                    .any(|slot| code.declares_slot(*slot as usize))
+                    .any(|slot| Self::declares_variable_of(code, *slot as usize))
                     && self.local_in_scope(code, sym)
             })
+    }
+
+    /// Whether `code` declares the variable of slot `idx` itself. The slot's
+    /// own mark (`declares_slot`) leaves code variables out.
+    // Cost: O(1) expected.
+    pub(super) fn declares_variable_of(code: &CompiledCode, idx: usize) -> bool {
+        code.declares_slot(idx)
+            || code.locals[idx].starts_with('&')
+                && code
+                    .local_sym(idx)
+                    .is_some_and(|sym| code.my_declared_sym.contains(&sym))
     }
 
     /// Whether the body of a package inside the file declares the variable
@@ -2887,7 +2899,7 @@ impl Interpreter {
             // run inside a routine (`my class A { my $y = 4 }`) must not store
             // its `$y` into the file-scope `$y` the routine reads (#22043), as
             // a routine's own declaration does not (#19887).
-            if code.declares_slot(i) {
+            if code.declares_slot(i) || self.binds_own_slot(code, i) {
                 self.set_env_routine_own(name, self.locals[i].clone());
             } else {
                 self.set_env_with_main_alias(name, self.locals[i].clone());
@@ -2938,7 +2950,7 @@ impl Interpreter {
             // A variable of the routine's own is not the file's of that name
             // (see `sync_env_from_locals`): a `start` in `sub r(@n)` stored
             // the argument into the file's `@n` (#25896).
-            if code.declares_slot(i) {
+            if code.declares_slot(i) || self.binds_own_slot(code, i) {
                 self.set_env_routine_own(name, self.locals[i].clone());
             } else {
                 self.set_env_with_main_alias(name, self.locals[i].clone());
