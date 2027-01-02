@@ -222,6 +222,31 @@ pub(crate) fn nqp_bindattr_named(
     crate::runtime::nqp_ops_builtin::nqp_bindattr_value(op, obj, name.name.as_str(), val)
 }
 
+impl crate::runtime::Interpreter {
+    /// `nqp::getattr($obj, Class, '$!attr') = value` and `nqp::assign` of it:
+    /// store into the attribute's Scalar, which checks the attribute's type
+    /// and may be written although no accessor is `is rw`.
+    // Cost: O(d + P), d = classes in the MRO, P = cost of a `where` clause.
+    pub(in crate::runtime) fn assign_nqp_getattr(
+        &mut self,
+        args: &[Value],
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let spelled = args[2].string_value_cow().to_string();
+        let object = crate::runtime::types::unwrap_varref_value(args[0].clone()).deref_container();
+        let mut value = value.deref_container();
+        if let ValueView::Instance { class_name, .. } = object.view()
+            && let Some(attr) = spelled.strip_prefix("$!")
+        {
+            let class = class_name.resolve();
+            value = self.check_attr_store_type(&class, attr, '$', value)?;
+            value = self.attr_store_nil_default(&class, attr, '$', value);
+        }
+        super::nqp_ops_builtin::nqp_bindattr_value("bindattr", &object, &spelled, value.clone())?;
+        Ok(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,30 +288,5 @@ mod tests {
             "7"
         );
         assert_eq!(NqpAttrConv::Str.bind_op(), "bindattr_s");
-    }
-}
-
-impl crate::runtime::Interpreter {
-    /// `nqp::getattr($obj, Class, '$!attr') = value` and `nqp::assign` of it:
-    /// store into the attribute's Scalar, which checks the attribute's type
-    /// and may be written although no accessor is `is rw`.
-    // Cost: O(d + P), d = classes in the MRO, P = cost of a `where` clause.
-    pub(in crate::runtime) fn assign_nqp_getattr(
-        &mut self,
-        args: &[Value],
-        value: Value,
-    ) -> Result<Value, RuntimeError> {
-        let spelled = args[2].string_value_cow().to_string();
-        let object = crate::runtime::types::unwrap_varref_value(args[0].clone()).deref_container();
-        let mut value = value.deref_container();
-        if let ValueView::Instance { class_name, .. } = object.view()
-            && let Some(attr) = spelled.strip_prefix("$!")
-        {
-            let class = class_name.resolve();
-            value = self.check_attr_store_type(&class, attr, '$', value)?;
-            value = self.attr_store_nil_default(&class, attr, '$', value);
-        }
-        super::nqp_ops_builtin::nqp_bindattr_value("bindattr", &object, &spelled, value.clone())?;
-        Ok(value)
     }
 }
