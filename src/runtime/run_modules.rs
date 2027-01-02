@@ -1079,6 +1079,7 @@ impl Interpreter {
             module_ast.stmts()?;
         }
         let mut module_scope_names: ValueMap = ValueMap::default();
+        let mut body_imports = Vec::new();
         let mut module_type_aliases: HashMap<String, String> = HashMap::new();
         let mut imported_lexical_names: HashSet<String> = HashSet::new();
         // Hoisted above the `should_skip_runtime_for_use_only_module` branch
@@ -1307,6 +1308,7 @@ impl Interpreter {
             }
             let saved_monkey_see_no_eval = self.monkey_see_no_eval_snapshot();
             let saved_imports = std::mem::take(&mut self.module.module_imported_names);
+            let saved_body_imports = std::mem::take(&mut self.module.body_imports);
             let saved_export_terms = std::mem::take(&mut self.module.module_export_terms);
             let saved_unit_bound_imports =
                 std::mem::take(&mut self.module.module_unit_bound_imports);
@@ -1459,6 +1461,7 @@ impl Interpreter {
             self.module.strict_mode = saved_strict_mode;
             let mut imported =
                 std::mem::replace(&mut self.module.module_imported_names, saved_imports);
+            body_imports = std::mem::replace(&mut self.module.body_imports, saved_body_imports);
             self.take_module_unit_bound_imports(
                 saved_unit_bound_imports,
                 &saved_plain_env,
@@ -1510,6 +1513,11 @@ impl Interpreter {
                 name.trim_start_matches(['$', '@', '%', '&'])
                     .starts_with('*')
             };
+            let file_names = Self::file_names_over_body_imports(
+                &body_imports,
+                &facts.unit_package_scope_names,
+                &module_scope_names,
+            );
             module_scope_names.extend(
                 imported
                     .iter()
@@ -1527,6 +1535,8 @@ impl Interpreter {
                     .to_string();
                 vec![spelled, bare]
             }));
+            imported_lexical_names.retain(|name| !file_names.contains_key(name));
+            module_scope_names.extend(file_names);
             // Module bodies execute in the caller's env for compatibility with
             // existing declaration machinery. Imported variables/constants need
             // their pre-load value restored, including a caller binding they
@@ -2391,8 +2401,10 @@ impl Interpreter {
                     .or_insert_with(|| dist.clone());
                 }
             }
+            self.scope_body_imports_of_packages(&body_imports, &owners);
             owners.push(module.to_string());
             for owner in owners {
+                let meanings = self.body_import_meanings(&body_imports, &owner);
                 let class_static_names = self
                     .lexicals
                     .class_body_static_names
@@ -2406,6 +2418,9 @@ impl Interpreter {
                         .extend(
                             module_type_aliases
                                 .iter()
+                                .filter(|(k, _)| {
+                                    !meanings.iter().any(|(name, _, imported)| !imported && name == *k)
+                                })
                                 .map(|(k, v)| (k.clone(), v.clone())),
                         );
                 }
@@ -2422,7 +2437,8 @@ impl Interpreter {
                                 .as_ref()
                                 .is_some_and(|names| names.contains(name.as_str()))
                         })
-                        .map(|(k, v)| (k.clone(), v.clone())),
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .chain(meanings.iter().map(|(k, v, _)| (k.clone(), v.clone()))),
                 );
                 let imported_names =
                     crate::runtime::cow_table_mut(&mut self.module.module_imported_lexical_names)
@@ -2430,6 +2446,9 @@ impl Interpreter {
                         .or_default();
                 for name in &imported_lexical_names {
                     imported_names.entry(name.clone()).or_insert(true);
+                }
+                for (name, _, imported) in meanings {
+                    imported_names.insert(name, imported);
                 }
             }
         }

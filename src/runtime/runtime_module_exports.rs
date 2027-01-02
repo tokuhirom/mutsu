@@ -1255,6 +1255,7 @@ impl Interpreter {
                     && !crate::qualified::is_qualified_str(&target)
                 {
                     let previous = self.env.get(&env_target).cloned();
+                    self.note_body_import(&env_target, &value);
                     self.module.module_imported_names.push((
                         env_target.clone(),
                         value.clone(),
