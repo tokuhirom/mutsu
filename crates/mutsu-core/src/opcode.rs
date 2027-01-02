@@ -45,6 +45,7 @@ pub mod int_leaf;
 pub mod kernel_slot;
 pub mod leaf_closure;
 mod lexsub_free_slots;
+pub use lexsub_free_slots::is_lex_free_slot;
 #[cfg(feature = "jit")]
 pub mod loop_body_slot;
 #[cfg(test)]
@@ -9451,6 +9452,12 @@ pub struct CompiledCode {
     /// block's definition-site classification for compilers that inline its
     /// body, such as the map/grep callback compiler (ADR-0050).
     pub lexically_in_routine: bool,
+    /// This code is the chunk of a declaration's expression: an attribute's
+    /// default. Like a routine's, its own variables are none of the package's.
+    /// The term keys (`\K`) it, or a closure in it, reads of the constants and
+    /// sigilless variables that are bound once where the declaration stands:
+    /// the registration keeps their values.
+    pub decl_chunk_terms: Option<Vec<Symbol>>,
     /// Whether `use fatal` was lexically active where this METHOD body was
     /// declared (`Compiler::fatal_pragma_active`, set by
     /// `compile_method_body`). A method's `CompiledFunction` is not kept past
@@ -11903,6 +11910,7 @@ impl CompiledCode {
             closure_escapes: Vec::new(),
             is_routine: false,
             lexically_in_routine: false,
+            decl_chunk_terms: None,
             method_fatal_pragma: false,
             return_written_type: None,
             written_type_words: Vec::new(),
@@ -13280,6 +13288,14 @@ impl CompiledCode {
             .count();
         constants > 1
             || constants == 1 && self.locals.iter().filter(|local| named(local)).count() > 1
+    }
+
+    /// Whether the variables this code declares are apart from those of the
+    /// package around it: it is a routine, in one, or a declaration's chunk.
+    // Cost: O(1).
+    #[inline]
+    pub fn has_variables_of_its_own(&self) -> bool {
+        self.is_routine || self.lexically_in_routine || self.decl_chunk_terms.is_some()
     }
 
     /// Whether slot `idx` is a variable that this routine (or a chunk written

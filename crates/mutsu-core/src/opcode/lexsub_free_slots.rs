@@ -9,6 +9,14 @@ use crate::value::{Value, ValueView};
 /// call. A `__mutsu_` name is a system name no user code can spell.
 const LEX_FREE_SLOT_PREFIX: &str = "__mutsu_lexfree_";
 
+/// Whether the slot `name` holds what one call read of a variable around it.
+/// It is no variable: `env` must not show it to another frame, which would
+/// take it for the answer of its own read.
+// Cost: O(1).
+pub fn is_lex_free_slot(name: &str) -> bool {
+    name.starts_with(LEX_FREE_SLOT_PREFIX)
+}
+
 /// The reads [`CompiledCode::apply_lexsub_free_slot_plan`] rewrites: each
 /// chosen variable with its slot plus one (0 = not allocated yet), and each
 /// read's op position, variable index, name constant and kind.

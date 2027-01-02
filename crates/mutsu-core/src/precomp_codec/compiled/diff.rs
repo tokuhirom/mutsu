@@ -123,6 +123,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         closure_escapes,
         is_routine,
         lexically_in_routine,
+        decl_chunk_terms,
         method_fatal_pragma,
         caller_topic_dynamic,
         blocks_own_match_var,

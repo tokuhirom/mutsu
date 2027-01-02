@@ -2039,6 +2039,10 @@ pub struct Compiler {
     /// Names declared by the routines (method/sub bodies) enclosing the code
     /// being compiled; see `CompiledCode::routine_scoped_free`.
     pub routine_scoped_names: std::collections::HashSet<String>,
+    /// This code is the chunk of a declaration's expression (an attribute's
+    /// default) or stands in one: what it declares is nearer to the code nested
+    /// here than what the package around the declaration does.
+    in_decl_chunk: bool,
     /// The own level of the package body being compiled inline
     /// (`publish_slots_stmt_shadows`).
     package_body_level: Option<body_scans::PackageBodyLevel>,
@@ -3192,6 +3196,7 @@ impl Compiler {
             topic_is_outer: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
+            in_decl_chunk: false,
             package_body_level: None,
             package_body_split: false,
             declared_slots: HashSet::new(),
@@ -4648,6 +4653,7 @@ impl Compiler {
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
             .extend(self.routine_scoped_names_here().cloned());
+        sub.in_decl_chunk = self.in_decl_chunk;
         self.inherit_body_block_names(sub);
         // What the statement of a package body sees around it, a closure in
         // the statement sees too.
@@ -4735,7 +4741,8 @@ impl Compiler {
     // Cost: O(n), n = the names returned; in a package body one look-up in its
     // variables for each.
     pub fn routine_scoped_names_here(&self) -> impl Iterator<Item = &String> {
-        let own = (self.is_routine || self.lexically_in_routine) && !self.is_mainline;
+        let own = (self.is_routine || self.lexically_in_routine || self.in_decl_chunk)
+            && !self.is_mainline;
         let own_scopes = own.then(|| {
             self.local_map.keys().chain(
                 self.local_scopes

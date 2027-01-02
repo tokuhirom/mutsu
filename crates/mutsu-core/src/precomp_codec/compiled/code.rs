@@ -69,6 +69,7 @@ impl Encode for CompiledCode {
             closure_escapes,
             is_routine,
             lexically_in_routine,
+            decl_chunk_terms,
             method_fatal_pragma,
             return_spec_capture_free,
             return_written_type,
@@ -328,6 +329,7 @@ impl Encode for CompiledCode {
         closure_escapes.encode(encoder)?;
         is_routine.encode(encoder)?;
         lexically_in_routine.encode(encoder)?;
+        decl_chunk_terms.encode(encoder)?;
         method_fatal_pragma.encode(encoder)?;
         return_spec_capture_free.encode(encoder)?;
         return_written_type.encode(encoder)?;
@@ -543,6 +545,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             closure_escapes: Decode::decode(decoder)?,
             is_routine: Decode::decode(decoder)?,
             lexically_in_routine: Decode::decode(decoder)?,
+            decl_chunk_terms: Decode::decode(decoder)?,
             method_fatal_pragma: Decode::decode(decoder)?,
             return_spec_capture_free: Decode::decode(decoder)?,
             return_written_type: Decode::decode(decoder)?,
