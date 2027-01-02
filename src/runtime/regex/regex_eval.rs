@@ -620,10 +620,7 @@ impl Interpreter {
             {
                 continue;
             }
-            match orig {
-                Some(v) => self.env.insert_sym_noting(k, v),
-                None => self.env.remove_sym(k),
-            };
+            self.uncover_env_entry(k, orig);
         }
         // Exceptions and non-local returns leave the match. The regex engine
         // unwinds first; its entry point then re-raises the parked signal.
@@ -704,6 +701,12 @@ impl Interpreter {
             };
             if let Some(set) = self.coherence.carrier_writes.as_mut() {
                 set.insert(name.to_string());
+            }
+            // The write went into the variable's container, which its owner
+            // has: the frame that runs the match can have another variable of
+            // the name.
+            if v.is_container_ref() {
+                continue;
             }
             // Both drains (`drain_pending_local_updates_after_call`,
             // `vm_smartmatch_ops`) key on the NAME and re-read the value from
