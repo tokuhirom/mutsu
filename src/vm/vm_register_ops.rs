@@ -1956,6 +1956,10 @@ impl Interpreter {
             if self.env().frame_capture_holds(*sym) {
                 continue;
             }
+            // The running closure holds the variable of a block.
+            if self.frame_held_cell(*sym).is_some() {
+                continue;
+            }
             if let Some(cell) = sym.with_str(|s| mainline.get(s).cloned()) {
                 env.insert_sym(*sym, cell);
             }

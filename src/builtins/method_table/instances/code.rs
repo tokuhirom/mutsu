@@ -468,6 +468,14 @@ pub(crate) fn repr_clone(data: &crate::value::SubData) -> Value {
 // Cost: O(p) for a routine, p = parameters; O(b) for a closure, b = size of
 // its body AST.
 fn static_id(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let ValueView::Instance { attributes, .. } = target.view()
+        && let attrs = attributes.as_map()
+        && let Some(code) = attrs.get(crate::value::raku_repr::STATIC_CODE_KEY)
+    {
+        let line = attrs.get("line").map(Value::to_string_value);
+        let id = crate::ast::stable_hash::stable_hash(&(code.to_string_value(), line));
+        return Some(Ok(Value::int(id as i64)));
+    }
     let ValueView::Sub(data) = target.view() else {
         return crate::builtins::method_table::identity_where(target, &[]);
     };

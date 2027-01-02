@@ -407,7 +407,8 @@ impl Interpreter {
 
     /// The cell of the variable `sym` the running closure holds as its own
     /// capture (`frame_authoritative`): a look-up by name could find another
-    /// variable of the name.
+    /// variable of the name. A sigil-less name that is bound to a value has no
+    /// cell: the value is what it means.
     // Cost: O(a), a = the closure's vouched names (usually 0).
     pub(crate) fn frame_held_cell(&self, sym: Symbol) -> Option<Value> {
         if !self.frame_authoritative.contains(&sym) {
@@ -415,7 +416,10 @@ impl Interpreter {
         }
         self.env
             .get_sym(sym)
-            .filter(|held| held.is_container_ref())
+            .filter(|held| {
+                held.is_container_ref()
+                    || !held.is_nil() && crate::term_names::term_spelling(sym.as_str()).is_some()
+            })
             .cloned()
     }
 

@@ -485,6 +485,19 @@ fn set_value(i: &mut Interpreter, target: &Value, args: &[Value], _named: Named<
             args[1].clone()
         }
     });
+    // An `@` or `%` attribute bound to an Array or Hash that is its own
+    // container holds that, and not the cell a term naming it is kept in.
+    let aggregate = with_meta(target, |meta| {
+        fact_str(meta, "sigil").map(|sigil| sigil == "@" || sigil == "%")
+    })?;
+    let own_container = (aggregate == Some(true) && bound.is_container_ref())
+        .then(|| bound.deref_container())
+        .filter(|held| match held.view() {
+            ValueView::Array(_, kind) => !kind.is_itemized(),
+            ValueView::Hash(_) => !held.hash_is_itemized(),
+            _ => false,
+        });
+    let bound = own_container.unwrap_or(bound);
     with_meta(target, |meta| {
         i.attribute_meta_set_value(meta, &args[0], &bound)
     })

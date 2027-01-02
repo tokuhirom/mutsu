@@ -1,6 +1,19 @@
 //! Container-identity (`=:=`) comparison ops.
 use super::*;
 
+/// Whether the cell `held` is that of a name `:=`-bound to a value, which has
+/// no Scalar of its own.
+// Cost: O(c), c = the bounded binding-cell chain.
+fn binds_a_value(held: &Value) -> bool {
+    use crate::ast::ReadonlyKind;
+    matches!(
+        Interpreter::binding_chain_readonly_kind(held),
+        Some(Some(
+            ReadonlyKind::Immutable | ReadonlyKind::ImmutableValue | ReadonlyKind::TypeObject
+        ))
+    )
+}
+
 impl Interpreter {
     /// Container identity (`=:=`).
     ///
@@ -144,6 +157,15 @@ impl Interpreter {
         {
             let same = crate::gc::Gc::ptr_eq(&Self::value_cell_of(&x), &Self::value_cell_of(&y));
             if same || is_package {
+                // Two names bound to a value have no container: each captured
+                // cell is its name's alone, and the value decides.
+                let same = same
+                    || binds_a_value(&a)
+                        && binds_a_value(&b)
+                        && crate::runtime::utils::values_same_object(
+                            &a.deref_container(),
+                            &b.deref_container(),
+                        );
                 self.stack.push(Value::truth(same));
                 return;
             }

@@ -1408,7 +1408,7 @@ fn build_parameter_attrs(
             // Mem, `.modifier` ":D").
             let t = t
                 .strip_suffix(definedness_modifier(Some(t)))
-                .filter(|base| !base.is_empty())
+                .filter(|base| !base.is_empty() && !is_generated_invocant(p))
                 .unwrap_or(t);
             let base = builtin_subset_base(t)
                 .map(str::to_string)
@@ -1646,7 +1646,11 @@ fn build_parameter_attrs(
     // the smiley on the type-constraint string, so read it back off there.
     attrs.insert(
         "modifier".to_string(),
-        Value::str(definedness_modifier(p.type_constraint.as_deref()).to_string()),
+        Value::str(if is_generated_invocant(p) {
+            String::new()
+        } else {
+            definedness_modifier(p.type_constraint.as_deref()).to_string()
+        }),
     );
 
     // `.sub_signature` answers a real `Signature` for a destructuring
@@ -1691,6 +1695,15 @@ fn build_parameter_attrs(
     };
     attrs.insert("signature_constraint".to_string(), signature_constraint);
     attrs
+}
+
+/// Whether `p` is the invocant of a method rakudo generates, such as an
+/// attribute's accessor: its type is the definite one (`A:D`) as such. One
+/// that is written (`method m(A:D:)`) has `A` for its type and the smiley as
+/// its modifier.
+// Cost: O(1).
+fn is_generated_invocant(p: &SigParam) -> bool {
+    p.target == crate::ast::ParamTarget::Generated
 }
 
 /// The `:U` / `:D` definedness smiley trailing a type-constraint string, or
