@@ -170,6 +170,12 @@ pub(crate) struct ResolutionCaches {
         (crate::symbol::Symbol, crate::symbol::Symbol),
         (u64, Option<crate::runtime::nativecall_intrinsic::TypedCArrayRole>),
     >,
+    /// The names `Interpreter::names_no_type` found no type of, each with the
+    /// registry write generation and the packages it was asked under.
+    pub(crate) names_of_no_type: rustc_hash::FxHashMap<
+        crate::symbol::Symbol,
+        (u64, crate::value::SiteContext),
+    >,
     /// The `is native` routines call sites reached (`vm_native_routine_site`).
     pub(crate) native_routine_targets: crate::vm::vm_native_routine_site::NativeRoutineTargets,
     /// `Interpreter::carray_elems_is_pinned`'s answers per receiver class
