@@ -3,7 +3,7 @@ use Test;
 # The code of an `EVAL` in a sub of a module sees a `my &z` of the module's
 # body, as the sub itself does (#26170).
 
-plan 22;
+plan 26;
 
 module M {
     my &z = { 3 };
@@ -64,3 +64,17 @@ is C::s(), 6, 'in a sub of a class';
 sub z { 'routine' }
 is M::plain(), 7, 'beside a routine of the file';
 is z(), 'routine', '... which is left alone';
+
+# A routine of a nearer scope hides the variable.
+my &w = { 'variable' };
+sub own { my sub w { 'own' }; (EVAL 'w()'), ::('&w')() }
+is own(), ('own', 'own'), 'a routine of the sub hides a variable of the file';
+is w(), 'variable', '... and only there';
+
+module H {
+    my &w = { 'body' };
+    our sub g { if 1 { my sub w { 'inner' }; return (EVAL 'w()'), ::('&w')() } }
+    our sub h { (EVAL 'w()'), ::('&w')() }
+}
+is H::g(), ('inner', 'inner'), 'one of a block in a sub hides that of the package';
+is H::h(), ('body', 'body'), '... and only there';

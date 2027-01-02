@@ -359,25 +359,29 @@ impl Interpreter {
                 bound.push(self.bind_for_eval(name, val));
             }
         }
-        self.bind_package_code_variables(code, &scope.names, &mut bound);
+        self.bind_package_code_variables(code, scope, &mut bound);
         bound
     }
 
     /// The part of [`Self::bind_eval_site_lexsubs`] for the `my &f` among the
-    /// `names` of the site that stand in a package body or at the unit's top:
+    /// names of the site's `scope` that stand in a package body or at the unit's top:
     /// the running sub reads those from a store of theirs, not from the env.
-    // Cost: O(n), n = `names`: a few probes for each code variable.
+    /// Not for one that a routine of a nearer scope hides.
+    // Cost: O(n + c * r), n = `names`, c = the code variables among them, r =
+    // the site's routines: a few probes for each code variable.
     fn bind_package_code_variables(
         &mut self,
         code: &CompiledCode,
-        names: &[String],
+        scope: &crate::opcode::EvalScope,
         bound: &mut Vec<(Symbol, Option<Value>)>,
     ) {
+        let names = &scope.names;
         // Sorted, and no other sigil stands between two names with a `&`.
         let first = names.partition_point(|name| name.as_str() < "&");
         for name in names[first..].iter().take_while(|n| n.starts_with('&')) {
             if !crate::env::is_plain_user_lexical(name)
                 || self.find_local_slot(code, name).is_some()
+                || scope.routines.iter().any(|sub| sub.as_str() == &name[1..])
             {
                 continue;
             }
