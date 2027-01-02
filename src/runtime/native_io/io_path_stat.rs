@@ -161,8 +161,9 @@ impl Interpreter {
 // Cost: O(1).
 fn io_path_spec_name(attributes: &AttrMap) -> String {
     match attributes.get("SPEC").map(|v| v.view()) {
-        Some(ValueView::Package(n)) => n.resolve().to_string(),
-        Some(ValueView::Instance { class_name, .. }) => class_name.resolve().to_string(),
+        Some(ValueView::Package(class) | ValueView::Instance { class_name: class, .. }) => {
+            crate::value::user_facing_type_name(class.as_str()).into_owned()
+        }
         _ => "IO::Spec::Unix".to_string(),
     }
 }

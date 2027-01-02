@@ -868,7 +868,7 @@ mod vm_slip_hash_sources;
 mod vm_slot_type_constraint;
 pub(crate) mod vm_undefined_operands;
 mod vm_user_infix_candidates;
-mod vm_user_iterator_lazy;
+pub(crate) mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
 mod vm_aggregate_assign_form;
 mod vm_attr_owner;

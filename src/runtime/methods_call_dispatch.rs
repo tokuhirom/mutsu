@@ -245,6 +245,10 @@ impl Interpreter {
         }
         if matches!(method, "fmt" | "split") && self.any_text_proto_has_no_candidate(&target, method)
         {
+            // `IO::Spec::Unix.split` of a class derived from it.
+            if let Some(result) = self.io_spec_class_row(&target, method, &args) {
+                return result;
+            }
             return Err(super::methods_signature_errors::make_no_candidates_error(
                 method, &target, &args,
             ));
@@ -1004,22 +1008,7 @@ impl Interpreter {
         // argument it does not admit, a call with many arguments), so the row
         // is found by its owner here, which accepts any argument as the
         // method did before it was a row.
-        let spec = match crate::runtime::SpecKind::of(&target) {
-            Some(kind) => Some((kind, None)),
-            None => self
-                .inherited_spec_kind(&target, method_sym())
-                .map(|kind| (kind, Some(Value::package(Symbol::intern(kind.class_name()))))),
-        };
-        if let Some((kind, base)) = spec
-            && let Some(result) = crate::builtins::method_table::invoke_owner(
-                self,
-                kind.owners(),
-                method,
-                &args,
-                // The rows know the built-in classes alone.
-                || base.unwrap_or_else(|| target.clone()),
-            )
-        {
+        if let Some(result) = self.io_spec_class_row(&target, method, &args) {
             return result;
         }
         // An instance of a user subclass of `Attribute` (`class CosOfAttr is

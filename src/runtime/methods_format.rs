@@ -125,7 +125,7 @@ impl Interpreter {
         iterator: &Value,
         separator: &str,
     ) -> Result<Value, RuntimeError> {
-        let items = super::value_to_list(&self.list_from_iterator("List", iterator)?);
+        let items = super::value_to_list(&self.list_from_iterator("Array", iterator)?);
         let count = super::sprintf::sprintf_directive_count(fmt);
         self.format_handle_iterator(fmt, count, &items, separator)
     }
