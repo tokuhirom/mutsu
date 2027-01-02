@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # A variable that an `EVAL` declares is its own: the variable of that name of
 # the file around the routine that runs the `EVAL` keeps its value.
 
-plan 25;
+plan 31;
 
 my $s = 1;
 my @a = 1;
@@ -49,3 +49,15 @@ check 'my @a = 7; sub g { @a.push: 8 }; g; @a.elems', 2, 'a sub of the EVAL writ
 sub writes { EVAL '$s = 4; @a = 4, 4; %v<p> = 4; c()' }
 is writes(), 1, 'an EVAL reads the code variable of the file';
 is state-of-file(), '4 4 4 1 2 1', 'and writes the variables of the file';
+
+# A constant is the `EVAL`'s own as well, for a further `EVAL` in it too.
+constant SK = 23;
+constant $sk = 23;
+sub in-sub($code) { EVAL $code }
+is in-sub('constant SK = 28; EVAL("SK") ~ SK'), '2828', 'a constant';
+is in-sub('constant \SK = 29; EVAL("SK") ~ SK'), '2929', 'a constant with a backslash';
+is in-sub('constant $sk = 28; EVAL(q<$sk>) ~ $sk'), '2828', 'a constant with a sigil';
+sub declares-one { constant SK = 31; EVAL 'SK' }
+is declares-one(), 31, 'the constant of a sub';
+is in-sub('SK') ~ in-sub(q<$sk>), '2323', 'the constants of the file';
+is SK ~ $sk, '2323', 'the file itself';

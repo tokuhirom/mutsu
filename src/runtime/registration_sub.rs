@@ -979,7 +979,19 @@ impl Interpreter {
         );
         let shadows_outer_eval_name = (is_in_eval && is_outer_amp_name(&code_var_key))
             || ModuleOuterAmpNames::holds(&code_var_key);
-        !shadows_outer_eval_name
+        !shadows_outer_eval_name && !self.runs_type_body()
+    }
+
+    /// Whether the body of a class or a role runs. A `&name` its environment
+    /// holds can be a variable of the scope around the type, which a routine of
+    /// the body hides; two declarations of the body itself the parser refuses.
+    // Cost: O(1), registry probes.
+    fn runs_type_body(&self) -> bool {
+        let package = self.current_package_sym();
+        let registry = self.types.registry();
+        registry.classes.contains_key(package.as_str())
+            || registry.roles.contains_key(package.as_str())
+            || registry.role_composition_scopes.contains(&package)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1763,6 +1775,7 @@ impl Interpreter {
                 && !(multi && Self::is_family_dispatcher_of(existing, name))
                 && !shadows_outer_eval_name
                 && !allow_lexical_shadow
+                && !self.runs_type_body()
                 && !imported_routine_alias
                 && !is_our_scoped
                 && !is_method_value_decl

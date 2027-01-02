@@ -107,6 +107,10 @@ pub struct ScopeFrame {
     /// What the class or role body of `type_body` declares besides its
     /// variables. Compile-time only, like `scalar_types`.
     pub body_terms: Vec<BodyTerm>,
+    /// The routines this scope declares, as far as they are noted: each hides
+    /// a code variable of the name further out. Compile-time only, like
+    /// `scalar_types`.
+    routines: std::collections::HashSet<crate::symbol::Symbol>,
 }
 
 /// A constant, an enum, an enum's key, a subset or a `my` rule (`&r`) of a
@@ -119,6 +123,18 @@ pub struct BodyTerm {
 }
 
 impl ScopeFrame {
+    /// Note that this scope declares the routine `name`.
+    // Cost: O(1) expected.
+    pub fn note_routine(&mut self, name: crate::symbol::Symbol) {
+        self.routines.insert(name);
+    }
+
+    /// Whether this scope is noted to declare the routine `name`.
+    // Cost: O(1) expected.
+    pub fn declares_routine(&self, name: crate::symbol::Symbol) -> bool {
+        self.routines.contains(&name)
+    }
+
     /// Whether the class or role body declares `name` as one of its terms.
     // Cost: O(t), t = the body's terms.
     pub fn declares_body_term(&self, name: &str) -> bool {
@@ -437,6 +453,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             no_block: false,
             type_body: None,
             body_terms: Vec::new(),
+            routines: Default::default(),
         }
     }
 }

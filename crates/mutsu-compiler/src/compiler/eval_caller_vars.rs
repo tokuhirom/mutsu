@@ -18,6 +18,8 @@ pub(super) struct EvalCallerVars {
     /// In a body compiled again at run time: the names the `EVAL` calls
     /// written in it reach through a variable, as its first compile found.
     recompiled: std::rc::Rc<[Symbol]>,
+    /// Likewise the package's routines that hide a variable of the name.
+    pub(super) recompiled_routines: std::rc::Rc<[Symbol]>,
 }
 
 impl Compiler {
@@ -32,6 +34,7 @@ impl Compiler {
             code_vars: names.into(),
             import_sets: self.lexical_import_chain.as_slice().into(),
             recompiled: Default::default(),
+            recompiled_routines: Default::default(),
         };
     }
 
@@ -42,6 +45,18 @@ impl Compiler {
         let Some((first, rest)) = origin.eval_scopes.split_first() else {
             return;
         };
+        // A `sub` of the package that hides a `&name` is no routine the block
+        // holds (`note_eval_scope_names`).
+        self.eval_caller_vars.recompiled_routines = first
+            .routines
+            .iter()
+            .filter(|name| !origin.lexsub_refs.contains(name))
+            .filter(|name| {
+                let amp = crate::symbol::amp_sym(**name);
+                first.names.iter().any(|known| known == amp.as_str())
+            })
+            .copied()
+            .collect();
         self.eval_caller_vars.recompiled = first
             .code_vars
             .iter()

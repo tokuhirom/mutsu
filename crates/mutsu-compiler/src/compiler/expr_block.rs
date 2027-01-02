@@ -2333,10 +2333,9 @@ impl Compiler {
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).
             // One whose routine hides a held one of the name has no slot here.
-            let local_slot = self.code_var_slot(name).or_else(|| {
-                self.hides_enclosing_lexsub(name)
-                    .then_some(OpCode::NO_CODE_SLOT)
-            });
+            let local_slot = self
+                .code_var_slot(name)
+                .or_else(|| self.hides_held_code(name).then_some(OpCode::NO_CODE_SLOT));
             self.note_unscoped_amp_read(name);
             self.note_lexsub_code_var(name);
             if let Some(chain_idx) = self.lexical_import_chain_idx(name_sym) {
