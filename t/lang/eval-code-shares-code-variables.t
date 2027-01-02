@@ -3,7 +3,7 @@ use Test;
 # Code made by an `EVAL` holds the variable `&z` of the code around it, not the
 # value it had during the `EVAL` (#26017).
 
-plan 27;
+plan 31;
 
 {
     my &z = { 1 };
@@ -156,4 +156,15 @@ is y(), 1, '... leaves the sub alone';
     my @held = &z, &z;
     &z = { 2 };
     is @held.map({ $_() }).join(','), '1,1', 'a list takes the value, not the variable';
+}
+
+{
+    my &z = { 1 };
+    is (EVAL 'sub z { 2 }; &z, 1')[0](), 2, 'a sub of the EVAL in a list';
+    is (EVAL 'sub z { 2 }; my %h = a => &z; %h<a>()'), 2, '... and in a Pair';
+    is z(), 1, '... leaves the variable alone';
+}
+{
+    my (&z, &y) := EVAL 'sub z($x) { $x * 2 }; sub y { 1 }; &z, &y';
+    is z(5), 10, 'variables bound to the subs of their names';
 }
