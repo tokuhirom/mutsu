@@ -22,6 +22,12 @@ use crate::runtime::StaticCallSite;
 use crate::runtime::call_site::CallSite;
 use crate::vm::CallArgKinds;
 
+/// The names of a call that passes none.
+static NO_NAMES: NamedArgsSpec = NamedArgsSpec {
+    entries: Vec::new(),
+    keys: Vec::new(),
+};
+
 /// The name `npb`'s value has in the body, when it has exactly one.
 // Cost: O(1).
 fn body_name<'a>(pd: &'a ParamDef, npb: &'a NamedParamBind) -> Option<&'a str> {
@@ -360,13 +366,16 @@ impl Interpreter {
             },
             literals,
         );
-        let only = spec.and_then(|spec| {
-            let cf = self.named_light_callee(name, fns)?;
-            (cf.named_call_plan
-                .as_deref()
-                .is_none_or(|p| !p.named_slurpy && !p.array_slurpy)
-                && self.named_light_admits(&cf, stack.top(n)?, spec, None))
-            .then_some((cf, spec))
+        // A call that names nothing binds here too, for a sub whose named
+        // parameters can all be omitted.
+        let given = spec.map_or(&NO_NAMES, |spec| &**spec);
+        let only = self.named_light_callee(name, fns).and_then(|cf| {
+            let plan = cf.named_call_plan.as_deref();
+            let named = |pb: &LightParamBind| matches!(pb, LightParamBind::Named(_));
+            ((spec.is_some() || plan.is_some_and(|p| p.params.iter().any(named)))
+                && plan.is_none_or(|p| !p.named_slurpy && !p.array_slurpy)
+                && self.named_light_admits(&cf, stack.top(n)?, given, None))
+            .then_some(cf)
         });
         if only.is_none() && !(reaches && (qualified || self.has_multi_candidates_cached_sym(name)))
         {
@@ -378,7 +387,7 @@ impl Interpreter {
         *effected = true;
         self.sync_source_line(run.body, usize::from(at));
         self.set_pending_callsite_line(None);
-        if let Some((cf, spec)) = only {
+        if let Some(cf) = only {
             let args = stack.pop_n(n)?;
             // A sub of another unit runs against its own nested subs' table.
             let own_fns = cf.compiled_fns.as_deref();
@@ -387,7 +396,7 @@ impl Interpreter {
                 &args,
                 own_fns.unwrap_or(fns),
                 (name.as_str(), name),
-                Some(spec),
+                Some(given),
                 &site,
             );
             return self.spec_sub_done(done, stack);
