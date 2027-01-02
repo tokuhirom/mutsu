@@ -1,3 +1,5 @@
+use super::vm_call_autothread::arg_is_junction;
+use super::vm_junction_threading::sources_beside_eigenstate;
 use super::*;
 
 /// What the caller of a closure knows about the block's implicit `$_`.
@@ -148,73 +150,55 @@ impl Interpreter {
         }
     }
 
-    /// Find the first positional argument that is a Junction and whose corresponding
-    /// parameter type constraint does not accept Junction (i.e., needs auto-threading).
-    /// Returns the index of that argument, or None if no auto-threading is needed.
+    /// The argument whose Junction a call of the closure `data` threads over
+    /// next: one that its parameter does not take whole, picked by
+    /// `pick_autothread_junction_index`. `None` when nothing threads.
+    // Cost: O(a) without a Junction, a = arguments; else O(a * (p + d)), p =
+    // parameters, d = the subsets between a type and its base.
     fn find_junction_autothread_arg_with_pointy(
         &self,
         data: &crate::value::SubData,
         args: &[Value],
         is_pointy_block: bool,
     ) -> Option<usize> {
-        // Collect positional param_defs (skip named)
-        let positional_params: Vec<&crate::ast::ParamDef> = data
+        if !args.iter().any(arg_is_junction) {
+            return None;
+        }
+        let mut positional_params = data
             .param_defs
             .iter()
-            .filter(|pd| !pd.named && !pd.slurpy && !pd.double_slurpy && !pd.onearg)
+            .filter(|pd| !pd.named && !pd.slurpy && !pd.double_slurpy && !pd.onearg);
+        let named_param = |key: &str| {
+            data.param_defs.iter().find(|pd| {
+                pd.named
+                    && !pd.slurpy
+                    && !pd.double_slurpy
+                    && crate::value::signature::collect_named_names(pd, &pd.name, false)
+                        .iter()
+                        .any(|name| name == key)
+            })
+        };
+        let threading: Vec<usize> = (0..args.len())
+            .filter(|&at| {
+                let arg = &args[at];
+                // A Pair for no named parameter stands at a positional.
+                let named = match arg.view() {
+                    ValueView::Pair(key, _) => named_param(key),
+                    _ => None,
+                };
+                // A positional past the last parameter goes to a slurpy, or
+                // is an arity error.
+                let pd = match named {
+                    Some(pd) => Some(pd),
+                    None => positional_params
+                        .next()
+                        .filter(|_| !matches!(arg.view(), ValueView::Pair(..))),
+                };
+                arg_is_junction(arg)
+                    && pd.is_some_and(|pd| self.closure_param_threads_junction(pd, is_pointy_block))
+            })
             .collect();
-
-        // Also filter out named args from the args list to get positional args
-        let mut positional_idx = 0usize;
-        for (i, arg) in args.iter().enumerate() {
-            // Skip named args (pairs where key matches a named param). Tag
-            // probes first: a `view()` of a lazy Match argument (a subst
-            // replacement block's `$/`) would materialize it on every call.
-            if arg.is_any_pair_value()
-                && let ValueView::Pair(_, _) = arg.view()
-            {
-                // Check if this is a named argument
-                let is_named = data.param_defs.iter().any(|pd| {
-                    pd.named
-                        && if let ValueView::Pair(key, _) = arg.view() {
-                            pd.name.trim_start_matches('$').trim_start_matches(':') == key.as_str()
-                        } else {
-                            false
-                        }
-                });
-                if is_named {
-                    continue;
-                }
-            }
-
-            if arg.is_junction_value() {
-                // Check if the corresponding param accepts Junction
-                if let Some(pd) = positional_params.get(positional_idx) {
-                    if self.closure_param_threads_junction(pd, is_pointy_block) {
-                        return Some(i);
-                    }
-                }
-                // If no param_def found (extra args), implicit Any rejects Junction
-                else if positional_idx >= positional_params.len() {
-                    // Slurpy or extra - don't auto-thread
-                }
-            }
-            positional_idx += 1;
-        }
-        args.iter().position(|arg| {
-            arg.is_any_pair_value()
-                && matches!(arg.view(), ValueView::Pair(key, value)
-                if value.is_junction_value()
-                    && data.param_defs.iter().any(|pd| {
-                        pd.named
-                            && !pd.slurpy
-                            && !pd.double_slurpy
-                            && crate::value::signature::collect_named_names(pd, &pd.name, false)
-                                .iter()
-                                .any(|name| name == key)
-                            && self.closure_param_threads_junction(pd, is_pointy_block)
-                    }))
-        })
+        (!threading.is_empty()).then(|| self.pick_autothread_junction_index(args, &threading))
     }
 
     /// Whether a junction passed for the parameter `pd` of a closure is
@@ -534,8 +518,6 @@ impl Interpreter {
         // auto-threading when the param has no type constraint.
         if let Some(junction_idx) =
             self.find_junction_autothread_arg_with_pointy(data, &args, cc.is_pointy_block)
-            && let Some((kind, values, named)) =
-                Self::extract_junction_from_arg(&args[junction_idx])
         {
             // The primers are merged already: each thread calls the code
             // object without them.
@@ -547,22 +529,30 @@ impl Interpreter {
                 crate::gc::Gc::new(unprimed)
             });
             let data = unprimed.as_ref().unwrap_or(data);
-            let mut results = Vec::with_capacity(values.len());
-            for eigenvalue in values.iter() {
-                let mut threaded_args = args.clone();
-                threaded_args[junction_idx] = match &named {
-                    Some(name) => Value::pair(name.clone(), eigenvalue.clone()),
-                    None => eigenvalue.clone(),
-                };
-                results.push(self.call_compiled_closure_with_topic(
+            // The names the call site gave stand at the positions of its own
+            // arguments, which the primers shift.
+            let sources = self
+                .dispatch
+                .take_pending_call_arg_sources_shared()
+                .filter(|_| !primed);
+            let threaded = self.call_per_eigenstate(&args, junction_idx, &mut |vm, args, at| {
+                vm.dispatch
+                    .set_pending_call_arg_sources_shared(sources_beside_eigenstate(
+                        sources.as_ref(),
+                        at,
+                    ));
+                vm.call_compiled_closure_with_topic(
                     data,
                     cc,
-                    threaded_args,
+                    args,
                     ClosureTopic::from_loop(explicit_topic.clone(), capture_rw_topic),
                     compiled_fns,
-                )?);
+                )
+            })?;
+            if let Some(threaded) = threaded {
+                return Ok(threaded);
             }
-            return Ok(Value::junction(kind, results));
+            self.dispatch.set_pending_call_arg_sources_shared(sources);
         }
 
         // Check for "backdoor" private attribute access:

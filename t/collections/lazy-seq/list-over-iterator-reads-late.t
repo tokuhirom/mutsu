@@ -32,6 +32,11 @@ my @cases = (
     Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = Seq.new(I.new).List; say ($l.Seq.head(3)).raku; say $n｣,
     Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = Seq.new(I.new).List; say ($l.Seq[2]).raku; say $n｣,
     Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = Seq.new(I.new).List; say (do { my $s = $l.Seq; 1 }).raku; say $n｣,
+    Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = List.from-iterator(I.new); say (Seq.new(I.new).values.head(3)).raku; say $n｣,
+    Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = List.from-iterator(I.new); say (do { my ($p, $q) = $l; ($p, $q) }).raku; say $n｣,
+    Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = List.from-iterator(I.new); say (do { my $r; for @$l { $r = $_; last }; $r }).raku; say $n｣,
+    Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = List.from-iterator(I.new); say ($l.flat.head, $l.unique.head, $l.pairs.head).raku; say $n｣,
+    Q｢my $n = 0; my class I does Iterator { has $.i = 0; method pull-one { $n++; $n > 20 ?? die("read on") !! $!i++ } }; my $l = List.from-iterator(I.new); say ($l.List[1]).raku; say $n｣,
 );
 my @expected = (
     "(0, 1, 2).Seq\n3\n",
@@ -54,6 +59,11 @@ my @expected = (
     "(0, 1, 2).Seq\n3\n",
     "2\n3\n",
     "1\n0\n",
+    "(0, 1, 2).Seq\n3\n",
+    "(0, 1)\n2\n",
+    "0\n1\n",
+    "(0, 0, 0 => 0)\n1\n",
+    "1\n2\n",
 );
 
 plan +@cases;
