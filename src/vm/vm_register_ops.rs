@@ -283,6 +283,10 @@ impl Interpreter {
             if v.is_nil() {
                 continue;
             }
+            // Its code may write it beside a read-only variable of the name.
+            if facts.has_code {
+                self.decide_captured_cell(&name, &v);
+            }
             if name.starts_with('&') {
                 Self::add_regex_routine(&mut routines, &name);
             } else if facts.has_code
