@@ -159,6 +159,10 @@ impl Compiler {
         // A routine of the block or routine body around the type is that
         // scope's `&name` binding for the method, as for a closure there.
         method_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        let code_vars = self.next_method_eval_names.iter();
+        method_compiler.seed_enclosing_lexsubs(
+            code_vars.filter_map(|name| name.strip_prefix('&').map(Symbol::intern)),
+        );
         method_compiler
             .lexical_rules
             .clone_from(&self.lexical_rules);
