@@ -87,9 +87,6 @@ impl Interpreter {
             if !data.is_bare_block {
                 next.name = assumed_name(data.name);
             }
-            // The routine it calls checks what it returns; the primed one
-            // declares nothing of its own.
-            next.env.remove("__mutsu_return_type");
             // A primed `WhateverCode` is a plain `Block`.
             if Self::is_whatever_code_value(target) {
                 next.env.remove("__mutsu_callable_type");
