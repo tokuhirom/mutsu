@@ -454,6 +454,25 @@ impl Interpreter {
             .filter(|value| value.is_container_ref())
     }
 
+    /// The array or hash `name` that the package `owner` declares with `our`:
+    /// the container twin of [`Self::our_package_scalar_binding_in`].
+    // Cost: O(1) for a name no `our` variable has; else as
+    // `our_package_scalar_binding_in`.
+    pub(crate) fn our_package_container_binding_in(
+        &self,
+        name: &str,
+        owner: Symbol,
+    ) -> Option<Value> {
+        if !name.starts_with(['@', '%']) || self.lexicals.our_vars_is_empty() {
+            return None;
+        }
+        let sym = Symbol::intern(name);
+        if !self.lexicals.our_var_unqualified_exists_sym(sym) {
+            return None;
+        }
+        self.our_package_var_entry_in(sym, owner, |key| self.get_our_var_sym(key))
+    }
+
     /// The shared cell backing a bare `our` SCALAR name, as seen from the
     /// routine that is running, together with the `our_vars` key it lives
     /// under.

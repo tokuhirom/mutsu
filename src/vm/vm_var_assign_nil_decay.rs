@@ -359,7 +359,7 @@ impl Interpreter {
         if !has_nil {
             return Ok(());
         }
-        let Some(current) = self.env().get(name).cloned() else {
+        let Some(current) = self.get_env_with_main_alias(name) else {
             return Ok(());
         };
         self.assign_store_nil_default(None, name, &current)

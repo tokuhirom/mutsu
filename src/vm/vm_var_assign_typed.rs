@@ -147,7 +147,7 @@ impl Interpreter {
             return Ok(val);
         }
         let old = self.get_env_with_main_alias(name).unwrap_or(Value::NIL);
-        self.hash_container_writethrough_value(None, name, val, &old)
+        self.hash_container_writethrough_value(None, name, val, &old.deref_container())
     }
 
     /// Follow the `__mutsu_sigilless_alias::` chain from `source_name` to the

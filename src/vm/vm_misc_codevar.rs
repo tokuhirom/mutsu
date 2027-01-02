@@ -1057,7 +1057,7 @@ impl Interpreter {
         // A whole array/hash assign (`@!a = (...)`) always replaces the value, so
         // there is no stale-copy hazard; pass `None` as the pre-snapshot to force
         // the mirror.
-        let r = self.with_package_container_seeded(code, name_idx, |vm| {
+        let r = self.with_assigned_container_seeded(code, name_idx, |vm| {
             vm.exec_assign_expr_op_inner(code, name_idx, dot_twigil_rmw)
         });
         if r.is_ok() {

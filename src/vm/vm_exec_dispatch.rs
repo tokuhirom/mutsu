@@ -1276,7 +1276,7 @@ impl Interpreter {
                     && !is_rebind
                     && !self.vardecl_context().get()
                     && name.starts_with('%')
-                    && let Some(existing) = self.env().get(&name).cloned()
+                    && let Some(existing) = self.get_env_with_main_alias_sym(&name, name_sym)
                     && let Some(err) =
                         crate::vm::vm_check_read_only::immutable_associative_assignment(
                             &name, &existing,
@@ -1517,7 +1517,7 @@ impl Interpreter {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first
                     // so that typed container assignment sees a Set/Bag/Mix,
                     // not a Hash with element-level type errors.
-                    self.with_own_lexical_seeded(code, (*name_idx, None), |vm| {
+                    self.with_assigned_container_seeded(code, *name_idx, |vm| {
                         vm.coerce_hash_var_value(None, &name, raw_val, attr_site.as_ref())
                     })?
                 } else if name.starts_with('@') {
@@ -1540,15 +1540,15 @@ impl Interpreter {
                         // the store by name, not by slot) resets to the
                         // outgoing container's own `is default(...)` -- see
                         // `array_assign_nil_container_default`.
-                        let old = self.env().get(&name).cloned().unwrap_or(Value::NIL);
+                        let old = self
+                            .get_env_with_main_alias_sym(&name, name_sym)
+                            .unwrap_or(Value::NIL);
                         let coerced = runtime::coerce_to_array(raw_val);
                         self.array_assign_nil_container_default(&name, &old, coerced)
                     } else if let Some(elements) = {
                         // `@!x` lives in the invocant's attribute cell.
                         let current = self
-                            .env()
-                            .get(&name)
-                            .cloned()
+                            .get_env_with_main_alias_sym(&name, name_sym)
                             .or_else(|| self.read_self_attr_cell(&name))
                             .unwrap_or(Value::NIL);
                         self.native_array_buffer_elements(None, &name, &current, &raw_val)
@@ -1564,9 +1564,7 @@ impl Interpreter {
                     } else if let Some(refilled) = {
                         // `@!x` lives in the invocant's attribute cell.
                         let current = self
-                            .env()
-                            .get(&name)
-                            .cloned()
+                            .get_env_with_main_alias_sym(&name, name_sym)
                             .or_else(|| self.read_self_attr_cell(&name));
                         match current {
                             Some(cur) => self.refill_shaped_array(&cur, &raw_val)?,
@@ -1653,7 +1651,7 @@ impl Interpreter {
                     // one in effect — the same as the SetLocal bind path.
                     self.bind_container_by_name(&name, &val)?;
                 } else if name.starts_with('%') && !is_attr_twigil {
-                    val = self.with_own_lexical_seeded(code, (*name_idx, None), |vm| {
+                    val = self.with_assigned_container_seeded(code, *name_idx, |vm| {
                         vm.hash_stored_by_name(&name, name_sym, val)
                     })?;
                 } else if name.starts_with('%')
