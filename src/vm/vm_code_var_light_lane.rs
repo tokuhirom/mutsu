@@ -104,6 +104,13 @@ impl Interpreter {
         } else {
             // A primed routine: its body called with the primers in front.
             let args = super::vm_closure_light_primed::with_primers(&data, &self.stack[start..])?;
+            // The general call threads a Junction over the merged arguments.
+            if args
+                .iter()
+                .any(super::vm_lex_import_light_call::arg_needs_general_call)
+            {
+                return None;
+            }
             if !self.value_call_light_admits(&data, cf, &args) {
                 return None;
             }
