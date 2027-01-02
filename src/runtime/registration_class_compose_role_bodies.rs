@@ -34,6 +34,7 @@ impl Interpreter {
         );
         self.scope_role_names_beside(cx.name, base_role_name, cx.class_body_names);
         let compose_key = format!("class:{}:{resolved_parent_name}", cx.name);
+        let held_defaults = self.types.nested_role_defaults.replace(Vec::new());
         if self
             .types.registry_mut()
             .composed_role_bodies
@@ -85,6 +86,15 @@ impl Interpreter {
                     .remove(&compose_key);
             }
             run?;
+        }
+        // The attributes a block of a body declares read the variables of that
+        // run (`role R { { my $n = 3; has $.a = $n } }`).
+        let defaults = std::mem::replace(&mut self.types.nested_role_defaults, held_defaults);
+        for bound in defaults.iter().flatten() {
+            bound.give_to(&mut cx.class_def.attributes);
+            if let Some(class) = self.types.registry_mut().classes.get_mut(cx.name) {
+                bound.give_to(&mut class.attributes);
+            }
         }
     }
         Ok(())

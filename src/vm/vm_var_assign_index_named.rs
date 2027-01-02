@@ -3806,6 +3806,9 @@ impl Interpreter {
                             };
                             vivified_root = Some(container.clone());
                         } else {
+                            if is_positional {
+                                refuse_key_before_start(&key)?;
+                            }
                             let mut hash = ValueMap::default();
                             // A `:=` installs the bound cell, as the store into
                             // an existing Hash does (#20500).
@@ -3848,6 +3851,9 @@ impl Interpreter {
                             Value::real_array_initialized_at(arr, i),
                         );
                     } else {
+                        if is_positional {
+                            refuse_key_before_start(&key)?;
+                        }
                         let mut hash = ValueMap::default();
                         hash.insert(
                             key.clone(),
@@ -5577,6 +5583,7 @@ impl Interpreter {
                     },
                 );
                 container.with_array_mut(|outer_arr, _| -> Result<bool, RuntimeError> {
+                    refuse_key_before_start(&inner_key)?;
                     let Ok(inner_i) = inner_key.parse::<usize>() else {
                         return Ok(false);
                     };
@@ -5717,6 +5724,7 @@ impl Interpreter {
                         // the inner node, which `gc_data_mut` writes in place.
                         arr[inner_i].clone().with_array_mut(
                             |inner_arr, kind| -> Result<(), RuntimeError> {
+                                refuse_key_before_start(&outer_key)?;
                                 if let Ok(j) = outer_key.parse::<usize>() {
                                     if matches!(
                                         *kind,
@@ -7392,6 +7400,7 @@ impl Interpreter {
                     if let Some(next) =
                         cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
                             let _structure = self.chained_path_guard(place, &var_name, &indices[..depth - 1], &positional_flags[..depth - 1]);
+                            refuse_key_before_start(key)?;
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, if level == 0 { &native_fill } else { &row_fill }))?;
@@ -7561,6 +7570,7 @@ hash.insert(
                         // Retry this level
                         if let Some(next) =
                             cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
+                                refuse_key_before_start(key)?;
                                 if let Ok(i) = key.parse::<usize>() {
                                     let arr = crate::value::gc_data_mut(arr_arc);
                                     Self::autoviv_resize_tracking(
@@ -7702,6 +7712,7 @@ hash.insert(
                                 &indices[..depth - 1],
                                 &positional_flags[..depth - 1],
                             );
+                            refuse_key_before_start(key)?;
                             if let Ok(i) = key.parse::<usize>() {
                                 if bind_cell.is_none()
                                     && matches!(
@@ -7814,6 +7825,7 @@ hash.insert(
                         // Autovivify at final level
                         if is_positional {
                             let mut arr = Vec::new();
+                            refuse_key_before_start(key)?;
                             if let Ok(i) = key.parse::<usize>() {
                                 Self::autoviv_resize(&mut arr, i + 1, row_fill.clone())?;
                                 arr[i] = leaf_val.clone();
@@ -8487,6 +8499,7 @@ hash.insert(
                 // Interior mutation: write into the array via raw pointer
                 // so the change is visible to all holders of the same Arc.
                 let mut val = val;
+                refuse_key_before_start(&key)?;
                 if let Ok(i) = key.parse::<usize>() {
                     if bind_cell.is_none() && bind_source.is_none() {
                         val = self.checked_computed_element(
@@ -8671,6 +8684,7 @@ hash.insert(
             ValueView::Instance { attributes, .. }
                 if attributes.contains_key(crate::symbol::wk::array_storage()) =>
             {
+                refuse_key_before_start(&key)?;
                 if let Ok(i) = key.parse::<usize>() {
                     let mut refused = None;
                     attributes.with_attr_mut("__mutsu_array_storage", |storage| {
@@ -9392,6 +9406,7 @@ pub(crate) fn assign_into_nested_container_keyed(
         // through to `with_array_mut`/`with_hash_mut`, which return
         // `None` for an Instance and silently no-op the write.
     } else if let Some(r) = target.with_array_mut(|arr, kind| -> Result<(), RuntimeError> {
+        refuse_key_before_start(outer_key)?;
         if let Ok(i) = outer_key.parse::<usize>() {
             // A List's slot is writable only through a container it holds.
             if kind.is_immutable_list()
@@ -9422,6 +9437,20 @@ pub(crate) fn assign_into_nested_container_keyed(
         });
     }
     Ok(())
+}
+
+/// Refuse a computed `[ ]` subscript that names a place before the first element
+/// (`my $i = -1; %h<a>[$i] = 9`), which no array has. `key` is the subscript's text.
+// Cost: O(1) for a key from 0 up, else O(k), k = length of `key`.
+fn refuse_key_before_start(key: &str) -> Result<(), RuntimeError> {
+    match key.strip_prefix('-').map(|_| key.parse::<f64>()) {
+        Some(Ok(at)) if at <= -1.0 => Err(RuntimeError::out_of_range(
+            "Index",
+            Value::int(at as i64),
+            "0..^Inf",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Store `val` under `key` in `hash`. When `key_object` is given and the

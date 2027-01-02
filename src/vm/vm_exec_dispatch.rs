@@ -2078,8 +2078,15 @@ impl Interpreter {
                 }
                 // The captured source of the bind came as its cell
                 // (`hidden_bind_source`).
-                if is_rebind && bind_source.is_none() && val.is_container_ref() {
+                if is_rebind
+                    && (bind_source.is_none() && val.is_container_ref()
+                        // An `@`/`%` variable holds the aggregate itself.
+                        || name.starts_with(['@', '%']))
+                {
                     self.bind_our_var_of_method_class(name_sym, &val);
+                    if name.starts_with(['@', '%']) {
+                        self.bind_our_var_of_package(name_sym, &val);
+                    }
                 }
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
@@ -7302,18 +7309,11 @@ impl Interpreter {
                 if let Some(class_name) = self.types.defining_class.clone() {
                     self.register_runtime_attribute(&class_name, spec)?;
                     *ip += 1;
-                } else if self
-                    .types
-                    .registry()
-                    .classes
-                    .get(&spec.enclosing_class)
-                    .is_some_and(|class_def| {
-                        class_def
-                            .attributes
-                            .iter()
-                            .any(|a| a.name == spec.decl.name && a.sigil == spec.decl.sigil)
-                            || class_def.class_level_attrs.contains_key(&spec.decl.name)
-                    })
+                } else if self.type_declares_attribute(&spec.enclosing_class, &spec.decl)
+                    || self.type_declares_attribute(
+                        self.lexical_closure_package_sym().as_str(),
+                        &spec.decl,
+                    )
                     || self.package_body_accepts_attributes()
                 {
                     // A lexical or nested class is stored under a name of
