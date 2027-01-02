@@ -216,7 +216,9 @@ fn static_aggregate_name(stmt: &Stmt) -> Option<&str> {
             ..
         } if custom_traits.is_empty()
             && (name.starts_with('@') || name.starts_with('%'))
-            && !name.contains('*') =>
+            && !name.contains('*')
+            // `my ($p, $q) = 1, 2` reads the list it was just given.
+            && !crate::ast::signature_decl::is_staging_name(name) =>
         {
             Some(name.as_str())
         }

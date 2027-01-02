@@ -88,6 +88,32 @@ impl Interpreter {
         Ok(Self::itemize_attr_store_value(attr.sigil, value))
     }
 
+    /// What the `$` or `&` attribute `attr` of the role `role_name` holds once
+    /// its default gave `value`: an initializer is assigned, so it is
+    /// converted and checked.
+    // Cost: O(1) expected for a nominal type, plus the `where` clause.
+    pub(super) fn role_scalar_default(
+        &mut self,
+        role_name: &str,
+        attr: &ClassAttributeDef,
+        constraint: Option<&str>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        // The type object of the declaration, or the value of `is default`.
+        if attr.default_is_seed || attr.default_is_trait {
+            return Ok(value);
+        }
+        if value.is_nil() {
+            return Ok(self
+                .role_attr_cell_default(role_name, &attr.name)
+                .unwrap_or_else(|| self.unset_attr_value(attr.sigil, constraint)));
+        }
+        if attr.type_constraint.is_none() && attr.where_constraint.is_none() {
+            return Ok(Self::itemize_attr_store_value(attr.sigil, value));
+        }
+        self.checked_role_scalar(role_name, attr, constraint, value)
+    }
+
     /// What the `@` or `%` attribute `attr` of the role `role_name` holds once
     /// its default gave `value`: an Array or a Hash of its own, of the declared
     /// element type `constraint`.
