@@ -92,6 +92,18 @@ impl Interpreter {
         })
     }
 
+    /// The type that a constant `name` of the running package, or of one around
+    /// it, holds. The env may bind the name to a type of whoever called.
+    // Cost: O(d), d = packages around the running one.
+    pub(super) fn package_constant_type(&self, name: &str) -> Option<Value> {
+        if self.current_package_is_global() {
+            return None;
+        }
+        let term = crate::runtime::term_names::term_key_sym(Symbol::intern(name));
+        self.package_chain_var_fallback(term)
+            .filter(|held| matches!(held.view(), ValueView::Package(_)))
+    }
+
     /// [`Self::bare_word_memo_answer`] for a compiled body (ADR-22989), which
     /// runs under its routine's package but pushes no frame. The routine's
     /// own frame filled the memo, and the packages a frame adds are fixed by
