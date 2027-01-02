@@ -619,7 +619,7 @@ impl Interpreter {
     /// Whether a call at `code` by constant `name_idx` reaches the name-keyed
     /// light-call caches: no probe ahead of them can claim it.
     // Cost: O(1), the probes.
-    pub(super) fn name_reaches_light_caches(&self, code: &CompiledCode, name_idx: u32) -> bool {
+    pub(super) fn name_reaches_light_caches(&mut self, code: &CompiledCode, name_idx: u32) -> bool {
         let name_sym = code.const_sym(name_idx);
         let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
         !(code.lexical_routine_at(name_idx).is_some()
@@ -628,7 +628,8 @@ impl Interpreter {
                 != 0
             || name_sym == crate::symbol::wk::callsame()
             || name_sym == crate::symbol::wk::nextsame()
-            || crate::qualified::is_qualified(name_sym)
+            || (crate::qualified::is_qualified(name_sym)
+                && !self.qualified_name_always_visible(name_sym))
             || IncrementOp::from_routine_name(name_str).is_some()
             || self.dispatch.empty_sig_proto_names.contains(&name_sym)
             || code.may_declare_static_view_routine()
@@ -642,7 +643,8 @@ impl Interpreter {
     /// package it resolves under. `None` when any probe ahead of that hit could
     /// claim the call (a frame-lexical routine, a frame-activation binding, the
     /// a static view this code declares, a dispatcher builtin, an `nqp::` op or atomic helper,
-    /// a qualified name, an increment operator, an empty-signature proto, the
+    /// a qualified name that only a binding in scope may show, an increment
+    /// operator, an empty-signature proto, the
     /// cache bypass list), when it has a named or slipped argument, or when
     /// the cache holds no body for it (ADR-19288: a loop kernel calls a sub
     /// kernel only where the generic call would reach it).
@@ -1220,7 +1222,9 @@ impl Interpreter {
         // (see its comment), applied to a qualified sub CALL (`Pkg::sub(...)`)
         // rather than a bareword term -- a call name never reaches that
         // function, so the two chokepoints need the same check independently.
-        if crate::qualified::is_qualified(code.const_sym(name_idx)) {
+        if crate::qualified::is_qualified(code.const_sym(name_idx))
+            && !self.qualified_name_always_visible(code.const_sym(name_idx))
+        {
             let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
             if !self.qualified_name_visible_here(name_str) {
                 return Some(Err(RuntimeError::new(format!(

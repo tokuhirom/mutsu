@@ -270,6 +270,20 @@ impl Interpreter {
         .filter(|cf| takes_values(cf))
     }
 
+    /// `Some` when no routine of the name that the `CallFunc` at body op `at`
+    /// calls binds a caller's variable: whichever of a `multi`'s candidates
+    /// wins, its parameters take the arguments' values.
+    // Cost: O(c * p), c = registered routines of the name, p = parameters.
+    pub(super) fn spec_named_sub_takes_values(&mut self, run: &SpecRun<'_>, at: u16) -> Option<()> {
+        let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at)) else {
+            return None;
+        };
+        let name = run.body.const_sym(*name_idx);
+        let any = crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize;
+        (self.registered_routine_binds_container_at_sym(name.as_str(), name, any) == Some(false))
+            .then_some(())
+    }
+
     /// `CallSub` of a call with named arguments, or of a `multi`: the call at
     /// body op `at` on the top `n` values of `stack`. A cached light call of
     /// an `only` sub takes the names out of band; a `multi` is called through
@@ -319,10 +333,10 @@ impl Interpreter {
         self.sync_world_tokens();
         let name = run.body.const_sym(name_idx);
         let reaches = self.name_reaches_light_caches(run.body, name_idx);
+        let qualified = crate::qualified::is_qualified(name);
         // The named call op asks its own cache for a qualified name too.
-        let qualified_named = spec.is_some()
-            && crate::qualified::is_qualified(name)
-            && !self.lexicals.amp_param_shadowed_names.contains(&name);
+        let qualified_named =
+            spec.is_some() && qualified && !self.lexicals.amp_param_shadowed_names.contains(&name);
         if !(reaches || qualified_named)
             || stack.top(n)?.iter().any(|a| {
                 a.is_any_pair_value()
@@ -354,7 +368,8 @@ impl Interpreter {
                 && self.named_light_admits(&cf, stack.top(n)?, spec, None))
             .then_some((cf, spec))
         });
-        if only.is_none() && !(reaches && self.has_multi_candidates_cached_sym(name)) {
+        if only.is_none() && !(reaches && (qualified || self.has_multi_candidates_cached_sym(name)))
+        {
             return None;
         }
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {

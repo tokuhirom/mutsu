@@ -111,7 +111,11 @@ impl Interpreter {
     /// `Pkg::name`, when a call here of `data`, the dispatcher an import binds
     /// `name` to, is the call of that name and nothing else.
     // Cost: O(1) for the scope that asked last; otherwise O(c), c = candidates.
-    fn imported_proto_family_name(&mut self, name: Symbol, data: &Gc<SubData>) -> Option<Symbol> {
+    pub(super) fn imported_proto_family_name(
+        &mut self,
+        name: Symbol,
+        data: &Gc<SubData>,
+    ) -> Option<Symbol> {
         if !crate::runtime::imported_multi_cache::enabled()
             || Self::imported_family_changed(data)
             || self.in_lvalue_assignment

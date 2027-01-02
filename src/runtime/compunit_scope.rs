@@ -428,7 +428,7 @@ impl Interpreter {
     /// name, not a real declared package, and treating it as an ancestor of
     /// everything would defeat this gate for any code running outside a
     /// declared package.
-    fn current_package_is_ancestor_of(&self, name: Symbol) -> bool {
+    pub(super) fn current_package_is_ancestor_of(&self, name: Symbol) -> bool {
         crate::qualified::package_ancestors(self.current_package_sym()).any(|pkg| {
             pkg != crate::symbol::wk::global_package()
                 && (name == pkg || crate::qualified::is_inside_package(name, pkg))
@@ -519,7 +519,7 @@ impl Interpreter {
 /// that also acts as a namespace (`IO::Path`, `Proc::Async`,
 /// `Lock::Async`, `Distribution::Hash`, ...), so it is answered by the
 /// existing builtin-type list rather than duplicated.
-fn top_segment_is_setting_package(top: &str) -> bool {
+pub(super) fn top_segment_is_setting_package(top: &str) -> bool {
     matches!(
         top,
         "CX" | "EXPORTHOW"
@@ -550,7 +550,7 @@ impl crate::runtime::module_state::ModuleState {
         !self.world.prelude_registered_functions.read().is_empty()
     }
 
-    fn package_granted_in_unit_chain(&self, start: Symbol, top: &str) -> bool {
+    pub(super) fn package_granted_in_unit_chain(&self, start: Symbol, top: &str) -> bool {
         let mut unit = Some(start);
         for _ in 0..64 {
             let Some(sym) = unit else { return false };
@@ -570,7 +570,7 @@ impl crate::runtime::module_state::ModuleState {
     /// that `package_declaring_units` has an entry for, plus that entry's
     /// declaring unit. `None` when no ancestor of `name` was ever registered
     /// by a module load.
-    fn longest_declared_package_prefix(&self, name: &str) -> Option<(&'static str, Symbol)> {
+    pub(super) fn longest_declared_package_prefix(&self, name: &str) -> Option<(&'static str, Symbol)> {
         // `name` itself, then each enclosing package outwards.
         crate::qualified::package_ancestors(Symbol::intern(name)).find_map(|candidate| {
             let candidate = candidate.as_str();
@@ -587,7 +587,7 @@ impl crate::runtime::module_state::ModuleState {
     /// *set of package names*) instead of a flat `HashSet<Symbol>`, plus the
     /// unconditional self-visibility check `unit_chain_contains` has no
     /// equivalent for: a compunit always sees a package it declares itself.
-    fn package_visible_in_unit_chain(
+    pub(super) fn package_visible_in_unit_chain(
         &self,
         start: Symbol,
         prefix: &str,
