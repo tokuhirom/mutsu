@@ -205,7 +205,23 @@ impl Interpreter {
                     .or(Some(bare))
                     .cloned()
             })
+            .or_else(|| self.exported_lexical_type(name_sym))
             .map(|bound| bound.deref_container())
+    }
+
+    /// The type a module exports as the `my constant` `name` spells in full
+    /// (`my constant MT is export = Hash` of `TM`, as `TM::MT`): the signatures
+    /// of a package body that imports it name it so
+    /// (`parser::type_qualify`), and no package stash holds it.
+    // Cost: O(1) for an unqualified or a registered type's name, else as
+    // `exported_var_value`.
+    fn exported_lexical_type(&self, name: Symbol) -> Option<Value> {
+        if !crate::qualified::is_qualified(name) || self.has_type_direct(name.as_str()) {
+            return None;
+        }
+        let (module, bare) = name.as_str().rsplit_once("::")?;
+        self.exported_var_value(module, &term_key(bare))
+            .filter(|held| is_a_type(held))
     }
 
     /// Whether the bare `name` written where a type goes is a `constant` term

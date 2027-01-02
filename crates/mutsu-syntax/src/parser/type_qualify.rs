@@ -566,7 +566,7 @@ impl Qualify<'_> {
     /// the statements after it (ADR-8751): a type name resolves at compile
     /// time, in source order. The unit's own top level is no block, and its
     /// imports stay the run time's.
-    // Cost: O(t), t = the module's exported types.
+    // Cost: O(t), t = the module's exported types and constants.
     fn note_block_use(&mut self, stmt: &Stmt) {
         let Stmt::Use {
             module,
@@ -577,10 +577,21 @@ impl Qualify<'_> {
         else {
             return;
         };
+        // A constant a package body imports may hold a type (`constant AT is
+        // export = Hash`): the body's routines are registered ahead of the
+        // import, so the signature names the module's own.
+        let in_package = !self.packages.is_empty() && self.routine_depth == 0;
+        let scope = self.scopes.last_mut().expect("an open scope");
+        if in_package && let Some(vars) = super::stmt::simple::scanned_exported_vars(module) {
+            for var in vars.iter().filter(|var| var.term && !var.hook) {
+                if var.imported_by(tags) {
+                    scope.insert(var.name.clone(), format!("{}::{}", var.package, var.name));
+                }
+            }
+        }
         let Some(types) = super::stmt::simple::scanned_exported_types(module) else {
             return;
         };
-        let scope = self.scopes.last_mut().expect("an open scope");
         for ty in types.iter().filter(|ty| ty.imported_by(tags)) {
             scope.insert(ty.name.clone(), ty.qualified.clone());
         }
