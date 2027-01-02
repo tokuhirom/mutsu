@@ -141,7 +141,7 @@ impl Interpreter {
                     "__mutsu_promise_supply_settle",
                     true,
                 );
-                self.promise_chain(&promise, crate::runtime::PromiseChain::Then, settle)?;
+                self.promise_chain(&promise, crate::runtime::PromiseChain::Then, settle, false)?;
                 Ok(Value::NIL)
             }
             // The `.then` callback of a tap made while the promise was planned.

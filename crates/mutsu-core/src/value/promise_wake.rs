@@ -38,6 +38,10 @@ pub enum Subscriber {
     Callback(PromiseWaiter, Option<u64>),
     /// An `await` parked on the promise, by its wake ticket.
     Wake(u64),
+    /// A `:synchronous` callback: run by the thread that resolves the promise,
+    /// and never handed to its scheduler. A resolving site with no interpreter
+    /// at hand treats it as a plain callback.
+    Inline(PromiseWaiter),
     /// A callback whose captured state the cycle collector can see (#19819):
     /// a parked `start` task, which holds the frame the promise may be
     /// reachable from.
@@ -125,6 +129,7 @@ fn reserve_one(subscriber: Subscriber) -> Ready {
             waiter,
             group.map(crate::supply_serialize::reserve_supply_serialize),
         ),
+        Subscriber::Inline(waiter) => Ready::Callback(waiter, None),
         Subscriber::Wake(ticket) => Ready::Wake(ticket),
         Subscriber::Traced(waiter) => Ready::Callback(waiter.into_waiter(), None),
     }
@@ -345,7 +350,15 @@ impl SharedPromise {
             }
             None => (String::new(), String::new()),
         };
-        let subscribers = std::mem::take(&mut state.waiters);
+        let mut subscribers = std::mem::take(&mut state.waiters);
+        let mut inline = Vec::new();
+        if for_dispatch {
+            let (now, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut subscribers)
+                .into_iter()
+                .partition(|s| matches!(s, Subscriber::Inline(_)));
+            subscribers = rest;
+            inline = now;
+        }
         let scheduler = if for_dispatch && !subscribers.is_empty() {
             state.scheduler.clone()
         } else {
@@ -358,6 +371,16 @@ impl SharedPromise {
             output,
             stderr,
         };
+        for subscriber in inline {
+            if let Subscriber::Inline(waiter) = subscriber {
+                waiter(
+                    outcome.status.clone(),
+                    outcome.result.clone(),
+                    outcome.output.clone(),
+                    outcome.stderr.clone(),
+                );
+            }
+        }
         match scheduler {
             Some(scheduler) => Ok(Some(UserDispatch {
                 promise: self.clone(),
@@ -472,6 +495,20 @@ impl SharedPromise {
     /// thread wake-up latency.
     pub fn on_resolve(&self, waiter: PromiseWaiter) -> bool {
         self.on_resolve_in_supply_group(waiter, None)
+    }
+
+    /// Register a `:synchronous` callback ([`Subscriber::Inline`]); it runs
+    /// here when the promise is resolved already.
+    // Cost: O(1) while Planned; the waiter's own run otherwise.
+    pub fn on_resolve_inline(&self, waiter: PromiseWaiter) {
+        let (lock, _) = &*self.inner;
+        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if state.status == "Planned" {
+            state.waiters.push(Subscriber::Inline(waiter));
+            return;
+        }
+        drop(state);
+        self.on_resolve(waiter);
     }
 
     /// [`Self::on_resolve`] for a waiter the cycle collector traces while it
