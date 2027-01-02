@@ -63,7 +63,7 @@ impl Interpreter {
     /// `outer_code_var_names` (#11154): every plain user `&name` in the env
     /// whose callable is a lexical binding rather than the routine of that
     /// name (`env_callable_is_lexical_override` -- a `my &g = -> {...}`, a
-    /// `&g` parameter). EVAL resolves the caller's lexicals by name from the
+    /// `&g` parameter) or sits in a cell, which only a variable does. EVAL resolves the caller's lexicals by name from the
     /// env, so the env is the call site's scope here.
     ///
     /// Cost: O(e), e = visible env names (one scan per EVAL compile).
@@ -72,8 +72,9 @@ impl Interpreter {
         env.visible_user_keys_where(|k| k.starts_with('&') && crate::env::is_plain_user_lexical(k))
             .into_iter()
             .filter(|key| {
-                env.get(key)
-                    .is_some_and(|v| Self::env_callable_is_lexical_override(v, &key[1..]))
+                env.get(key).is_some_and(|v| {
+                    v.is_container_ref() || Self::env_callable_is_lexical_override(v, &key[1..])
+                })
             })
             .collect()
     }
@@ -1323,7 +1324,15 @@ impl Interpreter {
                 // A code variable of an enclosing scope the body assigned
                 // (`EVAL q[&h = { ... }]` on the caller's `my &h`) keeps the
                 // new value (#13657).
-                if code.free_var_writes.contains(&k) && !block_declares_code_name(&code, k) {
+                // So does one the unit gave a shared cell for a routine that
+                // may assign to it later (#26017).
+                let shared_since = || {
+                    !v.is_container_ref()
+                        && self.env.get_sym(k).is_some_and(Value::is_container_ref)
+                };
+                if (code.free_var_writes.contains(&k) || shared_since())
+                    && !block_declares_code_name(&code, k)
+                {
                     continue;
                 }
                 self.env.insert_sym(k, v);
@@ -1504,7 +1513,7 @@ impl Interpreter {
         for sym in syms {
             if sym.with_str(|s| {
                 !crate::env::is_plain_user_lexical(s)
-                    || s.starts_with(['@', '%', '&', '$'])
+                    || s.starts_with(['@', '%', '$'])
                     || code.locals.iter().any(|l| l == s)
             }) {
                 continue;
@@ -1516,6 +1525,7 @@ impl Interpreter {
             }
             if let Some(value) = self.env.get_sym(*sym).cloned()
                 && !value.is_container_ref()
+                && !self.code_value_without_container(*sym, &value)
             {
                 self.box_eval_caller_variable(*sym, value);
             }

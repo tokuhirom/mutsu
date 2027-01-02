@@ -1386,14 +1386,8 @@ impl Interpreter {
                     {
                         continue;
                     }
-                    // A variable of the code that called the `EVAL`. Of a
-                    // `&g`, the routine: a bare `g()` calls what it finds.
+                    // A variable of the code that called the `EVAL`.
                     if let Some(cell) = self.eval_caller_capture(code, sym, None) {
-                        let cell = if name.starts_with('&') {
-                            cell.deref_container()
-                        } else {
-                            cell
-                        };
                         self.lexicals.unit_lexicals_write(|table| {
                             table
                                 .entry(unit_key.clone())

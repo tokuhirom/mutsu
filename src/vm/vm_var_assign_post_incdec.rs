@@ -1198,13 +1198,12 @@ impl Interpreter {
             // unlike whole-scalar RMW, which targets the outer cell.
             // ADR-0068: the read below walks, and the write further down
             // restructures, a container every thread sharing this cell reaches.
-            // Keyed on the outermost cell like every other store route, taken
+            // Keyed on the outermost cell and the container, taken
             // before any cell's own `Mutex<Value>`, and held around the read and
             // the write separately -- never across the `++` itself, which can
             // run user code (#11701).
             let root_cell_addr = crate::gc::Gc::as_ptr(&*arc) as usize;
-            let read_guard =
-                crate::value::container_lock::ContainerStructGuard::acquire(root_cell_addr);
+            let read_guard = crate::vm::vm_incdec_index_cells::element_step_guard(&arc);
             let mut arc = arc.clone();
             loop {
                 let held = arc.load();
@@ -1256,8 +1255,10 @@ impl Interpreter {
                 new_val,
             )?;
             let mut updated = inner;
-            let _write_guard =
-                crate::value::container_lock::ContainerStructGuard::acquire(root_cell_addr);
+            let _write_guard = crate::value::container_lock::ContainerStructGuard::acquire_for(
+                Some(root_cell_addr),
+                &updated,
+            );
             // Container identity (§3): write through the shared backing node.
             if updated
                 .with_hash_mut(|h| {
@@ -1322,9 +1323,7 @@ impl Interpreter {
         let read_struct_guard = if crate::value::container_lock::multi_mutator_threads_live() {
             let (_, _, read_key_cell) = self.incdec_index_cells(code, slot, &name, name_sym);
             match (&read_key_cell, container.as_ref()) {
-                (Some(c), _) => crate::value::container_lock::ContainerStructGuard::acquire(
-                    crate::gc::Gc::as_ptr(c) as usize,
-                ),
+                (Some(c), _) => crate::vm::vm_incdec_index_cells::element_step_guard(c),
                 (None, Some(v)) => {
                     crate::value::container_lock::ContainerStructGuard::acquire_for(None, v)
                 }
@@ -1461,11 +1460,9 @@ impl Interpreter {
         // half (and its backing node is shared, so this is still in-place). Gate
         // OFF (default) uses `env.get_mut` exactly as before (byte-identical).
         let (gate_slot, cell, key_cell) = self.incdec_index_cells(code, slot, &name, name_sym);
-        let _cell_struct_guard = key_cell.as_ref().and_then(|c| {
-            crate::value::container_lock::ContainerStructGuard::acquire(
-                crate::gc::Gc::as_ptr(c) as usize
-            )
-        });
+        let _cell_struct_guard = key_cell
+            .as_ref()
+            .and_then(crate::vm::vm_incdec_index_cells::element_step_guard);
         let mut cell_guard = cell
             .as_ref()
             .map(|c| c.lock().unwrap_or_else(|e| e.into_inner()));

@@ -2420,6 +2420,10 @@ impl Interpreter {
         // `my $b := $n; my $f = { $b }`, and a sub or a method binds `$b`
         // again: the closure reads the new container.
         if !code.rebound_slots.is_empty() {
+            // An `EVAL` in the closure can name them too.
+            if cc.static_name_lookup {
+                self.bind_rebound_code_variables_for_eval(code);
+            }
             for (fv_i, sym) in cc.free_var_syms.iter().enumerate() {
                 if let Some(idx) = self.resolve_capture_slot(
                     code,

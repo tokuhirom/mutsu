@@ -316,11 +316,12 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             inner_positional: false,
             target_slot: Some(slot),
             ..
-        } => (SOp::HashRowStore(hash_local(slot)?), 1),
+        } if sc.hashes.contains(slot) => (SOp::HashRowStore(hash_local(slot)?), 1),
         _ => {
             return super::vm_spec_own_array::own_array_op(body, at, sc)
                 .or_else(|| super::vm_spec_elem_step::elem_step_op(body, at, sc))
-                .or_else(|| super::vm_spec_carray::carray_op(body, at, sc));
+                .or_else(|| super::vm_spec_carray::carray_op(body, at, sc))
+                .or_else(|| super::vm_spec_nested_store::chain_store_op(body, at, sc));
         }
     })
 }

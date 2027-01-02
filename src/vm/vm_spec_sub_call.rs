@@ -130,6 +130,12 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
         // attribute or the element of.
         OpCode::WrapVarRef { .. } | OpCode::MarkRwArgRefContext { .. } => {
             let call = consuming_call(body, at)?;
+            // The Hash of `%h{$k}:p` is read, not bound.
+            if matches!(body.ops.get(at), Some(OpCode::WrapVarRef { .. }))
+                && super::vm_spec_body_shape::subscript_adverb_call(body, call).is_some()
+            {
+                return Some(SOp::Nop);
+            }
             sub_call_op(body, call)?;
             Some(SOp::ValueArg(u16::try_from(call).ok()?))
         }

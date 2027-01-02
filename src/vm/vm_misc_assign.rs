@@ -1456,9 +1456,14 @@ impl Interpreter {
         let sym = code.const_sym(name_idx);
         // `my (&plan) = do { use Test; (&plan,) }`: the `&plan` of the block is
         // the routine it imports or declares, not the variable around it.
-        if slot != u32::MAX
-            && sym.as_str().starts_with('&')
-            && let (Some(read), Some(held)) = (self.stack.last(), self.locals.get(slot as usize))
+        // So is a routine of an `EVAL` beside a variable around the `EVAL`.
+        let held_code = || match (slot, upvalue) {
+            (u32::MAX, u32::MAX) => self.env().get_sym(sym),
+            (u32::MAX, _) => None,
+            _ => self.locals.get(slot as usize),
+        };
+        if sym.as_str().starts_with('&')
+            && let (Some(read), Some(held)) = (self.stack.last(), held_code())
             && read.is_sub_value()
             && read.deref_container().nanbox_bits() != held.deref_container().nanbox_bits()
         {

@@ -29,10 +29,19 @@ sub slipped(@a)      { my @r = |@a; @r.elems }
 sub same(@a)         { @a }
 sub looped(@a)       { my $n = 0; for same(@a) -> $x { $n++ }; $n }
 
+# Stores and reads through the containers of an attribute.
+class Held {
+    has @.a is rw;
+    has %.h is rw;
+    method store($k) { my $n = 0; if @!a.elems > 1 { @!a[0][0] = $k; $n++ }; %!h<row><x> = $k; $n }
+    method pair($k)  { %!h{$k}:p }
+}
+
 my %warm = a => 1;
 my @warm = 1, 2, 3;
 sub two-first(@a)    { my ($x, $y) = @a; $y }
 sub sliced(@a)       { my @b = @a[0, 1]; my $n = @a[1 .. *].elems; @b.elems }
+my $held = Held.new(a => ([1, 2], [3, 4]), h => { row => { x => 1 } });
 my @seen;
 for ^400 {
     @seen = has-key(%warm, 'a'), count-keys(%warm), hash-elems(%warm),
@@ -40,7 +49,7 @@ for ^400 {
         list-pairs(@warm), reversed(@warm), refilled(@warm), taken((3, 4)),
         two-first(@warm), sliced(@warm), picked(@warm, %warm),
         cut(<1 2>), all-of(@warm), all-true(@warm), names(@warm),
-        slipped(@warm), looped(@warm);
+        slipped(@warm), looped(@warm), $held.store(5), $held.pair('row').key;
 }
 is @seen[0], True, ':exists';
 is @seen[1], 1, 'for over .keys';
@@ -65,9 +74,9 @@ for ^20 {
     await (^6).map: -> $i {
         start {
             for ^300 -> $k {
-                if $i == 0    { %h{"n$k"} = 1 }
-                elsif $i == 1 { %h{"n$k"}:delete; @a.push($k); @a.pop }
-                elsif $i == 2 { @a.unshift($k); @a.shift }
+                if $i == 0    { %h{"n$k"} = 1; $held.h{"n$k"} = 1 }
+                elsif $i == 1 { %h{"n$k"}:delete; @a.push($k); @a.pop; $held.h{"n$k"}:delete }
+                elsif $i == 2 { @a.unshift($k); @a.shift; $held.a.push([0, 0]); $held.a.pop }
                 elsif $i == 3 { @a.append(1, 2); @a.splice(0, 2) }
                 else {
                     has-key(%h, "n$k"); count-keys(%h); hash-elems(%h);
@@ -75,7 +84,7 @@ for ^20 {
                     list-pairs(@a); reversed(@a); refilled(@a); taken(@a);
                     two-first(@a); sliced(@a); picked(@a, %h); cut(@a);
                     all-of(@a); all-true(@a); names(@a); slipped(@a);
-                    looped(@a);
+                    looped(@a); $held.store($k); $held.pair("n$k");
                 }
             }
         }

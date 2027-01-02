@@ -994,6 +994,9 @@ impl Compiler {
             packages: self.packages_here(),
         };
         self.capture_hidden_names();
+        for name in &site.names {
+            self.share_code_variable(name);
+        }
         // The unit can name any of them, so this body captures them all.
         for &name in &site.routines {
             self.note_lexsub_code_var(name.as_str());
@@ -1047,6 +1050,27 @@ impl Compiler {
         scope as u32
     }
 
+    /// Have the code variable `name` (`my &f`) declared with a shared cell:
+    /// the code of an `EVAL` here may keep it, or assign to it later. Nothing
+    /// for another variable, which gets its cell when that code is made, and
+    /// for a routine.
+    // Cost: O(s) for a code variable, s = scope frames; else O(1).
+    pub(super) fn share_code_variable(&mut self, name: &str) {
+        if !name.starts_with('&') {
+            return;
+        }
+        let Some(&slot) = self.local_map.get(name) else {
+            self.register_container_ref_capture_if_free(name);
+            return;
+        };
+        if Self::is_plain_lexical_name(&name[1..])
+            && !self.code_name_is_routine(name)
+            && !self.code.needs_cell_ref_capture_slots.contains(&slot)
+        {
+            self.code.needs_cell_ref_capture_slots.push(slot);
+        }
+    }
+
     /// Put [`OpCode::EvalSite`] right before the call just emitted, which
     /// runs in `scope`: the arguments are evaluated by then, so nothing else
     /// runs in between. A call that compiled to another shape gets none, and
@@ -1078,11 +1102,22 @@ impl Compiler {
     /// Put [`OpCode::EvalSite`] before the look-up of a name known at run time
     /// only (`::($n)`, `&::($n)`) that the caller emits next, when a routine
     /// of a block around it can be meant: as in an `EVAL`, it is nearer than a
-    /// `my &name` further out.
-    // Cost: as `lexsubs_for_eval_site`, and as `note_eval_scope_names` when
-    // there is such a routine.
+    /// `my &name` further out. Or a `my &name` of the package's body, which a
+    /// sub does not find in its env.
+    // Cost: as `lexsubs_for_eval_site`, plus O(p), p = the lexicals around
+    // code of a package, and as `note_eval_scope_names` when there is either.
     pub(super) fn emit_code_name_site(&mut self) {
-        if !self.lexsubs_for_eval_site().is_empty() {
+        let code_variable = || {
+            !crate::qualified::is_global_package(crate::symbol::Symbol::intern(
+                &self.current_package,
+            )) && self
+                .full_scope_chain()
+                .iter()
+                .flat_map(|frame| frame.all_declared_names())
+                .chain(self.package_body_lexicals.iter())
+                .any(|name| name.starts_with('&'))
+        };
+        if code_variable() || !self.lexsubs_for_eval_site().is_empty() {
             let scope = self.note_eval_scope_names();
             self.code.emit(OpCode::EvalSite(scope));
         }

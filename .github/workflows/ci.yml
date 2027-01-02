@@ -1198,11 +1198,15 @@ jobs:
       - name: Install valgrind
         if: steps.scope.outputs.run == 'true'
         # A slow mirror once held this for 10 minutes: give up on an attempt
-        # after two and start over.
+        # after two and start over. An attempt stopped inside dpkg leaves work
+        # that the next one has to finish first. The recommended packages (gdb,
+        # libc6-dbg, which upgrades libc and its locales) took most of the time;
+        # callgrind counts the same instructions without them.
         run: |
           for attempt in 1 2 3; do
+            sudo dpkg --configure -a || true
             if sudo timeout 120 apt-get update -qq \
-                && sudo timeout 120 apt-get install -y -qq valgrind; then
+                && sudo timeout 120 apt-get install -y -qq --no-install-recommends valgrind; then
               exit 0
             fi
             echo "::warning::installing valgrind failed (attempt $attempt)"

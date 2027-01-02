@@ -28,7 +28,7 @@ impl Compiler {
     /// first use; `None` for any other name.
     ///
     /// The slot is kept out of `local_map`: only the sites that opt in (a
-    /// read, `push`, a `CallMethodMut` receiver, a `:delete`) address the attribute
+    /// read, `push`, a `CallMethodMut` receiver, a `:delete`, a chained store) address the attribute
     /// through it. Every other op on the name -- the element stores, `++` on
     /// an element, autovivification -- still compiles by name and reaches
     /// the cell through the by-name attribute path.
@@ -51,6 +51,22 @@ impl Compiler {
                 crate::binding_desc::BindingFlags::new(false, false),
             ));
         Some(slot)
+    }
+
+    /// The slot a chained store on the variable `name` carries. An attribute
+    /// has one inside a method, where `self` is a local.
+    // Cost: as `private_aggregate_attr_slot`.
+    pub(super) fn chained_store_slot(&mut self, name: &str) -> Option<u32> {
+        if let Some(&slot) = self.local_map.get(name) {
+            return Some(slot);
+        }
+        if !self.local_map.contains_key("self") {
+            return None;
+        }
+        if name.len() > 1 && name.starts_with('!') && !name.contains("::") {
+            return Some(self.alloc_local(name));
+        }
+        self.private_aggregate_attr_slot(name)
     }
 
     /// The slot a `:delete` on the container `name` carries.

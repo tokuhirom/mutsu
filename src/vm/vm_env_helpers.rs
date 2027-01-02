@@ -2736,7 +2736,9 @@ impl Interpreter {
             // double-OFF, so `$a` stayed the stale Array). The only excluded slots
             // are live `:=` binding cells (ContainerRef/HashEntryRef), where the
             // slot must keep routing through the bound cell.
-            let new_is_scalar = Self::is_writeback_safe_scalar(&env_val);
+            // So is the cell that code of the carrier made of a `&f` parameter.
+            let new_is_scalar = Self::is_writeback_safe_scalar(&env_val)
+                || (name.starts_with('&') && env_val.is_container_ref());
             let slot_is_bind_cell = matches!(
                 self.locals[i].view(),
                 ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
